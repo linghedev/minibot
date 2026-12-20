@@ -133,3 +133,29 @@ test("嵌套一层的列表挂在上一项下面，更深的并进这一层，�
     { kind: "list", ordered: false, items: [{ text: "不同种类的列表另起一个" }] },
   ]);
 });
+
+test("单独一行的图片是一块，夹在段落中间时把段落分开", () => {
+  assert.deepEqual(
+    parseBlocks("近 24 小时 CPU：\n![CPU 曲线](/api/files/f1?inline=1)\n峰值在 3 点。"),
+    [
+      { kind: "paragraph", text: "近 24 小时 CPU：" },
+      { kind: "image", alt: "CPU 曲线", src: "/api/files/f1?inline=1" },
+      { kind: "paragraph", text: "峰值在 3 点。" },
+    ],
+  );
+  assert.deepEqual(parseBlocks("  ![]( https://example.com/a.png )  "), [
+    { kind: "image", alt: "", src: "https://example.com/a.png" },
+  ]);
+});
+
+test("夹在文字、列表里的图片，带标题的、地址有空格的，都按文字处理", () => {
+  for (const source of [
+    "看这张 ![图](/api/files/f1) 就知道",
+    '![图](/api/files/f1 "标题")',
+    "![图](/api/files/有 空格.png)",
+  ])
+    assert.deepEqual(parseBlocks(source), [{ kind: "paragraph", text: source }], source);
+  assert.deepEqual(parseBlocks("- ![图](/api/files/f1)"), [
+    { kind: "list", ordered: false, items: [{ text: "![图](/api/files/f1)" }] },
+  ]);
+});

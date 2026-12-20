@@ -1,7 +1,7 @@
 /**
  * 设计稿里成果（D2）的假数据：几份不同时间、不同类型的成果（含一份已删除群聊里的），和一段带文件卡片的假对话。
  * 报告和脚本按文字预览时显示 `designFileText` 给的假内容；别的文件取不到内容（设计稿没有 server），
- * 预览弹窗显示「没有取到内容」，图片显示成破图，用来看样子足够了。
+ * 预览弹窗显示「没有取到内容」，卡片上的图片显示成破图，写进正文的图片显示成「图片取不到」，用来看样子足够了。
  */
 import type { Deliverable, FileRef, Message } from "@minibot/protocol/api";
 
@@ -13,6 +13,7 @@ const file = (id: string, name: string, size: number, mime: string, preview?: Fi
 
 const REPORT = file("f-report", "disk-report-2026-12-18.md", 4_812, "text/markdown", "markdown");
 const CHART = file("f-chart", "内存曲线.png", 182_331, "image/png", "image");
+const CPU = file("f-cpu", "cpu-24h.png", 96_512, "image/png", "image");
 const DUMP = file(
   "f-dump",
   "slow-queries-一周导出（含明细与说明，给 DBA 看的版本）.csv",
@@ -74,6 +75,14 @@ export function designDeliverables(now: number): Deliverable[] {
       createdAt: now - 21 * MIN,
     },
     {
+      id: "d6",
+      botId: "bot-fs-26",
+      file: CPU,
+      chatId: "c-bot-fs-26",
+      messageId: "m-deliver-demo",
+      createdAt: now - 21 * MIN,
+    },
+    {
       id: "d3",
       botId: "bot-db-4",
       file: DUMP,
@@ -105,7 +114,8 @@ const ok = (id: string, target: string) =>
   ({ kind: "tool", id, tool: "deliver", target, state: "ok", output: "已交付" }) as const;
 
 /**
- * 一条带文件卡片的假回复：报告和图片交付成功（只显示卡片），交付目录失败（显示那一行），还有一份后来被删了。
+ * 一条带文件卡片的假回复：报告和图片交付成功（只显示卡片），交付目录失败（显示那一行），还有一份后来被删了；
+ * 最后交付的一张图写进了正文（显示在正文里，不出卡片）。
  * @param chatId 放在哪个对话
  * @param botId 哪个 Bot 的回复
  */
@@ -135,7 +145,11 @@ export function designDeliverMessage(chatId: string, botId: string, now: number)
         output: "/var/log/nginx 是一个目录，不能直接交付。先打包成一个文件，再交付打包后的文件",
       },
       ok("t4", "~/old.log"),
-      { kind: "text", text: "磁盘 /data 用了 87%，内存正常。详情见报告。" },
+      ok("t5", "~/.minibot/bots/b/outputs/cpu-24h.png"),
+      {
+        kind: "text",
+        text: "磁盘 /data 用了 87%，内存正常。详情见报告。\n\n近 24 小时的 CPU：\n![近 24 小时 CPU](/api/files/f-cpu?inline=1)",
+      },
       {
         kind: "deliverable",
         deliverableId: "d1",
@@ -157,6 +171,7 @@ export function designDeliverMessage(chatId: string, botId: string, now: number)
         file: file("f-old", "old.log", 900, "text/plain", "text"),
         removed: true,
       },
+      { kind: "deliverable", deliverableId: "d6", toolCallId: "t5", file: CPU },
     ],
     run: {
       id: "r-deliver-demo",

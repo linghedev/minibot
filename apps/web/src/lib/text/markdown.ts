@@ -1,6 +1,7 @@
 /**
  * 把 Bot 回复、台账、团队记忆里的 Markdown 拆成块和行内片段，由 `components/markdown.tsx` 显示。
- * shortcut: 只认标题、段落、列表、代码块、表格、加粗、行内代码和 @提及；Bot 开始输出链接、引用、多层嵌套列表时换成 react-markdown。
+ * shortcut: 只认标题、段落、列表、代码块、表格、单独一行的图片、加粗、行内代码和 @提及；Bot 开始输出链接、引用、多层嵌套列表时换成 react-markdown。
+ * 图片只在单独一行时才算（`![说明](地址)`），夹在文字、列表、表格里的按文字处理；显示哪些地址的图片由显示的一方决定。
  *
  * 列表：列表项下面缩进的行是这一项的续行（中间隔着空行的也算，作为这一项的第二段）；缩进的列表项是这一项下面的一层子列表，
  * 更深的层级都并进这一层，内容不丢，只是不再分层。列表项之间隔着空行时仍是同一个列表，有序列表从第一项的编号开始数。
@@ -13,7 +14,8 @@ export type Block =
   | { kind: "paragraph"; text: string }
   | { kind: "list"; ordered: boolean; start?: number; items: ListItem[] }
   | { kind: "code"; text: string }
-  | { kind: "table"; head: string[]; rows: string[][] };
+  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "image"; alt: string; src: string };
 
 /** 列表的一项。`text` 里续行之间用换行分隔；`sub` 是它下面的一层子列表。 */
 export type ListItem = { text: string; sub?: { ordered: boolean; items: string[] } };
@@ -26,6 +28,8 @@ export type Inline =
   | { kind: "mention"; name: string };
 
 const LIST_ITEM = /^\s*(?:[-*]|(\d+)\.)\s+(.*)$/;
+// 地址里不能有空白和括号：带标题的写法（`![a](b "t")`）和地址里有括号的，都按文字处理。
+const IMAGE_LINE = /^\s*!\[([^\]\n]*)\]\(\s*([^()\s]+)\s*\)\s*$/;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}/;
 const cells = (line: string) =>
   line
@@ -115,6 +119,10 @@ export function parseBlocks(source: string): Block[] {
       const { block, next } = parseList(lines, i);
       blocks.push(block);
       i = next;
+    } else if (IMAGE_LINE.test(line)) {
+      const [, alt, src] = IMAGE_LINE.exec(line)!;
+      blocks.push({ kind: "image", alt: alt!.trim(), src: src! });
+      i++;
     } else {
       const body: string[] = [];
       for (
@@ -122,6 +130,7 @@ export function parseBlocks(source: string): Block[] {
         i < lines.length &&
         lines[i]!.trim() &&
         !LIST_ITEM.test(lines[i]!) &&
+        !IMAGE_LINE.test(lines[i]!) &&
         !lines[i]!.startsWith("```");
         i++
       )
