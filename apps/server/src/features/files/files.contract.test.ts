@@ -5,7 +5,12 @@
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { ATTACHMENT_PATH, DELIVER_PATH, FILE_MAX_BYTES } from "@minibot/protocol";
+import {
+  ATTACHMENT_PATH,
+  DELIVER_PATH,
+  type DeliverResponse,
+  FILE_MAX_BYTES,
+} from "@minibot/protocol";
 import type {
   Bot,
   Deliverable,
@@ -151,18 +156,24 @@ describe("文件的契约", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual((await web.get("/api/deliverables")).body, []);
   });
 
-  test("交付成功：响应是 id、清洗过的文件名和大小；先推卡片再发 changed: deliverables", async () => {
+  test("交付成功：响应是 id、清洗过的文件名和大小、文件 id 和预览方式；先推卡片再发 changed: deliverables", async () => {
     page.sent.length = 0;
     const res = await deliver(
       { ...named(" 周报/本周.md "), "x-note": encodeURIComponent(" 本周 ") },
       "# 周报\n",
     );
     assert.equal(res.status, 200);
-    const body = res.body as { id: string; name: string; size: number };
-    assert.deepEqual(body, { id: body.id, name: "周报_本周.md", size: 9 });
+    const body = res.body as DeliverResponse;
     assert.deepEqual(typesOf(seen()), ["part", "changed:deliverables"]);
     const card = seen()[0];
     assert.ok(card?.type === "part" && card.part.kind === "deliverable");
+    assert.deepEqual(body, {
+      id: body.id,
+      name: "周报_本周.md",
+      size: 9,
+      fileId: card.part.file.id,
+      preview: "markdown",
+    });
     assert.deepEqual(
       { ...card.part, file: { ...card.part.file, id: "" } },
       {

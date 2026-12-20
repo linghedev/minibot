@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { DELIVER_PATH, FILE_MAX_BYTES } from "@minibot/protocol";
+import { DELIVER_PATH, type DeliverResponse, FILE_MAX_BYTES } from "@minibot/protocol";
 import type {
   Bot,
   Deliverable,
@@ -125,10 +125,12 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
       "content-type": "text/html",
     });
     assert.equal(res.status, 200);
-    const done = (await res.json()) as { id: string; name: string; size: number };
+    const done = (await res.json()) as DeliverResponse;
     assert.deepEqual([done.name, done.size], ["巡检_报告.md", 20]);
     const card = (await reply()).parts.at(-1) as Extract<Part, { kind: "deliverable" }>;
     assert.equal(card.kind, "deliverable");
+    // runner 拿文件 id 和预览方式告诉模型怎么把图片写进正文
+    assert.deepEqual([done.fileId, done.preview], [card.file.id, "markdown"]);
     assert.deepEqual(
       { ...card, file: { ...card.file, id: "" } },
       {

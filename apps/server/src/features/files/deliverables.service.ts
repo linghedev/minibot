@@ -196,11 +196,12 @@ export function createDeliverablesService(deps: {
       }
       const message = await findReplyOfRun(db, job.id);
       const id = randomUUID();
+      const ref = fileRef(file);
       const part: Part = {
         kind: "deliverable",
         deliverableId: id,
         toolCallId,
-        file: fileRef(file),
+        file: ref,
         ...(note && { note }),
       };
       // 上传要一点时间，这期间任务可能已经结束（被停止、Bot 被删）：那就不登记，文件也不留。
@@ -227,7 +228,13 @@ export function createDeliverablesService(deps: {
         throw jobEnded();
       }
       events.publish({ type: "changed", resource: "deliverables" });
-      return { id, name, size: file.size };
+      return {
+        id,
+        name,
+        size: file.size,
+        fileId: file.id,
+        ...(ref.preview && { preview: ref.preview }),
+      };
     },
   };
 }
