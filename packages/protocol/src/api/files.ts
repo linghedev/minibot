@@ -3,10 +3,11 @@
  * 文件的下载、预览和上传不是 JSON 接口，路径见 `endpoints.ts` 的 `RawApi`。成果列表的查询参数写成 zod schema，server 用它校验。
  */
 import { z } from "zod";
+import type { FilePreview } from "#common/files.ts";
 import { limitParam } from "./fields.ts";
 
-/** 成果和附件的预览方式：`text` 按纯文本显示，`markdown` 渲染成 Markdown，`image` 显示成图片，`html` 在隔离的 iframe 里渲染，`pdf` 打开浏览器默认的 PDF 查看方式；不能预览的没有这个字段。 */
-export type FilePreview = "text" | "markdown" | "image" | "html" | "pdf";
+// runner 交付成果的响应里也有预览方式，所以定义在 common；这里再导出一次，网页和 server 照旧从 `@minibot/protocol/api` 取。
+export type { FilePreview };
 
 /**
  * server 上存着的一个文件（D2 的成果、D7 的附件共用）。`mime` 是存的时候定下的内容类型；`preview` 由 server 按 `mime` 和
