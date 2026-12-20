@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aiShuiJiaoDeXioShou/minibot.git",
+    "url": "git+https://github.com/linghedev/minibot.git",
     "directory": "apps/cli"
   },
   "bin": {

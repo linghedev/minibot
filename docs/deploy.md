@@ -6,8 +6,8 @@
 
 ## 先看现状
 
-- **安装包在 GitHub 的发布页上**：`npm install -g https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz`（[2.2](#22-用-npm-安装)）。npm 上的 `@linghe28322/minibot` 还停在 0.1.0，不要从那里装 0.2。本文的命令示例大多按从源码运行来写（`node apps/cli/dist/cli.mjs …`）：用 npm 装的，把这一段换成 `minibot …` 就行，其余一样。
-- **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
+- **安装包在 GitHub 的发布页上**：`npm install -g https://github.com/linghedev/minibot/releases/latest/download/minibot.tgz`（[2.2](#22-用-npm-安装)）。npm 上的 `@linghe28322/minibot` 还停在 0.1.0，不要从那里装 0.2。本文的命令示例大多按从源码运行来写（`node apps/cli/dist/cli.mjs …`）：用 npm 装的，把这一段换成 `minibot …` 就行，其余一样。
+- **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/linghedev/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
 - **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
 - **没有任何安全隔离**：Bot 以 runner 所在系统用户的全部权限操作机器，所有成员权限相同，webhook 链接本身就是凭证，主机上的 Bot 读得到 server 的模型凭证。本机命令类型的连接（MCP）在 server 那台机器上以 server 的系统用户运行（只有主机上的 Bot 能加），凭证卡片上填的值明文存在数据库里（[2.6](#26-连接mcp和凭证)）。server 只提供 HTTP，放到公网必须自己加 HTTPS（[第 6 节](#6-放到公网反向代理加-https)）。详见仓库 [README](../README.md) 开头。
@@ -168,7 +168,7 @@ minibot 需要 PostgreSQL 16 或更高版本。装好并建一个空库后，用
 ### 2.1 从源码安装
 
 ```sh
-git clone https://github.com/aiShuiJiaoDeXioShou/minibot.git
+git clone https://github.com/linghedev/minibot.git
 cd minibot
 pnpm install
 pnpm build
@@ -200,7 +200,7 @@ npm 可能提示 `protobufjs` 的安装脚本被拦下了，这个脚本只做�
 不想克隆仓库的，直接装发布好的包（需要 Node 22.19 或更高版本，不需要 pnpm）。安装包放在 GitHub 的发布页上，文件名是 `minibot.tgz`：
 
 ```sh
-curl -fL -o minibot.tgz https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
+curl -fL -o minibot.tgz https://github.com/linghedev/minibot/releases/latest/download/minibot.tgz
 npm install -g ./minibot.tgz
 ```
 
@@ -437,7 +437,7 @@ chmod +x minibot-runner-linux-x64
 不想自己编译的，直接下载发布好的文件。在目标机器上执行（会按这台机器的系统和架构选文件）：
 
 ```sh
-curl -fL -o minibot-runner https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot-runner-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
+curl -fL -o minibot-runner https://github.com/linghedev/minibot/releases/latest/download/minibot-runner-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
 chmod +x minibot-runner
 ./minibot-runner --server http://192.168.1.10:3000 --key <加入密钥>
 ```

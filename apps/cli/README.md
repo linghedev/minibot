@@ -26,7 +26,7 @@ minibot reset-password <邮箱>
 ## 最短的启动方式
 
 ```sh
-curl -fL -o minibot.tgz https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
+curl -fL -o minibot.tgz https://github.com/linghedev/minibot/releases/latest/download/minibot.tgz
 npm install -g ./minibot.tgz
 DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server
 ```
@@ -41,8 +41,8 @@ DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server
 
 ## 更多
 
-- 介绍、核心概念和当前状态：[README](https://github.com/aiShuiJiaoDeXioShou/minibot#readme)
-- 安装 PostgreSQL、环境变量、连接（MCP）和凭证、加机器、系统服务、HTTPS、webhook、升级和备份：[部署文档](https://github.com/aiShuiJiaoDeXioShou/minibot/blob/main/docs/deploy.md)
+- 介绍、核心概念和当前状态：[README](https://github.com/linghedev/minibot#readme)
+- 安装 PostgreSQL、环境变量、连接（MCP）和凭证、加机器、系统服务、HTTPS、webhook、升级和备份：[部署文档](https://github.com/linghedev/minibot/blob/main/docs/deploy.md)
 
 ## 许可证
 

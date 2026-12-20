@@ -6,7 +6,7 @@
  */
 
 // 最新版本的可执行文件的下载地址前缀。GitHub 会把 `latest/download` 转到最新的一次发布。
-const RELEASES = "https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download";
+const RELEASES = "https://github.com/linghedev/minibot/releases/latest/download";
 
 // 在目标机器上算出它自己的平台名：`uname` 报的 `x86_64`、`aarch64` 换成文件名里用的 `x64`、`arm64`。
 const PLATFORM = "$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')";

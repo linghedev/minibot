@@ -63,10 +63,10 @@ server 和 PostgreSQL 装在一台机器上；装好之后这台机器上就有�
 
 ## 快速开始
 
-server 的安装包和 runner 的可执行文件都在 [GitHub 的发布页](https://github.com/aiShuiJiaoDeXioShou/minibot/releases)上，server 用 npm 从那里安装。npm 上的 `@linghe28322/minibot` 还停在 0.1.0，0.2 起请用下面这条命令。需要 Node 22.19 或更高版本、一个 PostgreSQL 16 或更高版本的空库。完整步骤（包括怎么装 PostgreSQL、注册成系统服务、加 HTTPS）见[部署文档](docs/deploy.md)。
+server 的安装包和 runner 的可执行文件都在 [GitHub 的发布页](https://github.com/linghedev/minibot/releases)上，server 用 npm 从那里安装。npm 上的 `@linghe28322/minibot` 还停在 0.1.0，0.2 起请用下面这条命令。需要 Node 22.19 或更高版本、一个 PostgreSQL 16 或更高版本的空库。完整步骤（包括怎么装 PostgreSQL、注册成系统服务、加 HTTPS）见[部署文档](docs/deploy.md)。
 
 ```sh
-curl -fL -o minibot.tgz https://github.com/aiShuiJiaoDeXioShou/minibot/releases/latest/download/minibot.tgz
+curl -fL -o minibot.tgz https://github.com/linghedev/minibot/releases/latest/download/minibot.tgz
 npm install -g ./minibot.tgz
 
 DATABASE_URL=postgres://minibot:密码@127.0.0.1:5432/minibot minibot server
