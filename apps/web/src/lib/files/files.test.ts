@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fileAction, fileUrl, formatFileSize, groupByDay, splitName } from "./files.ts";
+import {
+  fileAction,
+  fileUrl,
+  formatFileSize,
+  groupByDay,
+  HTML_PREVIEW_SANDBOX,
+  splitName,
+} from "./files.ts";
+
+test("HTML 预览的沙箱：脚本能运行，但永远不给同源权限，也不能把整个页面跳走、弹对话框", () => {
+  const flags = HTML_PREVIEW_SANDBOX.split(" ");
+  assert.ok(flags.includes("allow-scripts"));
+  for (const flag of [
+    "allow-same-origin",
+    "allow-top-navigation",
+    "allow-top-navigation-by-user-activation",
+    "allow-modals",
+  ])
+    assert.ok(!flags.includes(flag), flag);
+});
 
 test("文件的地址：下载和预览", () => {
   assert.equal(fileUrl("a b"), "/api/files/a%20b");

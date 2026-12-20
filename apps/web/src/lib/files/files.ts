@@ -17,6 +17,14 @@ export function fileUrl(id: string, inline = false): string {
   return `/api/files/${encodeURIComponent(id)}${search ? `?${search}` : ""}`;
 }
 
+/**
+ * 预览 HTML 的 iframe 的 `sandbox`：允许脚本和表单，页面能交互；允许链接在新标签页打开，打开的网站不受沙箱限制。
+ * 不给 `allow-same-origin`：页面和本站不同源，脚本读不到本站的页面和 cookie，发给本站接口的请求也不带登录的 cookie（它是 `SameSite=Lax`）。
+ * 也不给 `allow-top-navigation`（把整个页面跳走）、`allow-modals`（alert 这类挡住整个页面的对话框）和 `allow-downloads`。
+ */
+export const HTML_PREVIEW_SANDBOX =
+  "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox";
+
 /** 点一个文件后做什么：`preview` 打开占满聊天框的预览，`pdf` 在浏览器里用默认方式打开，`download` 下载后交给系统默认应用。 */
 export type FileAction = "preview" | "pdf" | "download";
 

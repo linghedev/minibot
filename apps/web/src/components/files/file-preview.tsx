@@ -2,7 +2,7 @@
  * 文件的预览（DESIGN.md「预览弹窗」）：成果和附件（D2、D7）共用，只认 `FileRef`。
  * 点开占满整个窗口（盖住 Bot 聊天框），顶部保留文件名、大小、下载和关闭，内容区按类型显示：
  * 文字和 Markdown 要先取到文件的内容（只在打开时取），图片直接用预览地址；
- * HTML 同样按纯文本取回，放进禁用脚本、不同源的沙箱 iframe 里渲染，不把文件内容当页面插进本站。
+ * HTML 同样按纯文本取回，放进允许脚本、但和本站不同源的沙箱 iframe 里渲染（`HTML_PREVIEW_SANDBOX`）：页面能交互，不把文件内容当页面插进本站。
  * 这里不会收到 `pdf`（调用方直接用浏览器默认方式打开）和不能预览的文件（调用方直接下载）。
  *
  * 取内容的不在这里：预览可能开在对话、成果列表等很深的地方，所以由外层用 `FileTextProvider` 放进来一个函数，
@@ -15,7 +15,7 @@ import { Loading } from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "#components/ui/dialog.tsx";
-import { fileUrl, formatFileSize } from "#lib/files/files.ts";
+import { fileUrl, formatFileSize, HTML_PREVIEW_SANDBOX } from "#lib/files/files.ts";
 
 /**
  * 按文字预览时的内容区：还没取到时是加载中，没取到时是原因和「重试」，取到了按 `file.preview` 显示。
@@ -53,10 +53,10 @@ export function FileTextView({
     );
   if (file.preview === "html")
     return text ? (
-      // 空 sandbox：禁用脚本，也不给同源权限，文件里的代码碰不到本站的页面和登录态。
+      // 脚本能运行，但不给同源权限：文件里的代码碰不到本站的页面和登录态，取舍见 `HTML_PREVIEW_SANDBOX`。
       <iframe
         title={file.name}
-        sandbox=""
+        sandbox={HTML_PREVIEW_SANDBOX}
         referrerPolicy="no-referrer"
         srcDoc={text}
         className="size-full border-0 bg-white"
