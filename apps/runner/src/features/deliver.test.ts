@@ -56,6 +56,8 @@ test("上传时带任务令牌、编码过的文件名和说明、工具调用�
   await writeFile(path, "# 报告");
   const out = await tool.execute({ path, note: "本周巡检" }, undefined, "call-1");
   assert.match(String(out), /已交付 巡检 报告\.md（5 B）/);
+  // 旧版本的 server 不给文件 id 和预览方式：照旧只说交付了
+  assert.doesNotMatch(String(out), /!\[/);
   const { headers, body } = seen[0]!;
   assert.equal(body, "# 报告");
   assert.equal(headers.authorization, "Bearer tok");
@@ -66,4 +68,31 @@ test("上传时带任务令牌、编码过的文件名和说明、工具调用�
   status = 401;
   await assert.rejects(tool.execute({ path }, undefined, "call-2"), /交付失败：任务令牌无效/);
   await assert.rejects(tool.execute({ path, note: "x".repeat(501) }), /最多 500 个字符/);
+});
+
+test("交付了图片时告诉模型怎么写进正文，网页写明脚本会运行", async () => {
+  let reply: object = {};
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(reply));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  after(() => server.close());
+  const port = (server.address() as { port: number }).port;
+  const tool = deliverTool({ serverUrl: `http://127.0.0.1:${port}`, job });
+  const path = join(dir, "cpu.png");
+  await writeFile(path, "png");
+
+  reply = { id: "d1", name: "cpu.png", size: 3, fileId: "f-1", preview: "image" };
+  const image = String(await tool.execute({ path }, undefined, "c1"));
+  assert.match(image, /^已交付 cpu\.png（3 B）。/);
+  assert.ok(image.includes("\n![一句说明](/api/files/f-1?inline=1)\n"), image);
+
+  reply = { id: "d2", name: "dash.html", size: 3, fileId: "f-2", preview: "html" };
+  const page = String(await tool.execute({ path }, undefined, "c2"));
+  assert.match(page, /脚本会运行/);
+  assert.doesNotMatch(page, /!\[/);
 });
