@@ -11,6 +11,7 @@
     "fix": "oxfmt && oxlint --fix",
     "typecheck": "pnpm -r exec tsc --noEmit",
     "test": "node --env-file-if-exists=.env --test \"{apps,packages}/*/src/**/*.test.ts\"",
+    "eval:prompt": "node --env-file-if-exists=.env --test apps/server/src/testing/prompt-eval.ts",
     "build": "pnpm --filter @minibot/web build && pnpm --filter @linghe28322/minibot build",
     "build:runner": "pnpm --filter @minibot/runner build",
     "icons": "pnpm --filter @minibot/web icons"

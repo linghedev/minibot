@@ -16,6 +16,7 @@
 | `pnpm check`                                     | 格式、lint、knip、类型检查                               |
 | `pnpm fix`                                       | 自动修复格式和能自动修的 lint 问题                       |
 | `pnpm test`                                      | `node --test`，测试写在被测文件旁边，文件名 `*.test.ts`  |
+| `pnpm eval:prompt`                               | 用真实模型评测提示词，改提示词前后各跑一次，要花模型的钱 |
 | `pnpm icons`                                     | 把全部图标渲染成一页 HTML 并打印路径，画完图标后用来检查 |
 | `pnpm build`                                     | 输出 `apps/cli/dist/`，就是发布到 npm 的内容             |
 | `pnpm build:runner [平台…]`                      | 用 Bun 编译 runner 的可执行文件到 `apps/runner/dist/`    |
