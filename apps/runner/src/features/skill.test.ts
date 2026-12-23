@@ -271,7 +271,7 @@ test("系统提示词：列出名称、归属和说明，说明什么时候取�
   ]);
   assert.match(text, /- disk-check（你自己的）：查磁盘 占用/);
   assert.match(text, /- log-tail（团队共享的）：看日志/);
-  assert.match(text, /先用 skill 的 use 取用/);
-  assert.match(text, /只有成员在对话里明确要求时才安装/);
+  assert.match(text, /先用 use 取用/);
+  assert.match(text, /只有成员在对话里明确要求时，才安装/);
   assert.match(skillPrompt([]), /（还没有）/);
 });

@@ -175,11 +175,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
               },
               {
                 "name": "child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
               }
             ],
             "patterns": [
@@ -213,11 +213,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
               },
               {
                 "name": "child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
               }
             ],
             "patterns": [
@@ -251,11 +251,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
               },
               {
                 "name": "child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）和 machine/ledger.ts（生成台账初稿）。名单在 .oxlintrc.json 里。"
+                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
               }
             ],
             "patterns": [
@@ -273,7 +273,7 @@
       }
     },
     {
-      "files": ["apps/runner/src/tools/bash.ts", "apps/runner/src/machine/ledger.ts"],
+      "files": ["apps/runner/src/tools/bash.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",

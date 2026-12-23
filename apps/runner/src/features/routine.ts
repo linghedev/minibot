@@ -121,11 +121,18 @@ export function routineTool(
   };
 }
 
-/** `routine` 这条功能：每个任务一个 `routine` 工具，经 `call` 请 server 执行。说明写在固定的系统提示词里（`prompt.ts`）。 */
+const PROMPT = `## 例行任务（routine）
+
+- 成员让你定期做某件事、到某个时间做某件事，或者要一个链接让别的系统来触发你时，建一条例行任务；要查看、修改、取消时也用这个工具。
+- 建好或改好之后，把下次触发时间或 webhook 链接告诉成员。
+- 你可能被换到别的机器上，指令里不要写死你目录下的路径。`;
+
+/** `routine` 这条功能：每个任务一个 `routine` 工具，经 `call` 请 server 执行。 */
 export const routineFeature: Feature = {
   tools: (ctx) => [
     routineTool((args, signal) =>
       ctx.call("routine", args, signal).then((outcome) => outcome.content),
     ),
   ],
+  prompt: () => PROMPT,
 };

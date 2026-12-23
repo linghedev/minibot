@@ -41,9 +41,10 @@ test("每次任务的工具：四个基本工具在前，之后是各功能登�
     ["team_memory", { action: "read" }],
   ]);
   const sections = promptSections(ctx).join("\n");
+  assert.match(sections, /## 例行任务（routine）/);
   assert.match(sections, /## 交付文件（deliver）/);
   assert.match(sections, /## 技能/);
-  assert.match(sections, /## 连接（MCP）/);
-  assert.match(sections, /团队记忆和你的记忆/);
+  assert.match(sections, /## 连接（mcp）/);
+  assert.match(sections, /## 改团队记忆（team_memory）/);
   assert.deepEqual(await prepare(ctx), { text: "", images: [] });
 });

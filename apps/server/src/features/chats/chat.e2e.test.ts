@@ -162,12 +162,12 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     // 成员在网页上给机器改了名，Bot 的系统提示词里用的是这个名字，不是 runner 启动时的 `--name`。
     const [machine] = (await web.get<Machine[]>("/api/machines")).body as [Machine];
     assert.equal((await web.patch(`/api/machines/${machine.id}`, { name: "web-01" })).status, 200);
-    assert.match(systemPrompts.at(-1)!, /运行在机器「主机」/);
+    assert.match(systemPrompts.at(-1)!, /在机器「主机」/);
     events.length = 0;
     await web.post(`/api/chats/${bot.chatId}/messages`, { text: "刚才你说了什么" });
     await until(runEnded);
     await deps.runs.settled();
-    assert.match(systemPrompts.at(-1)!, /运行在机器「web-01」/);
+    assert.match(systemPrompts.at(-1)!, /在机器「web-01」/);
     const next = (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
     assert.deepEqual(next.at(-1)!.parts, [
       { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },

@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
+import { SUMMARY_PROMPT } from "./prompt.ts";
 import { type Msg, planCompaction, type Session } from "./sessions.ts";
 import { type ToolDef, truncate } from "#tools/shared.ts";
 
@@ -46,10 +47,6 @@ export type RunOptions = {
 
 /** 网页上工具结果最多显示的字符数（PRD C-3）。给模型的结果不受这个限制。 */
 const UI_OUTPUT_LIMIT = 4096;
-
-const SUMMARY_PROMPT = `你负责压缩一段运维对话的上下文。把下面的对话总结成一份摘要，之后的工作只能看到这份摘要。
-保留：用户要求做什么、已经做了哪些操作（命令、改过的文件和改动内容）、得到的关键结果和结论、还没完成的事。
-省略寒暄和重复的输出。直接输出摘要。`;
 
 const toAgentTool = (def: ToolDef): AgentTool => ({
   name: def.name,

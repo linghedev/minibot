@@ -6,6 +6,7 @@
  * 交给 pi 执行（`pi.ts`）；结束时台账或记忆变了，就写进 `done` 报回 server。每次任务有哪些工具、系统提示词里有哪些功能的段落、
  * 开始前要准备什么，都在 `features/features.ts` 里按功能登记。
  */
+import { hostname, type as osType, userInfo } from "node:os";
 import type { Abort, Ack, Done, EventMessage, Job, Steer } from "@minibot/protocol";
 import type { Calls } from "#connection/calls.ts";
 import { receiveAttachments } from "#features/attachments.ts";
@@ -64,11 +65,16 @@ export function createJobs(options: JobsOptions) {
     const prepared = await prepare(ctx);
     if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
     const systemPrompt = buildSystemPrompt({
-      machine: job.machineName ?? machineName,
+      machine: {
+        name: job.machineName ?? machineName,
+        hostname: hostname(),
+        os: osType(),
+        user: userInfo().username,
+      },
       bot: job.bot,
-      memory: job.teamMemory,
-      ledger: ledgerBefore,
+      teamMemory: job.teamMemory,
       botMemory: memoryAtStart.text,
+      ledger: ledgerBefore,
       bots: await listBots(),
       sections: promptSections(ctx),
     });
