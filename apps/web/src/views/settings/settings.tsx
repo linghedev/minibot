@@ -7,10 +7,16 @@
  */
 import { type ReactNode, useState } from "react";
 import { MemberAvatar } from "#components/graphics/bot-avatar.tsx";
+import { Icon } from "#components/graphics/icon.tsx";
 import { CopyField } from "#components/copy-field.tsx";
 import { Page } from "#components/layout/layout.tsx";
 import { ModelSelect } from "#components/models/model-select.tsx";
-import { ProviderList, ServerOnlyHint } from "#components/models/provider-list.tsx";
+import {
+  ProviderList,
+  ProviderMeta,
+  ProviderRows,
+  ServerOnlyHint,
+} from "#components/models/provider-list.tsx";
 import { WorkingDots } from "#components/status.tsx";
 import { JoinKeyRotate, MemberActions, PasswordCard, type ResetLink } from "./account.tsx";
 import { NotificationSettings } from "./notifications.tsx";
@@ -167,7 +173,7 @@ function ProviderRow({
   return (
     <>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2 text-label-lg">
+        <span className="flex flex-wrap items-center gap-2 text-label-lg">
           {provider.name}
           {provider.connected && (
             <Badge variant="success">
@@ -175,12 +181,9 @@ function ProviderRow({
               已接入
             </Badge>
           )}
+          {defaultModel?.startsWith(`${provider.id}/`) && <Badge variant="outline">默认模型</Badge>}
         </span>
-        <span className="block text-label-sm text-muted-foreground">
-          {provider.auth.length > 0 &&
-            `${provider.auth.map((a) => (a === "apiKey" ? "API key" : "账号登录")).join(" 或 ")} · `}
-          {provider.models.length} 个模型
-        </span>
+        <ProviderMeta provider={provider} />
       </span>
       {provider.connected ? (
         <Button
@@ -265,8 +268,21 @@ function ModelFields({
   onDisconnect: (providerId: string) => Promise<unknown> | void;
   onDefaultModel: (model: string) => Promise<unknown> | void;
 }) {
-  const anyConnected = providers.some((p) => p.connected);
+  const connected = providers.filter((p) => p.connected);
+  const unconnected = providers.filter((p) => !p.connected);
+  const connectable = providers.some((p) => p.auth.length > 0);
+  const anyConnected = connected.length > 0;
+  const [showAvailable, setShowAvailable] = useState(false);
   const setModel = useAction(onDefaultModel);
+  const row = (p: Provider) => (
+    <ProviderRow
+      provider={p}
+      defaultModel={defaultModel}
+      bots={bots}
+      onConnect={() => onConnect(p.id)}
+      onDisconnect={() => onDisconnect(p.id)}
+    />
+  );
   return (
     <>
       <div className="flex flex-col gap-1.5">
@@ -280,7 +296,11 @@ function ModelFields({
             onChange={(m) => m && void setModel.run(m)}
           />
         ) : (
-          <FieldHint>先在下面接入一个 provider。</FieldHint>
+          <FieldHint>
+            {connectable
+              ? "先在下面接入一个 provider。"
+              : "server 上没有可以在网页里接入的 provider。用环境变量或 models.json 配置后重启 server。"}
+          </FieldHint>
         )}
         {setModel.error ? (
           <FieldHint error>没有改成：{setModel.error}</FieldHint>
@@ -292,18 +312,32 @@ function ModelFields({
         <p className="text-body-sm text-muted-foreground">
           server 没有列出任何 provider。确认 server 是最新的版本。
         </p>
-      ) : (
-        <ProviderList providers={providers}>
-          {(p) => (
-            <ProviderRow
-              provider={p}
-              defaultModel={defaultModel}
-              bots={bots}
-              onConnect={() => onConnect(p.id)}
-              onDisconnect={() => onDisconnect(p.id)}
-            />
+      ) : anyConnected ? (
+        <div className="flex flex-col gap-2">
+          <ProviderRows providers={connected}>{row}</ProviderRows>
+          {unconnected.length > 0 && (
+            <>
+              <button
+                type="button"
+                aria-expanded={showAvailable}
+                onClick={() => setShowAvailable(!showAvailable)}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-label-md font-medium hover:bg-accent"
+              >
+                <span className="flex items-center gap-2">
+                  <Icon name="plus" className="text-muted-foreground" />
+                  接入其他 provider
+                </span>
+                <Icon
+                  name={showAvailable ? "chevron-down" : "chevron-right"}
+                  className="text-muted-foreground"
+                />
+              </button>
+              {showAvailable && <ProviderList providers={unconnected}>{row}</ProviderList>}
+            </>
           )}
-        </ProviderList>
+        </div>
+      ) : (
+        <ProviderList providers={providers}>{row}</ProviderList>
       )}
     </>
   );

@@ -23,6 +23,22 @@ export function filterProviders(providers: readonly Provider[], query: string): 
 }
 
 /**
+ * 把筛选后的 provider 分成三组：已接入的、可以在网页里接入的、只能在 server 上配置的（没有网页登录方式）。
+ * 三组内部都保持 `sortProviders` 的顺序。
+ */
+export function groupProviders(
+  providers: readonly Provider[],
+  query = "",
+): { connected: Provider[]; available: Provider[]; serverOnly: Provider[] } {
+  const shown = filterProviders(sortProviders(providers), query);
+  return {
+    connected: shown.filter((p) => p.connected),
+    available: shown.filter((p) => !p.connected && p.auth.length > 0),
+    serverOnly: shown.filter((p) => !p.connected && p.auth.length === 0),
+  };
+}
+
+/**
  * 某个模型（`provider/id`）现在能不能选：它所属的 provider 已接入，并且列出了这个模型。
  * 选了它的 Bot 在 provider 退出后不会被改掉（PRD M-5），这时界面要说明它现在用不了。
  */

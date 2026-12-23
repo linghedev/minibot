@@ -608,6 +608,14 @@ export function seed(): DesignState {
       models: ["openrouter/auto"],
       thinkingModels: ["openrouter/auto"],
     },
+    {
+      id: "amazon-bedrock",
+      name: "Amazon Bedrock",
+      connected: false,
+      auth: [],
+      models: ["amazon-bedrock/claude-sonnet-4-5"],
+      thinkingModels: [],
+    },
   ];
 
   return {

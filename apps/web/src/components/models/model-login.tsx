@@ -56,7 +56,9 @@ function TextAnswer({
           onChange={(e) => setValue(e.target.value)}
         />
         {secret ? (
-          <FieldHint>只保存在 server 上，机器上不会有任何模型凭证。</FieldHint>
+          <FieldHint>
+            只保存在 server 上，机器上不会有任何模型凭证。填错要到第一次调用模型时才会报错。
+          </FieldHint>
         ) : (
           hint && <FieldHint>{hint}</FieldHint>
         )}

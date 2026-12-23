@@ -6,7 +6,7 @@
 import { type SubmitEvent, type ReactNode, useState } from "react";
 import { BotAvatar, type BotMood } from "#components/graphics/bot-avatar.tsx";
 import { ModelSelect } from "#components/models/model-select.tsx";
-import { ProviderList, ServerOnlyHint } from "#components/models/provider-list.tsx";
+import { ProviderList, ProviderMeta, ServerOnlyHint } from "#components/models/provider-list.tsx";
 import { WorkingDots } from "#components/status.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -280,7 +280,10 @@ export function SetupView({
             <ProviderList providers={providers}>
               {(p) => (
                 <>
-                  <span className="flex-1 text-label-lg">{p.name}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-label-lg">{p.name}</span>
+                    <ProviderMeta provider={p} />
+                  </span>
                   {p.connected ? (
                     <Badge variant="success">
                       <i className="size-1.5 rounded-full bg-current" />

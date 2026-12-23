@@ -64,22 +64,6 @@ function SelectContent({
   );
 }
 
-/** 一组选项，配 `SelectLabel` 写组名（例如 provider 名）。 */
-function SelectGroup(props: React.ComponentProps<typeof SelectPrimitive.Group>) {
-  return <SelectPrimitive.Group data-slot="select-group" {...props} />;
-}
-
-/** 组名。 */
-function SelectLabel({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Label>) {
-  return (
-    <SelectPrimitive.Label
-      data-slot="select-label"
-      className={cn("px-2.5 pt-2 pb-1 text-label-sm text-muted-foreground", className)}
-      {...props}
-    />
-  );
-}
-
 /** 一个选项，选中的那个右边有对勾。 */
 function SelectItem({
   className,
@@ -103,4 +87,4 @@ function SelectItem({
   );
 }
 
-export { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue };
+export { Select, SelectContent, SelectItem, SelectTrigger, SelectValue };

@@ -4,6 +4,7 @@ import type { Provider } from "@minibot/protocol/api";
 import {
   disconnectImpact,
   filterProviders,
+  groupProviders,
   modelAvailable,
   sortProviders,
   thinkingUnsupported,
@@ -53,6 +54,22 @@ test("filterProviders 按名称或 id 筛选，不区分大小写，忽略空格
   );
   assert.equal(filterProviders(list, "  ").length, 4);
   assert.equal(filterProviders(list, "bedrock").length, 0);
+});
+
+test("groupProviders 把筛选结果分成已接入、可接入和只能在 server 上配置三组", () => {
+  const withServerOnly: Provider[] = [
+    ...list,
+    { ...provider("bedrock", "Amazon Bedrock"), auth: [] },
+    { ...provider("google", "Google Gemini"), auth: ["apiKey"] },
+  ];
+  assert.deepEqual(groupProviders(withServerOnly), {
+    connected: withServerOnly.filter((p) => p.connected),
+    available: [withServerOnly[0], withServerOnly[2], withServerOnly[5]],
+    serverOnly: [withServerOnly[4]],
+  });
+  assert.deepEqual(groupProviders(withServerOnly, "bedrock").serverOnly, [withServerOnly[4]]);
+  assert.deepEqual(groupProviders(withServerOnly, "bedrock").available, []);
+  assert.deepEqual(groupProviders(withServerOnly, "bedrock").connected, []);
 });
 
 test("modelAvailable 只认已接入的 provider 列出的模型", () => {
