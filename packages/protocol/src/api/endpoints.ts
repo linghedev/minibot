@@ -31,7 +31,6 @@ import type { Connection, FillSecretBody } from "./connections.ts";
 import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type { Message, MessagePage, MessagesQuery, SendMessageBody } from "./messages.ts";
-import type { Overview } from "./overview.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
@@ -150,9 +149,6 @@ export type Api = {
 
   /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
   "GET /api/memory": { response: TeamMemory };
-
-  /** 看板「概况」（D6）。 */
-  "GET /api/overview": { response: Overview };
 
   /**
    * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。

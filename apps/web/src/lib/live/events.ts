@@ -8,7 +8,6 @@
  * 对话里的消息只改已经取过的对话：没取过的不凭空造一份不完整的列表，打开时自然会取。
  * 手里的消息缺了中间的事件（例如断线期间）时，作废这个对话的消息，整份重新取。
  *
- * 看板「概况」（D6）不单独有事件：`run`、`message` 和几种 `changed` 之后作废它（`touchesOverview`）。
  * 未读（D3）的三处改法（`read`、新消息、任务结束）在 `lib/chats/reads.ts`。
  */
 import type {
@@ -69,21 +68,6 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "login",
   "read",
 ]);
-
-// 看板「概况」要重新取的事件：见 `@minibot/protocol/api` 的 `Overview`。
-const OVERVIEW_CHANGES: ReadonlySet<string> = new Set([
-  "bots",
-  "machines",
-  "routines",
-  "skills",
-  "connections",
-  "deliverables",
-]);
-
-function touchesOverview(event: ServerEvent): boolean {
-  if (event.type === "run" || event.type === "message") return true;
-  return event.type === "changed" && OVERVIEW_CHANGES.has(event.resource);
-}
 
 /**
  * 把一条 WebSocket 消息解析成事件。
@@ -207,7 +191,6 @@ function setRun(m: Message, run: Run): Message {
  * 按一条事件改缓存。`login` 的每一步由接入模型的弹窗自己处理（`lib/settings/use-model-login.ts`），这里只管它完成后要重新取的数据。
  */
 export function applyEvent(cache: EventCache, event: ServerEvent): void {
-  if (touchesOverview(event)) cache.invalidateQueries({ queryKey: botQueries.overview().queryKey });
   switch (event.type) {
     case "machine": {
       let known = false;

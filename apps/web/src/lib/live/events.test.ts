@@ -17,11 +17,10 @@ import { settingsQueries } from "#lib/settings/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
-/** 假的缓存：数据放在 Map 里，记下被作废的键。看板「概况」的作废单独数（`overview`），不放进 `invalidated`。 */
+/** 假的缓存：数据放在 Map 里，记下被作废的键。 */
 function fakeCache(initial: Record<string, unknown> = {}) {
   const data = new Map<string, unknown>(Object.entries(initial));
   const invalidated: string[] = [];
-  const counts = { overview: 0 };
   const kept: string[] = [];
   const predicates: ((query: { state: { dataUpdatedAt: number } }) => boolean)[] = [];
   const cache: EventCache = {
@@ -31,8 +30,7 @@ function fakeCache(initial: Record<string, unknown> = {}) {
     },
     invalidateQueries(filters, options) {
       const key = filters.queryKey && JSON.stringify(filters.queryKey);
-      if (key === JSON.stringify(botQueries.overview().queryKey)) counts.overview += 1;
-      else if (key) invalidated.push(key);
+      if (key) invalidated.push(key);
       if (filters.queryKey && options?.cancelRefetch === false)
         kept.push(JSON.stringify(filters.queryKey));
       if (filters.predicate) predicates.push(filters.predicate);
@@ -41,7 +39,6 @@ function fakeCache(initial: Record<string, unknown> = {}) {
   return {
     cache,
     invalidated,
-    counts,
     kept,
     predicates,
     get: <T>(key: readonly unknown[]) => data.get(JSON.stringify(key)) as T | undefined,
@@ -340,16 +337,4 @@ test("parseEvent：认识的事件原样返回，其余的都忽略", () => {
   assert.equal(parseEvent("null"), undefined);
   assert.equal(parseEvent('"changed"'), undefined);
   assert.equal(parseEvent(new ArrayBuffer(2)), undefined);
-});
-
-test("看板概况：run、message 和几种 changed 之后重新取，别的事件不取", () => {
-  const c = fakeCache();
-  const run = { id: "r", status: "succeeded", startedAt: 1, endedAt: 2 } as const;
-  applyEvent(c.cache, { type: "run", chatId: "c", messageId: "m", botId: "b", run });
-  applyEvent(c.cache, { type: "changed", resource: "skills" });
-  applyEvent(c.cache, { type: "changed", resource: "routines", botId: "b" });
-  assert.equal(c.counts.overview, 3);
-  applyEvent(c.cache, { type: "changed", resource: "members" });
-  applyEvent(c.cache, { type: "part.delta", chatId: "c", messageId: "m", index: 0, text: "x" });
-  assert.equal(c.counts.overview, 3);
 });

@@ -16,7 +16,7 @@ import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.t
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { deliverableWhere } from "#components/files/deliverable-list.tsx";
-import { designBoard } from "./board.ts";
+import { designTeamMemory } from "./board.ts";
 import { designUpload } from "./attachments.tsx";
 import { designDeliverables, designDeliverMessage, designFileText } from "./deliverables.ts";
 import { DESIGN_CONNECTIONS, designFillSecret } from "./connections.tsx";
@@ -30,7 +30,6 @@ import { BoardFrame } from "#views/board/frame.tsx";
 import { BoardConnectionsView } from "#views/board/connections.tsx";
 import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
 import { BoardMemoryView } from "#views/board/memory.tsx";
-import { BoardOverviewView } from "#views/board/overview.tsx";
 import { BoardSkillsView, SkillDetailView, SkillFileView } from "#views/board/skills.tsx";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
@@ -349,28 +348,18 @@ function DesignSkills({
   );
 }
 
-// 看板的「概况」「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的，「技能」用 `skills.ts` 的，「连接」用 `connections.tsx` 的；地址带 ?empty 时看空状态。
+// 看板的「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的，「技能」用 `skills.ts` 的，「连接」用 `connections.tsx` 的；地址带 ?empty 时看空状态。
 function DesignBoard({ tab }: { tab: BoardTab }) {
   const s = useDesign();
   const { chats, timezone } = s;
   const now = useNow(false);
   const [params] = useSearchParams();
   const empty = params.has("empty");
-  const board = designBoard(empty ? { ...s, bots: [], memory: "" } : s, now);
-  const bots = empty ? [] : board.bots;
+  const memory = designTeamMemory(empty ? "" : s.memory, now);
+  const bots = empty ? [] : s.bots;
   return (
     <BoardFrame>
-      {tab === "overview" && (
-        <BoardOverviewView
-          overview={board.overview}
-          bots={bots}
-          machines={s.machines}
-          members={s.members}
-          chats={s.chats}
-          now={now}
-        />
-      )}
-      {tab === "memory" && <BoardMemoryView memory={board.memory} bots={bots} now={now} />}
+      {tab === "memory" && <BoardMemoryView memory={memory} bots={bots} now={now} />}
       {tab === "skills" && (
         <DesignSkills skills={empty ? [] : DESIGN_SKILLS.list} bots={bots} now={now} />
       )}
@@ -541,8 +530,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="machines" element={page(<DesignMachines />)} />
-        <Route path="board" element={page(<DesignBoard tab="overview" />)} />
-        <Route path="board/memory" element={page(<DesignBoard tab="memory" />)} />
+        <Route path="board" element={page(<DesignBoard tab="memory" />)} />
         <Route path="board/skills" element={page(<DesignBoard tab="skills" />)} />
         <Route path="board/skills/:skillId" element={page(<DesignBoard tab="skills" />)} />
         <Route path="board/connections" element={page(<DesignBoard tab="connections" />)} />

@@ -147,7 +147,7 @@ export function Gallery() {
       note: "@ 一个 Bot 去查另一台机器报的告警（场景 5）",
     },
     { to: paths.machines, title: "机器", note: "列表、台账、上面的 Bot、加机器的命令（P-3）" },
-    { to: paths.board(), title: "看板", note: "只读的总览：概况、记忆、技能、连接、成果（D6）" },
+    { to: paths.board(), title: "看板", note: "只读的总览：记忆、技能、连接、成果（D6）" },
     {
       to: paths.settings,
       title: "设置",

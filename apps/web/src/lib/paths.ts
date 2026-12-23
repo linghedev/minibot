@@ -9,8 +9,8 @@ const PathBase = createContext("");
 /** 设定它下面的页面用的地址前缀，例如 `/design`。不设时是空串，即正式地址。 */
 export const PathBaseProvider = PathBase.Provider;
 
-/** 看板的五个标签（D6）：概况、记忆、技能、连接、成果。 */
-export type BoardTab = "overview" | "memory" | "skills" | "connections" | "deliverables";
+/** 看板的四个标签（D6）：记忆、技能、连接、成果。 */
+export type BoardTab = "memory" | "skills" | "connections" | "deliverables";
 
 /** 地址里要定位到哪条消息的查询参数：对话页打开后滚到这条消息（成果「跳到消息」，D2）。 */
 export const MESSAGE_PARAM = "message";
@@ -38,9 +38,9 @@ export function paths(base: string) {
     /** 群聊，打开后滚到这条消息。 */
     chatMessage: (chatId: string, messageId: string) => `${base}/chats/${chatId}${at(messageId)}`,
     machines: `${base}/machines`,
-    /** 看板的某个标签；「概况」是 `/board` 本身。 */
-    board: (tab: BoardTab = "overview") =>
-      tab === "overview" ? `${base}/board` : `${base}/board/${tab}`,
+    /** 看板的某个标签；「记忆」是 `/board` 本身。 */
+    board: (tab: BoardTab = "memory") =>
+      tab === "memory" ? `${base}/board` : `${base}/board/${tab}`,
     /** 看板里一条技能的详情（D4）。 */
     skill: (skillId: string) => `${base}/board/skills/${skillId}`,
     settings: `${base}/settings`,

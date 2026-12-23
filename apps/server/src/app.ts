@@ -36,8 +36,6 @@ import { createSessionRoutes } from "#features/account/session.routes.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
-import { createOverviewRoutes } from "#features/bots/overview.routes.ts";
-import { createOverviewService, type OverviewService } from "#features/bots/overview.service.ts";
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
@@ -150,8 +148,6 @@ type Modules = {
   deliverables: DeliverablesService;
   /** Bot 的增删改查（bots）。 */
   bots: BotsService;
-  /** 看板概况（bots）。 */
-  overview: OverviewService;
   /** 首次初始化时建主机 Bot（bots）。 */
   hostBot: HostBotService;
   /** 登录会话、成员、邀请、密码（account）。 */
@@ -282,7 +278,6 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     pruneConnections: () => connections.prune(),
   });
-  const overview = createOverviewService({ db, hub });
   const account = createAccountService({ db, events, hostBot });
   const settings = createSettingsService({
     db,
@@ -309,7 +304,6 @@ export function assemble(config: AppConfig): App {
     attachments,
     deliverables,
     bots,
-    overview,
     hostBot,
     account,
     settings,
@@ -404,7 +398,6 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createReadsRoutes(deps.reads),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
-    createOverviewRoutes(deps.overview),
     createUploadsRoutes(deps.attachments, deps.hub),
   ];
   for (const route of routes) api.route("/api", route);

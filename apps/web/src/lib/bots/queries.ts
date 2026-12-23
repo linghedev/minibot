@@ -1,4 +1,4 @@
-/** Bot 的取法和改法（PRD N-3、N-4），以及看板「概况」（D6）。哪些事件之后重新取「概况」由 `lib/live/events.ts` 处理。 */
+/** Bot 的取法和改法（PRD N-3、N-4）。 */
 import type { CreateBotBody, UpdateBotBody } from "@minibot/protocol/api";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
@@ -9,9 +9,6 @@ import { routineQueries } from "#lib/routines/queries.ts";
 export const botQueries = {
   /** Bot 列表，按新建的先后排。每个 Bot 带着它的记忆副本和是否在执行。 */
   list: () => queryOptions({ queryKey: ["bots"] as const, queryFn: () => api("GET /api/bots") }),
-  /** 看板「概况」：每个 Bot 一行。 */
-  overview: () =>
-    queryOptions({ queryKey: ["overview"] as const, queryFn: () => api("GET /api/overview") }),
 };
 
 /** 新建 Bot。成功后把它加进列表；它自带一个对话，所以对话列表重新取。 */

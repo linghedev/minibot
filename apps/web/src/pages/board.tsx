@@ -1,7 +1,6 @@
 /**
- * 看板页（D6）：一页只读的总览，五个标签各有自己的地址（`routes.tsx`）。这里只按标签取数据、交给 `views/board/` 下对应的界面。
- * 「概况」除了 `GET /api/overview` 还要 Bot、机器、成员和对话列表（机器名和状态、交给它任务的成员、群聊的名称）；
- * 这几份侧栏和别的页面也在用，多半已经在缓存里。哪些事件之后重新取由 `lib/live/events.ts` 处理。
+ * 看板页（D6）：一页只读的总览，四个标签各有自己的地址（`routes.tsx`）。这里只按标签取数据、交给 `views/board/` 下对应的界面。
+ * 哪些事件之后重新取由 `lib/live/events.ts` 处理。
  */
 import type { SkillFile } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -10,12 +9,10 @@ import { deliverableWhere } from "#components/files/deliverable-list.tsx";
 import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { type BoardTab, usePaths } from "#lib/paths.ts";
-import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
-import { machineQueries } from "#lib/machines/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
@@ -24,7 +21,6 @@ import { BoardConnectionsView, connectionAnchor } from "#views/board/connections
 import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
 import { BoardFrame } from "#views/board/frame.tsx";
 import { BoardMemoryView } from "#views/board/memory.tsx";
-import { BoardOverviewView } from "#views/board/overview.tsx";
 import { BoardSkillsView, SkillDetailView, SkillFileView } from "#views/board/skills.tsx";
 
 // 几份数据都取到了才显示；有一份出错就显示它的原因和「重试」（重试时把出错的几份都重新取）。
@@ -37,32 +33,6 @@ function useAll<
     error: failed[0]?.error,
     retry: () => failed.forEach((q) => void q.refetch()),
   };
-}
-
-function OverviewTab() {
-  const now = useNow(false);
-  const overview = useQuery(botQueries.overview());
-  const bots = useQuery(botQueries.list());
-  const machines = useQuery(machineQueries.list());
-  const members = useQuery(accountQueries.members());
-  const chats = useQuery(chatQueries.list());
-  const all = useAll({ overview, bots, machines, members, chats });
-  if (!overview.data || !bots.data || !machines.data || !members.data || !chats.data)
-    return all.error ? (
-      <LoadError what="概况" error={errorText(all.error)} onRetry={all.retry} />
-    ) : (
-      <Loading />
-    );
-  return (
-    <BoardOverviewView
-      overview={overview.data}
-      bots={bots.data}
-      machines={machines.data}
-      members={members.data}
-      chats={chats.data}
-      now={now}
-    />
-  );
 }
 
 function MemoryTab() {
@@ -213,7 +183,6 @@ function ConnectionsTab() {
 export function BoardPage({ tab }: { tab: BoardTab }) {
   return (
     <BoardFrame>
-      {tab === "overview" && <OverviewTab />}
       {tab === "memory" && <MemoryTab />}
       {tab === "skills" && <SkillsTab />}
       {tab === "connections" && <ConnectionsTab />}
