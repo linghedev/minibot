@@ -1,8 +1,8 @@
 // M0 的端到端验证：真实的 runner 进程连上 hub，模型请求经 /api/stream 转发到 pi 的 faux 模型，不需要网络和凭证。
-// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一会话续接、操作日志、Bot 记忆、routine 工具经 call / result 到 server 再回来。
+// 覆盖：两个 Bot 并发、四个工具、插话、停止、同一会话续接、会话文件里的工作日志、Bot 记忆、routine 工具经 call / result 到 server 再回来。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -194,13 +194,14 @@ test("两个 Bot 并发执行，插话和停止生效", async () => {
   assert.equal(bash.target, "sleep 1; echo done-b");
   assert.equal(state(c)?.status, "cancelled");
 
-  const oplog = readFileSync(join(home, "bots", "bot-a", "oplog.jsonl"), "utf8")
-    .trim()
-    .split("\n");
-  assert.deepEqual(
-    oplog.map((l) => JSON.parse(l).tool),
-    ["write", "edit"],
-  );
+  // 系统提示词告诉 Bot 从会话文件里找执行过的命令和改过的文件，写法变了这里会失败。
+  const sessions = join(home, "bots", "bot-a", "sessions");
+  const calls = readdirSync(sessions)
+    .flatMap((name) => readFileSync(join(sessions, name), "utf8").trim().split("\n"))
+    .flatMap((line) => JSON.parse(line).message?.content ?? [])
+    .filter((block: { type?: string }) => block.type === "toolCall")
+    .map((block: { name: string }) => block.name);
+  assert.deepEqual(calls, ["write", "edit", "read"]);
 });
 
 test("同一会话的下一个任务带着之前的上下文", async () => {
@@ -235,7 +236,7 @@ test("Bot 写的记忆在任务结束时上报，下一个任务的提示词里�
   assert.equal(memories.length, 1);
 });
 
-test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返回的内容，操作日志里没有这次调用", async () => {
+test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返回的内容", async () => {
   const id = start("bot-r", "[R] 以后每个工作日 9 点巡检", "t-routine");
   await until(finished(id));
   assert.equal(state(id)?.status, "succeeded", state(id)?.error);
@@ -262,7 +263,6 @@ test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返
   assert.equal(tool.target, "每日巡检");
 
   const dir = join(home, "bots", "bot-r");
-  assert.equal(existsSync(join(dir, "oplog.jsonl")), false);
   const session = readFileSync(join(dir, "sessions", "t-routine.jsonl"), "utf8");
   assert.match(session, /"name":"routine"/);
   assert.match(session, /已创建 r1/);

@@ -42,8 +42,6 @@ export type RunOptions = {
   nextTools?(): ToolDef[] | undefined;
   /** 每条事件同步调用一次，按发生顺序。 */
   onEvent(event: JobEvent): void;
-  /** 每次工具执行结束调用，等它完成后才继续下一步。 */
-  onToolEnd(name: string, args: unknown, ok: boolean): Promise<void>;
 };
 
 /** 网页上工具结果最多显示的字符数（PRD C-3）。给模型的结果不受这个限制。 */
@@ -159,7 +157,6 @@ export function startAgent(o: RunOptions): AgentRun {
     },
   });
 
-  const toolArgs = new Map<string, unknown>();
   agent.subscribe(async (event) => {
     if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
       o.onEvent({ kind: "delta", text: event.assistantMessageEvent.delta });
@@ -170,7 +167,6 @@ export function startAgent(o: RunOptions): AgentRun {
           if (block.type === "text" && block.text.trim())
             o.onEvent({ kind: "text", text: block.text });
     } else if (event.type === "tool_execution_start") {
-      toolArgs.set(event.toolCallId, event.args);
       o.onEvent({
         kind: "tool_start",
         id: event.toolCallId,
@@ -181,8 +177,6 @@ export function startAgent(o: RunOptions): AgentRun {
       const ok = !event.isError;
       const output = truncate(contentText(event.result?.content), UI_OUTPUT_LIMIT);
       o.onEvent({ kind: "tool_end", id: event.toolCallId, ok, output });
-      await o.onToolEnd(event.toolName, toolArgs.get(event.toolCallId), ok);
-      toolArgs.delete(event.toolCallId);
     }
   });
 

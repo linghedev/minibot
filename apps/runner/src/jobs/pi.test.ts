@@ -58,7 +58,6 @@ async function run(thinking: "high" | undefined, contextWindow = 100_000, histor
     tools: [],
     prompt: "hi",
     onEvent: () => {},
-    onToolEnd: async () => {},
   });
   assert.equal((await agent.done).status, "succeeded");
   return [...requests];

@@ -107,7 +107,6 @@ function toArgs(p: Record<string, unknown>): RoutineArgs {
 
 /**
  * 生成一个任务用的 `routine` 工具。和 `tools.ts` 里的四个不同，它绑定在一个任务上，所以每个任务各生成一个。
- * 它不出现在操作日志里：操作日志只记 `bash`、`write`、`edit`。
  * @param call 请 server 执行并返回给模型看的内容；失败时抛错，错误信息同样是给模型看的。`signal` 在任务被停止时触发
  */
 export function routineTool(

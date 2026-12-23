@@ -54,7 +54,7 @@ function teamMemoryArgs(p: Record<string, unknown>): TeamMemoryArgs {
 }
 
 /**
- * 生成一个任务用的 `team_memory` 工具。不出现在操作日志里：它改的不是这台机器上的东西。
+ * 生成一个任务用的 `team_memory` 工具。
  * @param call 请 server 执行并返回给模型看的内容；失败时抛错，信息同样是给模型看的
  */
 export function teamMemoryTool(

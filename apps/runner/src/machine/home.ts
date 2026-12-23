@@ -1,6 +1,6 @@
 /**
  * runner 在本机的数据目录：`MINIBOT_HOME`，默认 `~/.minibot`。机器 id 和 server 发的机器凭证存在 `machine.json`（权限 600），
- * 每个 Bot 的东西在 `bots/<botId>/`（会话、操作日志、`bot.json` 里的名称、取用过的它自己的技能 `skills/<name>/`），
+ * 每个 Bot 的东西在 `bots/<botId>/`（会话、`bot.json` 里的名称、取用过的它自己的技能 `skills/<name>/`），
  * 取用过的团队共享的技能在 `skills/<name>/`。目录用 id 不用名称，
  * Bot 改名后旧日志还在原处。成员发来的附件在 `attachments/<messageId>/`，同一条消息 @ 了几个 Bot 时它们共用。
  */

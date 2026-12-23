@@ -287,7 +287,7 @@ export function BotSettingsView({
           <div className="space-y-1">
             <CardTitle>删除这个 Bot</CardTitle>
             <CardDescription>
-              它的对话、例行任务、成果、它自己的技能和连接会一起删除。机器上的操作日志和工作日志不受影响。
+              它的对话、例行任务、成果、它自己的技能和连接会一起删除。机器上的工作日志不受影响。
             </CardDescription>
           </div>
           <Button variant="destructive" onClick={() => setConfirming(true)}>
@@ -306,7 +306,7 @@ export function BotSettingsView({
           <AlertDialogTitle>删除「{bot.name}」？</AlertDialogTitle>
           <AlertDialogDescription>
             它的对话、{routineCount > 0 && `${routineCount} 条`}
-            例行任务、成果、它自己的技能和连接会一起删除，不能恢复。机器上的操作日志和工作日志不受影响。
+            例行任务、成果、它自己的技能和连接会一起删除，不能恢复。机器上的工作日志不受影响。
           </AlertDialogDescription>
           {remove.error && <FieldHint error>没有删除：{remove.error}</FieldHint>}
           <AlertDialogFooter>

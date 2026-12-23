@@ -19,7 +19,6 @@ import {
 import { isSafeId, listBots, saveBotName } from "#machine/home.ts";
 import { readLedger } from "#machine/ledger.ts";
 import { confirmMemory, prepareMemory, readMemory } from "#machine/memory.ts";
-import { appendOplog } from "#machine/oplog.ts";
 import { createJobTable, type JobState, type Outgoing, type Steered } from "./job-state.ts";
 import { startAgent } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
@@ -85,7 +84,6 @@ export function createJobs(options: JobsOptions) {
       prompt: prepared.text ? `${job.prompt}\n\n${prepared.text}` : job.prompt,
       images: prepared.images,
       onEvent: (event) => emit(job.jobId, { type: "event", event }),
-      onToolEnd: (name, args, ok) => appendOplog(job.bot.id, job.sessionId, name, args, ok),
     });
     for (const { text, images } of state.early) state.run.steer(text, images);
     const finished = await state.run.done;
