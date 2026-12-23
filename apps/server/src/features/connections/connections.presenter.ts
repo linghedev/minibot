@@ -7,7 +7,7 @@ import { type JobMcpTool, MCP_TOOL_NAME_MAX, mcpToolName } from "@minibot/protoc
 import type { Connection, ConnectionStatus, Owner } from "@minibot/protocol/api";
 import type { ConnectionRow, SecretState } from "./connections.repository.ts";
 import type { McpToolInfo } from "./mcp-client.ts";
-import { secretRefs, settingValues } from "./rules.ts";
+import { secretRefs } from "./rules.ts";
 
 /** 归属在接口里的写法：`ownerBotId` 为空是团队共享的。 */
 export const presentOwner = (ownerBotId: string | null): Owner =>
@@ -28,11 +28,9 @@ export function modelNames(pairs: { connection: string; tool: string }[]): strin
   });
 }
 
-/** 一条连接的设置，不带凭证的值：请求头和环境变量是 Bot 写的原文，`${…}` 不展开。 */
+/** 一条连接的设置，不带凭证的值：请求头是 Bot 写的原文，`${…}` 不展开。 */
 export function presentTransport(row: ConnectionRow): Connection["transport"] {
-  return row.transport === "http"
-    ? { kind: "http", url: row.url ?? "", headers: row.headers }
-    : { kind: "stdio", command: row.command ?? "", args: row.args, env: row.env };
+  return { url: row.url, headers: row.headers };
 }
 
 /**
@@ -58,7 +56,7 @@ export function presentConnection(
     enabled: row.enabled,
     status: status.status,
     ...(status.status === "error" && status.error && { error: status.error }),
-    secrets: secretRefs(settingValues(row)).map((name) => {
+    secrets: secretRefs(row.headers).map((name) => {
       const s = extra.secrets.find((m) => m.name === name);
       return s
         ? {

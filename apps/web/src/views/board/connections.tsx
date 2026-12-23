@@ -1,5 +1,5 @@
 /**
- * 看板「连接」（D5）：列出团队共享的和各个 Bot 自己的连接：名称、类型、地址或命令、请求头和环境变量的名称、状态（已连上 / 正在连接 /
+ * 看板「连接」（D5）：列出团队共享的和各个 Bot 自己的连接：名称、地址、请求头的名称、状态（已连上 / 正在连接 /
  * 等待凭证 / 已停用 / 出错及原因）、提供的工具（展开看）。等待凭证的那条能跳到对话里那张卡片。
  * 看板上不能填凭证、不能增删改，凭证的值从不出现在这里（接口本来也不给）。
  */
@@ -18,8 +18,6 @@ import {
   groupConnections,
   missingSecrets,
   namesLine,
-  transportLine,
-  transportText,
 } from "#lib/connections/connections.ts";
 import { usePaths } from "#lib/paths.ts";
 import { cn } from "#lib/utils.ts";
@@ -66,16 +64,13 @@ function ConnectionRow({
         <span className={cn("min-w-0 truncate font-mono text-mono-md", dim)}>
           {connection.name}
         </span>
-        <Badge variant="outline" className={cn(dim || undefined)}>
-          {transportText(connection)}
-        </Badge>
         <span className="ml-auto shrink-0">
           <ConnectionStatusBadge status={connection.status} />
         </span>
       </div>
       <div className={cn("flex flex-col gap-1 pl-6", dim)}>
         <p className="truncate font-mono text-mono-sm text-muted-foreground">
-          {transportLine(connection)}
+          {connection.transport.url}
         </p>
         {names && <p className="text-label-sm text-muted-foreground">{names}</p>}
         {connection.status === "error" && connection.error && (

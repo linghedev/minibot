@@ -10,7 +10,6 @@ import {
   namesLine,
   secretFilledText,
   toolArgs,
-  transportLine,
 } from "./connections.ts";
 
 const base: Connection = {
@@ -18,7 +17,6 @@ const base: Connection = {
   name: "github",
   owner: { kind: "team" },
   transport: {
-    kind: "http",
     url: "https://x/mcp",
     headers: { Authorization: "Bearer ${secret:T}" },
   },
@@ -32,26 +30,24 @@ const base: Connection = {
   card: { chatId: "g1", messageId: "m1" },
   updatedAt: 0,
 };
-const stdio: Connection = {
+const second: Connection = {
   ...base,
   id: "c2",
   name: "fs",
   owner: { kind: "bot", botId: "b1" },
-  transport: { kind: "stdio", command: "npx", args: ["-y", "server"], env: {} },
+  transport: { url: "https://y/mcp", headers: {} },
 };
 
-test("连接的几行文字：地址或命令、请求头或环境变量的名称、还缺的凭证", () => {
-  assert.equal(transportLine(base), "https://x/mcp");
-  assert.equal(transportLine(stdio), "npx -y server");
+test("连接的几行文字：请求头的名称、还缺的凭证", () => {
   assert.equal(namesLine(base), "请求头：Authorization");
-  assert.equal(namesLine(stdio), undefined);
+  assert.equal(namesLine(second), undefined);
   assert.deepEqual(missingSecrets(base), ["T"]);
 });
 
 test("按归属分组：团队共享的一组总在最前，之后每个 Bot 一组", () => {
   const bots = [{ id: "b1", name: "db-01" } as Bot];
-  const other = { ...stdio, id: "c3", owner: { kind: "bot" as const, botId: "gone" } };
-  const groups = groupConnections([stdio, base, other], bots);
+  const other = { ...second, id: "c3", owner: { kind: "bot" as const, botId: "gone" } };
+  const groups = groupConnections([second, base, other], bots);
   assert.deepEqual(
     groups.map((g) =>
       g.kind === "team" ? ["team", g.connections.length] : [g.bot?.name, g.connections.length],

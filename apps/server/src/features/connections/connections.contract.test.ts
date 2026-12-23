@@ -1,8 +1,8 @@
 /**
  * 连接（MCP）的契约测试：只经网页的 HTTP 接口、`/ws` 的事件和假 runner 的 `call`/`result` 断言现在的行为，MCP 服务用
- * `#testing/mcp-fake.ts` 的 HTTP 假服务（不起本机命令的进程）。`connections.service.test.ts` 已经覆盖了主要流程，但多用正则比对，
- * 填凭证的报错只看了状态码，「只有主机上的 Bot 能加本机命令」是绕过 hub 直接调处理函数测的；
- * 这里补的是这些报错的原文（逐字）、`mcp` 工具每个动作的结果和报错原文、失败时不发事件，以及经别的机器上的 runner 发起的调用。
+ * `#testing/mcp-fake.ts` 的 HTTP 假服务。`connections.service.test.ts` 已经覆盖了主要流程，但多用正则比对，
+ * 填凭证的报错只看了状态码。
+ * 这里补的是报错的原文（逐字）、`mcp` 工具每个动作的结果和报错原文、失败时不发事件，以及经别的机器上的 runner 发起的调用。
  */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
@@ -16,7 +16,7 @@ import { FakeSocket, joinRunner } from "#testing/runner.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 const TOKEN = "tok-contract-1234";
-const TOOLS = ["echo", "fail", "image", "long", "env", "slow"];
+const TOOLS = ["echo", "fail", "image", "long", "slow"];
 
 type Result = {
   type: "result";
@@ -38,9 +38,8 @@ async function until(check: () => boolean | Promise<boolean>, ms = 5000) {
 
 const toolNames = (connection: string) => TOOLS.map((tool) => `mcp__${connection}__${tool}`);
 
-// 远程（HTTP）连接的设置。
+// 连接的设置。
 const http = (url: string, headers?: Record<string, string>) => ({
-  kind: "http" as const,
   url,
   ...(headers && { headers }),
 });
@@ -157,35 +156,15 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
       ],
       [
         { action: "add", name: "x", transport: http(open.url, { A: "${secret:GH" }) },
-        "请求头 A 里的 ${secret:…} 或 ${env:…} 没有写完整",
+        "请求头 A 里的 ${secret:…} 没有写完整",
       ],
       [
         { action: "add", name: "x", transport: http(open.url, { A: "a\nb" }) },
         "请求头 A 的值里不能有换行",
       ],
       [
-        {
-          action: "add",
-          name: "x",
-          transport: { kind: "stdio", command: "run ${secret:T}" },
-        },
-        "命令里不能写 ${…}：凭证放在环境变量里",
-      ],
-      [
-        {
-          action: "add",
-          name: "x",
-          transport: { kind: "stdio", command: "run", args: ["${env:HOME}"] },
-        },
-        "参数里不能写 ${secret:…}、${env:…}：凭证放在环境变量里",
-      ],
-      [
-        {
-          action: "add",
-          name: "x",
-          transport: { kind: "stdio", command: "run", env: { "1A": "x" } },
-        },
-        "环境变量的名称不对：1A",
+        { action: "add", name: "x", transport: http(open.url, { A: "${env:HOME}" }) },
+        "请求头 A 里不能写 ${env:…}：要成员提供的凭证写成 ${secret:NAME}，不敏感的内容直接写值",
       ],
       [
         {
@@ -216,7 +195,7 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
     const result = await mcp({
       action: "add",
       name: "open",
-      transport: { kind: "http", url: open.url },
+      transport: { url: open.url },
     });
     assert.deepEqual(
       { ...result, mcpTools: result.mcpTools?.map((tool) => tool.name) },
@@ -224,13 +203,13 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
         type: "result",
         callId: result.callId,
         ok: true,
-        content: `已添加你自己的连接 open。连接 open 已连上，提供 6 个工具。\n这次任务里现在就可以调用它的工具：${toolNames("open").join("、")}。`,
+        content: `已添加你自己的连接 open。连接 open 已连上，提供 5 个工具。\n这次任务里现在就可以调用它的工具：${toolNames("open").join("、")}。`,
         mcpTools: toolNames("open"),
       },
     );
     assert.ok(connectionEvents().length >= 1);
     await fails(
-      { action: "add", name: "open", transport: { kind: "http", url: open.url } },
+      { action: "add", name: "open", transport: { url: open.url } },
       "已经有一条你自己的连接叫 open，要改它用 update",
     );
     const connection = await find("open");
@@ -247,7 +226,6 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
       name: "locked",
       owner: "team",
       transport: {
-        kind: "http",
         url: locked.url,
         headers: { Authorization: "Bearer ${secret:LOCKED_TOKEN}" },
       },
@@ -279,12 +257,12 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
     assert.equal(
       res.content,
       [
-        "- locked（团队共享的，远程）",
+        "- locked（团队共享的）",
         `  地址：${locked.url}`,
         "  请求头：Authorization（值不显示）",
         "  凭证：LOCKED_TOKEN",
         "  状态：等待凭证（还缺 LOCKED_TOKEN）",
-        "- open（你自己的，远程）",
+        "- open（你自己的）",
         `  地址：${open.url}`,
         "  状态：已连上",
         `  工具：${TOOLS.join("、")}`,
@@ -340,7 +318,7 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
     );
     await fails(
       { action: "request_secret", name: "locked", secret: "OTHER" },
-      "连接 locked 的设置里没有引用 ${secret:OTHER}，先用 update 把它写进请求头或环境变量",
+      "连接 locked 的设置里没有引用 ${secret:OTHER}，先用 update 把它写进请求头",
     );
     await fails(
       { action: "request_secret", name: "locked", secret: "LOCKED_TOKEN", hint: "长".repeat(501) },
@@ -371,7 +349,7 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
     const renamed = await mcp({ action: "update", name: "open", rename: "renamed" });
     assert.equal(
       renamed.content,
-      `已修改连接 open，改名为 renamed。连接 renamed 已连上，提供 6 个工具。\n这次任务里现在就可以调用它的工具：${toolNames("renamed").join("、")}。`,
+      `已修改连接 open，改名为 renamed。连接 renamed 已连上，提供 5 个工具。\n这次任务里现在就可以调用它的工具：${toolNames("renamed").join("、")}。`,
     );
     assert.deepEqual(
       renamed.mcpTools
@@ -402,10 +380,10 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
     const enabled = await mcp({ action: "enable", name: "renamed" });
     assert.equal(
       enabled.content,
-      `已启用连接 renamed。连接 renamed 已连上，提供 6 个工具。\n这次任务里现在就可以调用它的工具：${toolNames("renamed").join("、")}。`,
+      `已启用连接 renamed。连接 renamed 已连上，提供 5 个工具。\n这次任务里现在就可以调用它的工具：${toolNames("renamed").join("、")}。`,
     );
     const reconnected = await mcp({ action: "reconnect", name: "renamed" });
-    assert.equal(reconnected.content, "已重新连接 renamed。连接 renamed 已连上，提供 6 个工具。");
+    assert.equal(reconnected.content, "已重新连接 renamed。连接 renamed 已连上，提供 5 个工具。");
     assert.ok(reconnected.mcpTools?.some((tool) => tool.name === "mcp__renamed__echo"));
   });
 
@@ -428,7 +406,7 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
     const stale = await mcp({
       action: "add",
       name: "stale",
-      transport: { kind: "http", url: open.url },
+      transport: { url: open.url },
     });
     assert.equal(stale.ok, true);
     await open.stop();
@@ -451,16 +429,9 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
     await open.restart();
   });
 
-  test("本机命令类型的连接：别的机器上的 Bot 经 runner 调用时失败，原文逐字；远程的可以加", async () => {
-    page.sent.length = 0;
-    await fails(
-      { action: "add", name: "far-cmd", transport: { kind: "stdio", command: "true" } },
-      "本机命令类型的连接是在 server 那台机器上运行命令，只有在主机上干活的 Bot 能添加和修改。请成员到主机上的 Bot 的对话里让它来加（要给所有 Bot 用就加成团队共享的）。远程（HTTP）类型的连接你可以自己加。",
-      farJob,
-    );
-    assert.deepEqual(connectionEvents(), []);
+  test("别的机器上的 Bot 也能加连接；它自己的连接别的 Bot 看不到", async () => {
     const added = await mcp(
-      { action: "add", name: "far-http", transport: { kind: "http", url: open.url } },
+      { action: "add", name: "far-http", transport: { url: open.url } },
       farJob,
     );
     assert.ok(

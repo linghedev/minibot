@@ -1,18 +1,12 @@
 /**
- * 只给测试和手工验证用的假 MCP 服务，正式代码不引用。两种：
- * - `startFakeHttpMcp`：在本进程里起一个 Streamable HTTP 的服务（响应用 JSON，带 `Mcp-Session-Id`），可以要求某个 `Authorization` 才放行，
- *   可以停掉再在同一个端口上起来（测断开重连）。
- * - 直接运行这个文件（`node mcp-fake.ts`）：一个标准输入输出的服务，`FAKE_STDIO_PATH` 是它的路径。
+ * 只给测试用的假 MCP 服务，正式代码不引用。`startFakeHttpMcp` 在本进程里起一个 Streamable HTTP 的服务
+ * （响应用 JSON，带 `Mcp-Session-Id`），可以要求某个 `Authorization` 才放行，可以停掉再在同一个端口上起来（测断开重连）。
  *
- * 两种提供同一组工具：`echo`（原样返回 `text`）、`fail`（报告出错）、`image`（返回一张 1×1 的 PNG）、`long`（返回 15 万个字符）、
- * `env`（返回进程里某个环境变量的值，没有时写「没有」，用来确认本机命令拿不到 server 的环境变量）、`slow`（等 `ms` 毫秒再返回）。
+ * 提供的工具：`echo`（原样返回 `text`）、`fail`（报告出错）、`image`（返回一张 1×1 的 PNG）、`long`（返回 15 万个字符）、
+ * `slow`（等 `ms` 毫秒再返回）。
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { fileURLToPath } from "node:url";
-
-/** 直接运行时是标准输入输出的假服务，测试里用 `node <这个路径>` 当命令。 */
-export const FAKE_STDIO_PATH = fileURLToPath(import.meta.url);
 
 /** 1×1 的透明 PNG（base64），`image` 工具返回它。 */
 export const FAKE_PNG =
@@ -27,11 +21,6 @@ const TOOLS = [
   { name: "fail", description: "总是报告出错", inputSchema: { type: "object" } },
   { name: "image", description: "返回一张图片", inputSchema: { type: "object" } },
   { name: "long", description: "返回 15 万个字符", inputSchema: { type: "object" } },
-  {
-    name: "env",
-    description: "返回一个环境变量的值",
-    inputSchema: { type: "object", properties: { name: { type: "string" } } },
-  },
   {
     name: "slow",
     description: "等一会儿再返回",
@@ -65,7 +54,6 @@ async function handle(message: Rpc): Promise<object | undefined> {
         content: [text("截图如下"), { type: "image", data: FAKE_PNG, mimeType: "image/png" }],
       });
     if (name === "long") return reply({ content: [text("x".repeat(150_000))] });
-    if (name === "env") return reply({ content: [text(process.env[String(args.name)] ?? "没有")] });
     if (name === "slow") {
       await new Promise((r) => setTimeout(r, Number(args.ms ?? 0)));
       return reply({ content: [text("好了")] });
@@ -130,26 +118,4 @@ export async function startFakeHttpMcp(
       }),
     restart: listen,
   };
-}
-
-// 直接运行时：标准输入输出的服务，一行一条 JSON-RPC。
-if (process.argv[1] === FAKE_STDIO_PATH) {
-  let buffer = "";
-  process.stdin.on("data", (chunk) => {
-    buffer += chunk.toString();
-    let newline: number;
-    while ((newline = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, newline);
-      buffer = buffer.slice(newline + 1);
-      if (!line.trim()) continue;
-      void handle(JSON.parse(line) as Rpc).then((reply) => {
-        if (reply) process.stdout.write(`${JSON.stringify(reply)}\n`);
-      });
-    }
-  });
-  process.stdin.on("end", () => process.exit(0));
-  if (process.argv.includes("--exit-now")) {
-    process.stderr.write("启动失败：缺少配置\n");
-    process.exit(3);
-  }
 }

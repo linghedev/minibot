@@ -27,22 +27,17 @@ export function mcpToolName(connection: string, tool: string, hash: string): str
   return `${full.slice(0, MCP_TOOL_NAME_MAX - 9)}_${hash.slice(0, 8)}`;
 }
 
-// 请求头、环境变量、凭证说明：值都是字符串。
+// 请求头、凭证说明：值都是字符串。
 const stringRecord = z.record(z.string(), z.string());
 
 /**
- * 一条连接怎么连（D5）。请求头、环境变量的值可以写 `${secret:NAME}`（要成员填的凭证）、`${env:NAME}`（server 进程的环境变量）
- * 或者直接写的值，server 保存原文、用到时才展开。
+ * 一条连接怎么连（D5）：远程 MCP 服务的地址和请求头。请求头的值可以写 `${secret:NAME}`（要成员填的凭证）或者直接写的值，
+ * server 保存原文、用到时才展开。
  */
-export const mcpTransportArgsSchema = z.discriminatedUnion("kind", [
-  looseObject({ kind: z.literal("http"), url: filled, headers: stringRecord.optional() }),
-  looseObject({
-    kind: z.literal("stdio"),
-    command: filled,
-    args: z.array(z.string()).optional(),
-    env: stringRecord.optional(),
-  }),
-]);
+export const mcpTransportArgsSchema = looseObject({
+  url: filled,
+  headers: stringRecord.optional(),
+});
 
 /** 一条连接怎么连，见 `mcpTransportArgsSchema`。 */
 export type McpTransportArgs = z.infer<typeof mcpTransportArgsSchema>;

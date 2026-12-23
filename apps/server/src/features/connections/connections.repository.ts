@@ -1,5 +1,5 @@
 /**
- * 连接（MCP，D5）的数据库查询：`connections`、`connection_secrets` 两张表，判断「是不是主机」要读的 `machines`，
+ * 连接（MCP，D5）的数据库查询：`connections`、`connection_secrets` 两张表，
  * 以及凭证卡片所在的 `messages`（卡片是消息里的 `secret` 段，按 jsonb 包含查出来改）。本功能的 service 和 pool 用。
  * 名称按字节排序（`byBytes`），不随数据库的区域设置变；同一归属下重名（`23505`）在这里换成 `AppError`。
  */
@@ -7,7 +7,7 @@ import type { McpTransportArgs } from "@minibot/protocol";
 import type { Part } from "@minibot/protocol/api";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { byBytes, type Executor, pgErrorCode } from "#core/db/client.ts";
-import { bots, connectionSecrets, connections, machines, messages } from "#core/db/schema/index.ts";
+import { bots, connectionSecrets, connections, messages } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 
 /** `connections` 表的一行。 */
@@ -41,25 +41,8 @@ function rejected(error: unknown, name: string, ownerBotId: string | null): neve
   throw error;
 }
 
-// 设置写进哪几列：用不到的那种传输的列清空。
-const transportColumns = (t: McpTransportArgs) =>
-  t.kind === "http"
-    ? {
-        transport: "http" as const,
-        url: t.url,
-        headers: t.headers ?? {},
-        command: null,
-        args: [],
-        env: {},
-      }
-    : {
-        transport: "stdio" as const,
-        url: null,
-        headers: {},
-        command: t.command,
-        args: t.args ?? [],
-        env: t.env ?? {},
-      };
+// 设置写进哪几列。
+const transportColumns = (t: McpTransportArgs) => ({ url: t.url, headers: t.headers ?? {} });
 
 // 这个 Bot 能用的连接：团队共享的加它自己的。
 const usableBy = (botId: string) =>
@@ -278,15 +261,6 @@ export async function upsertSecret(
       target: [connectionSecrets.connectionId, connectionSecrets.name],
       set: { value: secret.value, filledBy: secret.filledBy, filledAt: secret.filledAt },
     });
-}
-
-/** 这台机器是不是主机；没有这台机器时是 `false`。 */
-export async function isHostMachine(db: Executor, machineId: string): Promise<boolean> {
-  const [machine] = await db
-    .select({ isHost: machines.isHost })
-    .from(machines)
-    .where(eq(machines.id, machineId));
-  return machine?.isHost ?? false;
 }
 
 /** 这几次任务的回复所在的消息，新的在前。 */

@@ -1,17 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { after, describe, test } from "node:test";
 import type { McpArgs, Result } from "@minibot/protocol";
 import type { Bot, Connection, MessagePage, Part, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { mcpTool } from "./mcp.tool.ts";
-import {
-  FAKE_PNG,
-  FAKE_STDIO_PATH,
-  type FakeHttpMcp,
-  startFakeHttpMcp,
-} from "#testing/mcp-fake.ts";
-import { connectionSecrets, connections, machines, messages } from "#core/db/schema/index.ts";
+import { FAKE_PNG, type FakeHttpMcp, startFakeHttpMcp } from "#testing/mcp-fake.ts";
+import { connectionSecrets, connections, messages } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
@@ -35,7 +28,9 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
   let host: FakeSocket;
   let hostBot: Bot;
   let other: Bot;
+  // `fake` 要凭证才放行，`open` 不要。
   let fake: FakeHttpMcp;
+  let open: FakeHttpMcp;
   let ownJob: string;
   const events: ServerEvent[] = [];
   let callSeq = 0;
@@ -48,6 +43,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
   after(async () => {
     await deps?.connections.close();
     await fake?.stop();
+    await open?.stop();
   });
 
   const lastJob = () => host.sent.filter((m) => m.type === "job").at(-1);
@@ -83,6 +79,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
 
   test("准备：一台机器、两个 Bot，一个要 Authorization 才放行的服务", async () => {
     fake = await startFakeHttpMcp({ auth: `Bearer ${TOKEN}` });
+    open = await startFakeHttpMcp();
     deps = await testDeps(t.db);
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
@@ -103,7 +100,6 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       action: "add",
       name: "fake",
       transport: {
-        kind: "http",
         url: fake.url,
         headers: { Authorization: "Bearer ${secret:FAKE_TOKEN}" },
       },
@@ -128,13 +124,10 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(row.card, { chatId: hostBot.chatId, messageId: reply!.id });
     assert.ok(events.some((e) => e.type === "changed" && e.resource === "connections"));
     await mcpFails(
-      { action: "add", name: "fake", transport: { kind: "http", url: fake.url } },
+      { action: "add", name: "fake", transport: { url: fake.url } },
       /已经有一条你自己的连接叫 fake/,
     );
-    await mcpFails(
-      { action: "add", name: "Fake", transport: { kind: "http", url: fake.url } },
-      /小写字母/,
-    );
+    await mcpFails({ action: "add", name: "Fake", transport: { url: fake.url } }, /小写字母/);
   });
 
   test("填凭证：名称不对 404、空值 400；填了之后卡片变成已填写，去连并以 Bot 的名义发一行结果", async () => {
@@ -163,12 +156,12 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(line.author, { kind: "bot", id: hostBot.id });
     assert.equal(line.run, undefined);
     const part = line.parts[0] as Extract<Part, { kind: "secret-filled" }>;
-    assert.deepEqual(part.result, { ok: true, tools: 6 });
+    assert.deepEqual(part.result, { ok: true, tools: 5 });
     assert.equal(fake.authorizations.at(-1), `Bearer ${TOKEN}`);
     const connected = await find("fake");
     assert.equal(connected.secrets[0]!.filled, true);
     assert.equal(connected.card, undefined);
-    assert.equal(connected.tools.length, 6);
+    assert.equal(connected.tools.length, 5);
     assert.equal(connected.tools[0]!.modelName, "mcp__fake__echo");
     // 值不出现在接口、消息、连接表里。
     const everything = JSON.stringify([
@@ -187,7 +180,6 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       "mcp__fake__fail",
       "mcp__fake__image",
       "mcp__fake__long",
-      "mcp__fake__env",
       "mcp__fake__slow",
     ]);
     host.receive({
@@ -214,39 +206,28 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     await finish(job.jobId);
   });
 
-  test("本机命令：同一次任务里加上就能用，子进程拿不到 server 的环境变量；list 不带值", async () => {
-    process.env.FAKE_SECRET_ENV = "env-value-123";
-    const job = await ask("加一个本机的");
+  test("同一次任务里加上就能用；list 不带请求头的值；停用后不能 reconnect", async () => {
+    const job = await ask("加一个不要凭证的");
     const result = await mcp(
       {
         action: "add",
         name: "local",
-        transport: {
-          kind: "stdio",
-          command: process.execPath,
-          args: [FAKE_STDIO_PATH],
-          env: { GIVEN: "${env:FAKE_SECRET_ENV}", PLAIN: "plain-value" },
-        },
+        transport: { url: open.url, headers: { "X-Plain": "plain-value" } },
       },
       job.jobId,
     );
-    assert.match(result.content, /连接 local 已连上，提供 6 个工具/);
+    assert.match(result.content, /连接 local 已连上，提供 5 个工具/);
     assert.match(result.content, /现在就可以调用它的工具：mcp__local__echo/);
-    assert.ok(result.mcpTools?.some((tool) => tool.name === "mcp__local__env"));
-    const env = (name: string) =>
-      call(job.jobId, "mcp_tool", { name: "mcp__local__env", arguments: { name } });
-    assert.equal(((await env("DATABASE_URL")) as { content: string }).content, "没有");
-    assert.equal(((await env("GIVEN")) as { content: string }).content, "***");
-    assert.equal(((await env("PLAIN")) as { content: string }).content, "plain-value");
+    assert.ok(result.mcpTools?.some((tool) => tool.name === "mcp__local__echo"));
+    const echo = await call(job.jobId, "mcp_tool", {
+      name: "mcp__local__echo",
+      arguments: { text: "同一次任务" },
+    });
+    assert.equal(echo.ok && echo.content, "同一次任务");
     const listed = (await mcp({ action: "list" }, job.jobId)).content;
-    assert.match(listed, /- local（你自己的，本机命令）\n {2}命令：.* \n?/);
-    assert.match(listed, /环境变量：GIVEN、PLAIN（值不显示）/);
+    assert.match(listed, /- local（你自己的）\n {2}地址：.*\n {2}请求头：X-Plain（值不显示）/);
     assert.match(listed, /请求头：Authorization（值不显示）/);
-    assert.ok(
-      !listed.includes("env-value-123") &&
-        !listed.includes("plain-value") &&
-        !listed.includes(TOKEN),
-    );
+    assert.ok(!listed.includes("plain-value") && !listed.includes(TOKEN));
     // 结束任务时 mcp 那一行带上 connection 字段。
     host.receive({
       type: "event",
@@ -278,13 +259,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     await finish(job.jobId);
   });
 
-  test("断开后自动重连：命令被结束、远程服务挂掉再恢复", async () => {
-    const out = execFileSync("pgrep", ["-P", String(process.pid), "-f", "mcp-fake"]).toString();
-    for (const pid of out.split("\n").filter(Boolean)) process.kill(Number(pid), "SIGKILL");
-    await until(async () => (await find("local")).status === "error");
-    assert.match((await find("local")).error!, /连接断开：命令退出了/);
-    await until(async () => (await find("local")).status === "connected", 10_000);
-
+  test("断开后自动重连：服务挂掉再恢复", async () => {
     await fake.stop();
     const job = await ask("再查一次");
     const failed = await call(job.jobId, "mcp_tool", {
@@ -318,7 +293,6 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
         name: "fake",
         rename: "fake2",
         transport: {
-          kind: "http",
           url: fake.url,
           headers: { Authorization: "Bearer ${secret:NEW_TOKEN}" },
         },
@@ -343,35 +317,6 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     await finish(job.jobId);
   });
 
-  test("本机命令类型的连接只有主机上的 Bot 能加、能改命令；别的机器上的 Bot 能加远程的", async () => {
-    await t.db.insert(machines).values({
-      id: "m2",
-      name: "backup-01",
-      os: "linux",
-      arch: "x64",
-      runnerVersion: "0",
-      credentialHash: "x",
-    });
-    const far = { jobId: "far", machineId: "m2", botId: other.id, sessionId: "far" };
-    const command = { kind: "stdio" as const, command: process.execPath, args: [FAKE_STDIO_PATH] };
-    await assert.rejects(
-      mcpTool(deps.connections)(far, { action: "add", name: "far-cmd", transport: command }),
-      /只有在主机上干活的 Bot 能添加和修改/,
-    );
-    assert.equal((await list()).filter((c) => c.name === "far-cmd").length, 0);
-    const added = await mcpTool(deps.connections)(far, {
-      action: "add",
-      name: "far-http",
-      transport: { kind: "http", url: fake.url, headers: {} },
-    });
-    assert.match(typeof added === "string" ? added : added.content, /已添加你自己的连接 far-http/);
-    await assert.rejects(
-      mcpTool(deps.connections)(far, { action: "update", name: "far-http", transport: command }),
-      /只有在主机上干活的 Bot 能添加和修改/,
-    );
-    await mcpTool(deps.connections)(far, { action: "remove", name: "far-http" });
-  });
-
   test("团队共享的另一个 Bot 也能用；同名时用自己的", async () => {
     const job = await ask("加一个团队的");
     await mcp(
@@ -379,7 +324,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
         action: "add",
         name: "shared",
         owner: "team",
-        transport: { kind: "stdio", command: process.execPath, args: [FAKE_STDIO_PATH] },
+        transport: { url: open.url },
       },
       job.jobId,
     );
@@ -392,7 +337,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       {
         action: "add",
         name: "shared",
-        transport: { kind: "stdio", command: process.execPath, args: [FAKE_STDIO_PATH] },
+        transport: { url: open.url },
       },
       theirs.jobId,
     );
@@ -407,17 +352,8 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     await finish(theirs.jobId);
   });
 
-  test("${env:…} 不存在时出错、不重试；remove 删掉连接和它的凭证，还在等的卡片作废", async () => {
-    const job = await ask("再加两个");
-    const bad = await mcp(
-      {
-        action: "add",
-        name: "noenv",
-        transport: { kind: "http", url: fake.url, headers: { A: "${env:NO_SUCH_ENV_FOR_TEST}" } },
-      },
-      job.jobId,
-    );
-    assert.match(bad.content, /连不上：环境变量 NO_SUCH_ENV_FOR_TEST 在 server 的进程里不存在/);
+  test("remove 删掉连接和它的凭证，还在等的卡片作废", async () => {
+    const job = await ask("删掉一个");
     const removed = await mcp({ action: "remove", name: "fake2" }, job.jobId);
     assert.match(removed.content, /已删除你自己的连接 fake2/);
     const cards = deps.hub.job(job.jobId)!.parts.filter((p) => p.kind === "secret");
@@ -440,7 +376,6 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
         action: "add",
         name: "wrongkey",
         transport: {
-          kind: "http",
           url: fake.url,
           headers: { Authorization: "Bearer ${secret:WRONG_KEY}" },
         },

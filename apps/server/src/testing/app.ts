@@ -22,7 +22,7 @@ export type TestDeps = App;
  * 给测试装配一套 server，接法和 `main.ts` 一样（`app.ts` 的 `assemble`）：hub 报上来的事经 `persist` 和 `runs` 写进 `db`，
  * 再由 `events` 通知网页；由 server 执行的工具调用经 hub 按 `tools.ts` 的表交出去。
  * 顺带插入 `settings` 那一行（`main.ts` 启动时也会做）。每调用一次得到一套新的 hub 和 events；同一个 `db` 上可以建多套。
- * `routines.start`、`connections.start` 不会自动调用，用到连接的测试结束时要调用 `connections.close()`（结束本机命令的进程）。
+ * `routines.start`、`connections.start` 不会自动调用，用到连接的测试结束时要调用 `connections.close()`。
  * @param over 要换掉的配置：`models` 换了之后 `runs` 等用的也是它；`joinKey` 换了之后握手鉴权也用它
  *   （更换加入密钥会改数据库里的那一行，但这里起始的值不从数据库读）；`serverUrl` 是环境变量 `MINIBOT_URL` 的值，
  *   例行任务也用它；`clock` 是例行任务用的时钟，不写就是系统时钟

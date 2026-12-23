@@ -7,8 +7,6 @@
  * - 凭证卡片是消息里的一段（`Part` 的 `secret`）。任务还在执行时卡片在 hub 的内存里，改它用 `hub.replacePart`；
  *   任务结束后在 `messages` 表里，按 jsonb 包含查出来改，并发 `part` 事件。改已入库的卡片之前先等执行完的任务把回复存进库（`settled`），
  *   免得被刚结束的任务的最终内容盖掉。
- * - 本机命令类型的连接是在 server 那台机器上起进程。别的机器上的 Bot 本来碰不到 server 那台机器，
- *   所以只让在主机上干活的 Bot 添加和改它的命令：主机 Bot 本来就能在那台机器上执行任何命令，没有多给它什么。
  * - 同名时 Bot 自己的优先：`mcp` 不写归属时先找它自己的，任务的工具清单里同名的团队连接不交给它。
  */
 import type { JobMcpTool, McpArgs, McpToolArgs, OwnerArg } from "@minibot/protocol";
@@ -34,7 +32,6 @@ import {
   findLatestCardMessage,
   findUsableConnections,
   insertConnection,
-  isHostMachine,
   listAllConnections,
   listCardMessages,
   listConnectionIds,
@@ -49,14 +46,7 @@ import {
 } from "./connections.repository.ts";
 import type { McpCallResult, McpToolInfo } from "./mcp-client.ts";
 import type { ConnectionState, Outcome, Pool } from "./pool.service.ts";
-import {
-  checkHints,
-  checkName,
-  checkTransport,
-  HINT_MAX,
-  secretRefs,
-  settingValues,
-} from "./rules.ts";
+import { checkHints, checkName, checkTransport, HINT_MAX, secretRefs } from "./rules.ts";
 
 type SecretPart = Extract<Part, { kind: "secret" }>;
 
@@ -222,16 +212,6 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     return row;
   }
 
-  async function requireHostForCommand(source: CallSource, kind: "http" | "stdio"): Promise<void> {
-    if (kind !== "stdio") return;
-    if (await isHostMachine(db, source.machineId)) return;
-    throw new AppError(
-      "invalid",
-      "本机命令类型的连接是在 server 那台机器上运行命令，只有在主机上干活的 Bot 能添加和修改。" +
-        "请成员到主机上的 Bot 的对话里让它来加（要给所有 Bot 用就加成团队共享的）。远程（HTTP）类型的连接你可以自己加。",
-    );
-  }
-
   /**
    * 这个 Bot 这次任务能用的连接工具：团队共享的加它自己的、已连上的连接提供的工具，同名的连接只留它自己的。
    * @param botId 被唤醒的 Bot
@@ -267,7 +247,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
   return {
     /**
      * 添加一条连接（`owner` 不写是 Bot 自己的），设置里引用的每个凭证在回复里放一张卡片，然后去连并等到有结果。发 `changed: connections`。
-     * @throws 名称、设置、`secretHints` 不合规时 `invalid`；本机命令类型而这个 Bot 不在主机上时 `invalid`；同一归属下重名时 `conflict`
+     * @throws 名称、设置、`secretHints` 不合规时 `invalid`；同一归属下重名时 `conflict`
      */
     async add(
       source: CallSource,
@@ -275,8 +255,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     ): Promise<ConnectionChange> {
       const name = checkName(args.name);
       const transport = checkTransport(args.transport);
-      await requireHostForCommand(source, transport.kind);
-      const refs = secretRefs(transport.kind === "http" ? transport.headers! : transport.env!);
+      const refs = secretRefs(transport.headers);
       checkHints(args.secretHints, refs);
       const row = await insertConnection(db, {
         ownerBotId: args.owner === "team" ? null : source.botId,
@@ -293,7 +272,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
      * 改一条连接的名称或设置。不再引用的凭证删掉、它们还在等的卡片作废；新引用的、还没填的放一张卡片。改了设置的重新去连。
      * 发 `changed: connections`。
      * @returns 改动后的连接；`before` 是改之前的名称
-     * @throws 找不到时 `not-found`；两项都没写、名称或设置不合规、本机命令而这个 Bot 不在主机上时 `invalid`；重名时 `conflict`
+     * @throws 找不到时 `not-found`；两项都没写、名称或设置不合规时 `invalid`；重名时 `conflict`
      */
     async update(
       source: CallSource,
@@ -304,11 +283,8 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
         throw new AppError("invalid", "update 至少要改 transport 或 rename 中的一项");
       const name = args.rename ? checkName(args.rename) : row.name;
       const transport = args.transport ? checkTransport(args.transport) : undefined;
-      if (transport) await requireHostForCommand(source, transport.kind);
-      const before = secretRefs(settingValues(row));
-      const after = transport
-        ? secretRefs(transport.kind === "http" ? transport.headers! : transport.env!)
-        : before;
+      const before = secretRefs(row.headers);
+      const after = transport ? secretRefs(transport.headers) : before;
       checkHints(args.secretHints, after);
       const updated = await updateConnection(db, row, { name, transport, updatedBy: source.botId });
       const dropped = before.filter((n) => !after.includes(n));
@@ -381,10 +357,10 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     ): Promise<{ connection: string; secret: string }> {
       const row = await find(source.botId, args.name, args.owner);
       const secret = args.secret.trim();
-      if (!secretRefs(settingValues(row)).includes(secret))
+      if (!secretRefs(row.headers).includes(secret))
         throw new AppError(
           "invalid",
-          `连接 ${row.name} 的设置里没有引用 \${secret:${secret}}，先用 update 把它写进请求头或环境变量`,
+          `连接 ${row.name} 的设置里没有引用 \${secret:${secret}}，先用 update 把它写进请求头`,
         );
       if ((args.hint?.length ?? 0) > HINT_MAX)
         throw new AppError("invalid", `hint 最多 ${HINT_MAX} 个字符`);
@@ -406,7 +382,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
         owner: presentOwner(row.ownerBotId),
         shadowed: row.ownerBotId === null && ownNames.has(row.name),
         transport: presentTransport(row),
-        secrets: secretRefs(settingValues(row)),
+        secrets: secretRefs(row.headers),
         state: pool.stateOf(
           row,
           filled.filter((f) => f.connectionId === row.id).map((f) => f.name),
@@ -466,7 +442,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     ): Promise<void> {
       const row = await findConnection(db, connectionId);
       if (!row) throw new AppError("not-found", "没有这条连接，可能已经被删了");
-      if (!secretRefs(settingValues(row)).includes(name))
+      if (!secretRefs(row.headers).includes(name))
         throw new AppError("not-found", "这条连接已经不需要这个凭证了");
       const filledAt = new Date();
       await upsertSecret(db, { connectionId, name, value, filledBy: memberId, filledAt });
@@ -525,7 +501,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     /** server 启动时调用一次：去连库里全部启用的连接，不等结果。 */
     start: (): Promise<void> => pool.start(),
 
-    /** 断开全部连接、结束本机命令的进程，之后不再重连。进程退出前、测试结束时调用。 */
+    /** 断开全部连接，之后不再重连。进程退出前、测试结束时调用。 */
     close: (): Promise<void> => pool.close(),
   };
 }

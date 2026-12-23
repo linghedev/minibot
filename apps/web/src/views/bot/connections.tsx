@@ -5,9 +5,7 @@
 import type { Connection } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { Icon } from "#components/graphics/icon.tsx";
-import { Badge } from "#components/ui/badge.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
-import { transportText } from "#lib/connections/connections.ts";
 import { usePaths } from "#lib/paths.ts";
 import { connectionAnchor, ConnectionStatusBadge } from "#views/board/connections.tsx";
 
@@ -48,7 +46,6 @@ export function BotConnectionsSection({ list, error }: OwnConnections) {
               >
                 <Icon name="plug" className="shrink-0 text-muted-foreground" />
                 <span className="min-w-0 truncate font-mono text-mono-md">{connection.name}</span>
-                <Badge variant="outline">{transportText(connection)}</Badge>
                 <span className="ml-auto shrink-0">
                   <ConnectionStatusBadge status={connection.status} />
                 </span>

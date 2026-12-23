@@ -180,7 +180,7 @@ test("parseRunnerMessage 拒绝字段不对的 call", () => {
 });
 
 test("parseRunnerMessage 接受 skill、mcp、mcp_tool、team_memory 的调用", () => {
-  const http = { kind: "http", url: "https://mcp.example.com", headers: { A: "${secret:T}" } };
+  const http = { url: "https://mcp.example.com", headers: { A: "${secret:T}" } };
   const cases: [string, unknown][] = [
     ["skill", { action: "install", uploadId: "u1" }],
     ["skill", { action: "install", uploadId: "u1", owner: "team" }],
@@ -188,10 +188,7 @@ test("parseRunnerMessage 接受 skill、mcp、mcp_tool、team_memory 的调用",
     ["skill", { action: "remove", name: "log-check", owner: "bot" }],
     ["skill", { action: "move", name: "log-check", to: "team" }],
     ["mcp", { action: "add", name: "github", transport: http }],
-    [
-      "mcp",
-      { action: "add", name: "fs", transport: { kind: "stdio", command: "npx", args: ["x"] } },
-    ],
+    ["mcp", { action: "add", name: "open", transport: { url: "https://x" } }],
     ["mcp", { action: "list" }],
     ["mcp", { action: "update", name: "github", rename: "gh" }],
     ["mcp", { action: "add", name: "gh", transport: http, secretHints: { T: "设置页" } }],
@@ -218,12 +215,12 @@ test("parseRunnerMessage 拒绝参数不对的 skill、mcp、mcp_tool、team_mem
     ["skill", { action: "install" }],
     ["skill", { action: "install", uploadId: "u1", owner: "me" }],
     ["skill", { action: "move", name: "x" }],
-    ["mcp", { action: "add", name: "x", transport: { kind: "ws", url: "x" } }],
-    ["mcp", { action: "add", name: "x", transport: { kind: "http", url: "x", headers: { a: 1 } } }],
-    ["mcp", { action: "add", name: "x", transport: { kind: "stdio", command: "x", args: "a b" } }],
+    ["mcp", { action: "add", name: "x", transport: { headers: {} } }],
+    ["mcp", { action: "add", name: "x", transport: { url: "x", headers: { a: 1 } } }],
+    ["mcp", { action: "add", name: "x", transport: { kind: "stdio", command: "x" } }],
     ["mcp", { action: "request_secret", name: "x" }],
     ["mcp", { action: "remove" }],
-    ["mcp", { action: "add", name: "x", transport: { kind: "http", url: "x" }, secretHints: 1 }],
+    ["mcp", { action: "add", name: "x", transport: { url: "x" }, secretHints: 1 }],
     ["mcp_tool", { name: "x" }],
     ["mcp_tool", { name: "x", arguments: [] }],
     ["team_memory", { action: "append", text: "" }],
@@ -287,7 +284,7 @@ test("消息里没列出的字段原样留在结果里，各层都是", () => {
       tool: "routine",
       args,
     });
-  const http = { kind: "http", url: "https://x", extra: true };
+  const http = { url: "https://x", extra: true };
   const mcp = {
     type: "call",
     jobId: "j1",

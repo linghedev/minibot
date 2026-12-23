@@ -48,17 +48,15 @@ test("模型填的平铺参数整理成 McpArgs，缺字段时说明原因", () 
     toMcpArgs({
       action: "add",
       name: " gh ",
-      type: "http",
       url: "https://x/mcp",
       headers: { Authorization: "Bearer ${secret:T}" },
       secretHints: { T: "设置页" },
-      command: "",
+      rename: "",
     }),
     {
       action: "add",
       name: "gh",
       transport: {
-        kind: "http",
         url: "https://x/mcp",
         headers: { Authorization: "Bearer ${secret:T}" },
       },
@@ -66,20 +64,8 @@ test("模型填的平铺参数整理成 McpArgs，缺字段时说明原因", () 
     },
   );
   assert.deepEqual(
-    toMcpArgs({
-      action: "add",
-      name: "fs",
-      type: "stdio",
-      command: "npx",
-      args: ["a"],
-      owner: "team",
-    }),
-    {
-      action: "add",
-      name: "fs",
-      owner: "team",
-      transport: { kind: "stdio", command: "npx", args: ["a"] },
-    },
+    toMcpArgs({ action: "add", name: "fs", url: "https://y/mcp", headers: {}, owner: "team" }),
+    { action: "add", name: "fs", owner: "team", transport: { url: "https://y/mcp" } },
   );
   assert.deepEqual(toMcpArgs({ action: "update", name: "fs", rename: "fs2" }), {
     action: "update",
@@ -100,11 +86,10 @@ test("模型填的平铺参数整理成 McpArgs，缺字段时说明原因", () 
     name: "gh",
   });
   const bad: [Record<string, unknown>, RegExp][] = [
-    [{ action: "add", name: "x" }, /add 需要 type/],
-    [{ action: "add", name: "x", type: "http" }, /要写 url/],
-    [{ action: "add", name: "x", type: "stdio", command: "a", args: "a b" }, /args 要是字符串数组/],
-    [{ action: "add", name: "x", type: "http", url: "u", headers: { A: 1 } }, /值都要是字符串/],
-    [{ action: "update", name: "x", url: "u" }, /要写 type/],
+    [{ action: "add", name: "x" }, /add 需要 url/],
+    [{ action: "add", name: "x", type: "stdio", command: "npx" }, /add 需要 url/],
+    [{ action: "add", name: "x", url: "u", headers: { A: 1 } }, /值都要是字符串/],
+    [{ action: "update", name: "x", headers: { A: "b" } }, /要写 url/],
     [{ action: "update", name: "x" }, /至少要改/],
     [{ action: "remove" }, /需要 name/],
     [{ action: "request_secret", name: "x" }, /需要 secret/],
@@ -146,13 +131,10 @@ test("mcp 的结果带回新的工具清单时，下一轮换上；只报一次"
   const { ctx, sent } = context({ mcpTools: [] }, () => ({ content: "已添加", mcpTools: [local] }));
   assert.equal(changedTools(ctx), undefined);
   const mcp = jobTools(ctx).find((t) => t.name === "mcp")!;
-  assert.equal(
-    await mcp.execute({ action: "add", name: "local", type: "stdio", command: "x" }),
-    "已添加",
-  );
+  assert.equal(await mcp.execute({ action: "add", name: "local", url: "http://x" }), "已添加");
   assert.deepEqual(sent[0], [
     "mcp",
-    { action: "add", name: "local", transport: { kind: "stdio", command: "x" } },
+    { action: "add", name: "local", transport: { url: "http://x" } },
   ]);
   const next = changedTools(ctx);
   assert.ok(next?.some((t) => t.name === "mcp__local__echo"));

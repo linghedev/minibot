@@ -2,14 +2,14 @@
  * 连接（MCP，D5）的表：连接的设置和成员填的凭证。`owner_bot_id` 为空是团队共享的，有值是那个 Bot 自己的，随 Bot 删除。
  */
 import { sql } from "drizzle-orm";
-import { boolean, check, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { users } from "./account.ts";
 import { bots } from "./bots.ts";
 import { createdAt, id, time } from "./columns.ts";
 
 /**
- * 连接（MCP，D5）。`owner_bot_id` 为空是团队共享的。`transport` 是 `http`（`url`、`headers`）或 `stdio`（`command`、`args`、`env`），
- * 用不到的那几列为空。请求头和环境变量存 Bot 写的原文（可能含 `${secret:…}`、`${env:…}`），凭证的值不在这张表里，在 `connection_secrets`，
+ * 连接（MCP，D5）。`owner_bot_id` 为空是团队共享的。`url`、`headers` 是远程 MCP 服务的地址和请求头。
+ * 请求头存 Bot 写的原文（可能含 `${secret:…}`），凭证的值不在这张表里，在 `connection_secrets`，
  * 所以列出连接的接口整行读出来也不会带出凭证。是否连上、出错原因不落库（和机器是否在线一样），以 server 进程里的连接为准；
  * `tools` 是最近一次连上时它提供的工具（`[{ name, description }]`），断开或停用后仍然显示。
  * 同一归属下名称唯一，写法同 `skills`。
@@ -20,12 +20,8 @@ export const connections = pgTable(
     id: id(),
     ownerBotId: text("owner_bot_id").references(() => bots.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    transport: text("transport", { enum: ["http", "stdio"] }).notNull(),
-    url: text("url"),
+    url: text("url").notNull(),
     headers: jsonb("headers").$type<Record<string, string>>().notNull().default({}),
-    command: text("command"),
-    args: jsonb("args").$type<string[]>().notNull().default([]),
-    env: jsonb("env").$type<Record<string, string>>().notNull().default({}),
     enabled: boolean("enabled").notNull().default(true),
     tools: jsonb("tools").$type<{ name: string; description?: string }[]>().notNull().default([]),
     updatedBy: text("updated_by").references(() => bots.id, { onDelete: "set null" }),
@@ -33,11 +29,6 @@ export const connections = pgTable(
     updatedAt: time("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    check("connections_transport_check", sql`${t.transport} in ('http', 'stdio')`),
-    check(
-      "connections_transport_fields_check",
-      sql`(${t.transport} = 'http') = (${t.url} is not null) and (${t.transport} = 'stdio') = (${t.command} is not null)`,
-    ),
     uniqueIndex("connections_owner_name_unique").on(sql`coalesce(${t.ownerBotId}, '')`, t.name),
   ],
 );

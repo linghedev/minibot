@@ -22,7 +22,6 @@ export const DESIGN_CONNECTIONS: Connection[] = [
     name: "github",
     owner: { kind: "team" },
     transport: {
-      kind: "http",
       url: "https://api.githubcopilot.com/mcp/",
       headers: { Authorization: "Bearer ${secret:GITHUB_TOKEN}" },
     },
@@ -41,7 +40,6 @@ export const DESIGN_CONNECTIONS: Connection[] = [
     name: "grafana",
     owner: { kind: "team" },
     transport: {
-      kind: "http",
       url: "https://grafana.example.com/api/mcp",
       headers: { Authorization: "Bearer ${secret:GRAFANA_TOKEN}" },
     },
@@ -57,15 +55,12 @@ export const DESIGN_CONNECTIONS: Connection[] = [
     name: "files",
     owner: { kind: "bot", botId: "bot-fs-26" },
     transport: {
-      kind: "stdio",
-      command: "npx",
-      args: ["-y", "@modelcontextprotocol/server-filesystem", "/srv/share"],
-      env: { LOG_LEVEL: "warn" },
+      url: "http://file-server.lan:8931/mcp",
+      headers: {},
     },
     enabled: true,
     status: "error",
-    error:
-      "连接断开：命令退出了（退出码 1）：Error: ENOENT: no such file or directory, stat '/srv/share'",
+    error: "连接断开：连不上 file-server.lan:8931（拒绝连接）",
     secrets: [],
     tools: tools([["read_file", "读一个文件"]]),
     updatedAt: now - 5 * HOUR,
@@ -75,14 +70,12 @@ export const DESIGN_CONNECTIONS: Connection[] = [
     name: "postgres",
     owner: { kind: "bot", botId: "bot-db-4" },
     transport: {
-      kind: "stdio",
-      command: "uvx",
-      args: ["postgres-mcp", "--access-mode=restricted"],
-      env: { DATABASE_URI: "${secret:PG_URI}" },
+      url: "https://pg-mcp.example.com/mcp",
+      headers: { Authorization: "Bearer ${secret:PG_TOKEN}" },
     },
     enabled: false,
     status: "disabled",
-    secrets: [{ name: "PG_URI", filled: true, filledBy: "wang", filledAt: now - 30 * HOUR }],
+    secrets: [{ name: "PG_TOKEN", filled: true, filledBy: "wang", filledAt: now - 30 * HOUR }],
     tools: tools([
       ["execute_sql", "执行一条只读的 SQL"],
       ["analyze_query_indexes", "分析查询用到的索引"],

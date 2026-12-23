@@ -43,20 +43,11 @@ function listText(rows: UsableConnection[]): string {
   if (rows.length === 0) return "你还没有能用的连接。";
   return rows
     .map((row) => {
-      const { transport } = row;
-      const lines = [
-        `- ${row.name}（${ownerWord(row.owner)}，${transport.kind === "http" ? "远程" : "本机命令"}）`,
-      ];
+      const lines = [`- ${row.name}（${ownerWord(row.owner)}）`];
       if (row.shadowed) lines.push("  你自己有一条同名的连接，用的是你自己的那条");
-      if (transport.kind === "http") {
-        lines.push(`  地址：${transport.url}`);
-        const names = Object.keys(transport.headers);
-        if (names.length) lines.push(`  请求头：${names.join("、")}（值不显示）`);
-      } else {
-        lines.push(`  命令：${[transport.command, ...transport.args].join(" ")}`);
-        const names = Object.keys(transport.env);
-        if (names.length) lines.push(`  环境变量：${names.join("、")}（值不显示）`);
-      }
+      lines.push(`  地址：${row.transport.url}`);
+      const names = Object.keys(row.transport.headers);
+      if (names.length) lines.push(`  请求头：${names.join("、")}（值不显示）`);
       if (row.secrets.length) lines.push(`  凭证：${row.secrets.join("、")}`);
       lines.push(`  状态：${statusText(row.state)}`);
       if (row.tools.length) lines.push(`  工具：${row.tools.join("、")}`);

@@ -780,7 +780,7 @@ test("mcp 改动连接后：工具调用填上 connection，结果带回新的�
     seq: 1,
     event: { kind: "tool_start", id: "t1", name: "mcp", args: { action: "add", name: " fs " } },
   });
-  const args = { action: "add", name: "fs", transport: { kind: "stdio", command: "x" } };
+  const args = { action: "add", name: "fs", transport: { url: "http://x" } };
   ws.receive({ type: "call", jobId, callId: "k1", tool: "mcp", args });
   await new Promise((r) => setTimeout(r, 10));
   const result = ws.sent.find((m) => m.type === "result");

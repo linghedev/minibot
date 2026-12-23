@@ -70,7 +70,6 @@ const app = assemble({
   hostKey,
   serverUrl,
   fallbackUrl: `http://localhost:${port}`,
-  reservedEnv: credentialEnv,
 });
 const { runs, routines, connections } = app;
 const interrupted = await runs.recover();
@@ -134,7 +133,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     stopping = true;
     routines.stop();
     hostRunner?.kill();
-    // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出；本机命令类型的连接的进程要结束掉，不留下来。
+    // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出；连接（MCP）断开时告诉服务结束会话。
     void Promise.all([settleCredentials(models), connections.close()]).finally(() =>
       process.exit(0),
     );

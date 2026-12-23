@@ -111,8 +111,6 @@ export type AppConfig = {
   serverUrl: string | undefined;
   /** 还没有网页请求可以推断地址时，Bot 拿到的 webhook 链接用的地址，如 `http://localhost:3000`。 */
   fallbackUrl: string;
-  /** 连接（MCP）的 `${env:…}` 不许取的环境变量名：server 读模型凭证用的那些。不给就是没有。 */
-  reservedEnv?: readonly string[];
   /** 成果和附件的文件存在哪个目录，不给就是数据目录下的 `files/`。 */
   filesDir?: string;
   /** 例行任务用的时钟，不给就是系统时钟。 */
@@ -229,11 +227,7 @@ export function assemble(config: AppConfig): App {
     jobContext: (input) => jobContext({ skills, connections, attachments }, input),
   });
   const skills = createSkillsService({ db, events });
-  const pool = createPool({
-    db,
-    events,
-    ...(config.reservedEnv && { reservedEnv: config.reservedEnv }),
-  });
+  const pool = createPool({ db, events });
   const connections = createConnectionsService({
     db,
     hub,

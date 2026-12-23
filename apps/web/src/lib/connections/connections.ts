@@ -23,23 +23,10 @@ export const CONNECTION_STATUS_VARIANT = {
   error: "destructive",
 } as const satisfies Record<ConnectionStatus, string>;
 
-/** 类型的 `tag`：远程的、本机命令。 */
-export function transportText(connection: Pick<Connection, "transport">): string {
-  return connection.transport.kind === "http" ? "远程" : "本机命令";
-}
-
-/** 第二行：远程的写地址，本机命令写命令和参数。 */
-export function transportLine(connection: Pick<Connection, "transport">): string {
-  const t = connection.transport;
-  return t.kind === "http" ? t.url : [t.command, ...t.args].join(" ");
-}
-
-/** 第三行：请求头或环境变量的名称（不带值）；没有时返回 `undefined`。 */
+/** 第三行：请求头的名称（不带值）；没有时返回 `undefined`。 */
 export function namesLine(connection: Pick<Connection, "transport">): string | undefined {
-  const t = connection.transport;
-  const names = Object.keys(t.kind === "http" ? t.headers : t.env);
-  if (names.length === 0) return undefined;
-  return `${t.kind === "http" ? "请求头" : "环境变量"}：${names.join("、")}`;
+  const names = Object.keys(connection.transport.headers);
+  return names.length === 0 ? undefined : `请求头：${names.join("、")}`;
 }
 
 /** 还没填的凭证的名称，等待凭证那一行用。 */

@@ -1,6 +1,6 @@
-// 连接（MCP）的端到端验证：真实的 runner 进程连上 server，Bot（faux 模型）在一次任务里先用 mcp 加一条本机命令的连接，
+// 连接（MCP）的端到端验证：真实的 runner 进程连上 server，Bot（faux 模型）在一次任务里先用 mcp 加一条不要凭证的连接，
 // 紧接着调用它提供的工具（runner 随 mcp 的结果换上新的工具清单）；对话里那两行工具调用分别带着 connection 和 mcp 字段。
-// 再加一条要凭证的远程连接：回复里出现凭证卡片，经接口填上后卡片变成已填写、对话里出现「填写了…已连上」那一行，下一次任务就带上它的工具。
+// 再加一条要凭证的连接：回复里出现凭证卡片，经接口填上后卡片变成已填写、对话里出现「填写了…已连上」那一行，下一次任务就带上它的工具。
 // 不需要网络和凭证。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -22,7 +22,7 @@ import type { Bot, Connection, MessagePage } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
-import { FAKE_STDIO_PATH, type FakeHttpMcp, startFakeHttpMcp } from "#testing/mcp-fake.ts";
+import { type FakeHttpMcp, startFakeHttpMcp } from "#testing/mcp-fake.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { TEST_HOST_KEY } from "#testing/runner.ts";
 import { testClient } from "#testing/client.ts";
@@ -36,7 +36,7 @@ const textOf = (m: PiMessage) =>
     ? m.content
     : m.content.map((c) => ("text" in c ? c.text : "")).join("");
 
-// 「接上本机」：先 add，拿到结果后马上调新工具，最后转述结果。「接上远程」：add 一条要凭证的。「用远程」：调远程的 echo。
+// 「接上本地」：先 add，拿到结果后马上调新工具，最后转述结果。「接上远程」：add 一条要凭证的。「用远程」：调远程的 echo。
 // 换了工具清单之后 pi 在请求前加一条系统消息（新增了哪些工具），找最后一条时跳过它。
 function respond(messages: PiMessage[]): AssistantMessage {
   const last = messages.findLast((m) => (m.role as string) !== "system")!;
@@ -57,7 +57,6 @@ function respond(messages: PiMessage[]): AssistantMessage {
       fauxToolCall("mcp", {
         action: "add",
         name: "remote",
-        type: "http",
         url: fake.url,
         headers: { Authorization: "Bearer ${secret:REMOTE_TOKEN}" },
         secretHints: { REMOTE_TOKEN: "在设置页生成" },
@@ -68,15 +67,15 @@ function respond(messages: PiMessage[]): AssistantMessage {
     fauxToolCall("mcp", {
       action: "add",
       name: "local",
-      type: "stdio",
-      command: process.execPath,
-      args: [FAKE_STDIO_PATH],
+      url: open.url,
     }),
     { stopReason: "toolUse" },
   );
 }
 
+// `fake` 要凭证才放行，`open` 不要。
 let fake: FakeHttpMcp;
+let open: FakeHttpMcp;
 
 async function until(check: () => boolean | Promise<boolean>, ms = 15_000) {
   const end = Date.now() + ms;
@@ -97,10 +96,12 @@ describe("连接的端到端流程", { skip: skipWithoutDatabase }, () => {
     closeServer?.();
     await deps?.connections.close();
     await fake?.stop();
+    await open?.stop();
   });
 
-  test("一次任务里加上本机命令的连接并马上调用；远程的填了凭证之后下一次任务能用", async () => {
+  test("一次任务里加上连接并马上调用；要凭证的填了凭证之后下一次任务能用", async () => {
     fake = await startFakeHttpMcp({ auth: `Bearer ${TOKEN}` });
+    open = await startFakeHttpMcp();
     const models = await createModels(join(home, "pi"));
     const faux = fauxProvider({
       provider: "faux",
@@ -147,7 +148,7 @@ describe("连接的端到端流程", { skip: skipWithoutDatabase }, () => {
       await deps!.runs.settled();
     };
 
-    await send("接上本机的服务", 2);
+    await send("接上本地的服务", 2);
     const reply = (await messages())[1]!;
     assert.equal(reply.run?.status, "succeeded");
     const [add, echo, said] = reply.parts;

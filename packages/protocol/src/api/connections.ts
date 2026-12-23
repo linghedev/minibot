@@ -14,14 +14,10 @@ import type { Owner } from "./skills.ts";
 export type ConnectionStatus = "connected" | "waiting" | "disabled" | "error" | "connecting";
 
 /**
- * 一条连接的设置，**不带凭证的值**。请求头和环境变量的值是 Bot 写的原文，可能含 `${secret:NAME}`（成员填的凭证）、
- * `${env:NAME}`（server 进程的环境变量）或者直接写的值；`${…}` 不展开，所以这里不会出现凭证本身。
- * - `http`：远程的 MCP 服务，`url` 加请求头。
- * - `stdio`：在 server 那台机器上运行的命令，带参数和环境变量。
+ * 一条连接的设置：远程 MCP 服务的地址和请求头，**不带凭证的值**。请求头的值是 Bot 写的原文，可能含 `${secret:NAME}`（成员填的凭证）
+ * 或者直接写的值；`${…}` 不展开，所以这里不会出现凭证本身。
  */
-export type ConnectionTransport =
-  | { kind: "http"; url: string; headers: Record<string, string> }
-  | { kind: "stdio"; command: string; args: string[]; env: Record<string, string> };
+export type ConnectionTransport = { url: string; headers: Record<string, string> };
 
 /** 一条凭证的状态：有没有填、谁在什么时候填的。值本身永远不经过接口。 */
 export type ConnectionSecret = {
