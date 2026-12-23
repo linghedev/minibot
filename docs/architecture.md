@@ -125,7 +125,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
   - 逐字断言报错原文、几处校验的先后和发出的事件，把对外的行为固定下来；
   - 改内部结构（拆文件、换分层、挪函数）时用它确认行为没变：改完它还通过，对外的行为就没变。
 
-  bots 最先拆，没有单独的契约测试，它的接口测试（`bots.routes*.test.ts`、`overview.routes.test.ts`）起同样的作用。
+  bots 最先拆，没有单独的契约测试，它的接口测试（`bots.routes*.test.ts`）起同样的作用。
 - 端到端测试起真的 runner 进程，模型用 pi 的 faux 模型，不需要网络和凭证：
   - 文件名是 `*.e2e.test.ts`，放在对应的功能目录里，如 `features/skills/skills.e2e.test.ts`、`features/files/deliverables.e2e.test.ts`；
   - 跨多个功能的（如 `m0.test.ts`）放在 `testing/`。
@@ -250,7 +250,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
   - 写成 `createBotsRoutes(bots)` 这样的函数，返回 `new Hono<ApiEnv>()`，处理函数链式写在路径后面。参数只有它用得到的 service，没有包含一切的依赖对象。
     任务令牌接口（`/api/runner/…`）的 routes 另收 `hub`，处理函数第一步用 `core/http/runner-job.ts` 的 `runnerJob(c, hub)` 认出是哪个任务。
   - 请求体用 `core/http/body.ts` 的 `parseBody(c, schema)`，查询参数用 `parseQuery(c, schema)`，schema 来自 `@minibot/protocol/api`；当前成员用 `core/http/env.ts` 的 `currentMember(c)`。
-  - 一个功能有几种资源时，一种资源一个 routes 文件（bots 有 `bots.routes.ts` 和 `overview.routes.ts`）。
+  - 一个功能有几种资源时，一种资源一个 routes 文件（settings 有 `settings.routes.ts` 和 `providers.routes.ts`）。
 
     ```ts
     export function createBotsRoutes(bots: BotsService) {
@@ -291,19 +291,18 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 | 功能 | routes | tool | service | repository | presenter | 不碰数据库的模块 |
 |---|---|---|---|---|---|---|
 | `account/` | session、invites、members、password | — | account | account | account | passwords（密码哈希和随机串） |
-| `bots/` | bots、overview | — | bots、overview、host-bot | bots、overview | bots、overview | — |
+| `bots/` | bots | — | bots、host-bot | bots | bots | — |
 | `chats/` | chats、messages、reads | — | chats、messages、reads、runs、dispatch、history、streaming、finish | chats、messages、reads、runs、history | chats、messages、runs | prompt（提示词的拼法）、live-runs（执行中的任务和写库队列） |
 | `machines/` | machines | — | machines、machine-auth、persist | machines | machines | host-runner（主机 runner 的参数和环境变量） |
 | `files/` | files、deliverables、uploads | — | files、deliverables、attachments | files、deliverables | files、deliverables | mime（按内容判断类型）、file-name（附件文件名的清洗） |
 | `skills/` | skills | skill | skills | skills | skills | rules（按 Agent Skills 规范校验、解析上传的请求体） |
-| `connections/` | connections | mcp、mcp-tool | connections、pool（进程里和 MCP 服务的连接） | connections | connections | mcp-client（MCP 客户端）、rules（名称和设置的检查、`${secret:…}` `${env:…}` 的展开） |
+| `connections/` | connections | mcp、mcp-tool | connections、pool（进程里和 MCP 服务的连接） | connections | connections | mcp-client（MCP 客户端）、rules（名称和设置的检查、`${secret:…}` 的展开） |
 | `routines/` | routines（含 webhook 入口 `/hook/:token`） | routine | routines、scheduler（定时和触发） | routines | routines | schedule（cron 和时区换算）、webhook（请求内容和发进对话的文字） |
 | `team-memory/` | team-memory | team-memory | team-memory | team-memory | team-memory | — |
 | `settings/` | settings、providers | — | settings、join-key、providers | settings | settings | timezone（时区名的校验） |
 
 表里只写了文件名的前半部分：分层的文件是 `<名字>.<层>.ts`，例如 `features/chats/runs.service.ts`；不碰数据库的模块是 `<名字>.ts`，例如 `features/chats/prompt.ts`。
 - 一个文件太大时按职责再拆，只要遵守上面的分层就行。chats 的任务就拆成了几个 service：`runs` 是对外的那一层，`dispatch` 唤醒和派发，`history` 找背景，`streaming` 流式推送，`finish` 结束时落库，每个文件开头写着自己的规则。
-- 概况（`Overview`）是一种 protocol 类型，所以 bots 有 `overview.presenter.ts`。
 - 功能目录里还有测试：每个功能的契约测试 `<功能>.contract.test.ts`（bots 除外，见第 2 节「测试」），chats、connections、files、routines、skills、team-memory 有端到端测试 `*.e2e.test.ts`。
 
 ## 4. runner
@@ -327,7 +326,7 @@ apps/runner/src/
 │   └── tools.ts       登记处
 ├── features/        每条功能的工具、系统提示词段落、开始前的准备，一条功能一个文件；features.ts 是登记处
 │                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts
-├── machine/         本机的数据：home.ts（数据目录、机器凭证）、ledger.ts（台账）、oplog.ts（操作日志）、
+├── machine/         本机的数据：home.ts（数据目录、机器凭证）、ledger.ts（台账）、
 │                    memory.ts（Bot 记忆在机器上的那份，和 server 上主本的同步）
 └── cli/             launch.ts（两种启动方式）、reject.ts（被拒绝后的说明）、service.ts（--install-service）
 ```
@@ -405,7 +404,7 @@ packages/protocol/src/
     ├── ws.ts            /ws 上 server 推的事件和网页发的消息
     ├── fields.ts        请求体的 schema 共用的写法：文字字段（textField）。只在本包里用
     └── account.ts  bots.ts  chats.ts  messages.ts  machines.ts  files.ts  routines.ts
-        skills.ts  connections.ts  overview.ts  team-memory.ts  settings.ts  providers.ts
+        skills.ts  connections.ts  team-memory.ts  settings.ts  providers.ts
 ```
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
