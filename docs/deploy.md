@@ -2,11 +2,11 @@
 
 这份文档按实际操作的顺序写：准备 Node 和 PostgreSQL，安装并启动 server，在网页上完成首次设置，加其他机器，注册成系统服务，放到公网，以及升级、备份、卸载和排查问题。
 
-本文对应 0.2。**从 0.1.0 升级要建一个新库，旧数据不保留**，server 和所有 runner 要一起升级，见 [8.1](#81-升级)。
+本文对应 0.3。从 0.2.x 升级不用换库，数据库自动迁移。**从 0.1.0 升级要建一个新库，旧数据不保留**，server 和所有 runner 要一起升级，见 [8.1](#81-升级)。
 
 ## 先看现状
 
-- **安装包在 GitHub 的发布页上**：`npm install -g https://github.com/linghedev/minibot/releases/latest/download/minibot.tgz`（[2.2](#22-用-npm-安装)）。npm 上的 `@linghe28322/minibot` 还停在 0.1.0，不要从那里装 0.2。本文的命令示例大多按从源码运行来写（`node apps/cli/dist/cli.mjs …`）：用 npm 装的，把这一段换成 `minibot …` 就行，其余一样。
+- **安装包在 GitHub 的发布页上**：`npm install -g https://github.com/linghedev/minibot/releases/latest/download/minibot.tgz`（[2.2](#22-用-npm-安装)）。npm 上的 `@linghe28322/minibot` 还停在 0.1.0，不要从那里装。本文的命令示例大多按从源码运行来写（`node apps/cli/dist/cli.mjs …`）：用 npm 装的，把这一段换成 `minibot …` 就行，其余一样。
 - **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/linghedev/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
 - **没有在 Linux 上实际运行过**。开发和验证都在 macOS arm64 上完成。Linux x64、arm64 的 runner 可执行文件只确认能编译出来；`--install-service`（systemd）读写 `/etc`、调用 `systemctl` 的部分一次都没有真正执行过。本文里 Linux 和 systemd 的步骤是对照代码写的，没有实测。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
@@ -204,7 +204,7 @@ curl -fL -o minibot.tgz https://github.com/linghedev/minibot/releases/latest/dow
 npm install -g ./minibot.tgz
 ```
 
-先下载再安装，是因为新版的 npm（12 起）默认不让直接从网址安装（报 `Refusing to fetch`）；装完后 `minibot.tgz` 可以删掉。这样装的是最新的一版。要装指定的版本，把地址里的 `latest/download` 换成 `download/v<版本号>`，如 `…/releases/download/v0.2.0/minibot.tgz`。安装时 npm 还要从 npm 仓库下载依赖，机器要能访问 GitHub 和 npm 仓库。npm 上的 `@linghe28322/minibot` 还停在 0.1.0：`npm install -g @linghe28322/minibot` 装到的是旧版本，和 0.2 的 server、runner 不能一起用。
+先下载再安装，是因为新版的 npm（12 起）默认不让直接从网址安装（报 `Refusing to fetch`）；装完后 `minibot.tgz` 可以删掉。这样装的是最新的一版。要装指定的版本，把地址里的 `latest/download` 换成 `download/v<版本号>`，如 `…/releases/download/v0.2.0/minibot.tgz`。安装时 npm 还要从 npm 仓库下载依赖，机器要能访问 GitHub 和 npm 仓库。npm 上的 `@linghe28322/minibot` 还停在 0.1.0：`npm install -g @linghe28322/minibot` 装到的是旧版本，和 0.2 以后的 server、runner 不能一起用。
 
 装好后命令是 `minibot`：`minibot server`、`minibot runner …`、`minibot auth …`、`minibot reset-password …`。
 
@@ -274,7 +274,7 @@ runner（`minibot runner` 或 `minibot-runner`）读的：
 
 `minibot` 不读启动目录里的 `.env` 文件。`.env` 只在开发时由 `pnpm dev:server` 读取。
 
-0.2 没有新增环境变量和命令行参数。
+0.2 和 0.3 都没有新增环境变量和命令行参数。
 
 ### 2.5 什么时候必须设 `MINIBOT_URL`
 
@@ -827,7 +827,7 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 
 ### 8.1 升级
 
-#### 从 0.2.x 升级到之后的版本
+#### 从 0.2.x 升级到 0.3
 
 数据库在 server 启动时自动迁移。下面几处要知道：
 
@@ -836,7 +836,7 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 - **机器上旧的 `bots/<botId>/oplog.jsonl` 不再使用**，不会自动删，可以手动删掉。执行过的命令和改过的文件在会话文件里。
 - **server 和 runner 一起升级。** 协议版本没有变，旧版本的 runner 仍然连得上，但它的 Bot 加本机命令类型的连接时会等 60 秒后失败；新版本的 runner 连旧版本的 server 时加不了连接。
 
-#### 从 0.1.0 升级到 0.2
+#### 从 0.1.0 升级到 0.2 以后的版本
 
 0.2 和 0.1.0 不兼容，**旧数据不保留**：
 

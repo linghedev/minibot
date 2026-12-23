@@ -1,6 +1,6 @@
 {
   "name": "@linghe28322/minibot",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "微小企业的机器运维 Bot 平台：每台机器一个 runner，团队在网页上和 Bot 对话，让它们在各自的机器上排障、巡检、改配置",
   "license": "MIT",
   "repository": {
