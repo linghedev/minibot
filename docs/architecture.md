@@ -319,7 +319,7 @@ apps/runner/src/
 │   ├── jobs.ts        处理 job、steer、abort、ack：准备、交给 pi 执行、报回 done
 │   ├── pi.ts          和 pi 打交道的代码只在这里
 │   ├── sessions.ts    会话文件和上下文压缩
-│   └── prompt.ts      系统提示词
+│   └── prompt.ts      系统提示词和压缩上下文的提示词；prompt.snapshot.txt 是模型看到的全部固定文字
 ├── tools/           四个基本工具，一个工具一个文件
 │   ├── bash.ts  read.ts  write.ts  edit.ts
 │   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
@@ -335,8 +335,25 @@ apps/runner/src/
 - 并发任务的状态集中写在 `jobs/job-state.ts`（n8n 的 `task-state.ts`）：一个任务从收到 `job` 到收到 `ack` 经过哪几步、发件箱怎么编号和补发，写在这个文件的开头。
 - 一个工具一个文件，导出参数 schema、说明文字和执行函数（合在一个 `ToolDef` 里），再在一处登记（pi 的 `core/tools/`）。
 - `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有工具和提示词段落，由 `jobs/jobs.ts` 在任务开始和结束时直接调用，和台账一样放在 `machine/`。
-- 起子进程只在名单里的文件（coder 的 `noExecInAgent`）：`tools/bash.ts` 和 `machine/ledger.ts`。
+- 起子进程只在名单里的文件（coder 的 `noExecInAgent`）：现在只有 `tools/bash.ts`。
 - 版本号由 `main.ts` 从本包的 `package.json` 读：`import pkg from "#package.json" with { type: "json" }`。`#package.json` 是 `package.json` 的 `imports` 里目录别名以外唯一的一项，Node、tsc、tsdown 和 Bun 都认，这样不用写 `../package.json`。
+
+### 提示词
+
+系统提示词由 `jobs/prompt.ts` 拼：身份 → 对所有任务都成立的规则 → 各功能的段落（`features/` 里的 `prompt`）→ 四份资料的原文。做法参考 T3 Code（`packages/provider-core` 的 `runtimeInstructions.ts`、`agentContextBudget.json`）和 Orca（`src/main/bots/bot-preamble.ts`、`bot-preamble-budget.test.ts`）。
+
+- **一条规则只写一处。** 跨功能的写在 `prompt.ts`；只和一个功能有关的写在那个功能的 `prompt`；一个参数怎么填写在工具的参数说明里。「什么时候用」写在提示词，「怎么填」写在工具说明。
+- **固定的在前，会变的在后。** 前面没变的部分，模型服务可以复用缓存（Orca 的规则在前、`SOUL.md` 和 `MEMORY.md` 在最后）。
+- **写在 `.ts` 里，不拆成 `.md`。** 里面要插路径和上限，拆出去还得多一步打包。
+- **资料是别人写的文字**，用 `quoted` 放进标签，原文不能提前结束标签（Orca 的 `fenceQuotedText`，T3 Code 的 `folderLabel`）。记忆和台账最多各放 `NOTES_LINES_MAX` 行，和 Orca 的 `MEMORY.md` 一样是 200。
+- **写具体的做法，不写「请仔细」「务必认真」。** 规则后面能带一句原因或例子时带上。
+
+改提示词时：
+
+1. 改之前先跑一遍 `pnpm eval:prompt`，留作对照。它用真实模型把固定的场景各跑几遍（`apps/server/src/testing/prompt-eval.ts`），要花模型的钱，结果有波动，差一两次不说明问题。Bot 执行的是真命令，所以 runner 一定在 `testing/sandbox.ts` 的隔离里跑（只有 macOS 有），不要为了省事绕开：没有隔离时，评测里的 Bot 自己找到并改掉过这台机器真实的台账。
+2. 改完跑 `UPDATE_PROMPT=1 node --test apps/runner/src/jobs/prompt.test.ts` 重写快照，在 diff 里看模型实际看到的文字变了什么，和代码一起提交。
+3. 固定的说明有长度预算（`prompt.test.ts` 的 `LENGTH_MAX`）。超过时先删，不要直接调高。
+4. 再跑一遍 `pnpm eval:prompt` 比较。两边都会跑到的场景已经全对时，看不出变好，只能看出有没有改坏。要拿同一套场景跑旧版本，把旧的 runner 取到别处：`mkdir -p /tmp/old && git archive <提交>:apps/runner | tar -x -C /tmp/old && ln -s "$PWD/apps/runner/node_modules" /tmp/old/node_modules`，再用 `EVAL_RUNNER=/tmp/old/src/bin.ts pnpm eval:prompt`。真实使用中发现 Bot 做错的事，先加成一个场景，确认旧的提示词会做错，再改。
 
 ## 5. web
 
@@ -481,7 +498,7 @@ packages/protocol/src/
 | server | 正式代码里，pi 的包只能在 `core/llm/**` 里 import；只引类型的也算 | 原有约定 |
 | runner | pi 的包只能在 `jobs/pi.ts` 里 import | 原有约定 |
 | runner | `features/` 里的功能之间不互相 import | 原有约定 |
-| runner | 只有名单里的文件能 import `node:child_process`：`tools/bash.ts`、`machine/ledger.ts` | coder 的 `noExecInAgent` |
+| runner | 只有名单里的文件能 import `node:child_process`：`tools/bash.ts` | coder 的 `noExecInAgent` |
 | web | `views/`、`components/` 不能 import 取数据的代码：`lib/api.ts`、`lib/query-client.ts`、各领域的 `queries.ts`、`lib/live/`、`@tanstack/react-query`、会发请求的三个 hook，以及 `pages/` | 保证设计稿能跑 |
 | web | `lib/` 不能 import `components/`、`views/`、`pages/` | bulletproof-react 的单向依赖 |
 | web | 正式代码（`pages/`、`lib/`、`views/`、`components/`）不能 import `design/` | 原有约定 |
@@ -490,7 +507,7 @@ packages/protocol/src/
 能用 oxlint 自带的 `no-restricted-imports` 按文件分组（`overrides`）实现的就用它，做不到的写进 `packages/lint-rules`（注释的三条和 `<svg>` 那条）。
 
 - `overrides` 里的同名规则会整个替换前面的配置，后面的段落盖过前面的。所以一个文件落在几段里时，最后那一段要把它该有的限制全部写上，包括全局那条「跨包引用请用包名」。
-- runner 分四段：`apps/runner/src/**` 全部文件；`features/` 里的功能（`excludeFiles` 去掉登记处 `features.ts` 和测试）多一条不互相引用；`jobs/pi.ts` 去掉 pi 那条；起子进程的名单（`tools/bash.ts`、`machine/ledger.ts`）去掉 `node:child_process` 那条。
+- runner 分四段：`apps/runner/src/**` 全部文件；`features/` 里的功能（`excludeFiles` 去掉登记处 `features.ts` 和测试）多一条不互相引用；`jobs/pi.ts` 去掉 pi 那条；起子进程的名单（`tools/bash.ts`）去掉 `node:child_process` 那条。
 - 「功能之间不互相引用」写成 `["./**", "!./features.ts", "#features/**", "!#features/features.ts"]`：`!` 开头的是例外。测试不在这一段里：功能的测试要引用被测的那个文件（如 `mcp.test.ts` 引用 `./mcp.ts`），这个写法分不出引用的是自己还是别的功能。
 - 包名的写法用 `**`，例如 `@earendil-works/**`：`@earendil-works/*` 拦不住 `@earendil-works/pi-ai/oauth` 这样的深层导入。
 - web 分四段：`apps/web/src/**` 全部文件；`pages/` 多一条不引用 `design/`；`lib/` 再多一条不引用界面；`views/`、`components/` 多一条不取数据。

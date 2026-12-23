@@ -470,7 +470,7 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 | 路径 | 内容 |
 | --- | --- |
 | `machine.json` | 这台机器的 id 和 server 发给它的机器凭证，第一次加入时写下，权限 600（[4.7](#47-机器凭证machinejson)）。删掉或损坏后，这台机器只能用加入密钥作为一台新机器加入（主机除外：主机 runner 会自己重新加入，新的接替旧的，Bot 都带过去） |
-| `ledger.md` | 机器台账。第一次运行时生成初稿（系统、CPU、内存、磁盘、常用命令是否安装），之后由 Bot 维护；有变化时同步一份到 server |
+| `ledger.md` | 机器台账。第一次运行时生成初稿（主机名、系统、CPU、内存），之后由 Bot 维护；有变化时同步一份到 server |
 | `bots/<botId>/bot.json` | 这个 Bot 的名称（目录名用 id，改名后不变） |
 | `bots/<botId>/memory.md` | Bot 记忆在这台机器上的那份。主本在 server：每次任务开始时由 runner 按 server 下发的写好，Bot 在任务里改它，任务结束时有变化就报回 server |
 | `bots/<botId>/.memory-synced.md` | server 上已经有的那一版 Bot 记忆，runner 用它判断 `memory.md` 有没有还没报回 server 的修改。不要手动改 |
