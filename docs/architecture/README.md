@@ -4,8 +4,9 @@
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
-| [08-v1-summary.html](08-v1-summary.html) | 一页总览：系统结构、已定的设计、按里程碑拆开的开发 todo、还没定的问题 | **当前开发，先看这张** |
-| [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 极简方案：每台机器一个 runner、多个 Bot，runner 内嵌 pi，配套 [PRD](../prd/v1-prd.md) | **当前开发** |
+| [09-current-arch.html](09-current-arch.html) | 现在的架构，按 2026-12-23 的代码画：网页、server、runner 和外部服务之间怎么通信，各个包和 server 内部的依赖方向。自带浅色和深色，不依赖 T3 主题变量 | **当前架构，先看这张** |
+| [08-v1-summary.html](08-v1-summary.html) | 一页总览：系统结构、已定的设计、按里程碑拆开的开发 todo、还没定的问题 | **当前开发** |
+| [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 极简方案：每台机器一个 runner、多个 Bot，runner 内嵌 pi，配套 [PRD](../prd/v1-prd.md) | v1 最初的方案，和现在的代码有出入，以 09 为准 |
 | [05-v1-ui.html](05-v1-ui.html) | v1 界面示意（以 Bot 为核心）：Bot 页的对话、例行任务、设置，群聊，机器页 | **当前开发** |
 | [06-v1-flows.html](06-v1-flows.html) | v1 流程：一次任务、例行任务的定时触发与 webhook 触发、靠操作日志回滚 | **当前开发** |
 | [07-v1-data-deploy.html](07-v1-data-deploy.html) | v1 部署拓扑与数据放在哪（server 的 9 张表、机器本地目录） | **当前开发** |

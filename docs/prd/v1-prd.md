@@ -5,7 +5,7 @@
 | 版本 | 0.2（0.1.0 之后的下一版；文件名沿用 v1） |
 | 状态 | 0.2 已发布（0.2.1，2026-12-19，在 GitHub 的发布页上；npm 上还是 0.1.0） |
 | 日期 | 2026-12-18 |
-| 架构图 | [04-v1-mvp-arch.html](../architecture/04-v1-mvp-arch.html) |
+| 架构图 | [09-current-arch.html](../architecture/09-current-arch.html) |
 
 ## 变更记录
 

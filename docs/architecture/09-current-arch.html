@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>minibot 架构图</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--font-sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;--background:#fff;--foreground:#1c1c1c;--card:#f7f7f7;--secondary:#ececec;--border:#cfcfcf;--muted-foreground:#666}
+@media (prefers-color-scheme:dark){:root{--background:#111;--foreground:#ededed;--card:#1a1a1a;--secondary:#2a2a2a;--border:#444;--muted-foreground:#a0a0a0}}
+body{max-width:860px;margin:0 auto;padding:24px 16px;background:var(--background);color:var(--foreground);font-family:var(--font-sans)}
+figure{margin:0 0 32px}
+.scroll{overflow-x:auto}
+svg{display:block;width:100%;min-width:680px;height:auto;font-family:var(--font-sans)}
+h2{font-size:16px;font-weight:600;margin:0 0 12px}
+figcaption{font-size:13px;line-height:1.6;color:var(--muted-foreground);margin-top:10px}
+.zone{fill:var(--card);stroke:var(--foreground);stroke-width:1.4}
+.box{fill:var(--background);stroke:var(--border);stroke-width:1.2}
+.chip{fill:var(--secondary)}
+.ext{fill:none;stroke:var(--muted-foreground);stroke-width:1.2;stroke-dasharray:4 3}
+text{fill:var(--foreground);font-size:12px}
+.t{font-weight:600;font-size:12.5px}.z{font-weight:700;font-size:14px}
+.s{font-size:11px;fill:var(--muted-foreground)}
+.m{text-anchor:middle}.e{text-anchor:end}
+.l{stroke:var(--foreground);stroke-width:1.3;fill:none}
+</style></head><body>
+<figure><h2>运行时：谁和谁通信</h2><div class="scroll">
+<svg viewBox="0 0 714 742" role="img" aria-label="网页和外部系统访问 server，各机器上的 runner 主动连接 server，只有 server 访问数据库、模型和 MCP 服务">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--foreground)"/></marker></defs>
+
+<rect class="ext" x="16" y="8" width="134" height="52" rx="6"/><text class="t m" x="83" y="30">外部系统</text><text class="s m" x="83" y="47">监控、CI 等</text>
+<rect class="zone" x="174" y="8" width="310" height="52" rx="6"/><text class="t m" x="329" y="30">网页 web</text><text class="s m" x="329" y="47">React，静态文件由 server 托管</text>
+
+<rect class="zone" x="1" y="126" width="499" height="346" rx="8"/>
+<text class="z" x="16" y="150">server</text><text class="s e" x="484" y="150">Node + Hono</text>
+<path class="l" d="M83 60V164" marker-end="url(#a)"/><text class="s" x="90" y="98">/hook/:token</text>
+<path class="l" d="M208 60V164" marker-end="url(#a)"/><text class="s" x="215" y="90">HTTP /api/*</text><text class="s" x="215" y="106">操作、取数据</text>
+<path class="l" d="M371 60V164" marker-end="url(#a)" marker-start="url(#a)"/><text class="s" x="378" y="90">WebSocket /ws</text><text class="s" x="378" y="106">回复流、状态变化</text>
+
+<rect class="box" x="16" y="166" width="226" height="46" rx="5"/><text class="t m" x="129" y="185">HTTP 接口</text><text class="s m" x="129" y="202">校验请求、认登录会话或任务令牌</text>
+<rect class="box" x="258" y="166" width="226" height="46" rx="5"/><text class="t m" x="371" y="185">事件推送 events</text><text class="s m" x="371" y="202">发给在线的网页</text>
+
+<rect class="box" x="16" y="228" width="468" height="158" rx="5"/><text class="t" x="28" y="250">业务功能 features/</text><text class="s e" x="472" y="250">一个功能一个目录</text>
+<g>
+<rect class="chip" x="28" y="264" width="82" height="46" rx="4"/><rect class="chip" x="118" y="264" width="82" height="46" rx="4"/><rect class="chip" x="208" y="264" width="82" height="46" rx="4"/><rect class="chip" x="298" y="264" width="82" height="46" rx="4"/><rect class="chip" x="388" y="264" width="84" height="46" rx="4"/>
+<rect class="chip" x="28" y="324" width="82" height="46" rx="4"/><rect class="chip" x="118" y="324" width="82" height="46" rx="4"/><rect class="chip" x="208" y="324" width="82" height="46" rx="4"/><rect class="chip" x="298" y="324" width="82" height="46" rx="4"/><rect class="chip" x="388" y="324" width="84" height="46" rx="4"/>
+<text class="m" x="69" y="291">对话与任务</text><text class="m" x="159" y="291">Bot</text><text class="m" x="249" y="291">机器</text><text class="m" x="339" y="291">账号</text><text class="m" x="430" y="291">设置</text>
+<text class="m" x="69" y="351">例行任务</text><text class="m" x="159" y="351">技能</text><text class="m" x="249" y="351">团队记忆</text><text class="m" x="339" y="351">成果与附件</text><text class="m" x="430" y="351">连接 MCP</text>
+</g>
+<rect class="box" x="16" y="402" width="226" height="54" rx="5"/><text class="t m" x="129" y="424">hub</text><text class="s m" x="129" y="442">下发任务、汇总事件、分发工具调用</text>
+<rect class="box" x="258" y="402" width="226" height="54" rx="5"/><text class="t m" x="371" y="424">模型转发 llm</text><text class="s m" x="371" y="442">模型凭证只在这里</text>
+
+<rect class="zone" x="574" y="228" width="139" height="46" rx="5"/><text class="t m" x="643" y="247">PostgreSQL</text><text class="s m" x="643" y="264">只有 server 连</text>
+<rect class="zone" x="574" y="284" width="139" height="46" rx="5"/><text class="t m" x="643" y="303">文件目录</text><text class="s m" x="643" y="320">~/.minibot/files</text>
+<rect class="ext" x="574" y="340" width="139" height="46" rx="5"/><text class="t m" x="643" y="359">MCP 服务</text><text class="s m" x="643" y="376">远程地址或本机命令</text>
+<rect class="ext" x="574" y="402" width="139" height="54" rx="5"/><text class="t m" x="643" y="424">模型厂商</text><text class="s m" x="643" y="442">经 pi 调用</text>
+<path class="l" d="M484 251H572" marker-end="url(#a)"/><text class="s m" x="536" y="244">读写</text>
+<path class="l" d="M484 307H572" marker-end="url(#a)"/><text class="s m" x="536" y="300">存取</text>
+<path class="l" d="M484 363H572" marker-end="url(#a)"/><text class="s m" x="536" y="356">调用工具</text>
+<path class="l" d="M484 429H572" marker-end="url(#a)"/><text class="s m" x="536" y="422">流式请求</text>
+
+<path class="l" d="M40 556V458" marker-end="url(#a)" marker-start="url(#a)"/>
+<text class="s" x="48" y="492">WebSocket /ws/runner</text><text class="s" x="48" y="510">↓ job、steer、abort、result</text><text class="s" x="48" y="528">↑ event、done、call</text>
+<path class="l" d="M270 556V458" marker-end="url(#a)"/><text class="s" x="277" y="492">/api/stream</text><text class="s" x="277" y="510">模型请求</text>
+<path class="l" d="M385 556V474" marker-end="url(#a)"/><text class="s" x="392" y="492">/api/runner/*</text><text class="s" x="392" y="510">交付成果、取附件、</text><text class="s" x="392" y="528">上传和取用技能</text>
+
+<path d="M500 566H508V740H12V734" fill="none" stroke="var(--foreground)" stroke-width="1"/>
+<rect class="zone" x="1" y="558" width="499" height="176" rx="8"/>
+<text class="z" x="16" y="582">runner</text><text class="s e" x="484" y="582">每台机器一个常驻进程，主动连 server</text>
+<rect class="box" x="16" y="596" width="134" height="52" rx="5"/><text class="t m" x="83" y="617">连接</text><text class="s m" x="83" y="635">断线重连、补发</text>
+<rect class="box" x="178" y="596" width="140" height="52" rx="5"/><text class="t m" x="248" y="617">任务（pi 内核）</text><text class="s m" x="248" y="635">多个 Bot 并发执行</text>
+<rect class="box" x="346" y="596" width="138" height="52" rx="5"/><text class="t m" x="415" y="617">工具</text><text class="s m" x="415" y="635">bash read write edit</text>
+<rect class="box" x="16" y="672" width="302" height="48" rx="5"/><text class="t m" x="167" y="692">本机数据 ~/.minibot</text><text class="s m" x="167" y="709">会话、Bot 记忆副本、台账、操作日志</text>
+<rect class="ext" x="346" y="672" width="138" height="48" rx="5"/><text class="t m" x="415" y="692">这台机器</text><text class="s m" x="415" y="709">命令、文件、服务</text>
+<path class="l" d="M152 622H176" marker-end="url(#a)" marker-start="url(#a)"/><path class="l" d="M318 622H344" marker-end="url(#a)"/><path class="l" d="M248 648V670" marker-end="url(#a)" marker-start="url(#a)"/><path class="l" d="M415 648V670" marker-end="url(#a)"/>
+<text class="s" x="522" y="612">server 所在的机器</text><text class="s" x="522" y="629">也有一个 runner，</text><text class="s" x="522" y="646">由 server 自动拉起</text>
+</svg></div>
+<figcaption>箭头指向被访问的一方，双向箭头表示两边都会发消息。虚线框是 minibot 以外的东西。runner 不直接访问数据库、模型和 MCP 服务，都经 server。</figcaption></figure>
+
+<figure style="margin-bottom:0"><h2>代码：包和 server 内部的依赖方向</h2><div class="scroll">
+<svg viewBox="0 0 714 366" role="img" aria-label="cli 打包 server、runner 和 web，三者只通过 protocol 共享类型；server 内部依赖从入口单向指向 core">
+<defs><marker id="b" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--foreground)"/></marker></defs>
+<rect class="zone" x="258" y="4" width="198" height="46" rx="5"/><text class="t m" x="357" y="23">apps/cli</text><text class="s m" x="357" y="40">唯一发布的 npm 包</text>
+<path class="l" d="M357 50V72M80 72H634"/><path class="l" d="M80 72V96" marker-end="url(#b)"/><path class="l" d="M265 72V96" marker-end="url(#b)"/><path class="l" d="M634 72V96" marker-end="url(#b)"/><text class="s" x="364" y="66">构建时打包进来</text>
+<rect class="zone" x="1" y="98" width="158" height="48" rx="5"/><text class="t m" x="80" y="118">apps/web</text><text class="s m" x="80" y="135">网页</text>
+<rect class="zone" x="186" y="98" width="158" height="48" rx="5"/><text class="t m" x="265" y="118">apps/server</text><text class="s m" x="265" y="135">接口、业务、数据库</text>
+<rect class="box" x="378" y="98" width="142" height="48" rx="5"/><text class="t m" x="449" y="118">packages/service</text><text class="s m" x="449" y="135">注册 systemd 服务</text>
+<rect class="zone" x="555" y="98" width="158" height="48" rx="5"/><text class="t m" x="634" y="118">apps/runner</text><text class="s m" x="634" y="135">在机器上执行任务</text>
+<path class="l" d="M344 122H376" marker-end="url(#b)"/><path class="l" d="M555 122H522" marker-end="url(#b)"/>
+<path class="l" d="M80 146V180" marker-end="url(#b)"/><path class="l" d="M265 146V180" marker-end="url(#b)"/><path class="l" d="M634 146V180" marker-end="url(#b)"/>
+<rect class="zone" x="1" y="182" width="712" height="46" rx="5"/><text class="t m" x="357" y="201">packages/protocol</text><text class="s m" x="357" y="218">消息和接口的 zod schema 与类型，三端共用</text>
+
+<text class="t" x="1" y="268">server 内部</text>
+<rect class="box" x="1" y="282" width="122" height="60" rx="5"/><text class="t m" x="62" y="307">main → app</text><text class="s m" x="62" y="326">进程入口、装配</text>
+<rect class="box" x="148" y="282" width="122" height="60" rx="5"/><text class="t m" x="209" y="307">routes、tool</text><text class="s m" x="209" y="326">网页和 Bot 的入口</text>
+<rect class="box" x="295" y="282" width="122" height="60" rx="5"/><text class="t m" x="356" y="307">service</text><text class="s m" x="356" y="326">规则、事务、事件</text>
+<rect class="box" x="442" y="282" width="124" height="60" rx="5"/><text class="t m" x="504" y="304">repository</text><text class="t m" x="504" y="320">presenter</text><text class="s m" x="504" y="336">查库、转类型</text>
+<rect class="box" x="591" y="282" width="122" height="60" rx="5"/><text class="t m" x="652" y="307">core</text><text class="s m" x="652" y="326">db、hub、llm、ws</text>
+<path class="l" d="M123 312H146" marker-end="url(#b)"/><path class="l" d="M270 312H293" marker-end="url(#b)"/><path class="l" d="M417 312H440" marker-end="url(#b)"/><path class="l" d="M566 312H589" marker-end="url(#b)"/>
+</svg></div>
+<figcaption>server 和 runner 互相不引用，只经 protocol 交换消息。server 内部依赖只往右走，core 不引用 features。跨包引用和 server 的主要分层限制由 oxlint 检查。</figcaption></figure>
+</body></html>
