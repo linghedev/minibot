@@ -24,12 +24,23 @@ test("会话追加后能读回，压缩后只读回摘要和保留的消息", as
   const reopened = await openSession("b1", "t1");
   assert.equal(reopened.messages.length, 3);
   assert.match(JSON.stringify(reopened.messages[0]), /之前查过磁盘/);
+  assert.equal(reopened.summary, reopened.messages[0]);
+  // 摘要里写明原文在哪个文件，Bot 可以自己去查。
+  const file = join(process.env.MINIBOT_HOME!, "bots", "b1", "sessions", "t1.jsonl");
+  assert.ok(JSON.stringify(reopened.messages[0]).includes(file));
   assert.deepEqual(reopened.messages.slice(1), [c, d]);
 
   // 读回的消息再压缩一次，firstKept 指向读回的那条（上面断言过读回 3 条）。
   await reopened.compact("第二次摘要", reopened.messages[2]!);
   const again = await openSession("b1", "t1");
   assert.deepEqual(again.messages.slice(1), [d]);
+
+  // 一条都不保留：读回来只有摘要，之后追加的照常读回。
+  await again.compact("第三次摘要", undefined);
+  await again.append(a);
+  const last = await openSession("b1", "t1");
+  assert.match(JSON.stringify(last.messages[0]), /第三次摘要/);
+  assert.deepEqual(last.messages.slice(1), [a]);
 });
 
 test("planCompaction 没超过阈值时不压缩，切点不落在工具结果上", () => {
@@ -52,6 +63,37 @@ test("planCompaction 没超过阈值时不压缩，切点不落在工具结果�
   const cut = planCompaction(big, 1000);
   assert.ok(cut !== undefined && cut > 1);
   assert.notEqual(big[cut]?.role, "toolResult");
+});
+
+// 约 `tokens` 个 token 的一条消息。
+const sized = (role: string, tokens: number) => msg(role, tokens * 4);
+// 一来一回的 `n` 条，每条 5000 token。
+const turns = (n: number) =>
+  Array.from({ length: n }, (_, i) => sized(i % 2 ? "assistant" : "user", 5000));
+// 最后一轮有两个工具结果，每个 `tokens` 个 token。
+const round = (tokens: number) => [
+  msg("system"),
+  sized("user", 500),
+  sized("assistant", 20),
+  sized("toolResult", tokens),
+  sized("toolResult", tokens),
+];
+
+test("planCompaction 上下文很长的模型到 20 万 token 就压缩，保留最近约 4 万", () => {
+  assert.equal(planCompaction([msg("system"), ...turns(38)], 1_000_000), undefined);
+  const messages = [msg("system"), ...turns(42)];
+  // 每条 5000 token 出头，4 万里放得下 7 条。
+  assert.equal(planCompaction(messages, 1_000_000), messages.length - 7);
+});
+
+test("planCompaction 最后一条消息很长时也保留它", () => {
+  const messages = [msg("system"), sized("user", 400), sized("assistant", 200), sized("user", 400)];
+  assert.equal(planCompaction(messages, 1000), 3);
+});
+
+test("planCompaction 最后一批工具结果连同发起调用的回复一起保留，大到放不下时整批交给摘要", () => {
+  assert.equal(planCompaction(round(200), 1000), 2);
+  assert.equal(planCompaction(round(400), 1000), 5);
 });
 
 test("planCompaction 图片按固定的 token 数算，不按 base64 的长度", () => {

@@ -1,7 +1,7 @@
 /**
  * runner 端与 pi 的全部接触面：每个任务一个 pi-agent-core 的 `Agent`，模型请求经 `streamProxy` 发给 server 的
  * `/api/stream`，机器上没有模型凭证。这里把工具（`tools/shared.ts` 的 `ToolDef`）包装成 pi 的工具，把 `Agent` 的事件转成协议里的
- * `JobEvent`，每条消息结束时写进会话文件，上下文过长时请模型总结较早的部分（结果记进会话文件）。
+ * `JobEvent`，每条消息结束时写进会话文件，上下文过长时请模型把较早的部分并进摘要（结果记进会话文件，什么时候压缩、从哪里切见 `sessions.ts`）。
  */
 import {
   Agent,
@@ -13,7 +13,7 @@ import {
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
 import { SUMMARY_PROMPT } from "./prompt.ts";
-import { type Msg, planCompaction, type Session } from "./sessions.ts";
+import { contextTokens, type Msg, planCompaction, type Session, textTokens } from "./sessions.ts";
 import { type ToolDef, truncate } from "#tools/shared.ts";
 
 /** 一个执行中的任务。 */
@@ -47,6 +47,15 @@ export type RunOptions = {
 
 /** 网页上工具结果最多显示的字符数（PRD C-3）。给模型的结果不受这个限制。 */
 const UI_OUTPUT_LIMIT = 4096;
+
+// 交给摘要的对话最多占模型上下文长度的这个比例。Bot 换成上下文小得多的模型时，攒下的历史可能一次放不下。
+const SUMMARY_INPUT_SHARE = 0.6;
+// 压缩失败时，上下文没超过这个比例就先不压缩、接着做；超过了就让任务失败，再发下去也会被模型拒绝。
+const FULL_SHARE = 0.9;
+// 压缩失败后，上下文再多出这么多 token（或上下文长度的 5%，取小的）才重试，免得每一轮都多一次失败的请求。
+const RETRY_TOKENS = 20_000;
+// 摘要后面附上的消息原文一共最多多少字符（或上下文长度的 15%，取小的）。成员的一条消息最多 20000 个字符，截断时保留结尾的三分之二。
+const REQUEST_CHARS = 30_000;
 
 const toAgentTool = (def: ToolDef): AgentTool => ({
   name: def.name,
@@ -86,8 +95,9 @@ function contentText(content: unknown): string {
     .join("\n");
 }
 
-function transcript(messages: AgentMessage[]): string {
-  return messages
+// 写成给摘要看的文字。超过 `maxTokens` 时丢掉最早的几条，写明丢了几条；最近的一条总是带上，太长就截断。
+function transcript(messages: AgentMessage[], maxTokens: number): string {
+  const entries = messages
     .map((m) => {
       if (m.role === "user") return `用户：${contentText(m.content)}`;
       if (m.role === "assistant") return `助手：${contentText(m.content)}`;
@@ -96,7 +106,26 @@ function transcript(messages: AgentMessage[]): string {
       return "";
     })
     .filter(Boolean)
-    .join("\n\n");
+    .map((entry) => truncate(entry, Math.floor(maxTokens)));
+  let first = entries.length;
+  let used = 0;
+  while (first > 0) {
+    used += textTokens(entries[first - 1]!);
+    if (used > maxTokens && first < entries.length) break;
+    first--;
+  }
+  const omitted = first > 0 ? [`（更早的 ${first} 条放不下，没有带上）`] : [];
+  return [...omitted, ...entries.slice(first)].join("\n\n");
+}
+
+// 压缩时正在处理的消息原样附在摘要后面，不经过模型转述。之后的任务也会读到它，所以写明可能已经做完。
+function quoteRequests(requests: AgentMessage[], contextWindow: number): string {
+  if (requests.length === 0) return "";
+  const limit = Math.floor(Math.min(contextWindow * 0.15, REQUEST_CHARS) / requests.length);
+  const texts = requests.map((m) =>
+    truncate(contentText((m as { content?: unknown }).content), limit),
+  );
+  return `\n\n## 压缩时正在处理的消息\n\n下面是原文，过长的中间有省略。后面的对话里可能已经做完了。\n\n${texts.join("\n\n")}`;
 }
 
 /**
@@ -109,31 +138,66 @@ export function startAgent(o: RunOptions): AgentRun {
   const streamFn: StreamFn = (m, context, options) =>
     streamProxy(m, context, { ...options, authToken: o.token, proxyUrl: o.serverUrl });
 
-  async function summarize(messages: AgentMessage[], signal?: AbortSignal): Promise<string> {
+  async function summarize(
+    messages: AgentMessage[],
+    previous: AgentMessage | undefined,
+    signal?: AbortSignal,
+  ): Promise<string> {
     // 摘要不需要思考，`thinkingLevel` 不写就是 off。
     const agent = new Agent({ initialState: { systemPrompt: SUMMARY_PROMPT, model }, streamFn });
     signal?.addEventListener("abort", () => agent.abort(), { once: true });
-    await agent.prompt(transcript(messages));
+    const old = previous && contentText((previous as { content?: unknown }).content);
+    const recent = transcript(messages, model.contextWindow * SUMMARY_INPUT_SHARE);
+    await agent.prompt(
+      old
+        ? `<previous-summary>\n${old}\n</previous-summary>\n\n下面是这份摘要之后的对话：\n\n${recent}`
+        : recent,
+    );
     const last = agent.state.messages.at(-1);
-    if (last?.role !== "assistant" || last.stopReason === "error" || last.stopReason === "aborted")
-      throw new Error(`压缩上下文失败：${agent.state.errorMessage ?? "没有得到摘要"}`);
-    return contentText(last.content);
+    const text =
+      last?.role === "assistant" && last.stopReason !== "error" && last.stopReason !== "aborted"
+        ? contentText(last.content).trim()
+        : "";
+    if (!text) throw new Error(`压缩上下文失败：${agent.state.errorMessage ?? "没有得到摘要"}`);
+    return text;
   }
 
-  // 本任务内最近一次压缩：保留部分的第一条消息和代替它之前内容的摘要。之后每次请求都按它替换，不重复总结。
-  let compacted: { firstKept: AgentMessage; summary: AgentMessage } | undefined;
+  // 会话里原来就有的消息；不在里面的用户消息是这次任务的消息和插话。
+  const history = new Set(o.session.messages as AgentMessage[]);
+  // 现在的摘要，和它代替的最后一条消息（这次任务里还没有压缩过时没有）。之后每次请求都按它替换，不重复总结。
+  let summary = o.session.summary as AgentMessage | undefined;
+  let covered: AgentMessage | undefined;
+  let retryAt = 0;
   async function transformContext(messages: AgentMessage[], signal?: AbortSignal) {
-    let view = messages;
-    const keptAt = compacted ? messages.indexOf(compacted.firstKept) : -1;
-    if (compacted && keptAt > 0)
-      view = [...messages.slice(0, 1), compacted.summary, ...messages.slice(keptAt)];
+    const start = messages[0]?.role === "system" ? 1 : 0;
+    const view =
+      covered && summary
+        ? [...messages.slice(0, start), summary, ...messages.slice(messages.indexOf(covered) + 1)]
+        : messages;
     const cut = planCompaction(view as Msg[], model.contextWindow);
-    if (cut === undefined) return view;
-    const start = view[0]?.role === "system" ? 1 : 0;
-    const text = await summarize(view.slice(start, cut), signal);
-    const firstKept = view[cut];
-    const summary = (await o.session.compact(text, firstKept as Msg)) as AgentMessage;
-    if (firstKept) compacted = { firstKept, summary };
+    const older = view.slice(start, cut ?? start).filter((m) => m !== summary);
+    if (cut === undefined || older.length === 0) return view;
+    const size = contextTokens(view as Msg[]);
+    const full = size > model.contextWindow * FULL_SHARE;
+    if (size < retryAt && !full) return view;
+    let text: string;
+    try {
+      text = await summarize(older, summary, signal);
+    } catch (error) {
+      if (full || signal?.aborted) throw error;
+      retryAt = size + Math.min(RETRY_TOKENS, model.contextWindow * 0.05);
+      console.error(`runner: ${(error as Error).message}。上下文还放得下，这次先不压缩`);
+      return view;
+    }
+    const last = older.at(-1)!;
+    const requests = messages
+      .slice(0, messages.indexOf(last) + 1)
+      .filter((m) => m.role === "user" && !history.has(m));
+    summary = (await o.session.compact(
+      text + quoteRequests(requests, model.contextWindow),
+      view[cut] as Msg | undefined,
+    )) as AgentMessage;
+    covered = last;
     return [...view.slice(0, start), summary, ...view.slice(cut)];
   }
 

@@ -6,15 +6,38 @@ import type { JobModel } from "@minibot/protocol";
 import { startAgent } from "./pi.ts";
 import type { Msg, Session } from "./sessions.ts";
 
-// 假的 `/api/stream`：记下每次请求的 `options`，回一段固定的文字。
-const requests: Record<string, unknown>[] = [];
+type Sent = { options: Record<string, unknown>; context: { messages: Msg[] } };
+
+// 假的 `/api/stream`：记下每次请求，回一段固定的文字；压缩上下文的请求在 `failSummary` 打开时回错误。
+const requests: Sent[] = [];
+let failSummary = false;
+// 主任务接下来几次请求回一次工具调用，而不是文字。
+let toolRounds = 0;
+const isSummary = (sent: Sent) => JSON.stringify(sent.context).includes("你负责压缩");
 const server = createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => (body += chunk));
   req.on("end", () => {
-    requests.push((JSON.parse(body) as { options: Record<string, unknown> }).options);
+    const sent = JSON.parse(body) as Sent;
+    requests.push(sent);
+    if (failSummary && isSummary(sent)) {
+      res.writeHead(500, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ error: "上游出错" }));
+    }
     const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 };
     res.writeHead(200, { "content-type": "text/event-stream" });
+    if (!isSummary(sent) && toolRounds > 0) {
+      const id = `c${toolRounds--}`;
+      for (const event of [
+        { type: "start" },
+        { type: "toolcall_start", contentIndex: 0, id, toolName: "look" },
+        { type: "toolcall_delta", contentIndex: 0, delta: "{}" },
+        { type: "toolcall_end", contentIndex: 0 },
+        { type: "done", reason: "toolUse", usage },
+      ])
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      return res.end();
+    }
     for (const event of [
       { type: "start" },
       { type: "text_start", contentIndex: 0 },
@@ -30,13 +53,22 @@ await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 after(() => server.close());
 const serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-function session(messages: Msg[] = []): Session {
+// 压缩时交给会话的摘要全文。
+const summaries: string[] = [];
+
+function session(messages: Msg[] = [], summary?: Msg): Session {
   return {
     messages,
+    ...(summary && { summary }),
     append: async () => {},
-    compact: async (summary) => ({ role: "user", content: summary, timestamp: 0 }) as Msg,
+    compact: async (text) => {
+      summaries.push(text);
+      return user(text);
+    },
   };
 }
+
+const user = (content: string) => ({ role: "user", content, timestamp: 0 }) as Msg;
 
 const model = (contextWindow: number): JobModel => ({
   provider: "faux",
@@ -46,37 +78,116 @@ const model = (contextWindow: number): JobModel => ({
   reasoning: true,
 });
 
-async function run(thinking: "high" | undefined, contextWindow = 100_000, history: Msg[] = []) {
+async function run(
+  options: { thinking?: "high"; contextWindow?: number; session?: Session; prompt?: string } = {},
+) {
   requests.length = 0;
+  summaries.length = 0;
   const agent = startAgent({
     serverUrl,
     token: "t",
-    model: model(contextWindow),
-    ...(thinking && { thinking }),
+    model: model(options.contextWindow ?? 100_000),
+    ...(options.thinking && { thinking: options.thinking }),
     systemPrompt: "",
-    session: session(history),
+    session: options.session ?? session(),
     tools: [],
-    prompt: "hi",
+    prompt: options.prompt ?? "hi",
     onEvent: () => {},
   });
-  assert.equal((await agent.done).status, "succeeded");
-  return [...requests];
+  return { result: await agent.done, sent: [...requests] };
 }
 
+const text = (sent: Sent | undefined) => JSON.stringify(sent?.context.messages);
+
 test("thinking 作为模型请求的 reasoning 发出去；不写时不带", async () => {
-  const [high] = await run("high");
-  assert.equal(high?.reasoning, "high");
-  const [off] = await run(undefined);
-  assert.equal(off?.reasoning, undefined);
+  const high = await run({ thinking: "high" });
+  assert.equal(high.sent[0]?.options.reasoning, "high");
+  const off = await run();
+  assert.equal(off.sent[0]?.options.reasoning, undefined);
 });
 
 test("压缩上下文的那次请求不带 reasoning，主任务的照旧带", async () => {
   const long = "很长的一段输出".repeat(60);
-  const history = [1, 2, 3].map(
-    (i) => ({ role: "user", content: `${i} ${long}`, timestamp: i }) as Msg,
-  );
-  const sent = await run("high", 400, history);
+  const history = [1, 2, 3].map((i) => user(`${i} ${long}`));
+  const { result, sent } = await run({
+    thinking: "high",
+    contextWindow: 400,
+    session: session(history),
+  });
+  assert.equal(result.status, "succeeded");
   assert.equal(sent.length, 2);
-  assert.equal(sent[0]!.reasoning, undefined);
-  assert.equal(sent[1]!.reasoning, "high");
+  assert.equal(sent[0]!.options.reasoning, undefined);
+  assert.equal(sent[1]!.options.reasoning, "high");
+});
+
+// 上下文 1000：这段历史约 800 token，超过 75%、没到 90%。
+const history = () => [
+  user(`较早的事 ${"a".repeat(1600)}`),
+  user(`近一点的事 ${"b".repeat(1500)}`),
+];
+
+test("已经有摘要时，压缩把它单独交给模型更新，不混在对话里", async () => {
+  const old = user("旧摘要：答应过小王周五前换证书");
+  const messages = [old, ...history()];
+  const { sent } = await run({ contextWindow: 1000, session: session(messages, old) });
+  const input = text(sent[0]);
+  assert.match(input, /<previous-summary>\\n旧摘要：答应过小王周五前换证书\\n<\/previous-summary>/);
+  assert.equal(input.split("旧摘要").length, 2);
+  // 压缩之后发给模型的是新摘要和这次的消息，旧摘要不再单独出现。
+  assert.doesNotMatch(text(sent[1]), /旧摘要/);
+  assert.match(text(sent[1]), /hi/);
+});
+
+test("压缩失败而上下文还放得下时，不压缩，任务照常完成", async (t) => {
+  t.mock.method(console, "error", () => {});
+  failSummary = true;
+  t.after(() => (failSummary = false));
+  const { result, sent } = await run({ contextWindow: 1000, session: session(history()) });
+  assert.equal(result.status, "succeeded");
+  assert.equal(summaries.length, 0);
+  assert.match(text(sent.at(-1)), /较早的事/);
+});
+
+test("压缩失败而上下文已经快满时，任务失败并写明原因", async (t) => {
+  failSummary = true;
+  t.after(() => (failSummary = false));
+  const { result } = await run({ contextWindow: 800, session: session(history()) });
+  assert.equal(result.status, "failed");
+  assert.match(result.error ?? "", /压缩上下文失败/);
+});
+
+test("历史比模型的上下文还长时，交给摘要的只带放得下的部分，写明丢了几条", async () => {
+  const many = Array.from({ length: 40 }, (_, i) => user(`第 ${i} 条 ${"x".repeat(400)}`));
+  const { result, sent } = await run({ contextWindow: 1000, session: session(many) });
+  assert.equal(result.status, "succeeded");
+  assert.match(text(sent[0]), /更早的 \d+ 条放不下/);
+  assert.ok(text(sent[0]).length < 4000);
+});
+
+test("一次任务里工具结果多到要压缩时，成员这次的消息原样留在摘要后面", async () => {
+  const request = "把 nginx 的超时改成 75 秒，别动 gzip";
+  toolRounds = 3;
+  const agent = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(1000),
+    systemPrompt: "",
+    session: session(),
+    tools: [
+      {
+        name: "look",
+        description: "",
+        parameters: { type: "object", properties: {} },
+        execute: async () => "y".repeat(1000),
+      },
+    ],
+    prompt: request,
+    onEvent: () => {},
+  });
+  requests.length = 0;
+  summaries.length = 0;
+  assert.equal((await agent.done).status, "succeeded");
+  assert.ok(summaries.length > 0);
+  for (const summary of summaries) assert.ok(summary.includes(request));
+  assert.ok(text(requests.at(-1)).includes(request));
 });

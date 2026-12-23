@@ -21,14 +21,16 @@ export type Msg = { role: string };
 export type Session = {
   /** 读回的消息：有压缩时第一条是摘要。直接作为新任务的上下文。 */
   messages: Msg[];
+  /** 读回的摘要，就是 `messages` 的第一条；没有压缩过时没有。下一次压缩在它上面更新。 */
+  summary?: Msg;
   /** 追加一条消息。按调用顺序写入。 */
   append(message: Msg): Promise<void>;
   /**
    * 记录一次压缩。
-   * @param firstKept 保留的第一条消息，必须是读回的或 `append` 过的那个对象
+   * @param firstKept 保留的第一条消息，必须是读回的或 `append` 过的那个对象；到现在为止的消息一条都不保留时不传
    * @returns 代替被压缩部分的摘要消息
    */
-  compact(summary: string, firstKept: Msg): Promise<Msg>;
+  compact(summary: string, firstKept: Msg | undefined): Promise<Msg>;
 };
 
 /** 读回会话时留下的最近几张图片，见文件开头。 */
@@ -62,8 +64,8 @@ function dropOldImages(messages: Msg[]): Msg[] {
 }
 
 // 把摘要包装成一条用户消息，放在保留的消息前面。
-function summaryMessage(summary: string): Msg {
-  const content = `（以下是这段对话里较早内容的摘要，原文在会话文件里）\n\n${summary}`;
+function summaryMessage(summary: string, file: string): Msg {
+  const content = `（以下是这段对话里较早内容的摘要。原文在 ${file}，每行一条 JSON；摘要里没有的细节用 grep 到里面查，不要整个读出来）\n\n${summary}`;
   return { role: "user", content, timestamp: Date.now() } as Msg;
 }
 
@@ -92,7 +94,8 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   const messages = loaded
     .filter(([i]) => i >= firstKept)
     .map(([i, message]) => (lineOf.set(message, i), message));
-  if (summary !== undefined) messages.unshift(summaryMessage(summary));
+  const summarized = summary === undefined ? undefined : summaryMessage(summary, file);
+  if (summarized) messages.unshift(summarized);
   const sent = dropOldImages(messages);
   // 换过图片的消息是新对象，也要记上行号：压缩时可能以它为保留的第一条。
   sent.forEach((message, i) => {
@@ -109,15 +112,16 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   };
   return {
     messages: sent,
+    ...(summarized && { summary: summarized }),
     append(message) {
       lineOf.set(message, lines++);
       return write({ type: "message", message });
     },
     async compact(newSummary, kept) {
-      const line = lineOf.get(kept) ?? lines;
+      const line = (kept && lineOf.get(kept)) ?? lines;
       lines++;
       await write({ type: "compaction", summary: newSummary, firstKept: line });
-      return summaryMessage(newSummary);
+      return summaryMessage(newSummary, file);
     },
   };
 }
@@ -125,7 +129,20 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
 // 一张图片按这么多 token 算。各家按分辨率计费，一般在一两千以内；按 base64 的长度算会大出上千倍，一张截图就触发压缩。
 const IMAGE_TOKENS = 1600;
 
-/** 估算消息占用的 token：按 JSON 的字节数除以 4，中文和英文都只是大概；图片（D7 的附件、MCP 工具结果里的）每张按 `IMAGE_TOKENS` 算。 */
+// 到模型上下文长度的这个比例，或者到这么多 token 就压缩，先到的为准。只按比例的话，上下文 100 万的模型要到 75 万才压缩：
+// 成员隔一阵才说一句，模型服务的缓存多半已经失效，每次都要按原价重发全部历史。
+const COMPACT_SHARE = 0.75;
+const COMPACT_TOKENS = 200_000;
+// 压缩后保留多少最近的原文，同样取小的。
+const KEEP_SHARE = 0.3;
+const KEEP_TOKENS = 40_000;
+// 为了不拆开最后一轮工具调用，保留的部分可以超出上面的数，但不超过上下文长度的这个比例。
+const KEEP_SHARE_MAX = 0.5;
+
+/** 估算一段文字占用的 token：字节数除以 4，中文和英文都只是大概。 */
+export const textTokens = (text: string): number => Buffer.byteLength(text) / 4;
+
+/** 估算消息占用的 token：按 JSON 算；图片（D7 的附件、MCP 工具结果里的）每张按 `IMAGE_TOKENS` 算。 */
 function estimate(m: Msg): number {
   let images = 0;
   const json = JSON.stringify(m, (_key, value: unknown) => {
@@ -139,26 +156,32 @@ function estimate(m: Msg): number {
     }
     return value;
   });
-  return Buffer.byteLength(json) / 4 + images * IMAGE_TOKENS;
+  return textTokens(json) + images * IMAGE_TOKENS;
 }
 
+/** 估算一组消息一共占用的 token，不含工具的定义。 */
+export const contextTokens = (messages: Msg[]): number =>
+  messages.reduce((sum, m) => sum + estimate(m), 0);
+
 /**
- * 判断要不要压缩、从哪里切。估算超过上下文长度的 75% 时压缩，保留最近约 30% 的消息。
- * 切点不落在工具结果上，避免工具调用和它的结果被拆开。
+ * 判断要不要压缩、从哪里切。估算超过上下文长度的 75% 或 20 万 token（取小的）时压缩，保留最近的约 30% 或 4 万 token（取小的）。
+ * 最后一条消息总是保留。切点不落在工具结果上：往前挪到发起这批调用的那条回复，让调用和结果留在一起；
+ * 这一批大到保留下来会超过上下文长度的一半时，改为往后挪，整批都交给摘要。
  * @param messages 要发给模型的消息，第一条可以是系统消息（不参与压缩）
- * @returns 保留部分的起点下标；不需要压缩时返回 `undefined`。`messages[起始..返回值)` 是要总结的部分
+ * @returns 保留部分的起点下标，等于消息条数时表示一条都不保留；不需要压缩时返回 `undefined`。`messages[起始..返回值)` 是要总结的部分
  */
 export function planCompaction(messages: Msg[], contextWindow: number): number | undefined {
   const sizes = messages.map(estimate);
-  if (sizes.reduce((a, b) => a + b, 0) <= contextWindow * 0.75) return undefined;
+  const total = sizes.reduce((a, b) => a + b, 0);
+  if (total <= Math.min(contextWindow * COMPACT_SHARE, COMPACT_TOKENS)) return undefined;
   const start = messages[0]?.role === "system" ? 1 : 0;
-  let cut = messages.length;
-  let kept = 0;
-  for (const size of sizes.slice(start).toReversed()) {
-    if (kept + size > contextWindow * 0.3) break;
-    kept += size;
-    cut--;
-  }
-  while (messages[cut]?.role === "toolResult") cut++;
+  const budget = Math.min(contextWindow * KEEP_SHARE, KEEP_TOKENS);
+  let cut = messages.length - 1;
+  let kept = sizes[cut] ?? 0;
+  while (cut > start && kept + sizes[cut - 1]! <= budget) kept += sizes[--cut]!;
+  let after = cut;
+  while (messages[after]?.role === "toolResult") after++;
+  while (cut > start && messages[cut]?.role === "toolResult") kept += sizes[--cut]!;
+  if (kept > contextWindow * KEEP_SHARE_MAX) cut = after;
   return cut > start ? cut : undefined;
 }
