@@ -7,7 +7,6 @@ import type { RunStatus } from "./messages.ts";
 
 /**
  * 装了 runner 的一台机器。`online` 以 server 上有没有它的连接为准；`lastSeenAt` 在连上和断开时更新。
- * `ledger` 是 server 上的台账副本（Markdown），机器离线时也能看，`ledgerSyncedAt` 是它最近一次同步的时间。
  */
 export type Machine = {
   id: string;
@@ -19,8 +18,6 @@ export type Machine = {
   arch: string;
   runnerVersion: string;
   lastSeenAt: number;
-  ledger: string;
-  ledgerSyncedAt?: number;
   /** 这台机器上正在执行的任务数。 */
   running: number;
   /** 这台机器上最近开始的一次任务，`at` 是它开始的时间；还没有过任务时没有这个字段。 */

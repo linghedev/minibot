@@ -14,7 +14,6 @@ const hello = {
   version: "0.0.0",
   host: false,
   running: ["j1"],
-  ledger: "",
 };
 
 test("parseRunnerMessage 接受字段齐全的 hello、event、done", () => {
@@ -23,7 +22,7 @@ test("parseRunnerMessage 接受字段齐全的 hello、event、done", () => {
   assert.deepEqual(parseRunnerMessage(JSON.stringify(event)), event);
   const tool = { ...event, event: { kind: "tool_start", id: "t", name: "bash", args: { a: 1 } } };
   assert.deepEqual(parseRunnerMessage(JSON.stringify(tool)), tool);
-  const done = { type: "done", jobId: "j1", seq: 2, status: "succeeded", ledger: "# 台账" };
+  const done = { type: "done", jobId: "j1", seq: 2, status: "succeeded", memory: "用中文" };
   assert.deepEqual(parseRunnerMessage(JSON.stringify(done)), done);
 });
 

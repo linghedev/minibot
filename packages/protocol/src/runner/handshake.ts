@@ -7,7 +7,7 @@ import { z } from "zod";
 import { count, filled, looseObject } from "#common/fields.ts";
 
 /** 协议版本。消息格式有不兼容的改动时加一，server 会拒绝版本不同的 runner。 */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /**
  * server 拒绝 runner 时用的关闭码：加入密钥或机器凭证不对、这台机器已被移除、协议版本不同，或同一台机器有了新连接。
@@ -39,7 +39,7 @@ const short = filled.refine((text) => text.length <= 200, "最多 200 个字符"
 
 /**
  * runner 连上后发的第一条消息。`machineId` 在机器首次加入时由 runner 生成，改名不变；
- * `host` 表示这是 server 自己拉起的主机 runner；`running` 是还没收到 `ack` 的任务 id；`ledger` 是台账全文。
+ * `host` 表示这是 server 自己拉起的主机 runner；`running` 是还没收到 `ack` 的任务 id。
  *
  * `joinKey` 和 `credential` 恰好有一个：已经加入过的机器用 server 发给它的机器凭证（`Welcome.credential`）证明自己是这台机器；
  * 还没有机器凭证的是一台新机器，用加入密钥加入（主机 runner 用 server 拉起它时给的那一把）。
@@ -58,7 +58,6 @@ export const helloSchema = looseObject({
   version: short,
   host: z.boolean(),
   running: z.array(z.string()),
-  ledger: z.string(),
 })
   // 加入密钥和机器凭证恰好带一个，server 不用猜该按哪一种核对。
   .refine(

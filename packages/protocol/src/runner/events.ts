@@ -47,14 +47,13 @@ export const eventMessageSchema = looseObject({
 /** 任务的一条事件消息，见 `eventMessageSchema`。 */
 export type EventMessage = z.infer<typeof eventMessageSchema>;
 
-/** 任务结束，是这个任务的最后一条消息。`ledger`、`memory`（Bot 记忆）只在本次任务改了它们时带上全文。 */
+/** 任务结束，是这个任务的最后一条消息。`memory`（Bot 记忆）只在本次任务修改了记忆时带上全文。 */
 export const doneSchema = looseObject({
   type: z.literal("done"),
   jobId: z.string(),
   seq: count,
   status: jobStatusSchema,
   error: z.string().optional(),
-  ledger: z.string().optional(),
   memory: z.string().optional(),
 });
 

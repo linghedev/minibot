@@ -5,7 +5,7 @@ import type { Message, Part, Run } from "./messages.ts";
 import type { LoginStep } from "./providers.ts";
 
 /**
- * `changed` 事件里的资源，每一种对应网页上的一类列表：`bots` 含 Bot 记忆和 `running`；`machines` 含台账副本；
+ * `changed` 事件里的资源，每一种对应网页上的一类列表：`bots` 含 Bot 记忆和 `running`；`machines` 含机器信息和任务状态；
  * `chats` 是对话列表（含未读状态，D3）；`memory` 是团队记忆；`providers` 是模型的接入状态；
  * `deliverables` 是成果（全团队的和每个 Bot 的都重新取，D2）；`skills`（D4）、`connections`（D5，含状态和工具清单）。
  */
