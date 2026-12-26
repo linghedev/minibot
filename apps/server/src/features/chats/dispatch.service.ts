@@ -12,7 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Job, JobAttachment } from "@minibot/protocol";
-import type { Author, Message } from "@minibot/protocol/api";
+import { type Author, type Message, skillCommand } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { type Hub, type JobState, storable } from "#core/hub/hub.ts";
 import { findJobModel, modelProblem, type Models } from "#core/llm/llm.ts";
@@ -104,6 +104,7 @@ type Wake = {
   message: Message;
   input: DispatchInput;
   text: string;
+  skillCommand: string | undefined;
   timezone: string;
   teamMemory: string;
   defaultModel: string | null;
@@ -190,6 +191,7 @@ export function createDispatcher(deps: {
         ...(thinking && { thinking }),
         teamMemory: wake.teamMemory,
         ...context,
+        ...(wake.skillCommand && { skillCommand: wake.skillCommand }),
         prompt,
       },
       id,
@@ -262,7 +264,7 @@ export function createDispatcher(deps: {
       );
       if (busy) {
         attachments.grant(busy.id, wake.attachments);
-        if (hub.steer(busy.id, steerText(said, wake.timezone), wake.attachments))
+        if (hub.steer(busy.id, steerText(said, wake.timezone), wake.attachments, wake.skillCommand))
           return { botId: bot.id, outcome: "steered" };
       }
     }
@@ -327,6 +329,8 @@ export function createDispatcher(deps: {
       trigger,
       message,
       input,
+      skillCommand:
+        author.kind === "member" ? skillCommand(text, chat.botId ? [] : allBots) : undefined,
       text,
       timezone: settings.defaultTimezone,
       teamMemory: settings.teamMemory,

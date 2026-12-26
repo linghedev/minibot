@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 命令行入口：按子命令加载对应的代码。各子命令分开加载，机器上跑 runner 时不会载入 server 和 pi 的代码。
+ * 命令行入口：按子命令加载对应的代码。各子命令分开加载，机器上跑 runner 或管理 Pi 包时不会载入 server 的代码。
  */
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "server" && rest.includes("--install-service")) {
@@ -19,6 +19,7 @@ else if (cmd === "auth") {
   minibot server [--install-service [--service-user 用户]]
   minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service [--service-user 用户]]
   minibot runner --version
+  minibot runner pi list | install <来源> | update [来源] | remove <来源>
   minibot auth login|logout <provider>
   minibot auth check --provider <provider>
   minibot reset-password <邮箱>   谁都登不上网页时，在 server 那台机器上生成一条重置密码的链接

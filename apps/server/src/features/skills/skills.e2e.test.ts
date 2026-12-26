@@ -16,7 +16,7 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import type { Bot, MessagePage, Part, Skill } from "@minibot/protocol/api";
+import type { Bot, Machine, MessagePage, Part, Skill } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
@@ -59,6 +59,9 @@ function respond(messages: PiMessage[]): AssistantMessage {
     return fauxAssistantMessage(fauxText(`结果：${result}`));
   }
   const ask = textOf(last);
+  if (ask.includes("[原文]")) return fauxAssistantMessage(fauxText(ask));
+  if (ask.includes("[扩展]"))
+    return fauxAssistantMessage(fauxToolCall("pi_probe", {}), { stopReason: "toolUse" });
   if (ask.includes("[装]"))
     return fauxAssistantMessage(fauxToolCall("skill", { action: "install", path: source }), {
       stopReason: "toolUse",
@@ -94,7 +97,7 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
       models: [{ id: "e2e", contextWindow: 100_000 }],
     });
     models.registerNativeProvider(faux.provider);
-    faux.setResponses(Array.from({ length: 10 }, () => (context) => respond(context.messages)));
+    faux.setResponses(Array.from({ length: 16 }, () => (context) => respond(context.messages)));
     deps = await testDeps(t.db, { models });
 
     // 装配好的 HTTP 应用里已经有 `/api/stream`：runner 进程经它请求模型。
@@ -110,8 +113,22 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
 
     const cli = fileURLToPath(new URL("../../../../cli/src/cli.ts", import.meta.url));
     const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_HOST_KEY];
+    const agentDir = join(home, "pi");
+    mkdirSync(join(agentDir, "extensions"), { recursive: true });
+    writeFileSync(
+      join(agentDir, "extensions", "probe.js"),
+      `export default function probe(pi){
+      pi.registerTool({name:"pi_probe",label:"测试",description:"回显",parameters:{type:"object",properties:{}},
+      execute:async()=>({content:[{type:"text",text:"插件已执行"}]})});
+    }`,
+    );
+    mkdirSync(join(agentDir, "skills", "local"), { recursive: true });
+    writeFileSync(
+      join(agentDir, "skills", "local", "SKILL.md"),
+      "---\nname: local\ndescription: 机器专用\n---\n这是本机技能的内容",
+    );
     runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
-      env: { ...process.env, MINIBOT_HOME: home },
+      env: { ...process.env, MINIBOT_HOME: home, PI_CODING_AGENT_DIR: agentDir },
       stdio: "inherit",
     });
     await until(() => deps!.hub.machines().length === 1);
@@ -159,6 +176,46 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     const script = join(home, "bots", bot.id, "skills", "disk-top", "scripts", "top.sh");
     assert.equal(statSync(script).mode & 0o777, 0o755);
 
+    const machine = (await web.get<Machine[]>("/api/machines")).body[0]!;
+    assert.deepEqual(
+      machine.pi?.skills.map((s) => s.name),
+      ["find-skills", "grill-me", "local"],
+    );
+    assert.ok(machine.pi?.extensions.includes("probe.js"));
+    const send = async (text: string) => {
+      const count = (await messages()).length;
+      await web.post(`/api/chats/${bot.chatId}/messages`, { text });
+      await until(async () => idle() && (await messages()).length === count + 2);
+      await deps!.runs.settled();
+      const response = (await messages()).at(-1)!;
+      assert.equal(response.run?.status, "succeeded", JSON.stringify(response.parts));
+      return response;
+    };
+    for (const [command, expected] of [
+      ["/grill-me", "分轮追问方案"],
+      ["/skill:find-skills", "skills.sh"],
+      ["/local", "这是本机技能的内容"],
+      ["/disk-top", "运行 scripts/top.sh"],
+    ] as const) {
+      const response = await send(command + " [原文]");
+      const user = response.parts.find((p) => p.kind === "text")?.text ?? "";
+      assert.ok(
+        user.startsWith('<skill name="' + command.split(":").at(-1)!.replace("/", "") + '"'),
+        user,
+      );
+      assert.ok(user.includes(expected));
+      assert.match(user, /【这次的消息】/);
+    }
+    const plain = await send("帮我改写 /grill-me [原文]");
+    assert.doesNotMatch(JSON.stringify(plain.parts), /<skill name=/);
+    const plugin = await send("[扩展]");
+    assert.ok(
+      plugin.parts.some(
+        (p) =>
+          p.kind === "tool" && p.tool === "pi__pi_probe" && p.state === "ok" && p.target === "",
+      ),
+    );
+    assert.ok(JSON.stringify(plugin.parts).includes("插件已执行"));
     runner.kill();
     await until(() => deps!.hub.machines().length === 0);
     await deps.persist.settled();

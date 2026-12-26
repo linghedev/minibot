@@ -36,6 +36,7 @@ type ConnectionOptions = {
   name: string;
   host: boolean;
   version: string;
+  pi?: Hello["pi"];
 };
 
 // 收到 server 的消息后交给任务的部分，由 `jobs/jobs.ts` 的 `createJobs` 提供。
@@ -116,6 +117,7 @@ export function createConnection(options: ConnectionOptions) {
       arch: arch(),
       version: options.version,
       host: options.host,
+      ...(options.pi && { pi: options.pi }),
       running: jobs.running(),
     };
     // Node 22 和 Bun 都自带 WebSocket 客户端，runner 不需要 ws 这个依赖。

@@ -1,5 +1,5 @@
 /**
- * runner 进程的入口：解析命令行参数，处理 `--version` 和 `--install-service`，读出这台机器的机器 id 和机器凭证，
+ * runner 进程的入口：解析命令行参数，处理 `pi`、`--version` 和 `--install-service`，读出这台机器的机器 id 和机器凭证，
  * 建好和 server 的连接（`connection/`）、处理任务的部分（`jobs/`），开始连接。
  * 收到终止信号时先停掉执行中的任务再退出。
  */
@@ -11,11 +11,22 @@ import { runnerArgs } from "#cli/launch.ts";
 import { missingKeyHint } from "#cli/reject.ts";
 import { installRunnerService, REJECTED_EXIT_CODE } from "#cli/service.ts";
 import { createConnection } from "#connection/connection.ts";
+import { loadPiResources, managePiPackages } from "#jobs/pi.ts";
 import { createJobs } from "#jobs/jobs.ts";
 import { loadMachine, machineFile } from "#machine/home.ts";
 
+const args = runnerArgs();
+if (args[0] === "pi") {
+  try {
+    console.log(await managePiPackages(args.slice(1)));
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 const { values, tokens } = parseArgs({
-  args: runnerArgs(),
+  args,
   tokens: true,
   options: {
     server: { type: "string" },
@@ -58,7 +69,9 @@ if (!machine.credential && !values.key) {
   process.exit(REJECTED_EXIT_CODE);
 }
 
+const pi = await loadPiResources();
 const connection = createConnection({
+  pi: pi.catalog,
   serverUrl,
   machineId: machine.id,
   credential: machine.credential,
@@ -68,6 +81,7 @@ const connection = createConnection({
   version: pkg.version,
 });
 const jobs = createJobs({
+  pi,
   serverUrl,
   machineName: values.name,
   send: connection.send,

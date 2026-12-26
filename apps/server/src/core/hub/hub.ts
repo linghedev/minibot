@@ -197,7 +197,7 @@ const TOOLS: readonly string[] = [
 ] satisfies BuiltinTool[];
 // 内置工具，或者这次任务下发过的连接工具。
 const isToolName = (job: JobState, name: string): name is ToolName =>
-  TOOLS.includes(name) || job.mcpTools.has(name);
+  TOOLS.includes(name) || job.mcpTools.has(name) || /^pi__[a-zA-Z0-9_.-]{1,128}$/.test(name);
 
 // `mcp` 工具调用对上它的 `call`：两边的参数里都有动作和连接的名称（runner 去掉了名称两端的空白）。
 function mcpKey(args: unknown): string | undefined {
@@ -263,6 +263,8 @@ function skillRef(args: unknown): SkillRef | undefined {
 // （没有名称的操作用 id），skill、mcp 是动作加名称（内置参考文件用路径），team_memory 是动作，连接工具是参数的 JSON。
 // 参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
+  // 机器上安装的扩展没有统一的参数格式，不把未知字段中的凭证等内容写进工作记录。
+  if (tool.startsWith("pi__")) return "";
   const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
   const pick = (...keys: string[]) =>
     keys.map((key) => a[key]).find((v): v is string => typeof v === "string");
@@ -730,7 +732,12 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
      * @param attachments 这条插话的消息里的附件（D7），runner 下载后在插话后面写明路径；没有时不带这个字段
      * @returns 是否发出去了；任务不存在、已结束或机器不在线时是 `false`，什么都不做
      */
-    steer(jobId: string, text: string, attachments: readonly JobAttachment[] = []): boolean {
+    steer(
+      jobId: string,
+      text: string,
+      attachments: readonly JobAttachment[] = [],
+      skillCommand?: string,
+    ): boolean {
       const job = jobs.get(jobId);
       const runner = job && runners.get(job.machineId);
       if (!runner) return false;
@@ -738,6 +745,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
         type: "steer",
         jobId,
         text,
+        ...(skillCommand && { skillCommand }),
         ...(attachments.length > 0 && { attachments: [...attachments] }),
       });
       return true;

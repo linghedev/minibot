@@ -14,7 +14,7 @@ import type { LastRun, MachineRow } from "./machines.repository.ts";
  */
 export function presentMachine(
   row: MachineRow,
-  extra: { online: boolean; running: number; lastRun: LastRun | undefined },
+  extra: { online: boolean; pi?: Machine["pi"]; running: number; lastRun: LastRun | undefined },
 ): Machine {
   const { online, lastRun } = extra;
   return {
@@ -25,6 +25,7 @@ export function presentMachine(
     os: row.os,
     arch: row.arch,
     runnerVersion: row.runnerVersion,
+    ...(extra.pi && { pi: extra.pi }),
     lastSeenAt: row.lastSeenAt.getTime(),
     running: extra.running,
     ...(lastRun && {

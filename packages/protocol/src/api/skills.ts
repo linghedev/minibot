@@ -2,6 +2,39 @@
  * 技能（D4）：网页上只读，只能由 Bot 用 `skill` 工具安装和维护。技能和连接共用的归属 `Owner` 也在这里。
  */
 
+import { skillNameSchema } from "#common/pi.ts";
+
+/**
+ * 跳过开头的空白和连续的群聊提及，找到可以写技能命令的位置。Bot 名可能含空格，优先匹配长名字。
+ * 输入框和 server 共用这个位置，保证普通句子里的路径不会触发命令。
+ */
+export function skillCommandStart(text: string, bots: readonly { name: string }[]): number {
+  let at = text.length - text.trimStart().length;
+  while (text[at] === "@") {
+    let end = at;
+    for (const { name } of bots) {
+      const next = at + 1 + name.length;
+      if (
+        name &&
+        next > end &&
+        /\s/.test(text[next] ?? "") &&
+        text.slice(at + 1, next).toLowerCase() === name.toLowerCase()
+      )
+        end = next;
+    }
+    if (end === at) break;
+    at = text.length - text.slice(end).trimStart().length;
+  }
+  return at;
+}
+
+/** 只认正文开头的 `/名称` 或 `/skill:名称`。是否有这条技能由每台 runner 按当前 Bot 的清单判断。 */
+export function skillCommand(text: string, bots: readonly { name: string }[]): string | undefined {
+  const start = skillCommandStart(text, bots);
+  const match = /^\/(?:skill:)?(\S+)(?:\s|$)/.exec(text.slice(start));
+  return match ? skillNameSchema.safeParse(match[1]).data : undefined;
+}
+
 /**
  * 技能和连接的归属：团队共享的（所有 Bot 都能用），或者某个 Bot 自己的（只有它能用）。同名时 Bot 自己的优先。
  * 这不是权限，只是谁用得到（原则 3）。

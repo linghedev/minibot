@@ -28,7 +28,9 @@ const TOOL_ICONS: Partial<Record<string, IconName>> = {
 };
 
 function toolIcon(tool: string): IconName {
-  return TOOL_ICONS[tool] ?? (tool.startsWith("mcp__") ? "plug" : "file");
+  return (
+    TOOL_ICONS[tool] ?? (tool.startsWith("mcp__") || tool.startsWith("pi__") ? "plug" : "file")
+  );
 }
 
 /**

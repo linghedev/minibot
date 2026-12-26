@@ -43,11 +43,11 @@ export type BuiltinTool =
   | "team_memory";
 
 /**
- * 工具调用里的工具名：内置工具，或者某条连接（MCP）提供的工具。后者的名字是 server 按 `mcpToolName` 的规则生成的
+ * 工具调用里的工具名：内置工具、机器上的 Pi 扩展（`pi__` 前缀）或某条连接（MCP）提供的工具。连接工具的名字由 server 按 `mcpToolName` 的规则生成
  * （`mcp__<连接名>__<工具名>`，见 `@minibot/protocol` 的 `MCP_TOOL_PREFIX`），界面上不解析这个名字，
  * 看工具调用里的 `mcp` 字段才知道是哪条连接的哪个工具。
  */
-export type ToolName = BuiltinTool | `mcp__${string}`;
+export type ToolName = BuiltinTool | `mcp__${string}` | `pi__${string}`;
 
 /**
  * 凭证卡片（D5）的状态。`waiting` 是等成员填；`filled` 是已经有人填了（这一张填的，或者同一条连接的同名凭证在别的卡片里填过）；

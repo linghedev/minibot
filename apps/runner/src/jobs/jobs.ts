@@ -6,19 +6,22 @@
  * 交给 pi 执行（`pi.ts`）；结束时记忆变了，就写进 `done` 报回 server。每次任务有哪些工具、
  * 开始前要准备什么，都在 `features/features.ts` 里按功能登记。
  */
+import { join } from "node:path";
 import type { Abort, Ack, Done, EventMessage, Job, Steer } from "@minibot/protocol";
 import type { Calls } from "#connection/calls.ts";
+import { getMemberSkill } from "#features/skill.ts";
 import { receiveAttachments } from "#features/attachments.ts";
 import { changedTools, type FeatureContext, jobTools, prepare } from "#features/features.ts";
 import { isSafeId } from "#machine/home.ts";
 import { confirmMemory, prepareMemory, readMemory } from "#machine/memory.ts";
 import { createJobTable, type JobState, type Outgoing, type Steered } from "./job-state.ts";
-import { startAgent } from "./pi.ts";
+import { startAgent, type PiResources, type SkillInvocation } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { openSession } from "./sessions.ts";
 
 /** `createJobs` 的参数。 */
 export type JobsOptions = {
+  pi?: PiResources;
   /** server 的地址，不带结尾的 `/`。 */
   serverUrl: string;
   /** 写进系统提示词的机器名，`job.machineName` 没有时用：runner 的 `--name`。 */
@@ -42,16 +45,31 @@ export function createJobs(options: JobsOptions) {
     if (full) send(full);
   }
 
+  async function resolveCommand(
+    ctx: FeatureContext,
+    name?: string,
+  ): Promise<SkillInvocation | undefined> {
+    if (!name) return;
+    const owned = ctx.job.skills.find((skill) => skill.name === name);
+    if (owned) {
+      const { dir } = await getMemberSkill(ctx, name, owned.owner);
+      return { name, file: join(dir, "SKILL.md") };
+    }
+    // 未命中的简写（例如 /tmp）照常作为文字发送。
+    if (options.pi?.skills.some((skill) => skill.name === name)) return { name };
+  }
+
+  function context(job: Job): FeatureContext {
+    return { job, serverUrl, call: (tool, args, signal) => call(job.jobId, tool, args, signal) };
+  }
+
   async function runJob(job: Job, state: JobState) {
     const busy = table.busy(job.bot.id, job.jobId);
     const memoryAtStart = await prepareMemory(job.bot.id, job.botMemory, busy);
     state.memorySynced = memoryAtStart.synced;
     const session = await openSession(job.bot.id, job.sessionId);
-    const ctx: FeatureContext = {
-      job,
-      serverUrl,
-      call: (tool, args, signal) => call(job.jobId, tool, args, signal),
-    };
+    const ctx = context(job);
+    const selected = await resolveCommand(ctx, job.skillCommand);
     const prepared = await prepare(ctx);
     if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
     const systemPrompt = buildSystemPrompt({
@@ -62,6 +80,9 @@ export function createJobs(options: JobsOptions) {
       skills: job.skills,
     });
     state.run = startAgent({
+      pi: options.pi,
+      command: selected,
+      memberSkills: job.skills.map((s) => s.name),
       serverUrl,
       token: job.token,
       model: job.model,
@@ -74,7 +95,8 @@ export function createJobs(options: JobsOptions) {
       images: prepared.images,
       onEvent: (event) => emit(job.jobId, { type: "event", event }),
     });
-    for (const { text, images } of state.early) state.run.steer(text, images);
+    for (const { text, images, command } of state.early)
+      await state.run.steer(text, images, command);
     const finished = await state.run.done;
     const result = table.exiting
       ? { status: "failed" as const, error: "runner 被结束，任务中断" }
@@ -119,21 +141,28 @@ export function createJobs(options: JobsOptions) {
     steer(msg: Steer) {
       const job = table.get(msg.jobId);
       if (!job) return;
-      job.steering = job.steering.then(async () => {
-        let steered: Steered = { text: msg.text, images: [] };
-        if (msg.attachments?.length) {
-          const extra = await receiveAttachments(
-            serverUrl,
-            job.job.token,
-            job.job.model,
-            msg.attachments,
-            true,
-          );
-          steered = { text: `${msg.text}\n\n${extra.text}`, images: extra.images };
-        }
-        if (job.run) job.run.steer(steered.text, steered.images);
-        else job.early.push(steered);
-      });
+      job.steering = job.steering
+        .then(async () => {
+          let steered: Steered = { text: msg.text, images: [] };
+          if (msg.attachments?.length) {
+            const extra = await receiveAttachments(
+              serverUrl,
+              job.job.token,
+              job.job.model,
+              msg.attachments,
+              true,
+            );
+            steered = { text: `${msg.text}\n\n${extra.text}`, images: extra.images };
+          }
+          try {
+            steered.command = await resolveCommand(context(job.job), msg.skillCommand);
+          } catch (error) {
+            steered.text += "\n\n（取用技能失败：" + (error as Error).message + "，请告知成员。）";
+          }
+          if (job.run) await job.run.steer(steered.text, steered.images, steered.command);
+          else job.early.push(steered);
+        })
+        .catch((error: Error) => console.error(`runner: 插话失败：${error.message}`));
     },
 
     /** 收到 `abort`：停止任务；还在准备的，准备完不再交给模型。不认识的任务忽略。 */

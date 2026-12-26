@@ -16,10 +16,14 @@
  * 进程收到终止信号后 `exiting` 为真：这时被停掉的任务不是成员点的「停止」，上报成失败并写明原因。
  */
 import type { Done, EventMessage, Job, JobEvent } from "@minibot/protocol";
-import type { AgentRun } from "./pi.ts";
+import type { AgentRun, SkillInvocation } from "./pi.ts";
 
 /** 一条插话：文字，和一起交给模型的图片（插话带来的图片附件）。 */
-export type Steered = { text: string; images: { mime: string; data: string }[] };
+export type Steered = {
+  command?: SkillInvocation | undefined;
+  text: string;
+  images: { mime: string; data: string }[];
+};
 
 /** 一个任务在 runner 上的状态。各字段在什么时候变，见本文件开头。 */
 export type JobState = {

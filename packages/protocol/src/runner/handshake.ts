@@ -4,6 +4,7 @@
  * 消息里没列出的字段原样留在解析结果里（`looseObject`）。
  */
 import { z } from "zod";
+import { piCatalogSchema } from "#common/pi.ts";
 import { count, filled, looseObject } from "#common/fields.ts";
 
 /** 协议版本。消息格式有不兼容的改动时加一，server 会拒绝版本不同的 runner。 */
@@ -57,6 +58,7 @@ export const helloSchema = looseObject({
   arch: short,
   version: short,
   host: z.boolean(),
+  pi: piCatalogSchema.optional(),
   running: z.array(z.string()),
 })
   // 加入密钥和机器凭证恰好带一个，server 不用猜该按哪一种核对。

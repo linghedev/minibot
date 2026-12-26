@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
@@ -113,6 +116,32 @@ const text = (sent: Sent | undefined) => JSON.stringify(sent?.context.messages);
 
 const declared = (request: Sent) =>
   request.context.messages.flatMap((message) => message.toolsAdded?.map((tool) => tool.name) ?? []);
+
+test("会话准备期间收到的插话也按 Pi 技能展开，保留任务原文和插话参数", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "minibot-steer-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const folder = join(root, "notes");
+  await mkdir(folder);
+  const file = join(folder, "SKILL.md");
+  await writeFile(file, "---\nname: notes\ndescription: 笔记\n---\n按主题整理会议决定");
+  requests.length = 0;
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    session: session(),
+    tools: [],
+    prompt: "整理会议纪要",
+    onEvent: () => {},
+  });
+  await task.steer("【插话】 /notes 只看本周", [], { name: "notes", file });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  const sent = text(requests.at(-1));
+  assert.match(sent, /整理会议纪要/);
+  assert.match(sent, /按主题整理会议决定/);
+  assert.match(sent, /只看本周/);
+});
 
 test("联网扩展和任务工具一起交给 server，更新连接时保留联网工具", async () => {
   requests.length = 0;

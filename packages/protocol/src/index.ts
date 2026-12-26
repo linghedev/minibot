@@ -7,6 +7,7 @@
 export * from "#common/thinking.ts";
 export * from "#common/job-status.ts";
 export * from "#common/files.ts";
+export * from "#common/pi.ts";
 export * from "#runner/handshake.ts";
 export * from "#runner/job.ts";
 export * from "#runner/events.ts";

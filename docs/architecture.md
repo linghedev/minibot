@@ -341,7 +341,9 @@ apps/runner/src/
 
 ### 提示词
 
-每次任务由 `jobs/prompt.ts` 依次放入内置技能正文、运行环境、成员安装的技能清单，最后放入职责说明、团队记忆和 Bot 记忆的原文。内置技能由 runner 自动加载，成员技能仍按归属和名称用 `skill` 的 `use` 取用，两者同名也互不覆盖。
+每次任务由 `jobs/prompt.ts` 依次放入内置技能正文、运行环境、成员安装的技能清单，最后放入职责说明、团队记忆和 Bot 记忆的原文。通用规则由 runner 自动加载。模型主动取用成员技能时，仍按归属和名称调用 `skill` 的 `use`。
+
+`jobs/pi.ts` 用 Pi 的包管理器解析本机启用的资源。每个任务的 `DefaultResourceLoader` 加载这些扩展和技能，以及内置的 `find-skills` 和 `grill-me`。server 只从成员刚发的正文里识别技能命令，通过 `job` 或 `steer` 传名称。成员技能按任务令牌下载，只注册到当前会话。runner 把命令放在完整消息前面，由 Pi 展开正文，保留引用、附件说明和群聊背景。
 
 - **通用规则写进 `apps/runner/skills/minibot/SKILL.md`**。职责由成员指定，内置技能只写通用的任务处理、回复、指令来源、凭证保护和各项功能的使用时机。修改后重启源码运行的 runner，发布时重新构建。
 - **详细做法放进同目录的 `references/`**。添加参考文件时，在 `SKILL.md` 写明什么时候读，在 `src/skills/files.ts` 登记。模型用 `skill` 的 `reference` 动作传入完整相对路径，例如 `references/memory.md`。runner 只查内置文件表，不访问成员技能目录或 server。

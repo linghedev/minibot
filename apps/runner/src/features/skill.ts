@@ -17,6 +17,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   type OwnerArg,
   ownerArgSchema,
+  skillNameSchema,
   SKILL_FILE_MAX_BYTES,
   SKILL_FILES_MAX,
   SKILL_MAX_BYTES,
@@ -34,10 +35,6 @@ const MB = 1024 * 1024;
 const ownerText = (owner: OwnerArg) => (owner === "team" ? "团队共享的" : "你自己的");
 
 const resolvePath = (p: string) => resolve(homedir(), p.replace(/^~(?=$|\/)/, homedir()));
-
-// 技能名会拼进目录，取用前确认它是合法的名称（S-1 的写法），防止 `..` 之类的路径。
-const isSkillName = (name: string) =>
-  /^[a-z0-9-]{1,64}$/.test(name) && !name.startsWith("-") && !name.endsWith("-");
 
 /** 从机器上读出来的一个技能文件。 */
 type LocalFile = { path: string; executable: boolean; content: Buffer };
@@ -168,7 +165,7 @@ const parameters = {
       type: "string",
       enum: ["reference", "use", "list", "install", "remove", "move"],
       description:
-        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出你能用的全部技能；install 把机器上的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；remove 删除一条；move 改归属",
+        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出团队和你自己安装的成员技能；install 把机器上的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；remove 删除一条；move 改归属",
     },
     name: { type: "string", description: "use、remove、move 必填：技能的名称" },
     path: {
@@ -186,6 +183,42 @@ const parameters = {
   },
   required: ["action"],
 };
+
+/** 显式命令和 skill 的 use 都以本次任务的令牌下载技能，不信任磁盘上的旧副本。 */
+export async function getMemberSkill(
+  ctx: FeatureContext,
+  name: string,
+  asked?: OwnerArg,
+  signal?: AbortSignal,
+) {
+  const auth = { authorization: `Bearer ${ctx.job.token}` };
+  async function fetchSkill(owner: OwnerArg) {
+    const url = `${ctx.serverUrl}${SKILL_PATH}/${encodeURIComponent(name)}?owner=${owner}`;
+    const res = await fetch(url, { headers: auth, signal: signal ?? null });
+    if (res.status === 404) return undefined;
+    const body: unknown = await res.json().catch(() => undefined);
+    if (!res.ok)
+      throw new Error(
+        `取技能失败：${(body as { error?: string })?.error ?? `server 返回 ${res.status}`}`,
+      );
+    return parseFetched(body);
+  }
+
+  // 名称会拼进缓存目录，必须在落盘前校验。
+  if (!skillNameSchema.safeParse(name).success)
+    throw new Error(`没有叫 ${name} 的技能：技能名只有小写字母、数字和 -。用 list 看看有哪些`);
+  let owner: OwnerArg = asked ?? "bot";
+  let files = await fetchSkill(owner);
+  if (!files && !asked) {
+    owner = "team";
+    files = await fetchSkill(owner);
+  }
+  if (!files)
+    throw new Error(`没有${asked ? ownerText(asked) : "你能用的"}技能 ${name}。用 list 看看有哪些`);
+  const dir = owner === "team" ? teamSkillDir(name) : skillDir(ctx.job.bot.id, name);
+  await materialize(dir, files);
+  return { files, dir, owner };
+}
 
 /**
  * 生成一个任务用的 `skill` 工具。
@@ -220,36 +253,10 @@ export function skillTool(ctx: FeatureContext): ToolDef {
     return (await ctx.call("skill", args, signal)).content;
   }
 
-  async function fetchSkill(name: string, owner: OwnerArg, signal?: AbortSignal) {
-    const url = `${ctx.serverUrl}${SKILL_PATH}/${encodeURIComponent(name)}?owner=${owner}`;
-    const res = await fetch(url, { headers: auth, signal: signal ?? null });
-    if (res.status === 404) return undefined;
-    const body: unknown = await res.json().catch(() => undefined);
-    if (!res.ok)
-      throw new Error(
-        `取技能失败：${(body as { error?: string })?.error ?? `server 返回 ${res.status}`}`,
-      );
-    return parseFetched(body);
-  }
-
   async function use(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
     const name = text(p.name);
     if (!name) throw new Error("use 需要 name");
-    if (!isSkillName(name))
-      throw new Error(`没有叫 ${name} 的技能：技能名只有小写字母、数字和 -。用 list 看看有哪些`);
-    const asked = ownerOf(p.owner);
-    let owner: OwnerArg = asked ?? "bot";
-    let files = await fetchSkill(name, owner, signal);
-    if (!files && !asked) {
-      owner = "team";
-      files = await fetchSkill(name, owner, signal);
-    }
-    if (!files)
-      throw new Error(
-        `没有${asked ? ownerText(asked) : "你能用的"}技能 ${name}。用 list 看看有哪些`,
-      );
-    const dir = owner === "team" ? teamSkillDir(name) : skillDir(ctx.job.bot.id, name);
-    await materialize(dir, files);
+    const { files, dir, owner } = await getMemberSkill(ctx, name, ownerOf(p.owner), signal);
     const md = files.find((f) => f.path === "SKILL.md");
     const list = files
       .map((f) => `- ${f.path}（${f.content.length} 字节${f.executable ? "，可执行" : ""}）`)
@@ -266,7 +273,7 @@ ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`
   return {
     name: "skill",
     description:
-      "读取内置技能参考文件，或取用和维护 server 上的成员技能。内置技能只读，不受同名成员技能影响。",
+      "读取内置参考文件，或取用和维护 server 上的成员技能。Pi 的 <available_skills> 用 read 读取。",
     parameters,
     async execute(params, signal) {
       const action = params.action;

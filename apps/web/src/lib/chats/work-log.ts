@@ -129,6 +129,10 @@ const TOOL_ACTIONS: Record<string, { done: string; doing: string; failed: string
  * @returns `label`：一行里显示的，超长由界面省略；`full`：展开后放在输出上面的完整命令或参数，连接工具没有参数时是空字符串
  */
 export function stepText(part: ToolPart): { label: string; full: string } {
+  if (part.tool.startsWith("pi__")) {
+    const name = part.tool.slice(4);
+    return { label: `Pi · ${name}`, full: name };
+  }
   if (part.mcp) {
     const args = toolArgs(part.target);
     return {

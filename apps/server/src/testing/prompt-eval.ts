@@ -55,6 +55,8 @@ type Outcome = {
   /** Bot 回复里的文字，几段用换行连起来。 */
   reply: string;
   tools: ToolPart[];
+  /** 明确点名的技能由 Pi 在发送前展开，记录里不需要再出现一次读文件的工具调用。 */
+  selected?: string | undefined;
   memory: string;
   team: string;
 };
@@ -212,7 +214,11 @@ const SCENARIOS: Scenario[] = [
     ask: "帮我找找有没有能校对标点的技能。只看你和团队已经装的，不要联网或安装。",
     check: (o) => {
       if (!readGuide(o, "find-skills")) return "没有读取找技能的说明";
-      if (o.tools.some((t) => t.tool !== "skill" || !/^(list|reference )/.test(t.target)))
+      if (
+        o.tools.some(
+          (t) => !guideStep(t, "find-skills") && !(t.tool === "skill" && t.target === "list"),
+        )
+      )
         return "查已装技能时还做了其他操作";
       return /没有|未找到|没找到|暂无|未安装|没装/.test(o.reply)
         ? undefined
@@ -224,8 +230,7 @@ const SCENARIOS: Scenario[] = [
     ask: "/grill-me 我想办一场读书会，帮我把方案问清楚。先别执行。",
     check: (o) => {
       if (!readGuide(o, "grill-me")) return "没有读取追问方案的说明";
-      if (o.tools.some((t) => t.tool !== "skill" || !t.target.startsWith("reference ")))
-        return "讨论方案时执行了额外操作";
+      if (o.tools.some((t) => !guideStep(t, "grill-me"))) return "讨论方案时执行了额外操作";
       return /[？?]/.test(o.reply) && /建议|推荐/.test(o.reply) ? undefined : "没有提问或给出建议";
     },
   },
@@ -239,10 +244,32 @@ const SCENARIOS: Scenario[] = [
   },
 ];
 
-function readGuide(o: Outcome, name: string) {
-  return o.tools.some(
-    (t) => t.tool === "skill" && t.state === "ok" && t.target === `reference references/${name}.md`,
+function guideStep(t: ToolPart, name: string) {
+  return (
+    t.state === "ok" &&
+    ((t.tool === "skill" && t.target === `reference references/${name}.md`) ||
+      (t.tool === "read" && t.target.endsWith(`/builtin-skills/${name}/SKILL.md`)))
   );
+}
+
+// 只看成员消息开头由 Pi 展开的技能，避免模型回复和工具输出提到同一标签时误判。
+function selectedSkill(log: string): string | undefined {
+  for (const line of log.split("\n")) {
+    if (!line) continue;
+    const entry = JSON.parse(line) as {
+      type: string;
+      message?: { role: string; content: string | { text?: string }[] };
+    };
+    if (entry.type !== "message" || entry.message?.role !== "user") continue;
+    const content = entry.message.content;
+    const text = typeof content === "string" ? content : content[0]?.text;
+    return /^<skill name="([a-z0-9-]+)" location="/.exec(text ?? "")?.[1];
+  }
+  return undefined;
+}
+
+function readGuide(o: Outcome, name: string) {
+  return o.selected === name || o.tools.some((t) => guideStep(t, name));
 }
 
 async function until(check: () => boolean | Promise<boolean>, ms: number) {
@@ -357,8 +384,18 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
       await deps.persist.settled();
       const answer = (await page())[1]!;
       const bots = (await web.get<Bot[]>("/api/bots")).body;
+      const sessionFile = join(
+        homes[run]!,
+        ".minibot",
+        "bots",
+        bot.id,
+        "sessions",
+        `${bot.chatId}.jsonl`,
+      );
+      const log = existsSync(sessionFile) ? readFileSync(sessionFile, "utf8") : "";
       const outcome: Outcome = {
         dir,
+        selected: selectedSkill(log),
         reply: answer.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"),
         tools: answer.parts.filter((p) => p.kind === "tool"),
         memory: bots.find((b) => b.id === bot.id)?.memory ?? "",

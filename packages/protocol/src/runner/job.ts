@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { count, looseObject } from "#common/fields.ts";
 import { thinkingSchema } from "#common/thinking.ts";
+import { skillNameSchema } from "#common/pi.ts";
 import { ownerArgSchema } from "./skill.ts";
 
 /**
@@ -94,6 +95,8 @@ export const jobSchema = looseObject({
   mcpTools: z.array(jobMcpToolSchema),
   attachments: z.array(jobAttachmentSchema),
   prompt: z.string(),
+  // 只识别成员本次输入的命令，不解析背景、引用和附件里的指令。
+  skillCommand: skillNameSchema.optional(),
 });
 
 /** 一次任务，字段的含义见 `jobSchema`。 */
@@ -108,6 +111,7 @@ export const steerSchema = looseObject({
   type: z.literal("steer"),
   jobId: z.string(),
   text: z.string(),
+  skillCommand: skillNameSchema.optional(),
   attachments: z.array(jobAttachmentSchema).optional(),
 });
 

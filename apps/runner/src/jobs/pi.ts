@@ -1,9 +1,9 @@
 /**
- * runner 和 pi 的接触面。每个任务用一个内存里的 AgentSession 加载 minibot 工具和联网扩展，
+ * runner 和 pi 的接触面。启动时用 Pi 管理本机资源，每个任务用一个内存里的 AgentSession 加载工具、扩展和技能，
  * 模型请求经 streamProxy 交给 server，机器上没有模型凭证。历史和摘要仍由 sessions.ts 管理，
  * 任务结束就释放 pi 会话。这里还把模型和工具事件转成协议里的 JobEvent。
  */
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   Agent,
   type AgentEvent,
@@ -15,23 +15,131 @@ import { type Api, InMemoryCredentialStore, type Model } from "@earendil-works/p
 import {
   type AgentSession,
   createAgentSession,
+  DefaultPackageManager,
   DefaultResourceLoader,
+  formatSkillsForPrompt,
+  loadSkills,
+  type ResolvedResource,
+  type Skill,
   type ExtensionFactory,
   ModelRuntime,
   SessionManager,
   SettingsManager,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
+import {
+  type JobEvent,
+  type JobModel,
+  type JobStatus,
+  type Thinking,
+  type PiCatalog,
+  skillNameSchema,
+} from "@minibot/protocol";
+import { materialize } from "#features/skill.ts";
 import { dataDir } from "#machine/home.ts";
-import { SUMMARY_PROMPT } from "#skills/builtin.ts";
+import { builtinCommands, SUMMARY_PROMPT } from "#skills/builtin.ts";
+import type { Steered } from "./job-state.ts";
 import { contextTokens, type Msg, planCompaction, type Session, textTokens } from "./sessions.ts";
 import { type ToolDef, truncate } from "#tools/shared.ts";
+
+// 和联网扩展共用 runner 的 Pi 目录。项目目录和登录用户的个人配置不决定 Bot 可以运行什么。
+const agentDir = resolve(process.env.PI_CODING_AGENT_DIR ?? join(dataDir, "pi"));
+
+function packages(cwd: string) {
+  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+  const check = () => {
+    const [failure] = settingsManager.drainErrors();
+    if (failure) throw failure.error;
+  };
+  check();
+  return {
+    manager: new DefaultPackageManager({ cwd, agentDir, settingsManager }),
+    async flush() {
+      await settingsManager.flush();
+      check();
+    },
+  };
+}
+
+/** 仅供机器上的命令行调用。Pi 自己解析包来源、安装依赖并维护 settings.json。 */
+export async function managePiPackages(args: string[]): Promise<string> {
+  const [action, source] = args;
+  const { manager, flush } = packages(process.cwd());
+  if (action === "list" && args.length === 1) {
+    return (
+      manager
+        .listConfiguredPackages()
+        .map((p) => p.source)
+        .join("\n") || "没有配置 Pi 包"
+    );
+  }
+  if (action === "install" && source && args.length === 2) await manager.installAndPersist(source);
+  else if (action === "remove" && source && args.length === 2) {
+    if (!(await manager.removeAndPersist(source))) throw new Error("没有配置这个 Pi 包");
+  } else if (action === "update" && args.length <= 2) await manager.update(source);
+  else
+    throw new Error(
+      "用法：minibot runner pi list | install <来源> | update [来源] | remove <来源>",
+    );
+  await flush();
+  return "已更新 Pi 包。重启这台机器上的 runner 后生效。";
+}
+
+/** 每个 runner 进程一份。握手只发 catalog，绝对路径只交给本机的 Pi。 */
+export type PiResources = { catalog: PiCatalog; skills: Skill[]; extensions: string[] };
+
+/** 启动时用 Pi 解析启用的包和本机资源。没有装好的包留给机器管理员处理，接任务时不联网安装。 */
+export async function loadPiResources(): Promise<PiResources> {
+  const { manager } = packages(dataDir);
+  const resources = await manager.resolve(async () => {
+    console.warn("runner: 有 Pi 包尚未安装，已跳过。用 minibot runner pi list 查看配置。");
+    return "skip";
+  });
+  // Pi 还会发现 ~/.agents/skills，只信任显式配置、已安装的包和专用 agentDir 本身。
+  const isEnabled = ({ enabled, metadata }: ResolvedResource) =>
+    enabled &&
+    metadata.scope === "user" &&
+    (metadata.source !== "auto" || metadata.baseDir === agentDir);
+  const extensions = resources.extensions.filter(isEnabled).map((r) => r.path);
+  const builtinPaths = await Promise.all(
+    builtinCommands.map(async ({ name, markdown }) => {
+      const dir = join(dataDir, "builtin-skills", name);
+      await materialize(dir, [
+        { path: "SKILL.md", content: Buffer.from(markdown), executable: false },
+      ]);
+      return join(dir, "SKILL.md");
+    }),
+  );
+  const { skills: loaded, diagnostics } = loadSkills({
+    cwd: dataDir,
+    agentDir,
+    includeDefaults: false,
+    skillPaths: [...builtinPaths, ...resources.skills.filter(isEnabled).map((r) => r.path)],
+  });
+  for (const d of diagnostics) console.warn(`runner: Pi 技能 ${d.path ?? ""} ${d.message}`);
+  const skills = loaded.filter((s) => skillNameSchema.safeParse(s.name).success);
+  const catalog: PiCatalog = {
+    skills: skills.map((s) => ({
+      name: s.name,
+      description: s.description.slice(0, 1024),
+      builtin: builtinPaths.includes(s.filePath),
+    })),
+    extensions: ["pi-web-access", ...extensions.map((p) => basename(p).slice(0, 200))],
+  };
+  return { catalog, skills, extensions };
+}
+
+/** 成员用 / 点名的技能。成员技能的本地文件由任务令牌取回，机器技能只允许按本次清单取用。 */
+export type SkillInvocation = { name: string; file?: string };
 
 /** 一个执行中的任务。 */
 export type AgentRun = {
   /** 插话，`images` 是一起交给模型的图片（D7：插话带来的图片附件）。任务已经结束时消息不会被处理。 */
-  steer(text: string, images?: { mime: string; data: string }[]): void;
+  steer(
+    text: string,
+    images?: { mime: string; data: string }[],
+    command?: SkillInvocation,
+  ): Promise<void>;
   /** 停止。正在执行的命令会被结束。 */
   abort(): void;
   /** 任务结束时兑现，不会 reject。 */
@@ -43,6 +151,10 @@ export type RunOptions = {
   serverUrl: string;
   token: string;
   model: JobModel;
+  pi?: PiResources | undefined;
+  /** 有同名成员技能时，以 server 上的版本为准，正文由任务在点名时才下载。 */
+  memberSkills?: readonly string[];
+  command?: SkillInvocation | undefined;
   /** 思考强度，交给主任务的 `Agent` 作为 `thinkingLevel`；不写等于 `off`。压缩上下文的那次请求总是不思考。 */
   thinking?: Thinking;
   systemPrompt: string;
@@ -98,7 +210,12 @@ function jobExtension(o: RunOptions): ExtensionFactory {
     let current = o.tools;
     for (const tool of current) pi.registerTool(toAgentTool(tool));
     // 把 minibot 的完整提示放在历史前面，避免 pi 将它作为一条增量系统消息插到历史之后。
-    pi.on("before_agent_start", () => ({ systemPrompt: o.systemPrompt }));
+    pi.on("before_agent_start", (event) => {
+      const skills = formatSkillsForPrompt(
+        event.systemPromptOptions.skills.filter((skill) => !o.memberSkills?.includes(skill.name)),
+      );
+      return { systemPrompt: skills ? o.systemPrompt + "\n\n" + skills.trim() : o.systemPrompt };
+    });
     // 扩展按编号在进程内查找结果。多个 Bot 并发时，只允许取本会话登记过的编号。
     pi.on("tool_call", (event, ctx) => {
       if (event.toolName !== "get_search_content") return;
@@ -131,15 +248,18 @@ function jobExtension(o: RunOptions): ExtensionFactory {
 
 async function createSession(o: RunOptions, model: Model<Api>) {
   // 扩展在模块初始化时定位 web-search.json，默认只读这台 runner 自己的配置。
-  const agentDir = (process.env.PI_CODING_AGENT_DIR ??= join(dataDir, "pi"));
+  process.env.PI_CODING_AGENT_DIR ??= agentDir;
   // @ts-expect-error pi-web-access 的发布包没有为编译后的入口提供类型声明。
   const { default: webAccess } = await import("pi-web-access/dist/index.js");
-  const settingsManager = SettingsManager.inMemory({
-    compaction: { enabled: false },
-    retry: { enabled: false },
-    cacheWarming: "off",
-    images: { autoResize: false },
-  });
+  const settingsManager = SettingsManager.inMemory(
+    {
+      compaction: { enabled: false },
+      retry: { enabled: false },
+      cacheWarming: "off",
+      images: { autoResize: false },
+    },
+    { projectTrusted: false },
+  );
   const sessionManager = SessionManager.inMemory(dataDir);
   for (const message of o.session.messages) {
     sessionManager.appendMessage(message as Parameters<SessionManager["appendMessage"]>[0]);
@@ -152,7 +272,11 @@ async function createSession(o: RunOptions, model: Model<Api>) {
     settingsManager,
     systemPrompt: o.systemPrompt,
     noContextFiles: true,
+    // 仅加载握手时公布的本机资源。保留 Pi 对技能命令、扩展钩子和增量资源的处理。
     noSkills: true,
+    additionalSkillPaths:
+      o.pi?.skills.filter((s) => !o.memberSkills?.includes(s.name)).map((s) => s.filePath) ?? [],
+    additionalExtensionPaths: o.pi?.extensions ?? [],
     noThemes: true,
     noPromptTemplates: true,
     noExtensions: true,
@@ -244,6 +368,29 @@ function quoteRequests(requests: AgentMessage[], contextWindow: number): string 
   return `\n\n## 压缩时正在处理的消息\n\n下面是原文，过长的中间有省略。后面的对话里可能已经做完了。\n\n${texts.join("\n\n")}`;
 }
 
+// 成员技能只给当前会话。交给 Pi 展开时保留 server 拼好的背景、引用和附件说明。
+function skillInput(current: AgentSession, text: string, command?: SkillInvocation) {
+  if (!command) return text;
+  const { name, file } = command;
+  const loader = current.resourceLoader;
+  if (file)
+    loader.extendResources({
+      skillPaths: [
+        { path: file, metadata: { source: "minibot", scope: "temporary", origin: "top-level" } },
+      ],
+    });
+  const skill = loader.getSkills().skills.find((s) => s.name === name);
+  if (!skill || (file && resolve(file) !== skill.filePath)) throw new Error(`无法加载技能 ${name}`);
+  return `/skill:${name} ${text}`;
+}
+
+async function steer(current: AgentSession, input: Steered) {
+  await current.steer(
+    skillInput(current, input.text, input.command),
+    input.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mime })),
+  );
+}
+
 /**
  * 开始执行一个任务。会话里已有的消息作为上下文，`prompt` 作为这次的用户消息。
  * 同一进程里可以同时有多个，彼此不共享状态。
@@ -330,11 +477,17 @@ export function startAgent(o: RunOptions): AgentRun {
           if (block.type === "text" && block.text.trim())
             o.onEvent({ kind: "text", text: block.text });
     } else if (event.type === "tool_execution_start") {
+      const extension =
+        !event.toolName.startsWith("mcp__") &&
+        !o.tools.some((t) => t.name === event.toolName) &&
+        !["web_search", "fetch_content", "get_search_content", "source_check"].includes(
+          event.toolName,
+        );
       o.onEvent({
         kind: "tool_start",
         id: event.toolCallId,
-        name: event.toolName,
-        args: event.args,
+        name: extension ? `pi__${event.toolName}` : event.toolName,
+        args: extension ? undefined : event.args,
       });
     } else if (event.type === "tool_execution_end") {
       const ok = !event.isError;
@@ -344,7 +497,7 @@ export function startAgent(o: RunOptions): AgentRun {
   }
 
   let session: AgentSession | undefined;
-  let early: AgentMessage[] | undefined = [];
+  let early: Steered[] | undefined = [];
   let aborted = false;
   const done = (async (): Promise<{ status: JobStatus; error?: string }> => {
     try {
@@ -364,14 +517,17 @@ export function startAgent(o: RunOptions): AgentRun {
       };
       // Agent 会等订阅者写完日志再进入下一轮，保证压缩时已经有行号。
       agent.subscribe(onAgentEvent);
-      for (const message of early) agent.steer(message);
+      for (const input of early) await steer(session, input);
       early = undefined;
       const images = o.images?.map((image) => ({
         type: "image" as const,
         data: image.data,
         mimeType: image.mime,
       }));
-      await session.prompt(o.prompt, { expandPromptTemplates: false, ...(images && { images }) });
+      await session.prompt(skillInput(session, o.prompt, o.command), {
+        expandPromptTemplates: Boolean(o.command),
+        ...(images && { images }),
+      });
       for (const entry of session.sessionManager.getEntries().slice(firstNewEntry)) {
         if (entry.type === "custom" && entry.customType === WEB_RESULTS)
           await o.session.appendExtension({ customType: entry.customType, data: entry.data });
@@ -391,24 +547,10 @@ export function startAgent(o: RunOptions): AgentRun {
   })();
 
   return {
-    steer(text, images = []) {
-      const message: AgentMessage = {
-        role: "user",
-        content:
-          images.length === 0
-            ? text
-            : [
-                { type: "text", text },
-                ...images.map((image) => ({
-                  type: "image" as const,
-                  data: image.data,
-                  mimeType: image.mime,
-                })),
-              ],
-        timestamp: Date.now(),
-      };
-      if (early) early.push(message);
-      else session?.agent.steer(message);
+    async steer(text, images = [], command) {
+      const input = { text, images, command };
+      if (early) early.push(input);
+      else if (session) await steer(session, input);
     },
     abort() {
       aborted = true;

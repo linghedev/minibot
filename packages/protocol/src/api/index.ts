@@ -14,6 +14,7 @@ export * from "./connections.ts";
 export * from "./endpoints.ts";
 export * from "./files.ts";
 export * from "./machines.ts";
+export type { PiCatalog } from "#common/pi.ts";
 export * from "./messages.ts";
 export * from "./providers.ts";
 export * from "./routines.ts";

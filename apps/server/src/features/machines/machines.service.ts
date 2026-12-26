@@ -49,6 +49,7 @@ export function createMachinesService(deps: MachinesServiceDeps) {
 
   async function list(): Promise<Machine[]> {
     const rows = await listMachines(db);
+    const catalogs = new Map(hub.machines().map((hello) => [hello.machineId, hello.pi]));
     const last = new Map((await lastRuns(db)).map((run) => [run.machineId, run]));
     const running = new Map<string, number>();
     for (const job of hub.running())
@@ -56,6 +57,7 @@ export function createMachinesService(deps: MachinesServiceDeps) {
     return rows.map((row) =>
       presentMachine(row, {
         online: hub.isOnline(row.id),
+        pi: catalogs.get(row.id),
         running: running.get(row.id) ?? 0,
         lastRun: last.get(row.id),
       }),

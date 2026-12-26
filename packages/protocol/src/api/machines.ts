@@ -2,6 +2,7 @@
  * 机器：装了 runner 的机器，和改名的请求体。请求体写成 zod schema，server 收到时用它校验。
  */
 import { z } from "zod";
+import type { PiCatalog } from "#common/pi.ts";
 import { textField } from "./fields.ts";
 import type { RunStatus } from "./messages.ts";
 
@@ -17,6 +18,8 @@ export type Machine = {
   os: string;
   arch: string;
   runnerVersion: string;
+  /** 只在支持 Pi 命令的 runner 在线时提供。 */
+  pi?: PiCatalog;
   lastSeenAt: number;
   /** 这台机器上正在执行的任务数。 */
   running: number;
