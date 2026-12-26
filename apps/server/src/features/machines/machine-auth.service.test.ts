@@ -78,7 +78,6 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
       host: false,
       joinKey: TEST_JOIN_KEY,
       os: "darwin",
-      ledger: "假的",
     });
     assert.deepEqual(intruder.closed, { code: REJECT_CODE, reason: REJECT_REASON.taken });
     // 凭证不对。

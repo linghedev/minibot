@@ -50,18 +50,17 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
 
     const row = (await machine("m2"))!;
     assert.deepEqual(
-      [row.name, row.os, row.arch, row.runnerVersion, row.isHost, row.ledger],
-      ["file-server", "linux", "x64", "1.0", false, "# 台账"],
+      [row.name, row.os, row.arch, row.runnerVersion, row.isHost],
+      ["file-server", "linux", "x64", "1.0", false],
     );
     assert.ok(row.lastSeenAt.getTime() >= before);
-    assert.equal(row.ledgerSyncedAt?.getTime(), row.lastSeenAt.getTime());
     assert.deepEqual(seen, [
       { type: "changed", resource: "machines" },
       { type: "machine", machineId: "m2", online: true, lastSeenAt: row.lastSeenAt.getTime() },
     ]);
   });
 
-  test("再次连上只更新系统、版本、台账这些，不覆盖成员改过的名称", async () => {
+  test("再次连上只更新系统和版本，不覆盖成员改过的名称", async () => {
     await t.db.update(machines).set({ name: "文件服务器" }).where(eq(machines.id, "m2"));
     const deps = await testDeps(t.db);
     const seen = watch(deps);
@@ -71,13 +70,12 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
       os: "darwin",
       arch: "arm64",
       version: "1.1",
-      ledger: "新",
     });
     await deps.persist.settled();
     const row = (await machine("m2"))!;
     assert.deepEqual(
-      [row.name, row.os, row.arch, row.runnerVersion, row.ledger],
-      ["文件服务器", "darwin", "arm64", "1.1", "新"],
+      [row.name, row.os, row.arch, row.runnerVersion],
+      ["文件服务器", "darwin", "arm64", "1.1"],
     );
     assert.deepEqual(
       seen.map((e) => e.type),
@@ -91,7 +89,6 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
       os: "darwin",
       arch: "arm64",
       version: "1.1",
-      ledger: "新",
     });
     await deps.persist.settled();
     assert.deepEqual(
@@ -103,7 +100,7 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
 
   test("断开时更新最后在线时间，发下线事件", async () => {
     const deps = await testDeps(t.db);
-    const runner = await joinRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
+    const runner = await joinRunner(deps.hub, { machineId: "m2", host: false });
     await deps.persist.settled();
     const connectedAt = (await machine("m2"))!.lastSeenAt.getTime();
     const seen = watch(deps);
@@ -115,10 +112,10 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     assert.deepEqual(seen, [{ type: "machine", machineId: "m2", online: false, lastSeenAt }]);
   });
 
-  test("done 带回的台账和 Bot 记忆写进对应的表，连同同步时间", async () => {
+  test("done 带回的 Bot 记忆和修改时间写进 bots 表，只通知 Bot 列表", async () => {
     const deps = await testDeps(t.db);
     await t.db.insert(bots).values({ id: "b1", name: "备份助手", machineId: "m2" });
-    const runner = await joinRunner(deps.hub, { machineId: "m2", host: false, ledger: "新" });
+    const runner = await joinRunner(deps.hub, { machineId: "m2", host: false });
     await deps.persist.settled();
     const seen = watch(deps);
     const before = Date.now();
@@ -129,30 +126,22 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
       jobId,
       seq: 1,
       status: "succeeded",
-      ledger: "# 装了 nginx",
       memory: "老板喜欢简短的回复",
     });
     await deps.persist.settled();
 
-    const row = (await machine("m2"))!;
-    assert.equal(row.ledger, "# 装了 nginx");
-    assert.ok(row.ledgerSyncedAt!.getTime() >= before);
     const [bot] = await t.db.select().from(bots).where(eq(bots.id, "b1"));
     assert.equal(bot!.memory, "老板喜欢简短的回复");
     assert.ok(bot!.memoryUpdatedAt!.getTime() >= before);
-    assert.deepEqual(seen, [
-      { type: "changed", resource: "machines" },
-      { type: "changed", resource: "bots" },
-    ]);
+    assert.deepEqual(seen, [{ type: "changed", resource: "bots" }]);
 
-    // 没带台账和记忆的 done 不动这两张表，也不发事件；Bot 已经不在了的记忆直接丢掉。
+    // 没带记忆的 done 不改记忆，也不发事件；Bot 已经不在了的记忆直接丢掉。
     seen.length = 0;
     runner.receive({ type: "done", jobId: deps.hub.startJob(job)!, seq: 1, status: "failed" });
     const gone = deps.hub.startJob({ ...job, bot: { ...job.bot, id: "deleted" } })!;
     runner.receive({ type: "done", jobId: gone, seq: 1, status: "succeeded", memory: "x" });
     await deps.persist.settled();
     assert.deepEqual(seen, []);
-    assert.equal((await machine("m2"))!.ledger, "# 装了 nginx");
   });
 
   test("已经结束的任务补报的 Bot 记忆，只认执行这个任务的那台机器", async () => {
@@ -204,12 +193,12 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     await t.db.insert(channels).values({ botId: "hb" });
 
     const seen = watch(deps);
-    await joinRunner(deps.hub, { machineId: "host-2", name: "主机", ledger: "重装后的台账" });
+    await joinRunner(deps.hub, { machineId: "host-2", name: "主机" });
     await deps.persist.settled();
 
     assert.equal(await machine("host-1"), undefined);
     const now = (await machine("host-2"))!;
-    assert.deepEqual([now.name, now.isHost, now.ledger], ["办公室服务器", true, "重装后的台账"]);
+    assert.deepEqual([now.name, now.isHost], ["办公室服务器", true]);
     const hosts = await t.db.select().from(machines).where(eq(machines.isHost, true));
     assert.deepEqual(
       hosts.map((m) => m.id),
@@ -234,17 +223,17 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     const original = console.error;
     console.error = (...args) => logged.push(args);
     try {
-      // 台账里有 PostgreSQL 的文本存不了的 0 字节，这一条会被数据库拒绝。
-      const runner = await joinRunner(deps.hub, { machineId: "m3", host: false, ledger: "坏\0的" });
+      // 系统名称里有 PostgreSQL 的文本存不了的 0 字节，这一条会被数据库拒绝。
+      const runner = await joinRunner(deps.hub, { machineId: "m3", host: false, os: "坏\0的" });
       assert.deepEqual(runner.sent[0].acked, {});
       await joinRunner(deps.hub, { machineId: "m4", host: false, name: "db-01" });
       await deps.persist.settled();
     } finally {
       console.error = original;
     }
-    // 加入时登记的那一行去掉了 0 字节；连上之后按原样更新台账的那一次失败了。
+    // 加入时登记的那一行去掉了 0 字节；连上之后按原样更新系统名称的那一次失败了。
     assert.equal(logged.length, 1);
-    assert.equal((await machine("m3"))?.ledger, "坏的");
+    assert.equal((await machine("m3"))?.os, "坏的");
     assert.equal((await machine("m4"))?.name, "db-01");
     assert.ok(deps.hub.isOnline("m3"));
     // 这一组测试从头到尾没有账号，所以主机连上过也没有建主机 Bot。

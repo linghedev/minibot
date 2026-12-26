@@ -1,7 +1,7 @@
 /**
  * 机器的契约测试：只经 HTTP 接口、`/ws` 的事件和假 runner 断言现在的行为。
  * `machines.routes.test.ts`、`machine-auth.service.test.ts`、`persist.service.test.ts` 已经覆盖了列表、改名、移除和握手；这里补的是
- * 请求体不是对象时的原文，以及经真正的对话下发一次任务时，机器列表里的 `running`、`lastRun`、台账和发出的事件。
+ * 请求体不是对象时的原文，以及经真正的对话下发一次任务时，机器列表里的 `running`、`lastRun` 和发出的事件。
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -45,7 +45,6 @@ describe("机器的契约", { skip: skipWithoutDatabase }, () => {
       machineId: "m2",
       name: "file-server",
       host: false,
-      ledger: "# 旧台账",
     });
     const setup = await web.post<SessionState>("/api/setup", boss);
     const who = await deps.authenticate(setup.setCookie[0]!.split(";")[0]!);
@@ -59,7 +58,7 @@ describe("机器的契约", { skip: skipWithoutDatabase }, () => {
     });
     assert.equal(created.status, 200);
     backup = created.body;
-    await until(async () => (await machine("m2"))?.ledger === "# 旧台账");
+    await deps.persist.settled();
   });
 
   test("PATCH /machines/:id：请求体不是对象 400，不发事件", async () => {
@@ -72,7 +71,7 @@ describe("机器的契约", { skip: skipWithoutDatabase }, () => {
     assert.equal((await machine("m2")).name, "file-server");
   });
 
-  test("下发一次任务：执行中 running 是 1、lastRun 是 running；done 带回台账后 running 归零、lastRun 是 succeeded，台账换成新的", async () => {
+  test("下发一次任务：执行中 running 是 1、lastRun 是 running；结束后 running 归零、lastRun 是 succeeded", async () => {
     const before = Date.now();
     page.sent.length = 0;
     const sent = await web.post(`/api/chats/${backup.chatId}/messages`, { text: "看看磁盘" });
@@ -100,21 +99,14 @@ describe("机器的契约", { skip: skipWithoutDatabase }, () => {
       jobId: job.jobId,
       seq: 1,
       status: "succeeded",
-      ledger: "# 装了 nginx",
     });
     assert.deepEqual(fileServer.sent.at(-1), { type: "ack", jobId: job.jobId });
-    await until(async () => (await machine("m2")).ledger === "# 装了 nginx");
+    await deps.runs.settled();
+    await deps.persist.settled();
     const ended = await machine("m2");
     assert.equal(ended.running, 0);
-    await until(async () => (await machine("m2")).lastRun?.status === "succeeded");
-    assert.ok(ended.ledgerSyncedAt! >= before);
-    await until(() => seen().length >= 4);
-    assert.deepEqual(typesOf(seen()), [
-      "run",
-      "changed:machines",
-      "changed:bots",
-      "changed:machines",
-    ]);
+    assert.equal(ended.lastRun?.status, "succeeded");
+    assert.deepEqual(typesOf(seen()), ["run", "changed:machines", "changed:bots"]);
   });
 
   test("机器断开：发 machine 下线事件，lastSeenAt 和列表里的一致；online 变成 false", async () => {

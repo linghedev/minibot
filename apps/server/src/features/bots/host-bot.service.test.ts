@@ -12,7 +12,7 @@ const boss = { name: "老板", email: "boss@example.com", password: "correct hor
 describe("主机 Bot：主机 runner 先连上，再建第一个账号", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
 
-  test("建账号之前不建；建账号之后有一个叫「主机」的 Bot 和它的对话", async () => {
+  test("建账号之前不建；建账号之后有一个叫「团队助手」的 Bot 和它的对话", async () => {
     const deps = await testDeps(t.db);
     const web = testClient(deps.http);
     await joinRunner(deps.hub);
@@ -25,7 +25,7 @@ describe("主机 Bot：主机 runner 先连上，再建第一个账号", { skip:
     const [bot] = list;
     assert.deepEqual(
       [bot!.name, bot!.machineId, bot!.prompt, bot!.model, bot!.running],
-      ["主机", "m1", "", undefined, false],
+      ["团队助手", "m1", "", undefined, false],
     );
     const machinesList = (await web.get<Machine[]>("/api/machines")).body;
     assert.deepEqual(
@@ -79,7 +79,7 @@ describe("主机 Bot：先建第一个账号，主机 runner 后连上", { skip:
     const list = (await web.get<Bot[]>("/api/bots")).body;
     assert.deepEqual(
       list.map((b) => [b.name, b.machineId]),
-      [["主机", "m1"]],
+      [["团队助手", "m1"]],
     );
     assert.deepEqual(published.slice(-2), [
       { type: "changed", resource: "bots" },
@@ -113,13 +113,13 @@ describe("主机 Bot：同时触发", { skip: skipWithoutDatabase }, () => {
 describe("主机 Bot：条件满足后同时检查", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
 
-  test("8 次同时检查只有 1 次建了；「主机」这个名字被占时加序号", async () => {
+  test("8 次同时检查只有 1 次建了；「团队助手」这个名字被占时加序号", async () => {
     const deps = await testDeps(t.db);
     const web = testClient(deps.http);
     await web.post("/api/setup", boss);
     await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
-    const taken = await web.post("/api/bots", { machineId: "m2", name: "主机", prompt: "" });
+    const taken = await web.post("/api/bots", { machineId: "m2", name: "团队助手", prompt: "" });
     assert.equal(taken.status, 200);
 
     // 直接写表来放一台主机，不经过 hub：这样下面 8 次检查之前没有别的地方触发过。
@@ -138,8 +138,8 @@ describe("主机 Bot：条件满足后同时检查", { skip: skipWithoutDatabase
     assert.deepEqual(
       list.map((b) => [b.name, b.machineId]),
       [
-        ["主机", "m2"],
-        ["主机 2", "m1"],
+        ["团队助手", "m2"],
+        ["团队助手 2", "m1"],
       ],
     );
   });

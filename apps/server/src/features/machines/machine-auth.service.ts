@@ -85,8 +85,6 @@ export function createMachineAuthService(deps: {
         runnerVersion: storable(hello.version),
         isHost: host,
         credentialHash: hashCredential(credential),
-        ledger: storable(hello.ledger),
-        ledgerSyncedAt: at,
         lastSeenAt: at,
       });
       if (!inserted) return undefined;

@@ -6,7 +6,7 @@
  * 依赖的先后：
  * - `events` 最先建，几乎每个模块都往网页发事件；建主机 Bot（`hostBot`）接着建，machines、account 都用到它。
  * - hub 要先于 `runs`、`routines`、`connections` 建（它们用到 hub），所以工具登记表（`tools.ts`）经一个函数在被调用时才取这些模块。
- *   hub 收到的 `hello` 交给握手鉴权（`features/machines/machine-auth.service.ts`）；报上来的机器、台账、Bot 记忆交给
+ *   hub 收到的 `hello` 交给握手鉴权（`features/machines/machine-auth.service.ts`）；报上来的机器、Bot 记忆交给
  *   `features/machines/persist.service.ts` 写库；任务的回复和结果由 `runs`（`features/chats/`）写库，它自己往 hub 上登记回调。
  * - hub 之后建文件（`files`、`attachments`），再建对话：执行中的任务和写库队列（`live`）交给消息这一层（`messages`）、已读（`reads`）
  *   和 `runs` 共用，所以这三个互相不引用，按 `messages`、`reads`、`runs` 的先后建。
@@ -205,7 +205,6 @@ export function assemble(config: AppConfig): App {
   const hub = createHub(machineAuth.admit, {
     onConnect: persist.connected,
     onDisconnect: persist.disconnected,
-    onLedger: persist.ledger,
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({ routines, skills, connections, teamMemory })),

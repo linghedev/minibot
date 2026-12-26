@@ -29,7 +29,7 @@ function recordingClock() {
   return { clock, timers };
 }
 
-// 这一组测试按顺序进行，共用一套依赖：主机 m1 上是自动建的「主机」Bot，默认模型是 faux/m。
+// 这一组测试按顺序进行，共用一套依赖：主机 m1 上是自动建的「团队助手」Bot，默认模型是 faux/m。
 describe("删除群聊的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   const time = recordingClock();
@@ -73,7 +73,7 @@ describe("删除群聊的接口", { skip: skipWithoutDatabase }, () => {
 
     await web.post<Message>(`/api/chats/${chat.id}/messages`, { text: "大家好" });
     const sent = await web.post<Message>(`/api/chats/${chat.id}/messages`, {
-      text: "@主机 查磁盘",
+      text: "@团队助手 查磁盘",
     });
     assert.equal(sent.status, 200);
     const job = runner.sent.find((m) => m.type === "job");

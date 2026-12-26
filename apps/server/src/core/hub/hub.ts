@@ -20,7 +20,7 @@
  * 任务结束前，server 的别的模块可以往回复里加段落（`appendPart`）：成果卡片（D2）、凭证卡片（D5）由它们在处理上传和 `call` 时加，
  * runner 不为它们发事件。任务令牌的 HTTP 接口用 `jobByToken` 认出是哪个任务。
  *
- * hub 自己不碰数据库：机器连上、断开、带回台账和 Bot 记忆、回复有变化、任务结束时调用回调，由 `features/machines/persist.service.ts`（机器、台账、Bot 记忆）
+ * hub 自己不碰数据库：机器连上、断开、带回 Bot 记忆、回复有变化、任务结束时调用回调，由 `features/machines/persist.service.ts`（机器、Bot 记忆）
  * 和 `features/chats/` 的 `streaming.service.ts`（执行中的回复）、`finish.service.ts`（结束时的回复和任务状态）写库。
  * 回调有两个来源：`createHub` 的 `HubOptions`，和之后用 `listen` 登记的；同一件事每一处都会收到，先登记的先收到。
  * 回调都是同步调用、不等结果，抛出的异常在这里接住并打印，不会让进程退出，也不会让这条 runner 消息的处理中断。
@@ -94,15 +94,13 @@ export type RunningJob = { id: string; machineId: string; botId: string; session
 /** hub 里发生的事的回调，都可以不传。都不等结果，要写库的自己安排，不能抛错。 */
 export type HubListener = {
   /**
-   * 一台机器的 `hello` 通过了校验、连接登记好之后调用，这时 `isOnline` 已经是真。台账全文在 `hello.ledger` 里，
-   * 不会再另外调用 `onLedger`。同一台机器换了一条新连接时也会调用，这时不会先调用 `onDisconnect`。
+   * 一台机器的 `hello` 通过了校验、连接登记好之后调用，这时 `isOnline` 已经是真。
+   * 同一台机器换了一条新连接时也会调用，这时不会先调用 `onDisconnect`。
    * 这台机器上 runner 不再报告的任务，在调用之前已经标成失败并调用过 `onJobEnd`，所以这时还在 `running()` 里的都是它确实还在执行的。
    */
   onConnect?: (hello: Hello) => void;
   /** 一台机器的连接断开、而且没有新连接接替它时调用。被 `kick` 断开的不调用。 */
   onDisconnect?: (machineId: string) => void;
-  /** runner 在 `done` 里带回台账时调用（这次任务改了台账才会带）。 */
-  onLedger?: (machineId: string, ledger: string) => void;
   /** runner 在 `done` 里带回 Bot 记忆时调用（这次任务改了它才会带）。 */
   onMemory?: (botId: string, memory: string) => void;
   /**
@@ -117,7 +115,7 @@ export type HubListener = {
   /**
    * 任务结束时调用一次，不管是 runner 报的 `done`，还是 `stop`、`stopBot`、`kick`、runner 重启让它结束的。
    * 这时 `job.status` 是结束状态，`job.parts` 是最终内容（还在执行的工具调用已经改成 `error`，并各调用过一次 `onPart`），
-   * 任务已经不在 `running()` 里，令牌已经收回。带回的台账和 Bot 记忆在这之后才调用 `onLedger`、`onMemory`。
+   * 任务已经不在 `running()` 里，令牌已经收回。带回的 Bot 记忆在这之后才调用 `onMemory`。
    */
   onJobEnd?: (job: JobState) => void;
 };
@@ -587,8 +585,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       }
       job.seq = msg.seq;
       finish(job, msg.status, msg.error);
-      const { ledger, memory } = msg;
-      if (ledger !== undefined) notify((l) => l.onLedger?.(job.machineId, ledger));
+      const { memory } = msg;
       if (memory !== undefined) notify((l) => l.onMemory?.(job.botId, memory));
       return;
     }

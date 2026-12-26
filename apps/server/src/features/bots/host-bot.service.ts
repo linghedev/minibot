@@ -1,5 +1,5 @@
 /**
- * 主机 Bot（PRD D-4、D-8）：首次访问完成初始化时，自动在主机那台机器上建一个叫「主机」的 Bot，只建这一次。
+ * 主机 Bot（PRD D-4、D-8）：首次访问完成初始化时，自动在主机那台机器上建一个叫「团队助手」的 Bot，只建这一次。
  * 建过之后它就是普通 Bot，可以改名、删除，删了不会再建：是否建过记在 `settings.host_bot_created`。
  *
  * 要同时满足两个条件才建：已经有第一个账号，主机 runner 已经连上过（`machines` 表里有主机）。哪个先发生不一定，
@@ -18,7 +18,7 @@ import {
   markHostBotCreated,
 } from "./bots.repository.ts";
 
-const HOST_BOT_NAME = "主机";
+const HOST_BOT_NAME = "团队助手";
 
 /** 主机 Bot 这一层，见 `createHostBotService`。 */
 export type HostBotService = ReturnType<typeof createHostBotService>;
@@ -42,7 +42,7 @@ export function createHostBotService({ db, events }: { db: Db; events: Events })
         const hostId = await findHostMachineId(tx);
         if (hostId === undefined) return false;
 
-        // 「主机」这个名字可能已经被成员建的 Bot 占了（账号先建好、主机 runner 过了很久才第一次连上），这时在后面加序号。
+        // 「团队助手」这个名字可能已经被成员建的 Bot 占了（账号先建好、主机 runner 过了很久才第一次连上），这时在后面加序号。
         const names = await lowercaseBotNames(tx);
         let name = HOST_BOT_NAME;
         for (let n = 2; names.has(name.toLowerCase()); n += 1) name = `${HOST_BOT_NAME} ${n}`;

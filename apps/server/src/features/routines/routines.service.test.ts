@@ -411,7 +411,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
   });
 
   test("群聊里指令 @ 了别的 Bot：两个都唤醒，带同一个触发标记；其中一个离线时结果是失败", async () => {
-    await web.post(`/api/chats/${group.id}/messages`, { text: "@主机 每天叫上 db-01 报时" });
+    await web.post(`/api/chats/${group.id}/messages`, { text: "@团队助手 每天叫上 db-01 报时" });
     const groupJob = jobs(host).at(-1).jobId;
     const created = await ok(
       {
@@ -550,7 +550,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
   });
 
   test("webhook 的正文里写了 @Bot名 不会唤醒别的 Bot", async () => {
-    await web.post(`/api/chats/${group.id}/messages`, { text: "@主机 给个链接" });
+    await web.post(`/api/chats/${group.id}/messages`, { text: "@团队助手 给个链接" });
     const groupJob = jobs(host).at(-1).jobId;
     const created = await ok(
       { action: "create", name: "群里的钩子", instruction: "看看", webhook: true },

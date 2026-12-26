@@ -158,5 +158,9 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     assert.match(said.text, /脚本跑了/);
     const script = join(home, "bots", bot.id, "skills", "disk-top", "scripts", "top.sh");
     assert.equal(statSync(script).mode & 0o777, 0o755);
+
+    runner.kill();
+    await until(() => deps!.hub.machines().length === 0);
+    await deps.persist.settled();
   });
 });

@@ -1,5 +1,5 @@
 /**
- * 把 runner 报上来的事写进数据库，并通知网页：机器连上和断开（`machines` 表）、任务结束时带回的台账副本和 Bot 记忆（主本在 server，D1）。
+ * 把 runner 报上来的事写进数据库，并通知网页：机器连上和断开（`machines` 表）、任务结束时带回的 Bot 记忆（主本在 server，D1）。
  * 返回的回调直接填进 `createHub` 的 `HubOptions`（`app.ts`）；任务（`runs`）和消息的落库不在这里。
  *
  * 回调都立即返回，真正的写库排进一条队列，按 runner 消息到达的先后一条一条执行：这样「连上」一定先于它之后的「断开」写完，
@@ -40,8 +40,6 @@ export function createPersistService(deps: { db: Db; events: Events; hostBot: Ho
       os: hello.os,
       arch: hello.arch,
       runnerVersion: hello.version,
-      ledger: hello.ledger,
-      ledgerSyncedAt: at,
       lastSeenAt: at,
     };
     const listChanged = await db.transaction(async (tx) => {
@@ -51,8 +49,7 @@ export function createPersistService(deps: { db: Db; events: Events; hostBot: Ho
       return !(
         known.os === facts.os &&
         known.arch === facts.arch &&
-        known.runnerVersion === facts.runnerVersion &&
-        known.ledger === facts.ledger
+        known.runnerVersion === facts.runnerVersion
       );
     });
     // 这台机器在握手之后、写库之前被移除了：不再写回来，也不通知上线。
@@ -63,7 +60,7 @@ export function createPersistService(deps: { db: Db; events: Events; hostBot: Ho
 
   return {
     /**
-     * 填给 `HubOptions.onConnect`：更新这台机器报上来的系统、版本、台账和在线时间，发 `machine` 上线事件；是主机时顺带检查要不要建主机 Bot。
+     * 填给 `HubOptions.onConnect`：更新这台机器报上来的系统、版本和在线时间，发 `machine` 上线事件；是主机时顺带检查要不要建主机 Bot。
      * `hello.host` 要是握手鉴权核对过的（hub 交出来的就是）。
      */
     connected(hello: Hello): void {
@@ -81,15 +78,6 @@ export function createPersistService(deps: { db: Db; events: Events; hostBot: Ho
       enqueue(`记录机器 ${machineId} 断开`, async () => {
         if (await updateMachine(db, machineId, { lastSeenAt: at }))
           events.publish(presentPresence(machineId, false, at));
-      });
-    },
-
-    /** 填给 `HubOptions.onLedger`：保存台账副本和同步时间，发 `changed: machines`。机器已经被移除时什么都不做。 */
-    ledger(machineId: string, ledger: string): void {
-      const at = new Date();
-      enqueue(`保存机器 ${machineId} 的台账`, async () => {
-        if (await updateMachine(db, machineId, { ledger, ledgerSyncedAt: at }))
-          events.publish({ type: "changed", resource: "machines" });
       });
     },
 

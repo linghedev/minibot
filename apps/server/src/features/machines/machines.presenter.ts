@@ -7,7 +7,7 @@ import { shownStatus } from "#features/chats/runs.presenter.ts";
 import type { LastRun, MachineRow } from "./machines.repository.ts";
 
 /**
- * 把一行机器转成接口里的 `Machine`。没同步过台账时没有 `ledgerSyncedAt`，还没有过任务时没有 `lastRun`；
+ * 把一行机器转成接口里的 `Machine`。还没有过任务时没有 `lastRun`；
  * 最近那次任务还是 `running`、而机器不在线时显示成失联（`shownStatus`）。
  * @param extra 行里没有的：`online` 是 hub 里有没有它的连接，`running` 是 hub 里它上面执行中的任务数，
  *   `lastRun` 是它上面最近开始的一次任务
@@ -26,8 +26,6 @@ export function presentMachine(
     arch: row.arch,
     runnerVersion: row.runnerVersion,
     lastSeenAt: row.lastSeenAt.getTime(),
-    ledger: row.ledger,
-    ...(row.ledgerSyncedAt && { ledgerSyncedAt: row.ledgerSyncedAt.getTime() }),
     running: extra.running,
     ...(lastRun && {
       lastRun: { status: shownStatus(lastRun.status, online), at: lastRun.startedAt.getTime() },

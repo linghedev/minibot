@@ -2,7 +2,14 @@
 // 覆盖：两个 Bot 并发、四个工具、插话、停止、同一会话续接、会话文件里的工作日志、Bot 记忆、routine 工具经 call / result 到 server 再回来。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,6 +80,8 @@ function respond(messages: Message[]): AssistantMessage {
   const step = results.length;
   if (tag === "SKILL") {
     const system = text(nth(messages, 0));
+    if (/旧机器记录|其他同事|ledger\.md|<ledger>/.test(system))
+      return fauxAssistantMessage(fauxText("泄露了无关的机器或 Bot 信息"));
     if (!system.includes("references/deliver.md") || system.includes("## 交付文件（deliver）"))
       return fauxAssistantMessage(fauxText("内置技能或参考文件注入错误"));
     if (step === 0) return call("skill", { action: "reference", path: "references/deliver.md" });
@@ -201,7 +210,6 @@ test("两个 Bot 并发执行，插话和停止生效", async () => {
   assert.equal(bash.target, "sleep 1; echo done-b");
   assert.equal(state(c)?.status, "cancelled");
 
-  // 系统提示词告诉 Bot 从会话文件里找执行过的命令和改过的文件，写法变了这里会失败。
   const sessions = join(home, "bots", "bot-a", "sessions");
   const calls = readdirSync(sessions)
     .flatMap((name) => readFileSync(join(sessions, name), "utf8").trim().split("\n"))
@@ -287,9 +295,23 @@ test("routine 执行到一半时断线：runner 重连后重发，server 不执�
 });
 
 test("首轮请求只带内置技能正文，模型调用 skill 后能拿到交付说明", async () => {
+  const ledger = join(home, "ledger.md");
+  assert.ok(!existsSync(ledger));
+  writeFileSync(ledger, "旧机器记录");
+  // 同机旧目录即使有损坏的名称文件，也不应影响另一个 Bot 的任务。
+  for (const [name, content] of [
+    ["older", '{"name":"其他同事"}'],
+    ["malformed", "{"],
+  ] as const) {
+    const dir = join(home, "bots", name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "bot.json"), content);
+  }
   const id = start("bot-skill", "[SKILL] 交付说明");
   await until(finished(id));
   assert.equal(state(id)?.status, "succeeded", state(id)?.error);
+  assert.equal(readFileSync(ledger, "utf8"), "旧机器记录");
+  assert.ok(!existsSync(join(home, "bots", "bot-skill", "bot.json")));
   const read = state(id)?.parts.find((p) => p.kind === "tool");
   assert.equal(read?.target, "reference references/deliver.md");
   assert.deepEqual(lastText(id), { kind: "text", text: "## 交付文件（deliver）" });
