@@ -131,7 +131,7 @@ function mcpTool(ctx: FeatureContext): ToolDef {
   return {
     name: "mcp",
     description:
-      "管理连接（MCP）：外部服务（如 GitHub、数据库、监控）以 MCP 工具的形式接进来，由 server 去连、去调用，凭证只存在 server 上。add、update、enable、reconnect 之后 server 立即去连，结果写在工具结果里；连上了的话，它的工具在这次任务里就可以直接调用。",
+      "管理连接（MCP）：外部服务（如 日历、文档、GitHub）以 MCP 工具的形式接进来，由 server 去连、去调用，凭证只存在 server 上。add、update、enable、reconnect 之后 server 立即去连，结果写在工具结果里；连上了的话，它的工具在这次任务里就可以直接调用。",
     parameters,
     async execute(params, signal) {
       const outcome = await ctx.call("mcp", toMcpArgs(params), signal);

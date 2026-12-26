@@ -1,4 +1,4 @@
-/** 机器页：机器列表、每台机器的台账和上面的 Bot、改名、移除、在这台机器上新建 Bot、加机器的命令（PRD P-3）。 */
+/** 机器页：机器列表、每台机器上的 Bot、改名、移除、在这台机器上新建 Bot、加机器的命令（PRD P-3）。 */
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError, Loading } from "#components/layout/layout.tsx";

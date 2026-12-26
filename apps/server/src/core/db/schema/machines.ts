@@ -5,7 +5,7 @@ import { boolean, pgTable, text } from "drizzle-orm/pg-core";
 import { createdAt, time } from "./columns.ts";
 
 /**
- * 机器。`id` 是 runner 在 `hello` 里报的 `machineId`。`ledger` 是台账副本，`ledger_synced_at` 是它最近一次同步的时间；
+ * 机器。`id` 是 runner 在 `hello` 里报的 `machineId`。
  * `last_seen_at` 在连上和断开时更新。`credential_hash` 是这台机器的机器凭证的 SHA-256（十六进制），凭证本身只在加入时发给 runner 一次，
  * 不存；行删掉（移除机器）凭证就作废了。
  */
@@ -17,8 +17,6 @@ export const machines = pgTable("machines", {
   runnerVersion: text("runner_version").notNull(),
   isHost: boolean("is_host").notNull().default(false),
   credentialHash: text("credential_hash").notNull(),
-  ledger: text("ledger").notNull().default(""),
-  ledgerSyncedAt: time("ledger_synced_at"),
   lastSeenAt: time("last_seen_at").notNull().defaultNow(),
   createdAt: createdAt(),
 });

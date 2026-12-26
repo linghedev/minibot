@@ -56,7 +56,6 @@ const machine = (id: string, online: boolean): Machine => ({
   arch: "x64",
   runnerVersion: "0.1.0",
   lastSeenAt: 1,
-  ledger: "",
   running: 0,
 });
 

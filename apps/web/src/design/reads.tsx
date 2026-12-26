@@ -9,7 +9,7 @@ import type { NotifyPrefs } from "#lib/notify/prefs.ts";
 import { useNow } from "#lib/use-now.ts";
 import { NotificationSettingsView } from "#views/settings/notifications.tsx";
 
-// 有未读的 Bot 和群聊：file-server 空闲、backup 执行中、web-01 离线、财务电脑没有机器；群聊「巡检」。
+// 有未读的 Bot 和群聊：file-server 空闲、backup 执行中、编辑离线、财务助手没有机器；群聊「每日进度」。
 const UNREAD = new Set(["bot-fs-26", "bot-backup-23", "bot-web-10", "bot-fin-30", "g-patrol"]);
 
 function Column({ title, children }: { title: string; children: ReactNode }) {

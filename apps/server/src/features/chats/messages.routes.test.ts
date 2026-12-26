@@ -48,7 +48,7 @@ function speaker(ws: () => FakeSocket) {
   };
 }
 
-// 这一组测试按顺序进行，共用一套依赖：主机 m1 上是自动建的「主机」，file-server（m2）上是「备份助手」和「db-01」。
+// 这一组测试按顺序进行，共用一套依赖：主机 m1 上是自动建的「团队助手」，file-server（m2）上是「备份助手」和「db-01」。
 describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   let deps: TestDeps;
@@ -92,7 +92,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     await deps.persist.settled();
     await web.post("/api/setup", boss);
     [hostBot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
-    assert.equal(hostBot.name, "主机");
+    assert.equal(hostBot.name, "团队助手");
   });
 
   test("没有可用的模型：替 Bot 说明原因和去哪里设置，不下发任务", async () => {
@@ -227,7 +227,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     const job = lastJob(host);
     assert.deepEqual(
       [job.jobId, job.sessionId, job.bot, job.model.id, job.teamMemory],
-      [runId, hostBot.chatId, { id: hostBot.id, name: "主机", prompt: "" }, "m", "周五不发版"],
+      [runId, hostBot.chatId, { id: hostBot.id, name: "团队助手", prompt: "" }, "m", "周五不发版"],
     );
     assert.match(
       job.prompt,
@@ -356,7 +356,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(typesOf(events), ["message", "message"]);
     assert.equal((await page(group.id)).messages.length, 2);
 
-    await send(group.id, "@主机 @备份助手，各自查一下磁盘，@主机 先来");
+    await send(group.id, "@团队助手 @备份助手，各自查一下磁盘，@团队助手 先来");
     const [first, second] = (await page(group.id)).messages.slice(-2) as [Message, Message];
     assert.deepEqual(
       [first.author, second.author],
@@ -375,7 +375,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     // 第一次在这个群聊里被唤醒：带上这里最近的消息作为背景。
     assert.match(
       backupJob.prompt,
-      /^【背景】这是你在群聊「巡检」里的一段新的上下文。下面是这里最近的 2 条消息。[^\n]+\n\n成员 老板（.+）：\n今天谁值班\n\n成员 老板（.+）：\n@小王 你来看一下\n\n【这次的消息】成员 老板（.+）在群聊「巡检」里对你说：\n\n@主机 @备份助手，各自查一下磁盘，@主机 先来$/,
+      /^【背景】这是你在群聊「巡检」里的一段新的上下文。下面是这里最近的 2 条消息。[^\n]+\n\n成员 老板（.+）：\n今天谁值班\n\n成员 老板（.+）：\n@小王 你来看一下\n\n【这次的消息】成员 老板（.+）在群聊「巡检」里对你说：\n\n@团队助手 @备份助手，各自查一下磁盘，@团队助手 先来$/,
     );
     assert.equal(hostJob.prompt, backupJob.prompt);
 
@@ -399,22 +399,22 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
 
   test("只 @ 其中一个：它能读到另一个 Bot 刚才的回复（只有文字），读不到工具调用的输出", async () => {
     await send(group.id, "随口说一句");
-    await send(group.id, "@主机 备份助手刚才说了什么");
+    await send(group.id, "@团队助手 备份助手刚才说了什么");
     const job = lastJob(host);
     // 备份助手的回复和主机上一条回复几乎同时建好，但内容是在主机上次被唤醒之后才有的。
     assert.match(
       job.prompt,
-      /^【背景】你上次在群聊「巡检」里发言之后，这里又有了下面 2 条消息。[^\n]+\n\nBot 备份助手（.+）：\n我看看。\n\n备份盘 61%。\n\n成员 老板（.+）：\n随口说一句\n\n【这次的消息】成员 老板（.+）在群聊「巡检」里对你说：\n\n@主机 备份助手刚才说了什么$/,
+      /^【背景】你上次在群聊「巡检」里发言之后，这里又有了下面 2 条消息。[^\n]+\n\nBot 备份助手（.+）：\n我看看。\n\n备份盘 61%。\n\n成员 老板（.+）：\n随口说一句\n\n【这次的消息】成员 老板（.+）在群聊「巡检」里对你说：\n\n@团队助手 备份助手刚才说了什么$/,
     );
     assert.ok(!job.prompt.includes("机密输出") && !job.prompt.includes("主机磁盘 40%"));
     onHost.say(job.jobId, "它说备份盘 61%。");
 
     // 反过来问备份助手：主机的两条回复都在它上次发言之后。
-    await send(group.id, "@备份助手 主机说了什么");
+    await send(group.id, "@备份助手 团队助手说了什么");
     const other = lastJob(fileServer);
     assert.match(other.prompt, /下面 4 条消息。/);
-    assert.match(other.prompt, /Bot 主机（.+）：\n主机磁盘 40%。\n\n/);
-    assert.match(other.prompt, /Bot 主机（.+）：\n它说备份盘 61%。\n\n【这次的消息】/);
+    assert.match(other.prompt, /Bot 团队助手（.+）：\n主机磁盘 40%。\n\n/);
+    assert.match(other.prompt, /Bot 团队助手（.+）：\n它说备份盘 61%。\n\n【这次的消息】/);
     assert.ok(!other.prompt.includes("备份盘 61%。\n\n成员"));
     onFileServer.say(other.jobId, "它说主机磁盘 40%。");
     await deps.runs.settled();
@@ -512,7 +512,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     fileServer.close();
     await deps.persist.settled();
     events.length = 0;
-    await send(group.id, "@备份助手 @主机 在吗");
+    await send(group.id, "@备份助手 @团队助手 在吗");
     const [offline, online] = (await page(group.id)).messages.slice(-2) as [Message, Message];
     assert.deepEqual(offline.author, { kind: "bot", id: backup.id });
     assert.ok(!("run" in offline));
@@ -673,7 +673,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
 
   test("例行任务用的入口：以例行任务为作者发指令，所属的 Bot 用新的会话、不算插话，带触发标记和交接", async () => {
     // 主机正在这个群聊里执行成员交给它的任务。
-    await send(group.id, "@主机 看一下日志");
+    await send(group.id, "@团队助手 看一下日志");
     const busy = lastJob(host);
     events.length = 0;
     ended.length = 0;
@@ -728,7 +728,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.ok(!mentioned.prompt.includes("【交接】"));
     assert.match(
       mentioned.prompt,
-      /\n\n【这次的消息】Bot 主机 的例行任务「每日巡检」在群聊「巡检」里触发了（.+）。下面的指令是写给它的，里面 @ 了你：只做指令里要你做的那部分/,
+      /\n\n【这次的消息】Bot 团队助手 的例行任务「每日巡检」在群聊「巡检」里触发了（.+）。下面的指令是写给它的，里面 @ 了你：只做指令里要你做的那部分/,
     );
 
     // 这次触发的指令、两条回复、两个任务都带着同一个触发标记。
@@ -757,7 +757,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     ]);
 
     // 之后主机在群聊里被成员唤醒：例行任务那次的结果作为背景带上（PRD R-5），接的还是群聊这段上下文。
-    await send(group.id, "@主机 巡检结果怎么样");
+    await send(group.id, "@团队助手 巡检结果怎么样");
     const later = lastJob(host);
     assert.equal(later.sessionId, group.id);
     assert.match(

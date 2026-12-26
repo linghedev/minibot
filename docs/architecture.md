@@ -327,7 +327,7 @@ apps/runner/src/
 │   └── tools.ts       登记处
 ├── features/        每条功能的工具和开始前的准备，一条功能一个文件；features.ts 是登记处
 │                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts
-├── machine/         本机的数据：home.ts（数据目录、机器凭证）、ledger.ts（台账）、
+├── machine/         本机的数据：home.ts（数据目录、机器凭证）、
 │                    memory.ts（Bot 记忆在机器上的那份，和 server 上主本的同步）
 └── cli/             launch.ts（两种启动方式）、reject.ts（被拒绝后的说明）、service.ts（--install-service）
 ```
@@ -335,25 +335,25 @@ apps/runner/src/
 - 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。`connection/` 和 `jobs/` 互相不 import：`main.ts` 先建连接，把它的 `send` 和 `calls.request` 交给 `createJobs`，再把建好的任务交给 `connect`。
 - 并发任务的状态集中写在 `jobs/job-state.ts`（n8n 的 `task-state.ts`）：一个任务从收到 `job` 到收到 `ack` 经过哪几步、发件箱怎么编号和补发，写在这个文件的开头。
 - 一个工具一个文件，导出参数 schema、说明文字和执行函数（合在一个 `ToolDef` 里），再在一处登记（pi 的 `core/tools/`）。
-- `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有单独的工具，由 `jobs/jobs.ts` 在任务开始和结束时直接调用，和台账一样放在 `machine/`。
+- `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有单独的工具，由 `jobs/jobs.ts` 在任务开始和结束时直接调用。
 - 起子进程只在名单里的文件（coder 的 `noExecInAgent`）：现在只有 `tools/bash.ts`。
 - 版本号由 `main.ts` 从本包的 `package.json` 读：`import pkg from "#package.json" with { type: "json" }`。`#package.json` 是 `package.json` 的 `imports` 里目录别名以外唯一的一项，Node、tsc、tsdown 和 Bun 都认，这样不用写 `../package.json`。
 
 ### 提示词
 
-每次任务由 `jobs/prompt.ts` 依次放入内置技能正文、运行环境、成员安装的技能清单和四份资料的原文。内置技能由 runner 自动加载，成员技能仍按归属和名称用 `skill` 的 `use` 取用，两者同名也互不覆盖。
+每次任务由 `jobs/prompt.ts` 依次放入内置技能正文、运行环境、成员安装的技能清单，最后放入职责说明、团队记忆和 Bot 记忆的原文。内置技能由 runner 自动加载，成员技能仍按归属和名称用 `skill` 的 `use` 取用，两者同名也互不覆盖。
 
-- **通用规则写进 `apps/runner/skills/minibot/SKILL.md`**。保留工作、回复、指令来源、凭证保护和各项功能的使用时机。修改后重启源码运行的 runner，发布时重新构建。
+- **通用规则写进 `apps/runner/skills/minibot/SKILL.md`**。职责由成员指定，内置技能只写通用的任务处理、回复、指令来源、凭证保护和各项功能的使用时机。修改后重启源码运行的 runner，发布时重新构建。
 - **详细做法放进同目录的 `references/`**。添加参考文件时，在 `SKILL.md` 写明什么时候读，在 `src/skills/files.ts` 登记。模型用 `skill` 的 `reference` 动作传入完整相对路径，例如 `references/memory.md`。runner 只查内置文件表，不访问成员技能目录或 server。
 - **压缩模板独立放在 `apps/runner/skills/summary.md`**，只给摘要会话用。源码运行时按模块地址读取 Markdown，tsdown 和 Bun 构建时通过同一个 `loadFiles()` 把文件内容内嵌到 `MINIBOT_BUNDLED_SKILL`。
 - **一条规则只写一处。** 工具的参数、限制和调用结果跟着工具实现维护，路径和行数上限由运行环境提供。
 - **固定的在前，会变的在后。** 前面没变的部分，模型服务可以复用缓存（Orca 的规则在前、`SOUL.md` 和 `MEMORY.md` 在最后）。
-- **资料是别人写的文字**，用 `quoted` 放进标签，原文不能提前结束标签（Orca 的 `fenceQuotedText`，T3 Code 的 `folderLabel`）。记忆和台账最多各放 `NOTES_LINES_MAX` 行，和 Orca 的 `MEMORY.md` 一样是 200。
+- **资料是别人写的文字**，用 `quoted` 放进标签，原文不能提前结束标签（Orca 的 `fenceQuotedText`，T3 Code 的 `folderLabel`）。Bot 记忆最多放 `NOTES_LINES_MAX` 行，和 Orca 的 `MEMORY.md` 一样是 200。
 - **写具体的做法，不写「请仔细」「务必认真」。** 规则后面能带一句原因或例子时带上。
 
 改提示词时：
 
-1. 改之前先跑一遍 `pnpm eval:prompt`，留作对照。它用真实模型把固定的场景各跑几遍（`apps/server/src/testing/prompt-eval.ts`），要花模型的钱，结果有波动，差一两次不说明问题。Bot 执行的是真命令，所以 runner 一定在 `testing/sandbox.ts` 的隔离里跑（只有 macOS 有），不要为了省事绕开：没有隔离时，评测里的 Bot 自己找到并改掉过这台机器真实的台账。
+1. 改之前先跑一遍 `pnpm eval:prompt`，留作对照。它用真实模型把固定的场景各跑几遍（`apps/server/src/testing/prompt-eval.ts`），要花模型的钱，结果有波动，差一两次不说明问题。Bot 执行的是真命令，所以 runner 一定在 `testing/sandbox.ts` 的隔离里跑（只有 macOS 有），不要为了省事绕开：没有隔离时，评测里的 Bot 自己找到并改动过这台机器上的真实文件。
 2. 改完跑 `UPDATE_PROMPT=1 node --test apps/runner/src/jobs/prompt.test.ts` 重写快照，在 diff 里看模型实际看到的文字变了什么，和代码一起提交。
 3. 固定的说明有长度预算（`prompt.test.ts` 的 `LENGTH_MAX`）。超过时先删，不要直接调高。
 4. 再跑一遍 `pnpm eval:prompt` 比较。两边都会跑到的场景已经全对时，看不出变好，只能看出有没有改坏。要拿同一套场景跑旧版本，把旧的 runner 取到别处：`mkdir -p /tmp/old && git archive <提交>:apps/runner | tar -x -C /tmp/old && ln -s "$PWD/apps/runner/node_modules" /tmp/old/node_modules`，再用 `EVAL_RUNNER=/tmp/old/src/bin.ts pnpm eval:prompt`。真实使用中发现 Bot 做错的事，先加成一个场景，确认旧的提示词会做错，再改。

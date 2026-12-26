@@ -15,7 +15,7 @@ const now = Date.now();
 const tools = (names: [string, string][]) =>
   names.map(([name, description]) => ({ name, description, modelName: `mcp__x__${name}` }));
 
-/** 看板「连接」的假数据：团队共享的两条（一条已连上、一条等待凭证），file-server 和 db-01 各自的几条。 */
+/** 看板「连接」的假数据：团队共享的两条（一条已连上、一条等待凭证），file-server 和活动策划 各自的几条。 */
 export const DESIGN_CONNECTIONS: Connection[] = [
   {
     id: "cn-github",

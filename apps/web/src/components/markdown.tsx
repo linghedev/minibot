@@ -1,5 +1,5 @@
 /**
- * 显示 Markdown：台账、团队记忆整篇显示；对话里由 `chat/conversation.tsx` 拆成块，一块一个气泡。
+ * 显示 Markdown：团队记忆整篇显示；对话里由 `chat/conversation.tsx` 拆成块，一块一个气泡。
  * 解析在 `lib/text/markdown.ts`。`@名称` 只有是已知的 Bot 或成员时才高亮。
  * 单独一行的图片只显示 server 上的文件（`fileIdOfImageSrc`），点了在新标签页打开；别的地址按原文显示，不去加载。
  */

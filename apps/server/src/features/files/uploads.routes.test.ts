@@ -245,7 +245,7 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     assert.equal(stored.status, 200);
     assert.equal(jobs(host).length, before);
 
-    await send(group.id, { text: "@主机 看看上面那个文件" });
+    await send(group.id, { text: "@团队助手 看看上面那个文件" });
     const job = jobs(host).at(-1)!;
     assert.deepEqual(job.attachments, []);
     assert.match(
@@ -273,7 +273,7 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     ).body;
     const file = await upload("同名.log", "x");
     const sent = await send(group.id, {
-      text: `@主机 @${second.name} 一起看看`,
+      text: `@团队助手 @${second.name} 一起看看`,
       attachments: [file.body.id],
     });
     const [a, b] = jobs(host).slice(-2);

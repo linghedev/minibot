@@ -30,7 +30,7 @@ import { useAction } from "#lib/use-action.ts";
 export type DeliverableWhere = { text: string; to?: string };
 
 /**
- * 一份成果在哪个对话（PRD F-4）：Bot 自己的对话写「在对话里」，群聊写「在「巡检」」，所在的群聊已删除时写明、不能跳。
+ * 一份成果在哪个对话（PRD F-4）：Bot 自己的对话写「在对话里」，群聊写「在「项目周会」」，所在的群聊已删除时写明、不能跳。
  * @param chats 对话列表（取到之后再调用）：不在里面的对话就是已经删了
  * @param paths `usePaths()` 的结果
  */

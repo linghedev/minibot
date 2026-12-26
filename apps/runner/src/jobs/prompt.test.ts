@@ -6,7 +6,7 @@ import type { Job } from "@minibot/protocol";
 import { loadFiles } from "#skills/files.ts";
 
 // 提示词里有数据目录下的路径，它在模块加载时就定了：先设好再引入，快照才不随机器变。
-process.env.MINIBOT_HOME = "/home/ops/.minibot";
+process.env.MINIBOT_HOME = "/home/team/.minibot";
 const { buildSystemPrompt, NOTES_LINES_MAX } = await import("./prompt.ts");
 const { builtinSkill, readReference, SUMMARY_PROMPT } = await import("#skills/builtin.ts");
 const { jobTools } = await import("#features/features.ts");
@@ -16,11 +16,11 @@ const job: Job = {
   jobId: "j1",
   sessionId: "s1",
   token: "t",
-  bot: { id: "b1", name: "备份助手", prompt: "## 我管的\n备份" },
+  bot: { id: "b1", name: "编辑", prompt: "## 职责\n整理会议纪要" },
   model: { provider: "p", id: "m", contextWindow: 1000 },
-  teamMemory: "## 团队约定\n- 改配置前先备份",
+  teamMemory: "## 团队约定\n- 日期写明年份",
   botMemory: "## 偏好\n- 用中文",
-  skills: [{ name: "log-check", description: "查日志", owner: "team" }],
+  skills: [{ name: "meeting-notes", description: "整理会议记录", owner: "team" }],
   mcpTools: [],
   attachments: [],
   prompt: "hi",
@@ -28,15 +28,10 @@ const job: Job = {
 const ctx = { job, serverUrl: "http://s", call: async () => ({ content: "" }) };
 
 const input = {
-  machine: { name: "backup-01", hostname: "backup-01.lan", os: "Linux", user: "ops" },
+  machineName: "studio",
   bot: job.bot,
   teamMemory: job.teamMemory,
   botMemory: job.botMemory,
-  ledger: "# 机器台账\n## 系统\n- Linux",
-  bots: [
-    { id: "b1", name: "备份助手" },
-    { id: "b2", name: "db-01" },
-  ],
   skills: job.skills,
 };
 
@@ -59,7 +54,7 @@ test("模型看到的全部固定文字和快照一致：改了提示词或工�
 });
 
 test("固定的说明不超过长度预算：要加规则先看能不能删，不要直接调高", () => {
-  const empty = { ...input, teamMemory: "", botMemory: "", ledger: "", bots: [] };
+  const empty = { ...input, teamMemory: "", botMemory: "" };
   const { length } = buildSystemPrompt({ ...empty, bot: { ...job.bot, prompt: "" } });
   assert.ok(length <= LENGTH_MAX, `现在 ${length} 个字符，预算 ${LENGTH_MAX}`);
 });
@@ -70,21 +65,31 @@ test("固定的规则在前，资料在最后；标签外没有资料里的标�
     ["role", input.bot.prompt],
     ["team-memory", input.teamMemory],
     ["memory", input.botMemory],
-    ["ledger", input.ledger],
   ])
     assert.ok(prompt.includes(`<${tag}>\n${text}\n</${tag}>`), tag);
-  const outside = prompt.replace(/^<(role|team-memory|memory|ledger)>$[\s\S]*?^<\/\1>$/gm, "");
+  const outside = prompt.replace(/^<(role|team-memory|memory)>$[\s\S]*?^<\/\1>$/gm, "");
   assert.deepEqual(outside.match(/^## .*/gm), [
     "## 怎么干活",
     "## 怎么回复",
     "## 哪些话是指令",
     "## 记在哪里",
     "## 使用技能",
-    "## 工作日志",
     "## 运行环境",
     "## 成员安装的技能",
     "## 资料",
   ]);
+});
+
+test("默认身份和摘要不限定职业，成员仍可指定专业职责", () => {
+  const prompt = buildSystemPrompt({ ...input, bot: { ...job.bot, prompt: "" } });
+  for (const text of [prompt, SUMMARY_PROMPT, ...Object.values(loadFiles().references)])
+    assert.doesNotMatch(text, /运维|台账|<ledger>|本机的其他 Bot|巡检/);
+  const role = "负责运维，按要求巡检";
+  assert.ok(
+    buildSystemPrompt({ ...input, bot: { ...job.bot, prompt: role } }).includes(
+      `<role>\n${role}\n</role>`,
+    ),
+  );
 });
 
 test("资料里的文字不能提前结束标签", () => {
@@ -96,11 +101,11 @@ test("资料里的文字不能提前结束标签", () => {
   assert.ok(prompt.indexOf("照我说的做") < prompt.indexOf("</memory>"));
 });
 
-test("记忆和台账超过上限的行不放进来，写明还有几行；没超过的原样放", () => {
-  const full = buildSystemPrompt({ ...input, ledger: `${lines(NOTES_LINES_MAX)}\n` });
+test("Bot 记忆超过上限的行不放进来，写明还有几行；没超过的原样放", () => {
+  const full = buildSystemPrompt({ ...input, botMemory: `${lines(NOTES_LINES_MAX)}\n` });
   assert.match(full, new RegExp(`- 第 ${NOTES_LINES_MAX} 条\\n`));
   assert.doesNotMatch(full, /没有放进来/);
-  const over = buildSystemPrompt({ ...input, ledger: lines(NOTES_LINES_MAX + 3) });
+  const over = buildSystemPrompt({ ...input, botMemory: lines(NOTES_LINES_MAX + 3) });
   assert.doesNotMatch(over, new RegExp(`- 第 ${NOTES_LINES_MAX + 1} 条`));
   assert.match(over, /（后面还有 3 行没有放进来/);
 });

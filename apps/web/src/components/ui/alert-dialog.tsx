@@ -35,7 +35,7 @@ function AlertDialogContent({
   );
 }
 
-/** 确认弹窗的标题。写成问句：「删除「备份助手」？」 */
+/** 确认弹窗的标题。写成问句：「删除「会议助手」？」 */
 function AlertDialogTitle({
   className,
   ...props

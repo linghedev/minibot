@@ -101,7 +101,7 @@ function NewBotForm({
           />
           <Input
             id="new-bot-name"
-            placeholder="例如：备份助手"
+            placeholder="例如：会议助手"
             value={draft.name}
             aria-invalid={Boolean(nameError)}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
@@ -115,7 +115,7 @@ function NewBotForm({
         <Label htmlFor="new-bot-prompt">职责说明</Label>
         <Textarea
           id="new-bot-prompt"
-          placeholder="可以先空着，之后在对话里告诉它。例如：负责 /opt/backup 下的备份脚本和每晚的备份任务。"
+          placeholder="可以先空着，之后在对话里告诉它。例如：整理会议纪要，列出每项待办的负责人和截止日期。"
           value={draft.prompt}
           onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
         />
@@ -205,7 +205,7 @@ function NewChatForm({
         <Label htmlFor="new-chat-name">名称</Label>
         <Input
           id="new-chat-name"
-          placeholder="例如：巡检"
+          placeholder="例如：项目周会"
           value={name}
           aria-invalid={Boolean(nameError)}
           onChange={(e) => setName(e.target.value)}

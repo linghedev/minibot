@@ -240,7 +240,7 @@ export function SetupView({
       botId={hostBotId}
       mood={step === 2 && defaultModel ? "happy" : "idle"}
       title="装好就能用"
-      description="三步之后，就可以和这台机器上的主机 Bot 对话。"
+      description="完成设置后，就可以和「团队助手」对话。"
     >
       <ol className="flex items-center justify-center gap-2 text-label-sm">
         {STEPS.map((label, i) => (

@@ -155,12 +155,12 @@ async function play(
 
 /** 根据收到的话挑一段脚本。设计稿里 Bot 只会这几种回答。 */
 function scriptFor(text: string, botId: string, chatId: string): Step[] {
-  if (/每(个工作日|天|周)|定时|巡检一次/.test(text)) {
+  if (/每(个工作日|天|周)|定时/.test(text)) {
     const routine: Routine = {
       id: newId("r"),
       botId,
-      name: "工作日巡检",
-      instruction: "检查磁盘、内存、关键服务和昨晚的备份，有需要关注的写在最前面。",
+      name: "工作日待办提醒",
+      instruction: "提醒我整理今天的待办。",
       schedule: {
         kind: "cron",
         cron: "0 9 * * 1-5",
@@ -182,11 +182,11 @@ function scriptFor(text: string, botId: string, chatId: string): Step[] {
         routine: { action: "create", name: routine.name },
       },
       {
-        say: `建好了：每个工作日 09:00（${state.timezone}）检查一次，结果发在这里。下次触发是明天 09:00。可以在「例行任务」里停用或立即触发一次。`,
+        say: `建好了：每个工作日 09:00（${state.timezone}）在这里提醒你整理待办。下次触发是明天 09:00。可以在「例行任务」里停用或立即触发一次。`,
       },
     ];
   }
-  if (/磁盘|满/.test(text))
+  if (/磁盘/.test(text))
     return [
       {
         tool: "bash",
@@ -203,21 +203,14 @@ function scriptFor(text: string, botId: string, chatId: string): Step[] {
         say: "根分区用了 61%，剩 78G，暂时不用处理。最大的是 `/var/log`（5.9G），每周清理在正常运行。",
       },
     ];
+  if (text.includes("周会议程"))
+    return [
+      {
+        say: "## 周会议程（30 分钟）\n\n- 5 分钟：回顾上周决定和进度\n- 15 分钟：讨论本周需要决定的问题\n- 10 分钟：确认分工、截止时间和下次检查时间",
+      },
+    ];
   return [
-    {
-      tool: "bash",
-      target: "uptime",
-      output: " 10:21:07 up 31 days,  2:14,  0 users,  load average: 0.42, 0.37, 0.35",
-    },
-    {
-      tool: "bash",
-      target: "df -h / && free -h",
-      output: "/dev/sda2  200G  122G   78G  61% /\nMem:  15Gi  6.6Gi  2.1Gi",
-    },
-    { tool: "bash", target: "systemctl --failed --no-legend", output: "" },
-    {
-      say: "这台机器一切正常。\n\n| 项目 | 现在 |\n|---|---|\n| 负载 | 0.42 |\n| 根分区 | 61%（剩 78G） |\n| 内存 | 6.6G / 15G |\n| 失败的服务 | 没有 |",
-    },
+    { say: "我可以帮你起草通知、整理会议纪要、分析表格，或定期提醒你跟进待办。你想先做哪件事？" },
   ];
 }
 

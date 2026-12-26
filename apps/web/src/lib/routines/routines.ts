@@ -40,8 +40,8 @@ const ROUTINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /**
  * Bot 的 `routine` 工具调用在对话里显示成居中事件行时的文字（DESIGN.md「居中的事件行」）。
- * @returns 成功创建、修改、删除时是「已创建例行任务「每日巡检」」这样的一句；旧消息没有 `routine` 字段，
- *   `target` 是名称时写「例行任务「每日巡检」已保存」。别的工具、查看列表、还在执行、失败、只有 id 的旧消息返回
+ * @returns 成功创建、修改、删除时是「已创建例行任务「每日提醒」」这样的一句；旧消息没有 `routine` 字段，
+ *   `target` 是名称时写「例行任务「每日提醒」已保存」。别的工具、查看列表、还在执行、失败、只有 id 的旧消息返回
  *   `undefined`，照常显示成一行工具调用
  */
 export function routineEventText(part: Extract<Part, { kind: "tool" }>): string | undefined {

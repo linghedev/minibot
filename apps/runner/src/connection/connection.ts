@@ -23,7 +23,6 @@ import {
 import { rejectHint } from "#cli/reject.ts";
 import { REJECTED_EXIT_CODE } from "#cli/service.ts";
 import { machineFile, saveMachine } from "#machine/home.ts";
-import { readLedger } from "#machine/ledger.ts";
 import { createCalls } from "./calls.ts";
 
 // 这台机器是谁，以及握手时报给 server 的内容。
@@ -105,7 +104,7 @@ export function createConnection(options: ConnectionOptions) {
     else if (msg.type === "result") calls.settle(msg);
   }
 
-  async function connect(jobs: JobHandlers) {
+  function connect(jobs: JobHandlers) {
     ready = false;
     const hello: Hello = {
       type: "hello",
@@ -118,7 +117,6 @@ export function createConnection(options: ConnectionOptions) {
       version: options.version,
       host: options.host,
       running: jobs.running(),
-      ledger: await readLedger(),
     };
     // Node 22 和 Bun 都自带 WebSocket 客户端，runner 不需要 ws 这个依赖。
     const socket = new WebSocket(new URL("/ws/runner", serverUrl.replace(/^http/, "ws")));
@@ -137,7 +135,7 @@ export function createConnection(options: ConnectionOptions) {
       console.error(
         `runner: 连接断开，${retryMs / 1000} 秒后重连${e.reason ? `：${e.reason}` : ""}`,
       );
-      setTimeout(() => void connect(jobs), retryMs);
+      setTimeout(() => connect(jobs), retryMs);
       retryMs = Math.min(retryMs * 2, 30_000);
     });
   }

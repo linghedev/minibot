@@ -134,10 +134,7 @@ export async function hasNamesake(db: Executor, name: string, id: string): Promi
 }
 
 /** runner 连上时报的、要写回机器表的几项。 */
-export type MachineFacts = Pick<
-  MachineRow,
-  "os" | "arch" | "runnerVersion" | "ledger" | "ledgerSyncedAt" | "lastSeenAt"
->;
+export type MachineFacts = Pick<MachineRow, "os" | "arch" | "runnerVersion" | "lastSeenAt">;
 
 /** 改一台机器的几列。 */
 export async function updateMachine(

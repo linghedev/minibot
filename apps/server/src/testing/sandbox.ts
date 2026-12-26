@@ -1,7 +1,7 @@
 /**
  * 只给提示词评测（`prompt-eval.ts`）用：把 runner 放进 macOS 的 `sandbox-exec` 里跑。
  *
- * Bot 执行的是本机的真命令，而且会自己去找真实的文件。只换主目录拦不住：没有隔离时，评测里的 Bot 改过这台机器真实的台账。
+ * Bot 执行的是本机的真命令，而且会自己去找真实的文件。只换主目录拦不住：没有隔离时，评测里的 Bot 改过这台机器上的真实文件。
  * 没有 `sandbox-exec` 的系统上直接报错，不退回成不隔离。
  */
 import { existsSync, realpathSync } from "node:fs";

@@ -128,7 +128,7 @@ const parameters = {
     },
     note: {
       type: "string",
-      description: `可选，一句话说明这是什么文件（如「本周巡检报告」），显示在文件卡片上，最多 ${NOTE_MAX} 个字符`,
+      description: `可选，一句话说明这是什么文件（如「本周活动安排」），显示在文件卡片上，最多 ${NOTE_MAX} 个字符`,
     },
   },
   required: ["path"],

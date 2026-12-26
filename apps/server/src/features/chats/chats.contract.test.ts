@@ -38,7 +38,7 @@ const typesOf = (list: ServerEvent[]) =>
 const expect = (res: { status: number; body: unknown }, status: number, body: unknown) =>
   assert.deepEqual([res.status, res.body], [status, body]);
 
-// 这一组测试按顺序进行，共用一套 server：主机 m1 上的「主机」Bot，一个群聊。
+// 这一组测试按顺序进行，共用一套 server：主机 m1 上的「团队助手」Bot，一个群聊。
 describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   let deps: TestDeps;

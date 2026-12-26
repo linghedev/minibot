@@ -22,7 +22,7 @@ const wang = { name: "小王", email: "wang@example.com", password: "battery sta
 const reads = (list: ServerEvent[]) => list.filter((e) => e.type === "read");
 const memberId = (state: SessionState) => (state.state === "signedIn" ? state.member.id : "");
 
-// 这一组测试按顺序进行，共用一套依赖：老板（A）建账号，邀请小王（B）。主机 m1 上是自动建的「主机」Bot，默认模型是 faux/m。
+// 这一组测试按顺序进行，共用一套依赖：老板（A）建账号，邀请小王（B）。主机 m1 上是自动建的「团队助手」Bot，默认模型是 faux/m。
 describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   let deps: TestDeps;

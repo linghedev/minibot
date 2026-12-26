@@ -11,7 +11,7 @@ import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 
-// 这一组测试按顺序进行，共用一套依赖。主机 m1 连上并建好账号后，已经有一个自动建的「主机」Bot。
+// 这一组测试按顺序进行，共用一套依赖。主机 m1 连上并建好账号后，已经有一个自动建的「团队助手」Bot。
 describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   let deps: TestDeps;
@@ -75,10 +75,10 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     ]);
     const [chat] = await t.db.select().from(channels).where(eq(channels.id, chatId));
     assert.deepEqual([chat!.botId, chat!.name], [id, null]);
-    // 列表按新建的先后排：自动建的「主机」在前。
+    // 列表按新建的先后排：自动建的「团队助手」在前。
     assert.deepEqual(
       (await list()).map((b) => b.name),
-      ["主机", "备份助手"],
+      ["团队助手", "备份助手"],
     );
     assert.deepEqual((await list())[1], res.body);
 
@@ -196,7 +196,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("running 和记忆副本：任务执行中是 true，带回的记忆出现在列表里", async () => {
-    const bot = (await list()).find((b) => b.name === "主机")!;
+    const bot = (await list()).find((b) => b.name === "团队助手")!;
     const jobId = deps.hub.startJob({
       machineId: "m1",
       sessionId: bot.chatId,
@@ -222,7 +222,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("删除：先停掉执行中的任务；自己的对话和例行任务一起删，群聊里说过的话留着", async () => {
-    const bot = (await list()).find((b) => b.name === "主机")!;
+    const bot = (await list()).find((b) => b.name === "团队助手")!;
     const group = (await web.post<Chat>("/api/chats", { name: "巡检" })).body;
     await t.db
       .insert(messages)
@@ -283,6 +283,6 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     const again = await web.delete(`/api/bots/${bot.id}`);
     assert.deepEqual([again.status, again.body], [404, { error: "没有这个 Bot" }]);
     // 主机 Bot 删掉之后，名字可以给别的 Bot 用。
-    assert.equal((await create({ name: "主机" })).status, 200);
+    assert.equal((await create({ name: "团队助手" })).status, 200);
   });
 });

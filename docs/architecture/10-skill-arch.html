@@ -96,11 +96,11 @@ li {margin:8px 0}
   <div class="row">
     <div class="service"><strong>PostgreSQL</strong><p>对话、任务、记忆、成员技能</p></div>
     <div class="service"><strong>模型服务</strong><p>模型推理与流式输出</p></div>
-    <div class="service"><strong>外部 MCP 服务</strong><p>监控、数据库等外部工具</p></div>
+    <div class="service"><strong>外部 MCP 服务</strong><p>日历、文档等外部工具</p></div>
   </div>
   <div class="row" aria-hidden="true"><div class="edge">↕</div><div class="edge">↕</div><div class="edge">↕</div></div>
   <div class="row">
-    <article class="node"><h3>业务服务</h3><p>选定 Bot，整理背景和任务资料<br>保存消息、台账副本与执行状态</p></article>
+    <article class="node"><h3>业务服务</h3><p>选定 Bot，整理背景和任务资料<br>保存消息、记忆与执行状态</p></article>
     <article class="node"><h3>模型代理</h3><p>校验任务令牌，转发模型请求<br>返回流式结果并统计用量</p></article>
     <article class="node"><h3>连接与服务端工具</h3><p>管理连接、成员技能和例行任务<br>调用 MCP，更新团队记忆</p></article>
   </div>
@@ -114,18 +114,18 @@ li {margin:8px 0}
 <section class="runner">
   <h2>Runner　机器上的执行进程<span>每台机器一个进程，主动连接 Server</span></h2>
   <div class="row run">
-    <article class="node"><code>jobs/prompt.ts</code><h3>组装任务上下文</h3><p>内置规则、机器环境、成员技能清单、职责、记忆与台账</p></article>
+    <article class="node"><code>jobs/prompt.ts</code><h3>组装任务上下文</h3><p>内置规则、运行环境、成员技能清单、职责和记忆</p></article>
     <div class="edge">→</div>
     <article class="node"><code>jobs/pi.ts</code><h3>Pi Agent 执行任务</h3><p>带上会话历史和本次消息，经 Server 请求模型并处理工具调用</p></article>
     <div class="edge">↔</div>
     <article class="node"><code>tools/ · features/</code><h3>执行工具</h3><p>本机运行命令、读写文件，MCP 调用交给 Server</p></article>
   </div>
-  <div class="store"><b>本机数据</b>会话日志　·　机器台账　·　Bot 记忆副本　·　附件与成员技能缓存</div>
+  <div class="store"><b>本机数据</b>会话日志　·　Bot 记忆副本　·　附件与成员技能缓存</div>
 </section>
 <div class="sources">
   <h2>技能如何进入模型上下文<span>内置文件随 Runner 发布，成员技能由 Server 保存</span></h2>
   <div class="row">
-    <article class="node"><code>SKILL.md</code><h3>每次注入 · 内置正文</h3><p>身份、工作方式、回复规则与指令来源。首轮请求前自动加入，无需模型调用工具。</p></article>
+    <article class="node"><code>SKILL.md</code><h3>每次注入 · 内置正文</h3><p>通用工作方式、回复规则与指令来源。首轮请求前自动加入，无需模型调用工具。</p></article>
     <article class="node"><code>skill → reference</code><h3>按需读取 · 本机参考文件</h3><p>记忆、交付、定时任务、MCP 和技能管理。只读内置的五份说明，无需联网。</p></article>
     <article class="node"><code>skill → use</code><h3>按需下载 · 成员技能</h3><p>先列名称、说明和归属，选用后再取正文及文件。同名技能无法替换内置规则。</p></article>
   </div>
@@ -133,11 +133,11 @@ li {margin:8px 0}
 <footer><span>上下文过长时，独立摘要会话使用 <code>summary.md</code> 压缩较早消息。</span><span>协议　<code>@minibot/protocol</code></span></footer>
 </main>
 <details>
-<summary>走一遍任务　·　生成一份磁盘巡检报告</summary>
+<summary>走一遍任务　·　生成一份报名汇总报告</summary>
 <ol>
-<li>成员在网页发消息，Server 找到目标 Bot 和机器，把消息、对话背景、团队记忆、Bot 配置和技能清单交给 Runner。</li>
-<li>Runner 读取本机会话和台账，把内置技能正文放在系统提示词开头，Pi Agent 经 Server 请求模型。</li>
-<li>如果成员安装了适用的巡检技能，模型通过 <code>skill use</code> 从 Server 取用。Runner 在目标机器运行检查命令。</li>
+<li>成员在网页上传报名表并要求汇总，Server 找到目标 Bot 和机器，把消息、对话背景、团队记忆、Bot 配置和技能清单交给 Runner。</li>
+<li>Runner 读取当前 Bot 的会话和记忆，把内置技能正文放在系统提示词开头，Pi Agent 经 Server 请求模型。</li>
+<li>如果成员安装了适用的表格处理技能，模型通过 <code>skill use</code> 从 Server 取用。Runner 下载附件，按要求汇总报名数据。</li>
 <li>模型通过 <code>skill reference</code> 读取 <code>references/deliver.md</code>，按说明写出报告并用 <code>deliver</code> 上传。</li>
 <li>Server 将工具事件、文件卡片和回复文字推送到对话，任务完成后保存最终结果。</li>
 </ol>

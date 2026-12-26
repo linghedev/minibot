@@ -98,7 +98,6 @@ describe("/ws：网页的连接", { skip: skipWithoutDatabase }, () => {
         version: "1.0",
         host: false,
         running: [],
-        ledger: "",
       }),
     );
     await until(() => page.received.length === 2);

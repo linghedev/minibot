@@ -11,7 +11,7 @@ test("空行分隔段落，段内换行保留", () => {
 
 test("列表、标题、代码块、表格", () => {
   const source = [
-    "# 台账",
+    "# 会议纪要",
     "- nginx 1.24",
     "- 备份脚本",
     "1. 清理日志",
@@ -24,7 +24,7 @@ test("列表、标题、代码块、表格", () => {
     "| / | 61% |",
   ].join("\n");
   assert.deepEqual(parseBlocks(source), [
-    { kind: "heading", text: "台账" },
+    { kind: "heading", text: "会议纪要" },
     { kind: "list", ordered: false, items: [{ text: "nginx 1.24" }, { text: "备份脚本" }] },
     { kind: "list", ordered: true, items: [{ text: "清理日志" }] },
     { kind: "code", text: "df -h\n| 不是表格" },

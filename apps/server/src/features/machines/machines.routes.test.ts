@@ -46,7 +46,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(await list(), []);
   });
 
-  test("列表：主机排第一，在线以 hub 为准，带台账副本", async () => {
+  test("列表：主机排第一，在线以 hub 为准，只返回机器信息和任务状态", async () => {
     // 先连上的是 file-server，主机后连上，列表里主机仍然排第一。
     fileServer = await joinRunner(deps.hub, {
       machineId: "m2",
@@ -55,7 +55,6 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
       os: "linux",
       arch: "arm64",
       version: "1.2.3",
-      ledger: "# file-server 的台账",
     });
     (await joinRunner(deps.hub, { machineId: "m3", name: "db-01", host: false })).close();
     await joinRunner(deps.hub);
@@ -70,7 +69,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
         ["m3", "db-01", false, false, 0],
       ],
     );
-    const { lastSeenAt, ledgerSyncedAt, ...rest } = all[1]!;
+    const { lastSeenAt, ...rest } = all[1]!;
     assert.deepEqual(rest, {
       id: "m2",
       name: "file-server",
@@ -79,11 +78,9 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
       os: "linux",
       arch: "arm64",
       runnerVersion: "1.2.3",
-      ledger: "# file-server 的台账",
       running: 0,
     });
     assert.ok(Math.abs(Date.now() - lastSeenAt) < 60_000);
-    assert.equal(ledgerSyncedAt, lastSeenAt);
     assert.ok(!("lastRun" in all[1]!));
   });
 

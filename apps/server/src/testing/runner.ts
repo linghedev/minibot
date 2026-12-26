@@ -71,7 +71,6 @@ export function connectRunner(hub: Hub, over: Partial<Hello> = {}): FakeSocket {
     version: "0",
     host: true,
     running: [],
-    ledger: "# 台账",
     ...over,
   };
   const ws = new FakeSocket();
