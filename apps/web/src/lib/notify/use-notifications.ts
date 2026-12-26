@@ -1,5 +1,5 @@
 /**
- * 外框挂着的时候做两件事（D3）：标签页标题前面写未读对话的条数；网页不在前台时，按 `/ws` 上的事件弹系统通知（PRD C-14）。
+ * 外框挂着的时候做两件事（D3）：标签页标题前面写未读对话的条数（页面名由外框给，Bot 页是 Bot 的名称）；网页不在前台时，按 `/ws` 上的事件弹系统通知（PRD C-14）。
  * 写什么、要不要合并由 `notify.ts` 的纯函数决定，这里只接浏览器：`Notification`、`localStorage`、Web Locks、焦点和可见性。
  *
  * 什么时候弹：
@@ -157,8 +157,9 @@ async function contentFor(
 /**
  * 外框里调用一次。
  * @param me 当前成员：通知的开关按成员存
+ * @param pageTitle 标签页标题里的页面名；在 Bot 页是 Bot 的名称，不给时是 minibot
  */
-export function useNotifications(me: Member): void {
+export function useNotifications(me: Member, pageTitle?: string): void {
   const client = useQueryClient();
   const chats = useQuery(chatQueries.list());
   const navigate = useNavigate();
@@ -185,7 +186,7 @@ export function useNotifications(me: Member): void {
 
   useEffect(() => setNotifyMember(me.id), [me.id]);
 
-  const title = unreadTitle(BASE_TITLE, chats.data);
+  const title = unreadTitle(pageTitle ?? BASE_TITLE, chats.data);
   useEffect(() => {
     document.title = title;
   }, [title]);

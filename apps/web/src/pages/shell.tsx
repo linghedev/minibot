@@ -1,16 +1,17 @@
 /**
  * 登录后的外框（PRD P-1）：左边是侧栏（Bot 列表、群聊列表、底部的几个入口和当前成员），右边是当前地址对应的页面。
- * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数和浏览器通知（D3）也由它挂着。
+ * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数、Bot 页的标题和图标、浏览器通知（D3）也由它挂着。
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
 import { ChatSession } from "#components/chat/session.tsx";
-import type { FileRef, Member } from "@minibot/protocol/api";
+import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
-import { Outlet, useNavigate } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Outlet, useMatch, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
-import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
+import { BotLooksProvider, botLook } from "#components/graphics/bot-avatar.tsx";
+import { botAvatarFavicon } from "#components/graphics/bot-avatar-shapes.ts";
 import { Shell } from "#components/layout/layout.tsx";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { errorText } from "#lib/errors.ts";
@@ -40,18 +41,48 @@ function ServerFileText({ file }: { file: FileRef }) {
 
 const renderServerFileText = (file: FileRef) => <ServerFileText file={file} />;
 
+const DEFAULT_ICON = "/logo.svg";
+
+/**
+ * Bot 页的浏览器标签页图标换成这个 Bot 的头像，别的地址是 minibot 的 logo。
+ * 颜色从 index.css 的 `--bot-*` 读，和页面里的头像保持一致；只依赖 id 和头像本身，别的字段变了不重写图标。
+ */
+function useFavicon(bot: Bot | undefined) {
+  const id = bot?.id;
+  const shape = bot?.avatar?.shape;
+  const color = bot?.avatar?.color;
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) return;
+    const restore = () => {
+      link.href = DEFAULT_ICON;
+    };
+    if (id === undefined) return restore();
+    const look = shape !== undefined && color !== undefined ? { shape, color } : botLook(id);
+    const fill = getComputedStyle(document.documentElement)
+      .getPropertyValue(`--bot-${look.color}`)
+      .trim();
+    link.href = botAvatarFavicon(look, fill);
+    return restore;
+  }, [id, shape, color]);
+}
+
 /**
  * 外框。里面的页面由路由表决定，渲染在 `<Outlet />` 的位置。
  * @param props.me 当前登录的成员
  */
 export function AppShell({ me }: { me: Member }) {
   useLiveConnection();
-  useNotifications(me);
   const live = useLiveStatus();
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
   const bots = useQuery(botQueries.list());
+  // 地址在某个 Bot 的页面下时，标签页写它的名称、图标换成它的头像。
+  const botMatch = useMatch("/bots/:botId/*");
+  const currentBot = botMatch ? bots.data?.find((b) => b.id === botMatch.params.botId) : undefined;
+  useFavicon(currentBot);
+  useNotifications(me, currentBot?.name);
   // 只在有 Bot 的头像变了时才变：`select` 的结果经过 TanStack Query 的结构共享，别的字段（如 `running`）变了时还是原来的数组，
   // 下面的 Map 也就不重建，全站的头像不跟着重画。
   const lookPairs = useQuery({

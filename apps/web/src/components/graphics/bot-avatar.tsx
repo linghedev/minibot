@@ -8,31 +8,20 @@
  * 两种跟鼠标有关的动作：鼠标悬停在头像或它所在的链接、按钮上时跳两下（纯 CSS）；28px 以上的头像眼睛朝鼠标看，
  * 由这里一个全局的 `pointermove` 监听算出方向，写成 `<svg>` 上的 `--gaze-x`、`--gaze-y`，哪些神态跟着看由 CSS 决定。
  * 这是插画不是图标，不走 `<Icon>`；.oxlintrc.json 对这个文件关掉了 no-raw-svg。
+ * 身体的图形和标签页图标的 SVG 在 `bot-avatar-shapes.ts`，这里只管在页面上画和动作。
  */
 import type { BotAvatarLook } from "@minibot/protocol/api";
+import { createContext, type CSSProperties, useContext, useEffect, useRef } from "react";
 import {
-  createContext,
-  type CSSProperties,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useRef,
-} from "react";
+  BOT_BODIES,
+  BOT_EYE,
+  BOT_EYE_XS,
+  BOT_SHAPES,
+  type BotBodyPart,
+} from "./bot-avatar-shapes.ts";
 import { cn } from "#lib/utils.ts";
 
-/** 身体的形状。 */
-export type BotShape = BotAvatarLook["shape"];
-
-/** 全部身体形状，按这个顺序在设计稿和选头像的面板里展示。 */
-export const BOT_SHAPES: readonly BotShape[] = [
-  "round",
-  "squircle",
-  "pill",
-  "cloud",
-  "gear",
-  "pebble",
-];
-const SHAPES = BOT_SHAPES;
+export { BOT_SHAPES } from "./bot-avatar-shapes.ts";
 
 /** 全部颜色的编号，对应 `bot-1` 到 `bot-6`。 */
 export const BOT_COLORS: readonly BotAvatarLook["color"][] = [1, 2, 3, 4, 5, 6];
@@ -59,8 +48,8 @@ const fnv1a = (text: string) => {
 export function botLook(id: string): BotAvatarLook {
   const h = fnv1a(id);
   return {
-    shape: SHAPES[h % SHAPES.length]!,
-    color: ((Math.floor(h / SHAPES.length) % FILLS.length) + 1) as BotAvatarLook["color"],
+    shape: BOT_SHAPES[h % BOT_SHAPES.length]!,
+    color: ((Math.floor(h / BOT_SHAPES.length) % FILLS.length) + 1) as BotAvatarLook["color"],
   };
 }
 
@@ -83,58 +72,29 @@ export function botTextColor(bot: { id: string; avatar?: BotAvatarLook }) {
   return TEXTS[(bot.avatar ?? botLook(bot.id)).color - 1];
 }
 
-// 画布 40×40。每种身体给出眼睛的中心高度：眼睛略低于正中，看起来更像小孩子。
-const BODIES: Record<BotShape, { eyeY: number; body: ReactNode }> = {
-  round: { eyeY: 21, body: <circle cx={20} cy={20} r={18} /> },
-  squircle: { eyeY: 21, body: <rect x={3} y={3} width={34} height={34} rx={12} /> },
-  pill: { eyeY: 20, body: <rect x={1.5} y={8} width={37} height={24} rx={12} /> },
-  cloud: {
-    eyeY: 23,
-    body: (
-      <>
-        <circle cx={12.5} cy={23} r={9} />
-        <circle cx={21} cy={15.5} r={10.5} />
-        <circle cx={28.5} cy={22.5} r={9.5} />
-        <rect x={12.5} y={21} width={16} height={11} />
-      </>
-    ),
-  },
-  // 六个又宽又短的齿：齿多、齿细时看起来像病菌而不是齿轮。
-  gear: {
-    eyeY: 20.5,
-    body: (
-      <>
-        <circle cx={20} cy={20} r={14} />
-        {[0, 60, 120, 180, 240, 300].map((angle) => (
-          <rect
-            key={angle}
-            x={15}
-            y={1.5}
-            width={10}
-            height={8}
-            rx={2.5}
-            transform={`rotate(${angle} 20 20)`}
-          />
-        ))}
-      </>
-    ),
-  },
-  pebble: {
-    eyeY: 21,
-    body: (
-      <path d="M20 3.5c8.8 0 16.5 6.2 16.5 15.8 0 10-7.4 17.2-16.8 17.2C10.4 36.5 3.5 30 3.5 20.6 3.5 10.6 11 3.5 20 3.5Z" />
-    ),
-  },
-};
-
-// 眼睛大一点、间距宽一点才显得可爱；20px 的头像上也要看得出是两只眼睛。
-const EYE_XS = [15, 25];
+function BodyParts({ parts }: { parts: readonly BotBodyPart[] }) {
+  return parts.map((part, i) => {
+    if (part.kind === "circle") return <circle key={i} cx={part.cx} cy={part.cy} r={part.r} />;
+    if (part.kind === "path") return <path key={i} d={part.d} />;
+    return (
+      <rect
+        key={i}
+        x={part.x}
+        y={part.y}
+        width={part.width}
+        height={part.height}
+        rx={part.rx}
+        transform={part.rotate === undefined ? undefined : `rotate(${part.rotate} 20 20)`}
+      />
+    );
+  });
+}
 
 function Eyes({ mood, y }: { mood: BotMood; y: number }) {
   if (mood === "happy")
     return (
       <>
-        {EYE_XS.map((x) => (
+        {BOT_EYE_XS.map((x) => (
           <path
             key={x}
             d={`M${x - 2.8} ${y + 1.2} Q${x} ${y - 3.2} ${x + 2.8} ${y + 1.2}`}
@@ -144,17 +104,17 @@ function Eyes({ mood, y }: { mood: BotMood; y: number }) {
           />
         ))}
         {/* 开心时脸红：眼睛外侧下方两团半透明的白。 */}
-        {[EYE_XS[0]! - 3.5, EYE_XS[1]! + 3.5].map((x) => (
+        {[BOT_EYE_XS[0] - 3.5, BOT_EYE_XS[1] + 3.5].map((x) => (
           <ellipse key={x} cx={x} cy={y + 4.2} rx={2.6} ry={1.5} className="fill-white/35" />
         ))}
       </>
     );
   if (mood === "offline")
-    return EYE_XS.map((x) => (
+    return BOT_EYE_XS.map((x) => (
       <rect key={x} x={x - 2.5} y={y + 0.8} width={5} height={2} rx={1} className="fill-white" />
     ));
   if (mood === "sad")
-    return EYE_XS.map((x, i) => (
+    return BOT_EYE_XS.map((x, i) => (
       <rect
         key={x}
         x={x - 2.8}
@@ -166,14 +126,14 @@ function Eyes({ mood, y }: { mood: BotMood; y: number }) {
         className="fill-white"
       />
     ));
-  return EYE_XS.map((x) => (
+  return BOT_EYE_XS.map((x) => (
     <rect
       key={x}
-      x={x - 2.1}
-      y={y - 3.8}
-      width={4.2}
-      height={7.6}
-      rx={2.1}
+      x={x - BOT_EYE.halfWidth}
+      y={y - BOT_EYE.halfHeight}
+      width={BOT_EYE.halfWidth * 2}
+      height={BOT_EYE.halfHeight * 2}
+      rx={BOT_EYE.radius}
       className="fill-white"
     />
   ));
@@ -273,7 +233,7 @@ export function BotAvatar({
   className?: string;
 }) {
   const look = useLook(id, avatar);
-  const { eyeY, body } = BODIES[look.shape];
+  const { eyeY, parts } = BOT_BODIES[look.shape];
   const gaze = useGaze(size >= 28);
   // 负的延迟让每个头像从各自的进度开始眨眼，一排头像不会同时眨。
   const style = {
@@ -293,7 +253,7 @@ export function BotAvatar({
         aria-hidden="true"
       >
         <g className={cn("bot-body", FILLS[look.color - 1])}>
-          {body}
+          <BodyParts parts={parts} />
           <g className="bot-look">
             <g className="bot-gaze">
               <g className="bot-eyes">
