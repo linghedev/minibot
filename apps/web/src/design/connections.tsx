@@ -143,6 +143,7 @@ export function ConnectionParts() {
         memberName="小李"
       />
       <WorkLog
+        run={{ id: "connection-demo", status: "succeeded", startedAt: now - 48_000, endedAt: now }}
         steps={[
           {
             kind: "tool",

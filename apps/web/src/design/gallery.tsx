@@ -340,7 +340,7 @@ export function Gallery() {
 
         <Section
           title="对话零件"
-          description="提要求的在右边的墨色气泡里；Bot 的话在左边的灰色气泡里；它连续执行的命令收成气泡之间的一句灰色摘要，点开是每一步，再点一步看命令和输出。"
+          description="成员的消息靠右，Bot 的回复靠左。点回复上方的工作时间展开执行步骤，再点一步查看命令和输出。"
         >
           <Card className="gap-2">
             <EventLine>今天 10:02</EventLine>
@@ -354,6 +354,12 @@ export function Gallery() {
               </Bubble>
             </div>
             <WorkLog
+              run={{
+                id: "r2",
+                status: "succeeded",
+                startedAt: started - 1_993_000,
+                endedAt: started,
+              }}
               steps={[
                 {
                   kind: "tool",
@@ -381,7 +387,14 @@ export function Gallery() {
                 },
               ]}
             />
+            <div className="flex flex-col items-start gap-1.5">
+              <Bubble>
+                根分区用了 96%。<strong className="font-semibold">/var/log/nginx 占 41G</strong>。
+              </Bubble>
+              <Bubble muted>机器离线，未执行。最后在线：昨天 23:47。</Bubble>
+            </div>
             <WorkLog
+              run={{ id: "r1", status: "running", startedAt: started }}
               steps={[
                 {
                   kind: "tool",
@@ -392,20 +405,11 @@ export function Gallery() {
                 },
               ]}
             />
-            <div className="flex flex-col items-start gap-1.5">
-              <Bubble>
-                根分区用了 96%。<strong className="font-semibold">/var/log/nginx 占 41G</strong>。
-              </Bubble>
-              <Bubble muted>机器离线，未执行。最后在线：昨天 23:47。</Bubble>
-            </div>
             <RunLine
               botId={SAMPLES[1]!}
               run={{ id: "r1", status: "running", startedAt: started }}
+              showDuration={false}
               onStop={() => {}}
-            />
-            <RunLine
-              botId={SAMPLES[1]!}
-              run={{ id: "r2", status: "succeeded", startedAt: started, endedAt: started + 48_000 }}
             />
             <RunLine
               botId={SAMPLES[1]!}

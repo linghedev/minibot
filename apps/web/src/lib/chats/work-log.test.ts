@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Part } from "@minibot/protocol/api";
-import { segmentParts, stepText, workSummary, type ToolPart } from "./work-log.ts";
+import { splitWork, stepText, workDuration, type ToolPart } from "./work-log.ts";
 
 const tool = (id: string, rest: Partial<ToolPart> = {}): ToolPart => ({
   kind: "tool",
@@ -19,7 +19,7 @@ test("联网步骤显示中文动作，展开后能看到工具名和查询对�
   assert.equal(stepText(page).label, "抓取网页 https://example.org 失败");
 });
 
-test("连续的工具调用合成一段，文字把它们隔开", () => {
+test("同一次任务只有一组步骤，穿插的正文保留原下标和顺序", () => {
   const parts: Part[] = [
     { kind: "text", text: "先看看" },
     tool("a"),
@@ -27,11 +27,15 @@ test("连续的工具调用合成一段，文字把它们隔开", () => {
     { kind: "text", text: "再看看" },
     tool("c"),
   ];
-  const segs = segmentParts(parts);
+  const { steps, body } = splitWork(parts);
   assert.deepEqual(
-    segs.map((s) => (s.kind === "work" ? s.steps.map((p) => p.id) : s.index)),
-    [0, ["a", "b"], 3, ["c"]],
+    steps.map((step) => step.id),
+    ["a", "b", "c"],
   );
+  assert.deepEqual(body, [
+    { part: parts[0], index: 0 },
+    { part: parts[3], index: 3 },
+  ]);
 });
 
 test("显示成事件行或成果卡片的工具调用不进工作记录", () => {
@@ -50,56 +54,39 @@ test("显示成事件行或成果卡片的工具调用不进工作记录", () =>
       toolCallId: "d",
     } as Extract<Part, { kind: "deliverable" }>,
   ];
-  const segs = segmentParts(parts);
+  const { steps, body } = splitWork(parts);
   assert.deepEqual(
-    segs.map((s) => s.kind),
-    ["work", "part", "work", "part", "part"],
+    steps.map((step) => step.id),
+    ["a", "b"],
+  );
+  assert.deepEqual(
+    body.map(({ index }) => index),
+    [1, 3, 4],
   );
 });
 
-test("含出错或未完成的步骤只报步数，不提前宣称成功", () => {
-  const s = workSummary([
-    tool("a"),
-    tool("b", { state: "error" }),
-    tool("c", { tool: "read", target: "/a" }),
-    tool("d", { tool: "read", target: "/a" }),
-    tool("e", { tool: "edit", target: "/b" }),
-    tool("f", { tool: "write", target: "/b" }),
-    tool("g", { tool: "skill", target: "list", state: "running" }),
-  ]);
-  assert.deepEqual(s, {
-    text: "工作记录 · 7 步",
-    leading: "edit",
-    failed: 1,
-    running: true,
-  });
+test("纯文字没有可展开的步骤，命令失败后也保留输出", () => {
+  const text = { kind: "text" as const, text: "处理完毕" };
+  assert.deepEqual(splitWork([text]), { steps: [], body: [{ part: text, index: 0 }] });
+  const failed = tool("a", { state: "error", output: "Permission denied" });
+  const next = tool("b", { state: "running" });
+  assert.deepEqual(splitWork([failed, text, next]).steps, [failed, next]);
 });
 
-test("所有步骤成功才按类型总结，同一个文件只算一次", () => {
-  const steps = [
-    tool("a"),
-    tool("b", { tool: "edit", target: "/a" }),
-    tool("c", { tool: "write", target: "/a" }),
-  ];
-  assert.equal(workSummary(steps).text, "已运行 1 条命令和已修改 1 个文件");
-  for (const state of ["running", "error"] as const)
-    assert.equal(workSummary([tool("d", { tool: "write", state })]).text, "工作记录 · 1 步");
+test("工作时间取整次任务的起止时间，结束后不再增长，缺少结束时间不显示虚假耗时", () => {
+  const run = { id: "r", startedAt: 7_000 };
+  for (const status of ["succeeded", "cancelled", "failed"] as const) {
+    assert.equal(workDuration({ ...run, status, endedAt: 2_000_000 }, 5_000_000), "33 分 13 秒");
+    assert.equal(workDuration({ ...run, status }, 5_000_000), undefined);
+  }
 });
 
-test("摘要前的图标按改了文件、运行命令、读取文件、其他工具的顺序选", () => {
-  assert.equal(workSummary([tool("a", { tool: "read", target: "/a" }), tool("b")]).leading, "bash");
-  assert.equal(
-    workSummary([tool("a", { tool: "read", target: "/a" }), tool("b", { tool: "skill" })]).leading,
-    "read",
-  );
-  assert.equal(workSummary([tool("a", { tool: "skill" })]).leading, "skill");
-  assert.equal(
-    workSummary([
-      tool("a", { tool: "read", target: "/a" }),
-      tool("b", { tool: "write", target: "/b" }),
-    ]).leading,
-    "write",
-  );
+test("正在处理或失联时，工作时间跟着当前时刻更新", () => {
+  for (const status of ["running", "lost"] as const) {
+    const run = { id: "r", startedAt: 5_000, status };
+    assert.equal(workDuration(run, 6_000), "1 秒");
+    assert.equal(workDuration(run, 260_000), "4 分 15 秒");
+  }
 });
 
 test("一步的文字：命令原样，文件工具写成中文动作，连接工具写连接和工具", () => {

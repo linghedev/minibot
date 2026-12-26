@@ -10,7 +10,6 @@ import { MessageImage } from "./message-image.tsx";
 import { Bubble, EventLine } from "./parts.tsx";
 import { SecretCard, type SecretFill, SecretFilledLine } from "./secret-card.tsx";
 import { SkillEventLine } from "./skill-event.tsx";
-import { WorkLog } from "./work-log.tsx";
 import { MarkdownBlock } from "#components/markdown.tsx";
 import { deliverableOfFile, placeDeliverables } from "#lib/chats/deliverables.ts";
 import { parseBlocks } from "#lib/text/markdown.ts";
@@ -71,7 +70,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       {part.text}
     </Bubble>
   ),
-  // `routine` 工具成功保存了一条例行任务、`skill` 工具改动了一条技能、`mcp` 工具改动了一条连接、`team_memory` 成功改了团队记忆时显示成事件行，别的工具调用进工作记录：`conversation.tsx` 先把连续的几次合成一段（`segmentParts`），到不了这里，这里只兜底画成只有一步的工作记录。
+  // 普通工具调用已由 `splitWork` 收进工作时间下的步骤。这里仅处理事件、成果和凭证。
   tool: (part, _key, { parts, dir }) => {
     if (hidesToolLine(part)) return null;
     // `deliver` 成功了：这一行换成它交付的卡片；交付的图片写进了正文时是空的，这一行什么都不画。
@@ -109,7 +108,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
           ownerName={skillOwner?.kind === "bot" ? dir.bots.get(skillOwner.botId)?.name : undefined}
         />
       );
-    return <WorkLog key={part.id} steps={[part]} />;
+    return null;
   },
   deliverable: (part, key, { parts }) =>
     placeDeliverables(parts).placed.has(part.deliverableId) ? null : (

@@ -1,12 +1,12 @@
 /**
- * 把一条回复里连续的工具调用归成一段工作记录（DESIGN.md「工作记录」），并算出这一段收起时的那句摘要。
- * 不含界面，由 `components/chat/work-log.tsx` 显示。显示成事件行或成果卡片的工具调用不算作工作记录的一步，判断也放在这里，
- * 规则和 `components/chat/part-kinds.tsx` 里 `tool` 那一行一致。
+ * 一条回复只有一次任务计时。把散在正文中的执行步骤按顺序收在一起，交给 `components/chat/work-log.tsx` 展示。
+ * 事件和成果卡片留在正文里，判断规则和 `components/chat/part-kinds.tsx` 里 `tool` 那一行一致。
  */
-import type { Part } from "@minibot/protocol/api";
+import type { Part, Run } from "@minibot/protocol/api";
 import { connectionEventText, hidesToolLine, toolArgs } from "#lib/connections/connections.ts";
 import { routineEventText } from "#lib/routines/routines.ts";
 import { skillEventText } from "#lib/skills/skills.ts";
+import { formatDuration } from "#lib/text/format.ts";
 
 /** 一次工具调用。 */
 export type ToolPart = Extract<Part, { kind: "tool" }>;
@@ -33,83 +33,23 @@ function isWorkStep(part: Part, parts: readonly Part[]): part is ToolPart {
   return !connectionEventText(part) && !routineEventText(part) && !skillEventText(part);
 }
 
-/** 排好的一段：普通的段落（`index` 是它在传入数组里的下标），或者连续几步合成的一段工作记录。 */
-export type Segment =
-  | { kind: "part"; part: Part; index: number }
-  | { kind: "work"; key: string; steps: ToolPart[] };
-
 /**
- * 把连续的工作步骤合成一段工作记录，其余段落原样保留，顺序不变。
- * @param parts 要显示的段落
- * @param all 这条消息的全部段落，默认就是 `parts`；调用方滤掉了一些段落时传原来的
+ * 返回整条回复的执行步骤和正文。正文保留原下标，流式输出期间工具调用变成事件时，后面的卡片不用重建。
  */
-export function segmentParts(parts: readonly Part[], all: readonly Part[] = parts): Segment[] {
-  const out: Segment[] = [];
+export function splitWork(parts: readonly Part[]) {
+  const steps: ToolPart[] = [];
+  const body: { part: Part; index: number }[] = [];
   parts.forEach((part, index) => {
-    if (!isWorkStep(part, all)) {
-      out.push({ kind: "part", part, index });
-      return;
-    }
-    const last = out.at(-1);
-    if (last?.kind === "work") last.steps.push(part);
-    else out.push({ kind: "work", key: `work-${part.id}`, steps: [part] });
+    if (isWorkStep(part, parts)) steps.push(part);
+    else body.push({ part, index });
   });
-  return out;
+  return { steps, body };
 }
 
-/** 摘要把几段用中文顿号连起来，最后一段前面写「和」。 */
-function joinClauses(clauses: readonly string[]): string {
-  if (clauses.length <= 1) return clauses[0] ?? "";
-  return `${clauses.slice(0, -1).join("、")}和${clauses.at(-1)}`;
-}
-
-/**
- * 工作记录收起时的摘要。
- * @returns `text`：按类型统计的一句话，如「已运行 3 条命令和已修改 1 个文件」；`leading`：摘要前图标对应的工具名，
- *   取最靠前的有内容的一类的第一步（改了文件 > 运行了命令 > 读取了文件 > 其他工具）；`failed`：失败的步数；
- *   `running`：还有没出结果的步骤
- */
-export function workSummary(steps: readonly ToolPart[]): {
-  text: string;
-  leading: string;
-  failed: number;
-  running: boolean;
-} {
-  let commands = 0;
-  let others = 0;
-  const read = new Set<string>();
-  const changed = new Set<string>();
-  let editTool: string | undefined;
-  let readTool: string | undefined;
-  let otherTool: string | undefined;
-  for (const s of steps) {
-    if (s.tool === "bash") commands++;
-    else if (s.tool === "read") {
-      read.add(s.target);
-      readTool ??= s.tool;
-    } else if (s.tool === "write" || s.tool === "edit") {
-      changed.add(s.target);
-      editTool ??= s.tool;
-    } else {
-      others++;
-      otherTool ??= s.tool;
-    }
-  }
-  const text = joinClauses(
-    [
-      commands && `已运行 ${commands} 条命令`,
-      read.size && `已读取 ${read.size} 个文件`,
-      changed.size && `已修改 ${changed.size} 个文件`,
-      others && `已调用 ${others} 次工具`,
-    ].filter((clause): clause is string => Boolean(clause)),
-  );
-  return {
-    // 有步骤还没成功时只说做了几步，不能把写入失败的文件算成已修改。
-    text: steps.every((step) => step.state === "ok") ? text : `工作记录 · ${steps.length} 步`,
-    leading: editTool ?? (commands ? "bash" : (readTool ?? otherTool ?? steps[0]?.tool ?? "bash")),
-    failed: steps.filter((s) => s.state === "error").length,
-    running: steps.some((s) => s.state === "running"),
-  };
+/** 只给仍在处理或失联的任务计时。旧消息缺少结束时间时不拿当前时刻推算。 */
+export function workDuration(run: Run, now: number): string | undefined {
+  const end = run.endedAt ?? (run.status === "running" || run.status === "lost" ? now : undefined);
+  return end === undefined ? undefined : formatDuration(end - run.startedAt);
 }
 
 // 收起时写成一句中文动作，展开后仍显示工具名和参数。

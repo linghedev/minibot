@@ -21,7 +21,7 @@ import { messageAnchor } from "#lib/paths.ts";
 import type { Author, Bot, Member, Message, PiCatalog, Skill } from "@minibot/protocol/api";
 import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
-import { segmentParts } from "#lib/chats/work-log.ts";
+import { splitWork } from "#lib/chats/work-log.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
@@ -104,27 +104,23 @@ const MessageBody = memo(function MessageBody({
   if (message.attachments?.length)
     out.push(<MessageAttachments key="attachments" files={message.attachments} self={self} />);
   const run = message.run;
-  // server 追加在末尾的失败原因由任务行展开，离线等没有任务的提示照常显示。
-  const parts =
-    run?.status === "failed" && message.parts.at(-1)?.kind === "notice"
-      ? message.parts.slice(0, -1)
-      : message.attachments?.length
-        ? message.parts.filter((part) => part.kind !== "text" || part.text !== "")
-        : message.parts;
-  // 连续的工具调用合成一段工作记录，其余段落各自画。
-  for (const seg of segmentParts(parts, message.parts)) {
-    if (seg.kind === "work")
-      out.push(<WorkLog key={seg.key} messageId={message.id} steps={seg.steps} />);
-    else
-      out.push(
-        renderPart(seg.part, seg.index, {
-          self,
-          mentions,
-          dir,
-          parts: message.parts,
-          onFillSecret,
-        }),
-      );
+  const { steps, body } = splitWork(message.parts);
+  const showWork = steps.length > 0 || run?.status === "succeeded";
+  if (showWork) out.push(<WorkLog key="work" messageId={message.id} run={run} steps={steps} />);
+  for (const { part, index } of body) {
+    // 末尾的失败原因由任务行展开。未派发任务的提示仍在原位显示。
+    if (run?.status === "failed" && index === message.parts.length - 1 && part.kind === "notice")
+      continue;
+    if (message.attachments?.length && part.kind === "text" && !part.text) continue;
+    out.push(
+      renderPart(part, index, {
+        self,
+        mentions,
+        dir,
+        parts: message.parts,
+        onFillSecret,
+      }),
+    );
   }
   if (run && message.author.kind === "bot") {
     const botId = message.author.id;
@@ -133,6 +129,7 @@ const MessageBody = memo(function MessageBody({
         key="run"
         botId={botId}
         run={run}
+        showDuration={!showWork}
         parts={message.parts}
         onStop={() => onStop(run.id)}
       />,

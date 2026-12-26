@@ -1,14 +1,14 @@
 /**
- * 工作记录（DESIGN.md「工作记录」）：一条回复里连续的工具调用，先收起成一句灰色的摘要，点开是一列单行的步骤，
- * 再点某一步，在它下面显示完整的命令和输出。哪些段落算作一步、摘要怎么写，见 `lib/chats/work-log.ts`。
- *
- * 还有步骤在执行时默认展开，全部结束后默认收起；成员点过之后以成员的选择为准，不再跟着状态变。
+ * 回复上方的工作时间。点击耗时展开整次任务的步骤，再点某一步查看命令和输出。
+ * 有步骤在执行时默认展开，全部结束后默认收起。成员手动选择后沿用对话里保存的展开状态。
  */
+import type { Run } from "@minibot/protocol/api";
 import { useExpanded } from "./session.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
 import { WorkingDots } from "#components/status.tsx";
 import { highlightShell, type ShellTokenKind } from "#lib/text/shell-highlight.ts";
-import { stepText, type ToolPart, workSummary } from "#lib/chats/work-log.ts";
+import { stepText, type ToolPart, workDuration } from "#lib/chats/work-log.ts";
+import { useNow } from "#lib/use-now.ts";
 import { cn } from "#lib/utils.ts";
 
 const TOOL_ICONS: Partial<Record<string, IconName>> = {
@@ -33,31 +33,42 @@ function toolIcon(tool: string): IconName {
   );
 }
 
-/**
- * 一段工作记录。
- * @param props.steps 连续的工具调用，至少一步，都是 `isWorkStep` 认可的
- */
-export function WorkLog({ steps, messageId }: { steps: readonly ToolPart[]; messageId?: string }) {
-  const summary = workSummary(steps);
-  const { open, toggle } = useExpanded(`work:${messageId}:${steps[0]?.id}`, summary.running);
+/** 没有步骤时只显示耗时。没有计时信息的旧消息仍能展开执行步骤。 */
+export function WorkLog({
+  steps,
+  messageId,
+  run,
+}: {
+  steps: readonly ToolPart[];
+  messageId?: string;
+  run?: Run | undefined;
+}) {
+  const now = useNow(run?.status === "running" || run?.status === "lost");
+  const duration = run && workDuration(run, now);
+  const running = steps.some((step) => step.state === "running");
+  const { open, toggle } = useExpanded(`work:${messageId ?? run?.id ?? steps[0]?.id}`, running);
+  if (!steps.length && !duration) return null;
+  const label = duration ? `工作了 ${duration}` : "执行步骤";
+  const failed = open ? steps.filter((step) => step.state === "error").length : 0;
   return (
-    <div className="flex min-w-0 flex-col self-stretch">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={toggle}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 px-4 py-0.5 text-left text-label-md text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <Icon name={toolIcon(summary.leading)} className="shrink-0" />
-        <span className="min-w-0 truncate">{summary.text}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
-          {open && summary.failed > 0 && <span>{summary.failed} 步出错</span>}
-          {summary.running && <WorkingDots />}
-          <Icon name={open ? "chevron-down" : "chevron-right"} className="text-faint-foreground" />
-        </span>
-      </button>
-      {open && (
-        <ul className="flex min-w-0 flex-col pl-4">
+    <div className="mb-1.5 flex min-w-0 flex-col self-stretch border-b border-border/60 text-body-sm text-muted-foreground">
+      {steps.length ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          title={open ? "收起执行步骤" : "展开执行步骤"}
+          onClick={toggle}
+          className="flex min-h-10 cursor-pointer items-center gap-1 px-1 text-left transition-colors hover:text-foreground"
+        >
+          <span className="tabular-nums">{label}</span>
+          <Icon name={open ? "chevron-down" : "chevron-right"} className="shrink-0" />
+          {failed > 0 && <span className="ml-1 text-label-sm">{failed} 步出错</span>}
+        </button>
+      ) : (
+        <span className="flex min-h-10 items-center px-1 tabular-nums">{label}</span>
+      )}
+      {open && steps.length > 0 && (
+        <ul className="flex min-w-0 flex-col pb-2 pl-1 text-foreground">
           {steps.map((step) => (
             <li key={step.id} className="min-w-0">
               <WorkStep part={step} choiceKey={`step:${messageId}:${step.id}`} />

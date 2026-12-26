@@ -27,7 +27,7 @@ server 和 PostgreSQL 装在一台机器上；装好之后这台机器上就有�
 - **机器页**列出所有机器、在线状态和最近的任务，在这里给某台机器新建 Bot，也在这里拿到加机器的命令。
 - **看板**只能看：「记忆」（团队记忆和每个 Bot 的记忆）、「技能」、「连接」、「成果」。要改就到对话里告诉 Bot。
 - 在同一个标签页里切换 Bot、群聊或其他页面，回来时可以接着写草稿、查看附件和继续阅读。刷新页面或退出登录会清空这些临时状态。
-- Bot 的回复会逐步显示。处理过程中可以插话，任何成员都可以点「停止」。回复末尾显示任务结果，执行失败时可以展开原因。点开工作记录可以查看每一步的命令、输出和报错。
+- Bot 的回复会逐步显示。处理过程中可以插话，任何成员都可以点「停止」。回复上方的「工作了 33 分 13 秒」显示本次任务的实际用时。时间旁有箭头时，点开可查看每一步的命令、输出和报错。任务失败时，点「查看原因」了解详情。
 - 输入框可以附上文件（按钮、拖进对话区、粘贴截图），一条消息最多 10 个、单个 20 MB。Bot 交付的文件在回复里显示成一张卡片，文本、Markdown、图片可以直接预览。
 - 在设置页打开浏览器通知后，网页不在前台时，任务结束、有凭证卡片要填会弹一条系统通知（要用 HTTPS 或 localhost 打开网页）。
 
@@ -107,7 +107,7 @@ flowchart LR
 - **server**（`apps/server`）：账号、机器、Bot、对话、例行任务的 HTTP 接口，托管网页，推给网页的 `/ws`，接受 runner 连接的 `/ws/runner`，定时和 webhook 触发。成果和附件的内容存在它的数据目录 `files/` 下；技能、连接和凭证存在数据库里，连接（MCP 服务）由它去连、去调用。只有它连数据库。
 - **runner**（`apps/runner`）：每台机器上一个常驻进程，主动连 server（出站连接，机器不需要公网地址）。收到任务就在本进程里执行，多个任务并发，不排队。工具是 `bash`、`read`、`write`、`edit`，交付文件的 `deliver`，以及请 server 执行的 `routine`、`skill`、`mcp`、`team_memory` 和连接提供的工具。会话、Bot 记忆副本、取用过的技能、下载的附件都存在机器本地的数据目录里。
 - **Pi 扩展和技能**。在「机器」里查看在线 runner 的扩展和技能。用运行它的系统用户执行 `minibot runner pi list`、`install <来源>`、`update [来源]` 或 `remove <来源>` 管理 Pi 包。只安装可信来源，变更后重启 runner，详见[管理 Pi 包和技能](docs/deploy.md#49-在机器上管理-pi-包和技能)。
-- **联网工具**随 runner 内置。每个任务用独立的 pi `AgentSession` 加载 [pi-web-access](https://github.com/nicobailon/pi-web-access)，可以搜索、抓取网页、读取搜索结果、核查来源。搜索词和网址从 runner 直接发给相应服务，调用过程显示在工作记录里。默认可用免密钥的 Exa MCP，切换服务可在 `<数据目录>/pi/web-search.json` 配置。设置了 `PI_CODING_AGENT_DIR` 时从该目录读取配置，详见[部署说明](docs/deploy.md)。
+- **联网工具**随 runner 内置。每个任务用独立的 pi `AgentSession` 加载 [pi-web-access](https://github.com/nicobailon/pi-web-access)，可以搜索、抓取网页、读取搜索结果、核查来源。搜索词和网址从 runner 直接发给相应服务，点击回复上方的工作时间可查看调用过程。默认可用免密钥的 Exa MCP，切换服务可在 `<数据目录>/pi/web-search.json` 配置。设置了 `PI_CODING_AGENT_DIR` 时从该目录读取配置，详见[部署说明](docs/deploy.md)。
 - **模型转发**：runner 不直接访问模型接口，模型请求经 server 的 `/api/stream` 转发，server 用 [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 和存在 server 上的凭证调用上游。所以模型凭证只在 server 上，其他机器不需要能访问模型接口。pi 支持的 provider 都能用。
 - **web**（`apps/web`）：React 页面，构建后打进发布包，由 server 托管。
 - **发布物**：一个 npm 格式的安装包 `minibot.tgz`（包名 `@linghe28322/minibot`，放在 GitHub 的发布页上；命令 `minibot`，子命令 `server`、`runner`、`auth`），加上各平台的 runner 可执行文件 `minibot-runner`（Bun 编译，机器上不用装 Node）。

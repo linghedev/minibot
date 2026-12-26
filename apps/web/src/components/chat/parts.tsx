@@ -6,9 +6,9 @@ import type { ReactNode } from "react";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
 import { RUN_STATUS_TEXT, runResult } from "#lib/chats/run-result.ts";
+import { workDuration } from "#lib/chats/work-log.ts";
 import { useExpanded } from "./session.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { formatDuration } from "#lib/text/format.ts";
 import type { Part, Run } from "@minibot/protocol/api";
 import { useAction } from "#lib/use-action.ts";
 import { useNow } from "#lib/use-now.ts";
@@ -60,32 +60,35 @@ export function EventLine({
 }
 
 /**
- * 一条回复只给出一个任务结果。结束后按需展开失败原因，等凭证时可以跳到本条回复中的卡片。
- * 「停止」返回 Promise 时，等待期间按钮不可点，没停下来的原因写在旁边；停下来后的状态从 `/ws` 来。
+ * 回复末尾保留执行状态和需要成员处理的结果。正常完成只在正文上方显示耗时。
+ * @param props.showDuration 正文上方没有工作时间时，耗时跟在状态后面。
+ * @param props.onStop 返回 Promise 时等待完成再启用按钮，失败原因写在旁边。最终状态从 `/ws` 获取。
  */
 export function RunLine({
   botId,
   run,
   parts = [],
+  showDuration = true,
   onStop,
 }: {
   botId: string;
   run: Run;
   parts?: readonly Part[];
+  showDuration?: boolean;
   onStop?: () => Promise<unknown> | void;
 }) {
-  // 失联的任务还没有结束时间，耗时接着走。
-  const now = useNow(run.status === "running" || run.status === "lost");
+  const now = useNow(showDuration && (run.status === "running" || run.status === "lost"));
   const { open, toggle } = useExpanded(`result:${run.id}`);
   const stop = useAction(() => onStop?.());
-  const took = formatDuration((run.endedAt ?? now) - run.startedAt);
+  const { kind, detail } = runResult(run.status, parts);
+  if (kind === "succeeded") return null;
+  const took = showDuration && workDuration(run, now);
+  const label = RUN_STATUS_TEXT[kind] + (took ? ` · ${took}` : "");
   if (run.status === "running")
     return (
       <div className="flex flex-wrap items-center gap-2 px-1 text-label-md text-muted-foreground">
         <BotAvatar id={botId} size={22} mood="working" />
-        <span>
-          {RUN_STATUS_TEXT.running} · {took}
-        </span>
+        <span>{label}</span>
         {onStop && (
           <Button
             variant="outline"
@@ -103,8 +106,6 @@ export function RunLine({
         )}
       </div>
     );
-  const { kind, detail } = runResult(run.status, parts);
-  const mood = kind === "succeeded" ? "happy" : kind === "failed" ? "sad" : "idle";
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-1 px-1 text-label-sm">
       <div
@@ -117,9 +118,9 @@ export function RunLine({
               : "text-muted-foreground",
         )}
       >
-        <BotAvatar id={botId} size={20} mood={mood} />
+        <BotAvatar id={botId} size={20} mood={kind === "failed" ? "sad" : "idle"} />
         <span>
-          {RUN_STATUS_TEXT[kind]} · {took}
+          {label}
           {kind === "lost" && "（机器断线，重连后更新结果）"}
         </span>
         {detail && (
