@@ -317,7 +317,7 @@ server 不支持放在子路径下（例如 `https://example.com/minibot/`）：
 
 用浏览器打开 server 的地址（如 `http://localhost:3000`）。第一次打开时是设置向导，三步：创建账号、接入模型、选默认模型。
 
-- 创建账号：名字、邮箱、密码（至少 8 位）。第一个账号建好时，server 自动在主机上建一个叫「主机」的 Bot（主机 runner 还没连上的话，等它连上时建）。
+- 创建账号：名字、邮箱、密码（至少 8 位）。第一个账号建好时，server 自动在主机上建一个叫「团队助手」的 Bot（主机 runner 还没连上的话，等它连上时建）。
 - 其他成员：在「设置」→「成员」里生成邀请链接发给对方，链接 7 天有效，只能注册一个账号。所有成员权限相同。
 - 登录会话 30 天有效，期间用到就续期。
 
@@ -351,7 +351,7 @@ server 上已经有已接入的 provider 时（环境变量、`minibot auth` 或
 
 ### 3.3 选默认模型，开始对话
 
-向导的最后一步选默认模型（只能选已接入的 provider 的模型），之后进入主机 Bot 的对话。问它「这台机器现在什么情况」，它会执行命令查看并回答。默认模型之后可以在「设置」里改；每个 Bot 也可以在它的「设置」标签里单独选一个。
+向导的最后一步选默认模型（只能选已接入的 provider 的模型），之后进入「团队助手」的对话。可以试试「帮我拟一份周会议程」。默认模型之后可以在「设置」里改；每个 Bot 也可以在它的「设置」标签里单独选一个。
 
 ### 3.4 成员、密码和群聊
 
@@ -470,8 +470,6 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 | 路径 | 内容 |
 | --- | --- |
 | `machine.json` | 这台机器的 id 和 server 发给它的机器凭证，第一次加入时写下，权限 600（[4.7](#47-机器凭证machinejson)）。删掉或损坏后，这台机器只能用加入密钥作为一台新机器加入（主机除外：主机 runner 会自己重新加入，新的接替旧的，Bot 都带过去） |
-| `ledger.md` | 机器台账。第一次运行时生成初稿（主机名、系统、CPU、内存），之后由 Bot 维护；有变化时同步一份到 server |
-| `bots/<botId>/bot.json` | 这个 Bot 的名称（目录名用 id，改名后不变） |
 | `bots/<botId>/memory.md` | Bot 记忆在这台机器上的那份。主本在 server：每次任务开始时由 runner 按 server 下发的写好，Bot 在任务里改它，任务结束时有变化就报回 server |
 | `bots/<botId>/.memory-synced.md` | server 上已经有的那一版 Bot 记忆，runner 用它判断 `memory.md` 有没有还没报回 server 的修改。不要手动改 |
 | `bots/<botId>/sessions/<会话 id>.jsonl` | 会话的完整记录，包括每次工具调用的输入和输出。Bot 在自己的对话、每个群聊里各有一个文件；例行任务每次触发一个新文件 |
@@ -482,7 +480,7 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 
 server 的数据目录（同样是 `MINIBOT_HOME`，默认 `~/.minibot`）里另有 `pi/`：`auth.json`（存下的模型凭证）、`models.json`（自定义模型，可选）、`models-store.json`；以及 `files/`：成果和附件的内容（`files/<id 的前两个字符>/<id>`，文件名只存在数据库里）。`files/` 不设总量上限，网页「设置」→「团队」里显示它一共占了多大；没有被成果或消息引用的文件由 server 每小时清一次（上传了没发出去的附件留 24 小时），所以删掉成果、Bot 或对话后，文件内容最多在磁盘上多留一小时。主机 runner 和 server 用同一个数据目录，所以上表的内容也在这里。
 
-`files/` 里是成员上传的附件和 Bot 交付的成果的原始文件：目录权限建议设成 700（`chmod 700 ~/.minibot/files`），所在的磁盘要留出余量，没有总量上限。主机上的 Bot 和 server 是同一个系统用户，读得到 server 的整个数据目录（模型凭证 `pi/auth.json`、`files/`）、server 进程的环境变量（`/proc/<server 的 PID>/environ`，里面有 `DATABASE_URL`），以及这个用户读得到的其他文件，比如开发时用的 `.env`。主机 runner 只能以 server 的系统用户运行；介意的话，不要让 Bot 在主机上干活：把「主机」Bot 删掉或换到别的机器，也不在主机上新建 Bot。
+`files/` 里是成员上传的附件和 Bot 交付的成果的原始文件：目录权限建议设成 700（`chmod 700 ~/.minibot/files`），所在的磁盘要留出余量，没有总量上限。主机上的 Bot 和 server 是同一个系统用户，读得到 server 的整个数据目录（模型凭证 `pi/auth.json`、`files/`）、server 进程的环境变量（`/proc/<server 的 PID>/environ`，里面有 `DATABASE_URL`），以及这个用户读得到的其他文件，比如开发时用的 `.env`。主机 runner 只能以 server 的系统用户运行；介意的话，不要让 Bot 在主机上干活：把自动创建的 Bot 删掉或换到别的机器，也不在主机上新建 Bot。
 
 同一台机器上跑多个 runner（包括在 server 那台机器上再跑一个）时，每个要用不同的 `MINIBOT_HOME`。共用一个数据目录的两个 runner 是同一个机器 id：后连上的把先连着的顶掉，被顶掉的打印 `runner: server 拒绝连接：同一台机器有了新的连接` 后以 78 退出。
 
@@ -827,6 +825,14 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 
 ### 8.1 升级
 
+#### 从协议 2 升级到协议 3
+
+1. 等运行中的任务结束，停止旧版 runner 和 server，按[备份说明](#82-备份)备份数据库和数据目录。
+2. 用同一版本的程序升级 server 和所有 runner。先启动 server，等数据库迁移完成再启动其他机器的 runner。旧版 runner 连接新版 server 时会收到 `协议版本不同：server 3，runner 2`，以退出码 78 退出。
+3. 在机器页确认机器已上线。新安装时自动创建的 Bot 叫「团队助手」，已有 Bot 的名称、职责、记忆和会话不变。
+
+新版不再生成、同步或展示机器台账，也不再为其他 Bot 建立本机目录清单。旧的 `ledger.md` 和 `bots/<botId>/bot.json` 留在原处。数据库迁移会把有内容或同步时间的副本保存到 `machine_ledger_archive` 表，保留机器 ID、名称、原文和同步时间，再从 `machines` 移除相关列。没有这类副本时不创建归档表。
+
 #### 从 0.2.x 升级到 0.3
 
 数据库在 server 启动时自动迁移。下面几处要知道：
@@ -882,11 +888,11 @@ runner 和 server 的协议版本不同时，runner 会被拒绝（退出码 78�
 
 | 在哪 | 有什么 | 怎么备份 |
 | --- | --- | --- |
-| PostgreSQL | 账号和登录会话、邀请、机器列表、Bot（名称、职责说明、选用的模型、所在的机器、Bot 记忆的主本）、对话和群聊的全部消息、任务记录和 token 用量、例行任务、设置（加入密钥、团队记忆、默认模型、默认时区）、台账的副本；成果和附件的元数据、每个成员读到哪里；技能（含全部文件的内容）、连接和**成员填的凭证**（`connection_secrets` 表，明文） | `pg_dump -Fc -d "$DATABASE_URL" -f minibot.dump`，恢复用 `pg_restore -d <空库> minibot.dump`。备份文件里有明文的凭证，要妥善保管；能连上这个库的账号也一样 |
+| PostgreSQL | 账号和登录会话、邀请、机器列表、Bot（名称、职责说明、选用的模型、所在的机器、Bot 记忆的主本）、对话和群聊的全部消息、任务记录和 token 用量、例行任务、设置（加入密钥、团队记忆、默认模型、默认时区）；成果和附件的元数据、每个成员读到哪里；技能（含全部文件的内容）、连接和**成员填的凭证**（`connection_secrets` 表，明文） | `pg_dump -Fc -d "$DATABASE_URL" -f minibot.dump`，恢复用 `pg_restore -d <空库> minibot.dump`。备份文件里有明文的凭证，要妥善保管；能连上这个库的账号也一样 |
 | server 的数据目录（默认 `~/.minibot`） | `pi/auth.json`（模型凭证）、`pi/models.json`（自定义模型）；`files/`（成果和附件的内容）；主机 runner 的全部数据（见下一行） | 拷贝整个目录。`auth.json` 里是明文凭证，备份文件要妥善保管。`files/` 要和数据库一起备份：数据库里只有元数据，少了 `files/` 成果和附件就下载不了 |
-| 每台机器的数据目录（默认 `~/.minibot`） | `machine.json`（机器 id 和机器凭证）、台账、Bot 记忆在这台机器上的那份、会话（完整工作日志）；取用过的技能和下载的附件（都能从 server 重新取到） | 拷贝整个目录。`machine.json` 是这台机器的凭证，备份要妥善保管，只能恢复到原来那台机器上（[4.7](#47-机器凭证machinejson)） |
+| 每台机器的数据目录（默认 `~/.minibot`） | `machine.json`（机器 id 和机器凭证）、Bot 记忆在这台机器上的那份、会话（完整工作日志）；取用过的技能和下载的附件（都能从 server 重新取到） | 拷贝整个目录。`machine.json` 是这台机器的凭证，备份要妥善保管，只能恢复到原来那台机器上（[4.7](#47-机器凭证machinejson)） |
 
-Bot 记忆的主本在 server 的数据库里，机器上的是每次任务开始时写下的那份。台账以机器上的文件为准，server 上的只是副本，只用来在网页上查看。会话文件丢了，Bot 会失去在各个对话里的上下文，但对话里的消息都在数据库里。`machine.json` 丢了，这台机器只能用加入密钥以新机器的身份加入，原来那台留在列表里显示离线：在网页上移除它，再把原来的 Bot 换到新的这台（[4.7](#47-机器凭证machinejson)）。
+Bot 记忆的主本在 server 的数据库里，机器上的是每次任务开始时写下的那份。会话文件丢了，Bot 会失去在各个对话里的上下文，但对话里的消息都在数据库里。`machine.json` 丢了，这台机器只能用加入密钥以新机器的身份加入，原来那台留在列表里显示离线：在网页上移除它，再把原来的 Bot 换到新的这台（[4.7](#47-机器凭证machinejson)）。
 
 ### 8.3 卸载
 
@@ -897,7 +903,7 @@ sudo systemctl disable --now minibot-runner
 sudo rm /etc/systemd/system/minibot-runner.service /etc/minibot/minibot-runner.env
 sudo rm -f /usr/local/bin/minibot-runner
 sudo systemctl daemon-reload
-rm -rf ~/.minibot          # 运行 runner 的用户的数据目录：台账、Bot 记忆、会话、技能和附件
+rm -rf ~/.minibot          # 运行 runner 的用户的数据目录：Bot 记忆、会话、技能和附件
 ```
 
 在 server 那台机器上：

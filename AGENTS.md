@@ -1,6 +1,6 @@
 # minibot
 
-微小企业的机器运维 Bot 平台。需求见 [docs/prd/v1-prd.md](docs/prd/v1-prd.md)（仓库结构在 6.1 节），界面规范见 [DESIGN.md](DESIGN.md)，怎么安装和部署见 [docs/deploy.md](docs/deploy.md)。
+面向小团队的通用 Bot 平台。需求见 [docs/prd/v1-prd.md](docs/prd/v1-prd.md)（仓库结构在 6.1 节），界面规范见 [DESIGN.md](DESIGN.md)，怎么安装和部署见 [docs/deploy.md](docs/deploy.md)。
 
 代码放在哪个目录、分几层、怎么写（zod 校验、`#` 别名、错误、事务、测试），见 [docs/architecture.md](docs/architecture.md)。写新代码、改结构之前先读它。
 

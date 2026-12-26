@@ -55,7 +55,7 @@ ORDER BY schemaname COLLATE "C", tablename COLLATE "C"
 
 使用 `psql -XAt -v ON_ERROR_STOP=1 -f counts.sql`。对每条 `files.id` 检查 `home/files/<id 前两字符>/<id>` 的大小及源端哈希。核对机器、用户、对话、任务、技能、模型配置和登录会话。对比主机 ID，不打印凭证。不要把某次迁移的行数当成固定预期。
 
-保留旧机器台账副本，在新台账里写新硬件、路径、启动方式和巡检命令。检查 routines.instruction、Bot 记忆和职责里引用的旧路径。只对明确属于迁移的路径做有备份、有行数检查的精确替换，例如将巡检引用的旧 ledger.md 改为新位置。保留历史消息和任务记录。核实启用状态、时区和下次执行时间。切换到系统任务前，先用 `pg_ctl -D "$BASE/pg" -m fast -w stop` 停掉本次临时启动的实例。
+升级到协议 3 时，server 与 runner 一起升级。保留旧的 `ledger.md` 和数据库归档，不再创建新台账。检查 routines.instruction、Bot 记忆和职责里引用的旧路径。只对明确属于迁移的路径做有备份、有行数检查的精确替换，例如将任务引用的附件目录改为新位置。保留历史消息和任务记录。核实启用状态、时区和下次执行时间。切换到系统任务前，先用 `pg_ctl -D "$BASE/pg" -m fast -w stop` 停掉本次临时启动的实例。
 
 ## 回滚
 
