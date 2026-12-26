@@ -78,11 +78,12 @@ jobs:
 
           online() {
             curl -fsS -b "$RUNNER_TEMP/cookies" http://127.0.0.1:3917/api/machines |
-              node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s).find(x=>x.name==="ci-binary");process.exit(m&&m.online&&m.runnerVersion===process.argv[1]&&m.ledger?0:1)})' "$version"
+              node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s).find(x=>x.name==="ci-binary");process.exit(m&&m.online&&m.runnerVersion===process.argv[1]&&!Object.hasOwn(m,"ledger")&&!Object.hasOwn(m,"ledgerSyncedAt")?0:1)})' "$version"
           }
           for _ in $(seq 1 30); do
             online && break
             sleep 1
           done
           online || { echo "可执行文件 runner 没有连上"; cat "$RUNNER_TEMP/server.log" "$RUNNER_TEMP/runner.log"; exit 1; }
-          echo "可执行文件 runner 已连上，版本 $version，已生成台账"
+          test ! -e "$RUNNER_TEMP/runner-home/ledger.md"
+          echo "可执行文件 runner 已连上，版本 $version"
