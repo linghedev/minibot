@@ -13,6 +13,10 @@ import { cn } from "#lib/utils.ts";
 
 const TOOL_ICONS: Partial<Record<string, IconName>> = {
   bash: "terminal",
+  read: "file",
+  write: "edit",
+  edit: "edit",
+  deliver: "file",
   routine: "clock",
   skill: "skill",
   mcp: "plug",
@@ -37,17 +41,15 @@ export function WorkLog({ steps }: { steps: readonly ToolPart[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setChosen(!open)}
-        className="flex min-w-0 cursor-pointer items-center gap-1.5 self-start px-4 py-0.5 text-left text-label-md text-muted-foreground transition-colors hover:text-foreground"
+        className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 px-4 py-0.5 text-left text-label-md text-muted-foreground transition-colors hover:text-foreground"
       >
+        <Icon name={toolIcon(summary.leading)} className="shrink-0" />
         <span className="min-w-0 truncate">{summary.text}</span>
-        {summary.failed > 0 && (
-          <span className="shrink-0 text-destructive">{summary.failed} 步失败</span>
-        )}
-        {summary.running && <WorkingDots className="shrink-0" />}
-        <Icon
-          name={open ? "chevron-down" : "chevron-right"}
-          className="shrink-0 text-faint-foreground"
-        />
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+          {summary.failed > 0 && <span className="text-destructive">{summary.failed} 步失败</span>}
+          {summary.running && <WorkingDots />}
+          <Icon name={open ? "chevron-down" : "chevron-right"} className="text-faint-foreground" />
+        </span>
       </button>
       {open && (
         <ul className="flex min-w-0 flex-col pl-4">
@@ -105,16 +107,21 @@ function WorkStep({ part }: { part: ToolPart }) {
           open ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        <Icon name={toolIcon(part.tool)} className="shrink-0" />
-        <span className="min-w-0 truncate">{label}</span>
-        {part.state === "error" && (
-          <span className="shrink-0 text-label-sm text-destructive">失败</span>
-        )}
-        {part.state === "running" && <WorkingDots className="shrink-0" />}
         <Icon
-          name={open ? "chevron-down" : "chevron-right"}
-          className="ml-auto shrink-0 text-faint-foreground"
+          name={toolIcon(part.tool)}
+          className={cn("shrink-0", part.state === "error" && "text-destructive")}
         />
+        <span className="min-w-0 truncate">{label}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+          {part.state === "running" && <WorkingDots />}
+          {part.state === "error" && (
+            <>
+              <span className="sr-only">失败</span>
+              <Icon name="close" className="text-destructive" />
+            </>
+          )}
+          <Icon name={open ? "chevron-down" : "chevron-right"} className="text-faint-foreground" />
+        </span>
       </button>
       {open && (
         <div className="mt-1 mb-3 flex min-w-0 flex-col gap-3 pr-4 pl-10">

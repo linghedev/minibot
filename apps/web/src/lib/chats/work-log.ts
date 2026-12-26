@@ -57,13 +57,21 @@ export function segmentParts(parts: readonly Part[], all: readonly Part[] = part
   return out;
 }
 
+/** 摘要把几段用中文顿号连起来，最后一段前面写「和」。 */
+function joinClauses(clauses: readonly string[]): string {
+  if (clauses.length <= 1) return clauses[0] ?? "";
+  return `${clauses.slice(0, -1).join("、")}和${clauses.at(-1)}`;
+}
+
 /**
  * 工作记录收起时的摘要。
- * @returns `text`：按类型统计的一句话，如「已运行 3 条命令，已修改 1 个文件」；`failed`：失败的步数；
+ * @returns `text`：按类型统计的一句话，如「已运行 3 条命令和已修改 1 个文件」；`leading`：摘要前图标对应的工具名，
+ *   取最靠前的有内容的一类的第一步（改了文件 > 运行了命令 > 读取了文件 > 其他工具）；`failed`：失败的步数；
  *   `running`：还有没出结果的步骤
  */
 export function workSummary(steps: readonly ToolPart[]): {
   text: string;
+  leading: string;
   failed: number;
   running: boolean;
 } {
@@ -71,26 +79,45 @@ export function workSummary(steps: readonly ToolPart[]): {
   let others = 0;
   const read = new Set<string>();
   const changed = new Set<string>();
+  let editTool: string | undefined;
+  let readTool: string | undefined;
+  let otherTool: string | undefined;
   for (const s of steps) {
     if (s.tool === "bash") commands++;
-    else if (s.tool === "read") read.add(s.target);
-    else if (s.tool === "write" || s.tool === "edit") changed.add(s.target);
-    else others++;
+    else if (s.tool === "read") {
+      read.add(s.target);
+      readTool ??= s.tool;
+    } else if (s.tool === "write" || s.tool === "edit") {
+      changed.add(s.target);
+      editTool ??= s.tool;
+    } else {
+      others++;
+      otherTool ??= s.tool;
+    }
   }
-  const text = [
-    commands && `已运行 ${commands} 条命令`,
-    read.size && `已读取 ${read.size} 个文件`,
-    changed.size && `已修改 ${changed.size} 个文件`,
-    others && `已调用 ${others} 次工具`,
-  ]
-    .filter(Boolean)
-    .join("，");
+  const text = joinClauses(
+    [
+      commands && `已运行 ${commands} 条命令`,
+      read.size && `已读取 ${read.size} 个文件`,
+      changed.size && `已修改 ${changed.size} 个文件`,
+      others && `已调用 ${others} 次工具`,
+    ].filter((clause): clause is string => Boolean(clause)),
+  );
   return {
     text,
+    leading: editTool ?? (commands ? "bash" : (readTool ?? otherTool ?? steps[0]?.tool ?? "bash")),
     failed: steps.filter((s) => s.state === "error").length,
     running: steps.some((s) => s.state === "running"),
   };
 }
+
+// 带路径的工具在收起时写成一句中文动作，展开后仍显示工具名和路径。
+const PATH_ACTIONS: Record<string, { done: string; doing: string; failed: string }> = {
+  read: { done: "已读取", doing: "正在读取", failed: "读取" },
+  write: { done: "已写入", doing: "正在写入", failed: "写入" },
+  edit: { done: "已编辑", doing: "正在编辑", failed: "编辑" },
+  deliver: { done: "已交付", doing: "正在交付", failed: "交付" },
+};
 
 /**
  * 一步在列表里的那行字和展开后的完整内容。
@@ -104,6 +131,16 @@ export function stepText(part: ToolPart): { label: string; full: string } {
       full: args.full,
     };
   }
-  const label = part.tool === "bash" ? part.target : `${part.tool} ${part.target}`.trim();
-  return { label, full: label };
+  const full = part.tool === "bash" ? part.target : `${part.tool} ${part.target}`.trim();
+  const action = PATH_ACTIONS[part.tool];
+  if (action) {
+    const label =
+      part.state === "running"
+        ? `${action.doing} ${part.target}`
+        : part.state === "error"
+          ? `${action.failed} ${part.target} 失败`
+          : `${action.done} ${part.target}`;
+    return { label, full };
+  }
+  return { label: full, full };
 }

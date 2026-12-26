@@ -61,20 +61,49 @@ test("摘要按类型统计，同一个文件只算一次", () => {
     tool("g", { tool: "skill", target: "list", state: "running" }),
   ]);
   assert.deepEqual(s, {
-    text: "已运行 2 条命令，已读取 1 个文件，已修改 1 个文件，已调用 1 次工具",
+    text: "已运行 2 条命令、已读取 1 个文件、已修改 1 个文件和已调用 1 次工具",
+    leading: "edit",
     failed: 1,
     running: true,
   });
 });
 
-test("一步的文字：命令原样，别的工具前面带工具名，连接工具写连接和工具", () => {
-  assert.deepEqual(stepText(tool("a")), { label: "df -h", full: "df -h" });
+test("摘要前的图标按改了文件、运行命令、读取文件、其他工具的顺序选", () => {
+  assert.equal(workSummary([tool("a", { tool: "read", target: "/a" }), tool("b")]).leading, "bash");
   assert.equal(
-    stepText(tool("b", { tool: "read", target: "/etc/hosts" })).label,
-    "read /etc/hosts",
+    workSummary([tool("a", { tool: "read", target: "/a" }), tool("b", { tool: "skill" })]).leading,
+    "read",
+  );
+  assert.equal(workSummary([tool("a", { tool: "skill" })]).leading, "skill");
+  assert.equal(
+    workSummary([
+      tool("a", { tool: "read", target: "/a" }),
+      tool("b", { tool: "write", target: "/b" }),
+    ]).leading,
+    "write",
+  );
+});
+
+test("一步的文字：命令原样，文件工具写成中文动作，连接工具写连接和工具", () => {
+  assert.deepEqual(stepText(tool("a")), { label: "df -h", full: "df -h" });
+  assert.deepEqual(stepText(tool("b", { tool: "read", target: "/etc/hosts" })), {
+    label: "已读取 /etc/hosts",
+    full: "read /etc/hosts",
+  });
+  assert.equal(
+    stepText(tool("c", { tool: "edit", target: "/a", state: "running" })).label,
+    "正在编辑 /a",
+  );
+  assert.equal(
+    stepText(tool("d", { tool: "write", target: "/a", state: "error" })).label,
+    "写入 /a 失败",
+  );
+  assert.equal(
+    stepText(tool("e", { tool: "deliver", target: "report.md" })).label,
+    "已交付 report.md",
   );
   const mcp = stepText(
-    tool("c", {
+    tool("f", {
       tool: "mcp__github__search",
       target: '{"q":"x"}',
       mcp: { connectionId: "c1", connection: "github", tool: "search" },
