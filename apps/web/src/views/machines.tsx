@@ -190,110 +190,113 @@ export function MachinesView({
       }
     >
       {/* relative：表头里 sr-only 的「操作」是绝对定位的，没有它会以页面为准撑出横向滚动条。 */}
-      <Card className="relative overflow-x-auto p-1">
-        {/* border-separate 才能让单元格的圆角生效，分隔线因此改画在单元格上。 */}
-        <table className="w-full min-w-180 border-separate border-spacing-0 text-body-sm whitespace-nowrap">
-          <thead>
-            <tr className="text-left text-label-md text-muted-foreground">
-              <th className="border-b px-3 py-2 font-normal">机器</th>
-              <th className="border-b px-3 py-2 font-normal">状态</th>
-              <th className="border-b px-3 py-2 font-normal">系统</th>
-              <th className="border-b px-3 py-2 font-normal">上面的 Bot</th>
-              <th className="border-b px-3 py-2 font-normal">最近任务</th>
-              <th className="border-b px-3 py-2">
-                <span className="sr-only">操作</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {machines.map((m) => {
-              const last = m.lastRun;
-              const selectedRow = m.id === selected?.id;
-              // 行底色放在单元格上，首尾单元格带圆角，和卡片内圆角对齐。
-              const cell = cn(
-                "border-b px-3 py-2.5 first:rounded-l-lg last:rounded-r-lg",
-                selectedRow ? "bg-accent" : "group-hover:bg-accent",
-              );
-              return (
-                <tr
-                  key={m.id}
-                  onClick={() => setSelectedId(m.id)}
-                  aria-selected={selectedRow}
-                  className="group cursor-pointer last:*:border-0"
-                >
-                  <td className={cell}>
-                    <span className="font-medium">{m.name}</span>
-                    {m.isHost && (
-                      <span className="ml-2 text-label-sm text-muted-foreground">server 自带</span>
-                    )}
-                  </td>
-                  <td className={cell}>
-                    <OnlineBadge online={m.online} />
-                    {!m.online && (
-                      <span className="ml-2 text-label-sm text-muted-foreground">
-                        最后在线 {formatTime(m.lastSeenAt, now)}
-                      </span>
-                    )}
-                  </td>
-                  <td className={cell}>
-                    {m.os}
-                    <span className="block text-label-sm text-muted-foreground">
-                      {m.arch} · runner {m.runnerVersion}
-                    </span>
-                  </td>
-                  <td className={cell}>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1">
-                      {botsOn(m.id).map((b) => (
-                        <Link
-                          key={b.id}
-                          to={paths.bot(b.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1.5 hover:underline"
-                        >
-                          <BotAvatar id={b.id} size={20} mood={botMood(m, b)} />
-                          {b.name}
-                        </Link>
-                      ))}
-                    </div>
-                  </td>
-                  <td className={cell}>
-                    {last ? (
-                      <span className="flex items-center gap-2">
-                        <RunBadge status={last.status} />
-                        <span className="text-label-sm text-muted-foreground">
-                          {formatTime(last.at, now)}
+      <Card className="relative overflow-hidden p-0">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-180 text-body-sm whitespace-nowrap">
+            <thead>
+              <tr className="border-b text-left text-label-md text-muted-foreground">
+                <th className="px-3 py-2 font-normal first:pl-4 last:pr-4">机器</th>
+                <th className="px-3 py-2 font-normal first:pl-4 last:pr-4">状态</th>
+                <th className="px-3 py-2 font-normal first:pl-4 last:pr-4">系统</th>
+                <th className="px-3 py-2 font-normal first:pl-4 last:pr-4">上面的 Bot</th>
+                <th className="px-3 py-2 font-normal first:pl-4 last:pr-4">最近任务</th>
+                <th className="px-3 py-2 first:pl-4 last:pr-4">
+                  <span className="sr-only">操作</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {machines.map((m) => {
+                const last = m.lastRun;
+                const selectedRow = m.id === selected?.id;
+                const row = cn(
+                  "group cursor-pointer border-b last:border-0",
+                  selectedRow ? "bg-accent" : "hover:bg-accent",
+                );
+                const cell = "px-3 py-2.5 first:pl-4 last:pr-4";
+                return (
+                  <tr
+                    key={m.id}
+                    onClick={() => setSelectedId(m.id)}
+                    aria-selected={selectedRow}
+                    className={row}
+                  >
+                    <td className={cell}>
+                      <span className="font-medium">{m.name}</span>
+                      {m.isHost && (
+                        <span className="ml-2 text-label-sm text-muted-foreground">
+                          server 自带
                         </span>
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">还没有</span>
-                    )}
-                    {m.running > 0 && (
-                      <span className="block text-label-sm text-muted-foreground">
-                        {m.running} 个任务执行中
-                      </span>
-                    )}
-                  </td>
-                  <td className={cell}>
-                    <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                      <Button variant="ghost" size="sm" onClick={() => onNewBot(m.id)}>
-                        <Icon name="plus" />
-                        新建 Bot
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setRenaming(m)}>
-                        改名
-                      </Button>
-                      {!m.isHost && (
-                        <Button variant="destructive" size="sm" onClick={() => setRemoving(m)}>
-                          移除
-                        </Button>
                       )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    </td>
+                    <td className={cell}>
+                      <OnlineBadge online={m.online} />
+                      {!m.online && (
+                        <span className="ml-2 text-label-sm text-muted-foreground">
+                          最后在线 {formatTime(m.lastSeenAt, now)}
+                        </span>
+                      )}
+                    </td>
+                    <td className={cell}>
+                      {m.os}
+                      <span className="block text-label-sm text-muted-foreground">
+                        {m.arch} · runner {m.runnerVersion}
+                      </span>
+                    </td>
+                    <td className={cell}>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1">
+                        {botsOn(m.id).map((b) => (
+                          <Link
+                            key={b.id}
+                            to={paths.bot(b.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1.5 hover:underline"
+                          >
+                            <BotAvatar id={b.id} size={20} mood={botMood(m, b)} />
+                            {b.name}
+                          </Link>
+                        ))}
+                      </div>
+                    </td>
+                    <td className={cell}>
+                      {last ? (
+                        <span className="flex items-center gap-2">
+                          <RunBadge status={last.status} />
+                          <span className="text-label-sm text-muted-foreground">
+                            {formatTime(last.at, now)}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">还没有</span>
+                      )}
+                      {m.running > 0 && (
+                        <span className="block text-label-sm text-muted-foreground">
+                          {m.running} 个任务执行中
+                        </span>
+                      )}
+                    </td>
+                    <td className={cell}>
+                      <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                        <Button variant="ghost" size="sm" onClick={() => onNewBot(m.id)}>
+                          <Icon name="plus" />
+                          新建 Bot
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setRenaming(m)}>
+                          改名
+                        </Button>
+                        {!m.isHost && (
+                          <Button variant="destructive" size="sm" onClick={() => setRemoving(m)}>
+                            移除
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </Card>
 
       {selected && (
