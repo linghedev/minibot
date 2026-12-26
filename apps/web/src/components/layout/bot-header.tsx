@@ -27,6 +27,8 @@ function subscribe(listener: () => void) {
 const tab =
   "inline-flex h-7 max-md:h-10 items-center justify-center rounded-full px-2.5 text-label-md font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-border";
 
+const pills = "flex gap-0.5 rounded-full bg-muted p-0.75";
+
 /** 由外层用 Bot id 作 key，切换面板时仅替换 children，切换 Bot 时重建对话。 */
 export function BotFrame({
   bot,
@@ -73,9 +75,9 @@ export function BotFrame({
   }, [close, inline, open]);
 
   const links = [
-    { label: "例行任务", to: paths.botRoutines(bot.id), icon: "clock" },
-    { label: "成果", to: paths.botDeliverables(bot.id), icon: "file" },
-    { label: "设置", to: paths.botSettings(bot.id), icon: "settings" },
+    { label: "例行任务", to: paths.botRoutines(bot.id) },
+    { label: "成果", to: paths.botDeliverables(bot.id) },
+    { label: "设置", to: paths.botSettings(bot.id) },
   ] as const;
 
   const panel = (
@@ -118,38 +120,14 @@ export function BotFrame({
               className="-mx-2 flex min-w-0 items-center gap-3 rounded-md px-2 py-1 hover:bg-accent"
             >
               <BotAvatar id={bot.id} size={28} mood={botLook(machine, bot.running).mood} />
-              <span className="min-w-0">
-                <span className="flex items-center gap-1 text-title">
-                  <span className="truncate">{bot.name}</span>
-                  <Icon
-                    name={open ? "chevron-down" : "chevron-right"}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                </span>
-                <span className="block truncate text-label-sm text-muted-foreground">
-                  {machine ? (
-                    <>
-                      {zh`在${machine.name}上`} · {machine.online ? machine.os : "离线"}
-                    </>
-                  ) : (
-                    "没有机器"
-                  )}
-                </span>
-              </span>
+              <span className="truncate text-title">{bot.name}</span>
             </Link>
           </h1>
           {(!open || !inline) && (
-            <nav aria-label="Bot 操作" className="flex shrink-0 items-center gap-1">
-              {links.map(({ label, to, icon }) => (
-                <Link
-                  key={to}
-                  to={to}
-                  aria-label={label}
-                  title={label}
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-3 text-label-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Icon name={icon} />
-                  <span className="hidden sm:inline">{label}</span>
+            <nav aria-label="Bot 操作" className={`min-w-0 overflow-x-auto ${pills}`}>
+              {links.map(({ label, to }) => (
+                <Link key={to} to={to} className={tab}>
+                  {label}
                 </Link>
               ))}
             </nav>
