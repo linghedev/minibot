@@ -3,17 +3,24 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import type { JobModel } from "@minibot/protocol";
+import { SUMMARY_PROMPT } from "#skills/builtin.ts";
 import { startAgent } from "./pi.ts";
 import type { Msg, Session } from "./sessions.ts";
 
-type Sent = { options: Record<string, unknown>; context: { messages: Msg[] } };
+type Sent = {
+  options: Record<string, unknown>;
+  context: { messages: (Msg & { content: unknown })[] };
+};
 
 // 假的 `/api/stream`：记下每次请求，回一段固定的文字；压缩上下文的请求在 `failSummary` 打开时回错误。
 const requests: Sent[] = [];
 let failSummary = false;
 // 主任务接下来几次请求回一次工具调用，而不是文字。
 let toolRounds = 0;
-const isSummary = (sent: Sent) => JSON.stringify(sent.context).includes("你负责压缩");
+function isSummary(sent: Sent) {
+  const first = sent.context.messages[0];
+  return first?.role === "system" && first.content === SUMMARY_PROMPT;
+}
 const server = createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => (body += chunk));

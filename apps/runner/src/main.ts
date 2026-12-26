@@ -1,6 +1,6 @@
 /**
  * runner 进程的入口：解析命令行参数，处理 `--version` 和 `--install-service`，读出这台机器的机器 id 和机器凭证，
- * 台账不存在时生成初稿，再建好和 server 的连接（`connection/`）、处理任务的部分（`jobs/`），开始连接。
+ * 建好和 server 的连接（`connection/`）、处理任务的部分（`jobs/`），开始连接。
  * 收到终止信号时先停掉执行中的任务再退出。
  */
 import { hostname } from "node:os";
@@ -13,7 +13,6 @@ import { installRunnerService, REJECTED_EXIT_CODE } from "#cli/service.ts";
 import { createConnection } from "#connection/connection.ts";
 import { createJobs } from "#jobs/jobs.ts";
 import { loadMachine, machineFile } from "#machine/home.ts";
-import { ensureLedger } from "#machine/ledger.ts";
 
 const { values, tokens } = parseArgs({
   args: runnerArgs(),
@@ -58,7 +57,6 @@ if (!machine.credential && !values.key) {
   console.error(`runner: ${missingKeyHint(machineFile)}`);
   process.exit(REJECTED_EXIT_CODE);
 }
-await ensureLedger();
 
 const connection = createConnection({
   serverUrl,
@@ -87,4 +85,4 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     setTimeout(() => process.exit(0), 500);
   });
 
-await connection.connect(jobs);
+connection.connect(jobs);

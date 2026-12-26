@@ -62,7 +62,7 @@ export function teamMemoryTool(
   return {
     name: "team_memory",
     description:
-      "读或改团队记忆：全团队所有 Bot 共用的一份 Markdown，每个 Bot 每次任务都会读到。只写对所有 Bot 都成立的约定和事实（例如「改配置文件之前先备份原文件」、巡检标准、联系人）。团队记忆存在 server 上，这个工具由 server 执行；改完返回改动之后的全文。",
+      "读或改团队记忆：全团队所有 Bot 共用的一份 Markdown，每个 Bot 每次任务都会读到。只写对所有 Bot 都成立的约定和事实（例如日期格式、周报提交时间、联系人）。团队记忆存在 server 上，这个工具由 server 执行；改完返回改动之后的全文。",
     parameters,
     execute: async (params, signal) => call(teamMemoryArgs(params), signal),
   };

@@ -1,22 +1,19 @@
 /**
  * runner 在本机的数据目录：`MINIBOT_HOME`，默认 `~/.minibot`。机器 id 和 server 发的机器凭证存在 `machine.json`（权限 600），
- * 每个 Bot 的东西在 `bots/<botId>/`（会话、`bot.json` 里的名称、取用过的它自己的技能 `skills/<name>/`），
+ * 每个 Bot 的东西在 `bots/<botId>/`（会话、记忆、取用过的它自己的技能 `skills/<name>/`），
  * 取用过的团队共享的技能在 `skills/<name>/`。目录用 id 不用名称，
  * Bot 改名后旧日志还在原处。成员发来的附件在 `attachments/<messageId>/`，同一条消息 @ 了几个 Bot 时它们共用。
  */
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 /** 数据目录。测试和同机起多个 runner 时用环境变量 `MINIBOT_HOME` 隔开。 */
 export const dataDir = process.env.MINIBOT_HOME ?? join(homedir(), ".minibot");
 
-/** 所有 Bot 目录的上一级。 */
-export const botsDir = join(dataDir, "bots");
-
 /** 某个 Bot 的目录。调用方先用 `isSafeId` 检查过 id。 */
-export const botDir = (botId: string) => join(botsDir, botId);
+export const botDir = (botId: string) => join(dataDir, "bots", botId);
 
 /** id 会拼进文件路径，只允许字母、数字、`-` 和 `_`，防止 `..` 之类的路径。 */
 export const isSafeId = (id: string) => /^[\w-]{1,100}$/.test(id);
@@ -70,20 +67,3 @@ export const attachmentDir = (messageId: string) => join(dataDir, "attachments",
 
 /** 某个 Bot 的记忆文件 `bots/<botId>/memory.md`，由 Bot 自己用 `write`、`edit` 维护；和 server 上主本的同步在 `memory.ts`。 */
 export const memoryPath = (botId: string) => join(botDir(botId), "memory.md");
-
-/** 记下 Bot 的名称，供本机其他 Bot 从目录名对应到名称。 */
-export async function saveBotName(botId: string, name: string) {
-  await mkdir(botDir(botId), { recursive: true });
-  await writeFile(join(botDir(botId), "bot.json"), JSON.stringify({ name }));
-}
-
-/** 本机执行过任务的所有 Bot：id 和名称。读不到 `bot.json` 的名称为空。 */
-export async function listBots(): Promise<{ id: string; name: string }[]> {
-  const ids = await readdir(botsDir).catch(() => []);
-  return Promise.all(
-    ids.map(async (id) => {
-      const text = await readFile(join(botsDir, id, "bot.json"), "utf8").catch(() => "{}");
-      return { id, name: String(JSON.parse(text).name ?? "") };
-    }),
-  );
-}
