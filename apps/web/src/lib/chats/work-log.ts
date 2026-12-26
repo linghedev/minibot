@@ -112,12 +112,16 @@ export function workSummary(steps: readonly ToolPart[]): {
   };
 }
 
-// 带路径的工具在收起时写成一句中文动作，展开后仍显示工具名和路径。
-const PATH_ACTIONS: Record<string, { done: string; doing: string; failed: string }> = {
+// 收起时写成一句中文动作，展开后仍显示工具名和参数。
+const TOOL_ACTIONS: Record<string, { done: string; doing: string; failed: string }> = {
   read: { done: "已读取", doing: "正在读取", failed: "读取" },
   write: { done: "已写入", doing: "正在写入", failed: "写入" },
   edit: { done: "已编辑", doing: "正在编辑", failed: "编辑" },
   deliver: { done: "已交付", doing: "正在交付", failed: "交付" },
+  web_search: { done: "已搜索", doing: "正在搜索", failed: "搜索" },
+  fetch_content: { done: "已抓取网页", doing: "正在抓取网页", failed: "抓取网页" },
+  get_search_content: { done: "已读取搜索结果", doing: "正在读取搜索结果", failed: "读取搜索结果" },
+  source_check: { done: "已核查", doing: "正在核查", failed: "核查" },
 };
 
 /**
@@ -133,7 +137,7 @@ export function stepText(part: ToolPart): { label: string; full: string } {
     };
   }
   const full = part.tool === "bash" ? part.target : `${part.tool} ${part.target}`.trim();
-  const action = PATH_ACTIONS[part.tool];
+  const action = TOOL_ACTIONS[part.tool];
   if (action) {
     const label =
       part.state === "running"

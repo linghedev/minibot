@@ -8,15 +8,17 @@ import { startAgent } from "./pi.ts";
 import type { Msg, Session } from "./sessions.ts";
 
 type Sent = {
+  model: JobModel;
   options: Record<string, unknown>;
-  context: { messages: (Msg & { content: unknown })[] };
+  context: { messages: (Msg & { content: unknown; toolsAdded?: { name: string }[] })[] };
 };
 
 // 假的 `/api/stream`：记下每次请求，回一段固定的文字；压缩上下文的请求在 `failSummary` 打开时回错误。
 const requests: Sent[] = [];
 let failSummary = false;
-// 主任务接下来几次请求回一次工具调用，而不是文字。
-let toolRounds = 0;
+// 每次主任务请求取出一个工具调用，取完之后回复文字。
+const calls: { name: string; args: object }[] = [];
+const lookCall = { name: "look", args: {} };
 function isSummary(sent: Sent) {
   const first = sent.context.messages[0];
   return first?.role === "system" && first.content === SUMMARY_PROMPT;
@@ -33,12 +35,13 @@ const server = createServer((req, res) => {
     }
     const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 };
     res.writeHead(200, { "content-type": "text/event-stream" });
-    if (!isSummary(sent) && toolRounds > 0) {
-      const id = `c${toolRounds--}`;
+    const call = isSummary(sent) ? undefined : calls.shift();
+    if (call) {
+      const id = `c${requests.length}`;
       for (const event of [
         { type: "start" },
-        { type: "toolcall_start", contentIndex: 0, id, toolName: "look" },
-        { type: "toolcall_delta", contentIndex: 0, delta: "{}" },
+        { type: "toolcall_start", contentIndex: 0, id, toolName: call.name },
+        { type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(call.args) },
         { type: "toolcall_end", contentIndex: 0 },
         { type: "done", reason: "toolUse", usage },
       ])
@@ -66,6 +69,8 @@ const summaries: string[] = [];
 function session(messages: Msg[] = [], summary?: Msg): Session {
   return {
     messages,
+    extensions: [],
+    appendExtension: async () => {},
     ...(summary && { summary }),
     append: async () => {},
     compact: async (text) => {
@@ -105,6 +110,66 @@ async function run(
 }
 
 const text = (sent: Sent | undefined) => JSON.stringify(sent?.context.messages);
+
+const declared = (request: Sent) =>
+  request.context.messages.flatMap((message) => message.toolsAdded?.map((tool) => tool.name) ?? []);
+
+test("联网扩展和任务工具一起交给 server，更新连接时保留联网工具", async () => {
+  requests.length = 0;
+  calls.push(lookCall);
+  let changed = false;
+  const look = {
+    name: "look",
+    description: "添加连接",
+    parameters: { type: "object", properties: {} },
+    execute: async () => {
+      changed = true;
+      return "已添加";
+    },
+  };
+  const upstream = { ...model(100_000), provider: "opencode-go" };
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: upstream,
+    systemPrompt: "测试任务",
+    session: session([user("上次的记录")]),
+    tools: [look],
+    nextTools: () => (changed ? [look, { ...look, name: "mcp__docs__find" }] : undefined),
+    prompt: "使用连接",
+    onEvent: () => {},
+  });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0]?.model, upstream);
+  assert.match(text(requests[0]), /上次的记录/);
+  assert.equal(requests[0]?.context.messages[0]?.content, "测试任务");
+  const names = ["look", "web_search", "source_check", "fetch_content", "get_search_content"];
+  assert.deepEqual(declared(requests[0]!).toSorted(), names.toSorted());
+  assert.deepEqual(declared(requests[1]!).toSorted(), [...names, "mcp__docs__find"].toSorted());
+});
+
+test("按编号取回本会话的搜索结果，模型主动读取前不发送缓存，其他编号会被拦截", async () => {
+  const previous = session();
+  previous.extensions.push({
+    customType: "web-search-results",
+    data: {
+      id: "r1",
+      type: "search",
+      timestamp: Date.now(),
+      queries: [{ query: "气温", answer: "午间 25 度", results: [], error: null }],
+    },
+  });
+  calls.push(
+    { name: "get_search_content", args: { responseId: "r1", queryIndex: 0 } },
+    { name: "get_search_content", args: { responseId: "r2" } },
+  );
+  const { result, sent } = await run({ session: previous });
+  assert.deepEqual(result, { status: "succeeded" });
+  assert.doesNotMatch(text(sent[0]), /午间 25 度/);
+  assert.match(text(sent[1]), /午间 25 度/);
+  assert.match(text(sent[2]), /本次对话没有这条搜索结果/);
+});
 
 test("thinking 作为模型请求的 reasoning 发出去；不写时不带", async () => {
   const high = await run({ thinking: "high" });
@@ -173,7 +238,7 @@ test("历史比模型的上下文还长时，交给摘要的只带放得下的�
 
 test("一次任务里工具结果多到要压缩时，成员这次的消息原样留在摘要后面", async () => {
   const request = "把 nginx 的超时改成 75 秒，别动 gzip";
-  toolRounds = 3;
+  calls.push(lookCall, lookCall, lookCall);
   const agent = startAgent({
     serverUrl,
     token: "t",

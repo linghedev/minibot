@@ -185,6 +185,10 @@ const TOOLS: readonly string[] = [
   "read",
   "write",
   "edit",
+  "web_search",
+  "fetch_content",
+  "get_search_content",
+  "source_check",
   "routine",
   "deliver",
   "skill",
@@ -207,8 +211,8 @@ function mcpKey(args: unknown): string | undefined {
 const OUTPUT_LIMIT = 4096;
 const TRUNCATION_MARK = /\n…（省略 \d+ 个字符）…\n/;
 
-// 连接工具那一行里参数的 JSON 最多存这么多个字符：网页收起时只显示前 80 个，展开时看完整的。
-const MCP_ARGS_MAX = 2000;
+// 连接和联网工具在工作记录中显示的参数最多存这么多个字符。
+const TOOL_ARGS_MAX = 2000;
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -256,7 +260,7 @@ function skillRef(args: unknown): SkillRef | undefined {
 }
 
 // 工具调用显示成什么（`Part` 里 `target` 的说明）：bash 是命令，read、write、edit、deliver 是路径，routine 是例行任务的名称
-// （没有名称的操作用 id），skill、mcp 是动作加名称（内置参考文件用路径），team_memory 是动作，连接工具是参数的 JSON（最多 `MCP_ARGS_MAX` 个字符）。
+// （没有名称的操作用 id），skill、mcp 是动作加名称（内置参考文件用路径），team_memory 是动作，连接工具是参数的 JSON。
 // 参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
   const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
@@ -268,6 +272,16 @@ function toolTarget(tool: ToolName, args: unknown): string {
       .filter(Boolean)
       .join(" ");
   if (tool === "skill" && a.action === "reference") return storable(joined("action", "path"));
+  // 联网工具只展示查询对象，不保存代理设置等额外参数。
+  if (tool === "web_search" || tool === "fetch_content") {
+    const key = tool === "web_search" ? "query" : "url";
+    const batch = tool === "web_search" ? a.queries : a.urls;
+    const terms = Array.isArray(batch) ? batch.map(trimmed).filter(Boolean).join("、") : "";
+    return storable((terms || pick(key) || "").slice(0, TOOL_ARGS_MAX));
+  }
+  if (tool === "source_check") return storable(joined("claim").slice(0, TOOL_ARGS_MAX));
+  if (tool === "get_search_content")
+    return storable(joined("responseId", "query", "url").slice(0, TOOL_ARGS_MAX));
   const target =
     tool === "bash"
       ? pick("command")
@@ -280,7 +294,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
             : tool === "team_memory"
               ? pick("action")
               : tool.startsWith("mcp__")
-                ? JSON.stringify(a).slice(0, MCP_ARGS_MAX)
+                ? JSON.stringify(a).slice(0, TOOL_ARGS_MAX)
                 : pick("path");
   return storable(target ?? "");
 }

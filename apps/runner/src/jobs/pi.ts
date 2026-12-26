@@ -1,17 +1,29 @@
 /**
- * runner 端与 pi 的全部接触面：每个任务一个 pi-agent-core 的 `Agent`，模型请求经 `streamProxy` 发给 server 的
- * `/api/stream`，机器上没有模型凭证。这里把工具（`tools/shared.ts` 的 `ToolDef`）包装成 pi 的工具，把 `Agent` 的事件转成协议里的
- * `JobEvent`，每条消息结束时写进会话文件，上下文过长时请模型把较早的部分并进摘要（结果记进会话文件，什么时候压缩、从哪里切见 `sessions.ts`）。
+ * runner 和 pi 的接触面。每个任务用一个内存里的 AgentSession 加载 minibot 工具和联网扩展，
+ * 模型请求经 streamProxy 交给 server，机器上没有模型凭证。历史和摘要仍由 sessions.ts 管理，
+ * 任务结束就释放 pi 会话。这里还把模型和工具事件转成协议里的 JobEvent。
  */
+import { join } from "node:path";
 import {
   Agent,
+  type AgentEvent,
   type AgentMessage,
-  type AgentTool,
   type StreamFn,
   streamProxy,
 } from "@earendil-works/pi-agent-core";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import { type Api, InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
+import {
+  type AgentSession,
+  createAgentSession,
+  DefaultResourceLoader,
+  type ExtensionFactory,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+  type ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
 import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
+import { dataDir } from "#machine/home.ts";
 import { SUMMARY_PROMPT } from "#skills/builtin.ts";
 import { contextTokens, type Msg, planCompaction, type Session, textTokens } from "./sessions.ts";
 import { type ToolDef, truncate } from "#tools/shared.ts";
@@ -47,6 +59,7 @@ export type RunOptions = {
 
 /** 网页上工具结果最多显示的字符数（PRD C-3）。给模型的结果不受这个限制。 */
 const UI_OUTPUT_LIMIT = 4096;
+const WEB_RESULTS = "web-search-results";
 
 // 交给摘要的对话最多占模型上下文长度的这个比例。Bot 换成上下文小得多的模型时，攒下的历史可能一次放不下。
 const SUMMARY_INPUT_SHARE = 0.6;
@@ -57,7 +70,7 @@ const RETRY_TOKENS = 20_000;
 // 摘要后面附上的消息原文一共最多多少字符（或上下文长度的 15%，取小的）。成员的一条消息最多 20000 个字符，截断时保留结尾的三分之二。
 const REQUEST_CHARS = 30_000;
 
-const toAgentTool = (def: ToolDef): AgentTool => ({
+const toAgentTool = (def: ToolDef): ToolDefinition => ({
   name: def.name,
   label: def.name,
   description: def.description,
@@ -78,6 +91,109 @@ const toAgentTool = (def: ToolDef): AgentTool => ({
     };
   },
 });
+
+// 连接工具会在一次任务中增加、更新或停用。turn_end 在所有工具返回后、下一轮生成工具清单前触发。
+function jobExtension(o: RunOptions): ExtensionFactory {
+  return (pi) => {
+    let current = o.tools;
+    for (const tool of current) pi.registerTool(toAgentTool(tool));
+    // 把 minibot 的完整提示放在历史前面，避免 pi 将它作为一条增量系统消息插到历史之后。
+    pi.on("before_agent_start", () => ({ systemPrompt: o.systemPrompt }));
+    // 扩展按编号在进程内查找结果。多个 Bot 并发时，只允许取本会话登记过的编号。
+    pi.on("tool_call", (event, ctx) => {
+      if (event.toolName !== "get_search_content") return;
+      const id = event.input.responseId;
+      const found = ctx.sessionManager
+        .getBranch()
+        .some(
+          (entry) =>
+            entry.type === "custom" &&
+            entry.customType === WEB_RESULTS &&
+            typeof entry.data === "object" &&
+            entry.data !== null &&
+            "id" in entry.data &&
+            entry.data.id === id,
+        );
+      if (!found)
+        return { block: true, reason: "本次对话没有这条搜索结果，请重新搜索或抓取网页。" };
+    });
+    pi.on("turn_end", () => {
+      const next = o.nextTools?.();
+      if (!next) return;
+      const previous = new Set(current.map((tool) => tool.name));
+      const others = pi.getActiveTools().filter((name) => !previous.has(name));
+      for (const tool of next) pi.registerTool(toAgentTool(tool));
+      pi.setActiveTools([...next.map((tool) => tool.name), ...others]);
+      current = next;
+    });
+  };
+}
+
+async function createSession(o: RunOptions, model: Model<Api>) {
+  // 扩展在模块初始化时定位 web-search.json，默认只读这台 runner 自己的配置。
+  const agentDir = (process.env.PI_CODING_AGENT_DIR ??= join(dataDir, "pi"));
+  // @ts-expect-error pi-web-access 的发布包没有为编译后的入口提供类型声明。
+  const { default: webAccess } = await import("pi-web-access/dist/index.js");
+  const settingsManager = SettingsManager.inMemory({
+    compaction: { enabled: false },
+    retry: { enabled: false },
+    cacheWarming: "off",
+    images: { autoResize: false },
+  });
+  const sessionManager = SessionManager.inMemory(dataDir);
+  for (const message of o.session.messages) {
+    sessionManager.appendMessage(message as Parameters<SessionManager["appendMessage"]>[0]);
+  }
+  for (const entry of o.session.extensions)
+    sessionManager.appendCustomEntry(entry.customType, entry.data);
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: dataDir,
+    agentDir,
+    settingsManager,
+    systemPrompt: o.systemPrompt,
+    noContextFiles: true,
+    noSkills: true,
+    noThemes: true,
+    noPromptTemplates: true,
+    noExtensions: true,
+    extensionFactories: [jobExtension(o), webAccess],
+  });
+  await resourceLoader.reload();
+  const [failure] = resourceLoader.getExtensions().errors;
+  if (failure) throw new Error(`加载 pi 扩展失败：${failure.error}`);
+
+  // pi 在请求前检查模型的认证。只注册一个经 server 转发的供应商，任务令牌只在请求 /api/stream 时使用。
+  const modelRuntime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  const proxy = { ...model, provider: "minibot", baseUrl: o.serverUrl };
+  const auth = { authToken: o.token, proxyUrl: o.serverUrl };
+  modelRuntime.registerNativeProvider({
+    id: proxy.provider,
+    name: "minibot",
+    auth: { apiKey: { name: "minibot", resolve: async () => ({ auth: {} }) } },
+    getModels: () => [proxy],
+    stream: (_model, context, options) => streamProxy(model, context, { ...options, ...auth }),
+    streamSimple: (_model, context, options) =>
+      streamProxy(model, context, { ...options, ...auth }),
+  });
+  const { session } = await createAgentSession({
+    cwd: dataDir,
+    agentDir,
+    sessionManager,
+    settingsManager,
+    modelRuntime,
+    model: proxy,
+    thinkingLevel: o.thinking ?? "off",
+    resourceLoader,
+    noTools: "builtin",
+    // 直接向模型声明联网工具，不需要它先调用 web_enable。
+    excludeTools: ["web_enable"],
+  });
+  return session;
+}
 
 // 工具结果、用户消息的内容可能是字符串，也可能是文字和图片的数组，这里只取文字。
 function contentText(content: unknown): string {
@@ -169,14 +285,12 @@ export function startAgent(o: RunOptions): AgentRun {
   let covered: AgentMessage | undefined;
   let retryAt = 0;
   async function transformContext(messages: AgentMessage[], signal?: AbortSignal) {
-    const start = messages[0]?.role === "system" ? 1 : 0;
     const view =
-      covered && summary
-        ? [...messages.slice(0, start), summary, ...messages.slice(messages.indexOf(covered) + 1)]
-        : messages;
+      covered && summary ? [summary, ...messages.slice(messages.indexOf(covered) + 1)] : messages;
     const cut = planCompaction(view as Msg[], model.contextWindow);
-    const older = view.slice(start, cut ?? start).filter((m) => m !== summary);
-    if (cut === undefined || older.length === 0) return view;
+    if (cut === undefined) return view;
+    const older = view.slice(0, cut).filter((m) => m !== summary);
+    if (older.length === 0) return view;
     const size = contextTokens(view as Msg[]);
     const full = size > model.contextWindow * FULL_SHARE;
     if (size < retryAt && !full) return view;
@@ -198,28 +312,16 @@ export function startAgent(o: RunOptions): AgentRun {
       view[cut] as Msg | undefined,
     )) as AgentMessage;
     covered = last;
-    return [...view.slice(0, start), summary, ...view.slice(cut)];
+    return [summary, ...view.slice(cut)];
   }
 
-  const agent = new Agent({
-    initialState: {
-      systemPrompt: o.systemPrompt,
-      model,
-      thinkingLevel: o.thinking ?? "off",
-      tools: o.tools.map(toAgentTool),
-      messages: o.session.messages as AgentMessage[],
-    },
-    streamFn,
-    transformContext,
-    // pi 在下一轮请求之前把新旧工具的差别写成一条系统消息告诉模型，这里只换掉能执行的工具。
-    prepareNextTurnWithContext: ({ context }) => {
-      const next = o.nextTools?.();
-      return next ? { context: { ...context, tools: next.map(toAgentTool) } } : undefined;
-    },
-  });
-
-  agent.subscribe(async (event) => {
-    if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
+  async function onAgentEvent(event: AgentEvent) {
+    if (event.type === "agent_start" && aborted) {
+      session?.agent.abort();
+    } else if (
+      event.type === "message_update" &&
+      event.assistantMessageEvent.type === "text_delta"
+    ) {
       o.onEvent({ kind: "delta", text: event.assistantMessageEvent.delta });
     } else if (event.type === "message_end" && event.message.role !== "system") {
       await o.session.append(event.message as Msg);
@@ -239,28 +341,58 @@ export function startAgent(o: RunOptions): AgentRun {
       const output = truncate(contentText(event.result?.content), UI_OUTPUT_LIMIT);
       o.onEvent({ kind: "tool_end", id: event.toolCallId, ok, output });
     }
-  });
+  }
 
+  let session: AgentSession | undefined;
+  let early: AgentMessage[] | undefined = [];
   let aborted = false;
   const done = (async (): Promise<{ status: JobStatus; error?: string }> => {
     try {
+      session = await createSession(o, model);
+      const firstNewEntry = session.sessionManager.getEntryCount();
+      await session.bindExtensions({});
+      if (aborted) return { status: "cancelled" };
+      const agent = session.agent;
+      // 行号按消息对象记在会话里。在扩展复制消息之前做压缩，保留 pi 自己的上下文处理。
+      const project = agent.transformContext;
+      agent.transformContext = async (messages, signal) => {
+        // 工具定义和变更也在系统消息里。全部留给 pi 合并，不计入历史，也不能随旧消息一起被摘要替换。
+        const system = messages.filter((m) => m.role === "system");
+        const conversation = messages.filter((m) => m.role !== "system");
+        const compacted = [...system, ...(await transformContext(conversation, signal))];
+        return project ? project(compacted, signal) : compacted;
+      };
+      // Agent 会等订阅者写完日志再进入下一轮，保证压缩时已经有行号。
+      agent.subscribe(onAgentEvent);
+      for (const message of early) agent.steer(message);
+      early = undefined;
       const images = o.images?.map((image) => ({
         type: "image" as const,
         data: image.data,
         mimeType: image.mime,
       }));
-      await agent.prompt(o.prompt, images);
+      await session.prompt(o.prompt, { expandPromptTemplates: false, ...(images && { images }) });
+      for (const entry of session.sessionManager.getEntries().slice(firstNewEntry)) {
+        if (entry.type === "custom" && entry.customType === WEB_RESULTS)
+          await o.session.appendExtension({ customType: entry.customType, data: entry.data });
+      }
+      if (aborted) return { status: "cancelled" };
+      const error = agent.state.errorMessage;
+      return error ? { status: "failed", error } : { status: "succeeded" };
     } catch (error) {
       return { status: aborted ? "cancelled" : "failed", error: (error as Error).message };
+    } finally {
+      if (session) {
+        await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+        session.dispose();
+        session = undefined;
+      }
     }
-    if (aborted) return { status: "cancelled" };
-    const error = agent.state.errorMessage;
-    return error ? { status: "failed", error } : { status: "succeeded" };
   })();
 
   return {
-    steer: (text, images = []) =>
-      agent.steer({
+    steer(text, images = []) {
+      const message: AgentMessage = {
         role: "user",
         content:
           images.length === 0
@@ -274,10 +406,13 @@ export function startAgent(o: RunOptions): AgentRun {
                 })),
               ],
         timestamp: Date.now(),
-      }),
+      };
+      if (early) early.push(message);
+      else session?.agent.steer(message);
+    },
     abort() {
       aborted = true;
-      agent.abort();
+      void session?.abort();
     },
     done,
   };

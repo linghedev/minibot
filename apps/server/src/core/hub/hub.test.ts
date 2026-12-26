@@ -480,6 +480,10 @@ test("工具调用显示的对象从参数里取；不是 minibot 的工具不�
   start("g", "bash", null);
   start("h", "grep", { pattern: "x" });
   event({ kind: "tool_end", id: "h", ok: false, output: "Tool grep not found" });
+  start("i", "web_search", { queries: ["天气", 3, "气温"], proxy: "不展示" });
+  start("j", "fetch_content", { urls: ["https://example.org"] });
+  start("k", "source_check", { claim: "明天有雨" });
+  start("l", "get_search_content", { responseId: "r1", query: "天气" });
 
   assert.deepEqual(
     job.parts.map((p) => (p.kind === "tool" ? [p.id, p.tool, p.target] : p)),
@@ -491,13 +495,17 @@ test("工具调用显示的对象从参数里取；不是 minibot 的工具不�
       ["e", "routine", ""],
       ["f", "bash", ""],
       ["g", "bash", ""],
+      ["i", "web_search", "天气、气温"],
+      ["j", "fetch_content", "https://example.org"],
+      ["k", "source_check", "明天有雨"],
+      ["l", "get_search_content", "r1 天气"],
     ],
   );
   // 那段只有换行的文字占过第 0 段，网页上它随后被第一个工具调用整段换掉。
   assert.deepEqual(changes[0], { index: 0, delta: "\n" });
   assert.deepEqual(
     changes.slice(1).map((c) => c.index),
-    [0, 1, 2, 3, 4, 5, 6],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   );
 });
 

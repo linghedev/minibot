@@ -5,7 +5,14 @@
   "workspaces": {
     // 可执行文件的入口：只有 build.ts 里的 bun build 命令用到它，knip 看不出来。
     "apps/runner": { "entry": ["src/bin.ts"] },
-    // pi 不打进 bundle，是发布包的运行时依赖：cli 自己不 import 它，所以一直留在这里。
-    "apps/cli": { "ignoreDependencies": ["@earendil-works/pi-coding-agent"] },
+    // pi 和联网扩展不打进 bundle，是发布包的运行时依赖。
+    "apps/cli": {
+      "ignoreDependencies": [
+        "@earendil-works/pi-coding-agent",
+        "@earendil-works/pi-tui",
+        "pi-web-access",
+        "typebox",
+      ],
+    },
   },
 }

@@ -73,6 +73,7 @@
 | 2026-12-26 | 默认 Bot 和内置技能面向通用团队任务。移除机器台账、同机 Bot 目录发现和跨 Bot 日志查阅引导，保留会话和个人、团队记忆。协议升级为 3，旧库中的台账副本单独归档（4.5、6.1～6.5 节）。 |
 | 2026-12-26 | Bot 对话常驻，右侧面板提供详情、例行任务、成果和设置。按对话保留草稿、附件、阅读位置和展开记录。任务结果与工作步骤分开显示（4.3、4.8、6.1 节）。 |
 | 2026-12-26 | 内置技能增加查找技能（`find-skills`）和分轮追问方案（`grill-me`）的中文说明，随 runner 发布，按需读取（4.11、6.1 节）。 |
+| 2026-12-26 | runner 使用 pi 的 `AgentSession`，内置 `pi-web-access`。对话工作记录显示搜索、抓取网页、读取结果和核查来源的过程。保留原有的模型转发、会话文件和上下文压缩（6.1、6.2 节）。 |
 
 ## 产品原则
 
@@ -367,7 +368,7 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 | 发布物 | 两样：npm 格式的安装包（包名 `@linghe28322/minibot`，命令 `minibot`，子命令 `server` / `runner` / `auth` / `reset-password`）。0.2 起放在 GitHub 的发布页上，文件名 `minibot.tgz`，先下载再安装：`curl -fL -o minibot.tgz https://github.com/linghedev/minibot/releases/latest/download/minibot.tgz`，然后 `npm install -g ./minibot.tgz`（npm 12 起默认不让直接从网址安装）；npm 上只有 0.1.0（npm 账号的两步验证过不去，登记不了自动发布，账号恢复后把仓库变量 `NPM_PUBLISH` 设成 `true`，之后的发版同时发布到 npm）。发版：改 `apps/cli` 和 `apps/runner` 的版本号，推一个 `v<版本号>` 的标签，`release.yml` 跑完检查后建发布页并上传；各平台的 runner 可执行文件 `minibot-runner`（`bun build --compile` 编译） | — |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
-| `runner` | 每台机器一个常驻进程。内核只用 pi 的底层包 `pi-agent-core`（循环、插话、停止），工具、会话存盘、上下文压缩自己写；一个进程里同时跑多个任务。代码只用 Node 的接口，所以既能编译成 Bun 的可执行文件，也能直接用 Node 运行 | `@earendil-works/pi-agent-core`（固定 1.9.1，打包进去）；WebSocket 客户端用运行时自带的 |
+| `runner` | 每台机器一个常驻进程。每个任务用独立的 `AgentSession` 加载 minibot 工具和联网扩展，任务可并发。会话存盘和上下文压缩由 minibot 管理。可以用 Node 直接运行，也可以编译成 Bun 可执行文件。 | pi 1.9.1（`pi-coding-agent`、`pi-agent-core`、`pi-ai`）、`pi-web-access` 0.48.0 及其依赖 `pi-tui`、`typebox`。WebSocket 客户端用运行时自带的。 |
 | 数据库 | PostgreSQL 16+，只有 server 连接 | — |
 
 仓库结构：**pnpm workspace，源码分成几个包，发布时合成一个**。server 和 runner 各是一个包，互相不引用，只通过 `protocol` 交换消息。发布物仍然只有 `@linghe28322/minibot`：`apps/cli` 在构建时把其余几个包打进去。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。包里的代码按功能分目录，跨目录用 `#` 别名（定义在各包 `package.json` 的 `imports` 里）；server 的每个功能分成 routes、service、repository、presenter、tool 几层。每个目录放什么、分几层、每层写什么、哪些依赖方向由 lint 守着，见 [docs/architecture.md](../architecture.md)。
@@ -469,9 +470,9 @@ packages/
 - 没有验证的：系统通知真的弹出来（只验证到调用参数；自动化的浏览器里授权不了，要人去点授权提示）；在网页上填 API key 接入模型这次没走（联调靠环境变量接入，0.1 验证过）；技能的 `remove`、`move` 和自己的技能与团队技能同名时谁优先、连接的 `disable`、`enable`、删除群聊，这几样只有测试；不支持图片的模型收到图片时的行为；弹窗在窄屏下的样子。
 - 安全审查（0.2 发布前）：做过一轮独立的安全审查，查出并修掉三个问题：`${env:…}` 能取到 server 自己的密钥（数据库地址、加入密钥、模型凭证），Bot 被诱导后可以经请求头把它们发到任意地址；远程连接跟随重定向，请求头里的凭证会被带到新地址；runner 能上报、结束别的机器上的任务，借此改写那里的 Bot 记忆。同时加固了这几处：每台机器有自己的机器凭证，加入密钥只用于新机器加入（D-5）；本机命令类型的连接只有主机上的 Bot 能添加和改命令（X-1）；一次任务最多交付 50 个文件（F-2）；runner 的一条消息最大 16 MB，握手里的短字段不超过 200 个字符（6.3 节）。
 
-发布包的构成：除 pi 以外的依赖（包括 `drizzle-orm` 和 `postgres`）都由 tsdown 打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`，允许打包的依赖要列在 `tsdown.config.ts` 的 `deps.onlyBundle` 里，漏列时构建报错。server 用的 `pi-coding-agent` 不打包（它有运行时动态加载的部分），是发布包唯一的运行时依赖。runner 用的 `pi-agent-core` 连同它依赖的 `pi-ai`、`pi-schema`、`partial-json` 打包进去：打包时用不到的代码（包括各家模型厂商的 SDK）会被去掉，内核部分约 0.2 MB。
+发布包通过 tsdown 把 server、runner、protocol 和 `deps.onlyBundle` 列出的依赖打进 `apps/cli/dist/`，迁移 SQL 拷到 `dist/drizzle/`。`pi-coding-agent` 由 server 和 runner 共用。它和 runner 的联网扩展 `pi-web-access`、扩展需要的 `pi-tui` 与 `typebox` 作为 CLI 的运行时依赖安装。版本在 `pnpm-workspace.yaml` 里固定。
 
-runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编译，每个平台一个文件（里面带着 Bun 的运行时）：Linux x64 和 arm64 各约 104 MB，macOS arm64 约 85 MB。Linux 的版本动态链接 glibc，Alpine 这类用 musl 的系统跑不了；x64 用的是不要求 AVX2 的 baseline 版本。可执行文件不读启动目录里的 `.env`。Bun 只是构建工具和这个可执行文件的运行时：代码不调用 Bun 专有的接口，开发、测试和主机上的 runner 都用 Node。
+runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编译，每个平台一个文件，里面带着 Bun、pi 和联网扩展。Linux 的版本动态链接 glibc，Alpine 这类用 musl 的系统跑不了；x64 用的是不要求 AVX2 的 baseline 版本。可执行文件不读启动目录里的 `.env`。Bun 只是构建工具和这个可执行文件的运行时：代码不调用 Bun 专有的接口，开发、测试和主机上的 runner 都用 Node。
 
 在 macOS arm64 上实测（连上 server 的完整 runner，真实模型，常驻内存）：Bun 编译的可执行文件刚连上 28 MB，单个任务执行时 32～33 MB，5 个任务并发峰值 42 MB；Node 跑发布包里的 bundle 空闲 72 MB，跑完一个任务后 93 MB；Node 直接跑源码（开发时的主机 runner）空闲 110 MB，5 个并发约 120 MB。
 
@@ -497,7 +498,8 @@ runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编
 
 - 启动后主动连 server（WebSocket，出站连接），发 `hello`。
 - 主机上的 runner 由 server 拉起：`minibot server` 开始监听后，用 Node 启动 `runner` 子进程，连 `127.0.0.1`，带上 `--host`、机器名「主机」和 server 这次启动时生成的主机加入密钥（经环境变量，不出现在进程参数里）。主机 runner 只在第一次加入时用这把密钥，之后用数据目录里的机器凭证连接（D-8）。除了启动方式和运行时，它和其他机器上的 runner 没有区别。
-- 内核是 `pi-agent-core` 的 `Agent`：模型与工具之间的循环、插话（`steer`）、停止（`abort`）、工具调用前后的钩子都用它的。收到 `job` 就立即开始，不排队；每个任务一个 `Agent` 实例，多个任务在同一个进程里并发。
+- 收到 `job` 就立即开始，每个任务一个内存中的 `AgentSession`，任务结束后释放。只加载随 runner 发布的工具和扩展，不扫描机器上的其他 pi 扩展、技能或项目提示文件。系统提示、可插话的任务、停止、模型请求和工具事件沿用 minibot 的协议。同一次任务里变更的 MCP 连接从下一轮开始生效。
+- `pi-web-access` 提供 `web_search`（搜索）、`fetch_content`（抓取网页）、`get_search_content`（读取已存的结果）和 `source_check`（核查说法）。搜索和网页请求由 runner 发出。扩展记录单独写入当前会话，后续任务可以在扩展缓存有效期内按编号读取，不把整份缓存放入模型上下文。
 - 模型请求不从机器直接发出，用 `pi-agent-core` 自带的 `streamProxy`：它把模型、请求上下文和选项用 HTTP 发给 server 的 `/api/stream`，再把 server 流回来的事件还原成 pi 的事件。请求带的令牌是 server 在 `job` 里下发的任务令牌，机器上没有任何模型凭证。
 - server 端（`apps/server/src/core/llm/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量；发给上游的会话标识由 server 按「Bot + 会话」算出，同一段对话每次请求都相同。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。
 - 网页登录也在 `apps/server/src/core/llm/llm.ts`：调用 `ModelRuntime.login(provider, 类型, interaction)`，其中 `interaction.prompt`（文本、密钥、选项）和 `interaction.notify`（授权链接、设备码、提示信息）经 WebSocket 转给发起登录的那个浏览器，用户的回答再传回来；关闭弹窗即取消。API key 就是一次密钥输入。

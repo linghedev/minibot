@@ -22,7 +22,10 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "catalog:"
+    "@earendil-works/pi-coding-agent": "catalog:",
+    "@earendil-works/pi-tui": "catalog:",
+    "pi-web-access": "catalog:",
+    "typebox": "catalog:"
   },
   "devDependencies": {
     "@minibot/runner": "workspace:*",

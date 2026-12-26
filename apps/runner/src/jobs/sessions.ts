@@ -3,6 +3,7 @@
  * 同时就是这个 Bot 的完整工作日志。
  *
  * 文件里每行一条记录：`{ type: "message", message }` 是一条消息（不含系统消息，系统提示词每次任务重新生成）；
+ * `{ type: "extension", customType, data }` 供扩展在下次任务时恢复状态，不作为消息发给模型；
  * `{ type: "compaction", summary, firstKept }` 表示从这里起，第 `firstKept` 行（从 0 数）之前的消息由 `summary` 代替。
  * 压缩不删除原文，读回时只取最后一次压缩的摘要和它保留的消息。消息内容是 pi 的格式，这里只读 `role` 和 `content` 字段。
  *
@@ -17,10 +18,16 @@ import { botDir } from "#machine/home.ts";
 /** 会话里的一条消息。完整结构由 pi 定义，这里只用到 `role`。 */
 export type Msg = { role: string };
 
+type ExtensionEntry = { customType: string; data: unknown };
+
 /** 一个打开的会话文件。 */
 export type Session = {
   /** 读回的消息：有压缩时第一条是摘要。直接作为新任务的上下文。 */
   messages: Msg[];
+  /** 保留的扩展记录，数据的格式和有效期由对应扩展检查。 */
+  extensions: ExtensionEntry[];
+  /** 追加一条扩展记录，和消息共用同一套行号。 */
+  appendExtension(entry: ExtensionEntry): Promise<void>;
   /** 读回的摘要，就是 `messages` 的第一条；没有压缩过时没有。下一次压缩在它上面更新。 */
   summary?: Msg;
   /** 追加一条消息。按调用顺序写入。 */
@@ -82,10 +89,13 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   let summary: string | undefined;
   let firstKept = 0;
   const loaded: [number, Msg][] = [];
+  const extensions: [number, ExtensionEntry][] = [];
   rows.forEach((row, i) => {
     try {
       const record = JSON.parse(row);
       if (record.type === "message") loaded.push([i, record.message]);
+      if (record.type === "extension" && typeof record.customType === "string")
+        extensions.push([i, { customType: record.customType, data: record.data }]);
       if (record.type === "compaction") [summary, firstKept] = [record.summary, record.firstKept];
     } catch {
       // 写到一半的行，丢掉这一条
@@ -112,6 +122,10 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   };
   return {
     messages: sent,
+    extensions: extensions.filter(([i]) => i >= firstKept).map(([, entry]) => entry),
+    appendExtension(entry) {
+      return write({ type: "extension", ...entry });
+    },
     ...(summarized && { summary: summarized }),
     append(message) {
       lineOf.set(message, lines++);

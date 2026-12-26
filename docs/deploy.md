@@ -271,10 +271,19 @@ runner（`minibot runner` 或 `minibot-runner`）读的：
 | --- | --- | --- |
 | `MINIBOT_JOIN_KEY` | 加入密钥，等同于 `--key`；命令行同时给了 `--key` 时以命令行为准。只在这台机器第一次加入时用到，之后用机器凭证连接（[4.7](#47-机器凭证machinejson)）。runner 读完后把它从自己的环境里删掉，Bot 执行的命令读不到 | 无 |
 | `MINIBOT_HOME` | 数据目录 | `~/.minibot` |
+| `PI_CODING_AGENT_DIR` | runner 的联网扩展在该目录读取 `web-search.json` 和保存网页缓存。不会改变 server 存放模型凭证的目录。 | `<数据目录>/pi` |
+
+runner 已内置 [pi-web-access](https://github.com/nicobailon/pi-web-access)。直接让 Bot 搜索或读取网址即可，机器需要能访问搜索服务和目标网页。未配置密钥时可通过 Exa MCP 搜索，服务可能限流。搜索词、要核查的说法和网址可能发给外部服务，工作记录会显示相关内容。
+
+要限制搜索提供商，例如只用 Exa，可在运行 Bot 的机器上把下面的设置合入 `<数据目录>/pi/web-search.json`（若设置了 `PI_CODING_AGENT_DIR`，则用该目录）。配置对这台 runner 上的所有 Bot 生效。搜索提供商的用量与 server 上的模型用量分开计算。
+
+```json
+{ "webSearch": { "allowedProviders": ["exa"] } }
+```
+
+如果任务报 `加载 pi 扩展失败：…`，按后面的报错检查配置文件的 JSON 和提供商名称。用默认配置时无需创建这个文件。
 
 `minibot` 不读启动目录里的 `.env` 文件。`.env` 只在开发时由 `pnpm dev:server` 读取。
-
-0.2 和 0.3 都没有新增环境变量和命令行参数。
 
 ### 2.5 什么时候必须设 `MINIBOT_URL`
 

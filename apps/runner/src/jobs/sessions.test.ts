@@ -43,6 +43,23 @@ test("会话追加后能读回，压缩后只读回摘要和保留的消息", as
   assert.deepEqual(last.messages.slice(1), [a]);
 });
 
+test("扩展记录只在原会话恢复，不占模型上下文，按日志行号随旧消息一起压缩", async () => {
+  const s = await openSession("b1", "web");
+  const entry = { customType: "web-search-results", data: { id: "r1" } };
+  const last = msg("assistant");
+  await s.append(msg("user"));
+  await s.appendExtension(entry);
+  await s.append(last);
+  const reopened = await openSession("b1", "web");
+  assert.deepEqual(reopened.extensions, [entry]);
+  assert.equal(reopened.messages.length, 2);
+  assert.deepEqual((await openSession("b2", "web")).extensions, []);
+  await reopened.compact("已查完", reopened.messages[1]);
+  const compacted = await openSession("b1", "web");
+  assert.deepEqual(compacted.extensions, []);
+  assert.deepEqual(compacted.messages.slice(1), [last]);
+});
+
 test("planCompaction 没超过阈值时不压缩，切点不落在工具结果上", () => {
   const small = [msg("system"), msg("user"), msg("assistant")];
   assert.equal(planCompaction(small, 10_000), undefined);

@@ -24,7 +24,7 @@ export type Run = {
 };
 
 /**
- * Bot 的内置工具（PRD N-5、R-1，0.2 的 D2、D4、D5、D6）。`bash`、`read`、`write`、`edit` 在 runner 上执行；
+ * Bot 的内置工具（PRD N-5、R-1，0.2 的 D2、D4、D5、D6）。`bash`、`read`、`write`、`edit` 和联网工具在 runner 上执行；
  * 其余的由 server 执行（runner 发 `call`），`deliver` 的文件经 HTTP 上传。
  */
 export type BuiltinTool =
@@ -32,6 +32,10 @@ export type BuiltinTool =
   | "read"
   | "write"
   | "edit"
+  | "web_search"
+  | "fetch_content"
+  | "get_search_content"
+  | "source_check"
   | "routine"
   | "deliver"
   | "skill"
@@ -62,7 +66,7 @@ export type Part =
       /**
        * 显示在工具名后面的那段：bash 是命令；read、write、edit、deliver 是文件路径；routine 是例行任务的名称；
        * skill、mcp 是动作和技能或连接的名称（如 `install log-check`），读内置参考文件时是 `reference` 和文件路径；team_memory 是动作；
-       * MCP 工具是参数的 JSON（最多 2000 个字符，可能截断），是哪条连接的哪个工具看 `mcp`。
+       * 联网工具是搜索词、网址、结果编号或要核查的说法；MCP 工具是参数的 JSON，连接信息看 `mcp`。这两类最多 2000 个字符。
        */
       target: string;
       /**

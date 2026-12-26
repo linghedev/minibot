@@ -105,6 +105,7 @@ flowchart LR
 
 - **server**（`apps/server`）：账号、机器、Bot、对话、例行任务的 HTTP 接口，托管网页，推给网页的 `/ws`，接受 runner 连接的 `/ws/runner`，定时和 webhook 触发。成果和附件的内容存在它的数据目录 `files/` 下；技能、连接和凭证存在数据库里，连接（MCP 服务）由它去连、去调用。只有它连数据库。
 - **runner**（`apps/runner`）：每台机器上一个常驻进程，主动连 server（出站连接，机器不需要公网地址）。收到任务就在本进程里执行，多个任务并发，不排队。工具是 `bash`、`read`、`write`、`edit`，交付文件的 `deliver`，以及请 server 执行的 `routine`、`skill`、`mcp`、`team_memory` 和连接提供的工具。会话、Bot 记忆副本、取用过的技能、下载的附件都存在机器本地的数据目录里。
+- **联网工具**随 runner 内置。每个任务用独立的 pi `AgentSession` 加载 [pi-web-access](https://github.com/nicobailon/pi-web-access)，可以搜索、抓取网页、读取搜索结果、核查来源。搜索词和网址从 runner 直接发给相应服务，调用过程显示在工作记录里。默认可用免密钥的 Exa MCP，切换服务可在 `<数据目录>/pi/web-search.json` 配置。设置了 `PI_CODING_AGENT_DIR` 时从该目录读取配置，详见[部署说明](docs/deploy.md)。
 - **模型转发**：runner 不直接访问模型接口，模型请求经 server 的 `/api/stream` 转发，server 用 [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 和存在 server 上的凭证调用上游。所以模型凭证只在 server 上，其他机器不需要能访问模型接口。pi 支持的 provider 都能用。
 - **web**（`apps/web`）：React 页面，构建后打进发布包，由 server 托管。
 - **发布物**：一个 npm 格式的安装包 `minibot.tgz`（包名 `@linghe28322/minibot`，放在 GitHub 的发布页上；命令 `minibot`，子命令 `server`、`runner`、`auth`），加上各平台的 runner 可执行文件 `minibot-runner`（Bun 编译，机器上不用装 Node）。

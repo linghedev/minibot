@@ -12,6 +12,13 @@ const tool = (id: string, rest: Partial<ToolPart> = {}): ToolPart => ({
   ...rest,
 });
 
+test("联网步骤显示中文动作，展开后能看到工具名和查询对象", () => {
+  const search = tool("a", { tool: "web_search", target: "天气", state: "running" });
+  assert.deepEqual(stepText(search), { label: "正在搜索 天气", full: "web_search 天气" });
+  const page = tool("b", { tool: "fetch_content", target: "https://example.org", state: "error" });
+  assert.equal(stepText(page).label, "抓取网页 https://example.org 失败");
+});
+
 test("连续的工具调用合成一段，文字把它们隔开", () => {
   const parts: Part[] = [
     { kind: "text", text: "先看看" },

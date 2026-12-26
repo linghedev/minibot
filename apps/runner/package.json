@@ -23,7 +23,11 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
+    "@earendil-works/pi-coding-agent": "catalog:",
+    "@earendil-works/pi-tui": "catalog:",
     "@minibot/protocol": "workspace:*",
-    "@minibot/service": "workspace:*"
+    "@minibot/service": "workspace:*",
+    "pi-web-access": "catalog:",
+    "typebox": "catalog:"
   }
 }
