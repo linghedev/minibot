@@ -1,6 +1,5 @@
 /**
- * D6 团队记忆：`team_memory` 工具（`read`、`append`、`replace`，经 `call` 请 server 执行）。系统提示词里说明团队记忆和 Bot 记忆的区别。
- * 团队记忆的全文仍然由 `job.teamMemory` 带来，写在系统提示词的「团队记忆」一节（`prompt.ts`）。
+ * D6 团队记忆：`team_memory` 工具（`read`、`append`、`replace`，经 `call` 请 server 执行）。
  *
  * 给模型的参数是平铺的，在这里整理成协议里的 `TeamMemoryArgs`；缺字段这类能在本地判断的错误直接抛给模型，不发给 server
  * （server 入口的校验不过时 `call` 会被丢掉，工具只能等到超时）。`replace` 的原文是否恰好出现一次由 server 判断。
@@ -69,19 +68,11 @@ export function teamMemoryTool(
   };
 }
 
-const PROMPT = `## 改团队记忆（team_memory）
-
-- 成员说「以后所有 Bot 都要……」「大家都……」「记到团队记忆里」，或者说的是对整个团队都成立的规矩时，记进团队记忆，不在你的记忆里再记一遍。
-- 先看下面的团队记忆里有没有相近的：有就用 replace 改那一条；过时的、成员说不要了的，用 replace 删掉（new 写空字符串）。
-- 团队记忆分了节时，新的一条放进对应的那一节：用 replace 把那一节的最后一条换成「最后一条 + 换行 + 新的一条」。没有合适的节才用 append。
-- 改过之后，以工具返回的全文为准。`;
-
-/** 团队记忆这条功能：每个任务一个 `team_memory` 工具，加上系统提示词里什么时候改、怎么改（和 Bot 记忆、台账的分工在 `jobs/prompt.ts`）。 */
+/** 团队记忆这条功能：每个任务一个 `team_memory` 工具。 */
 export const teamMemoryFeature: Feature = {
   tools: (ctx) => [
     teamMemoryTool((args, signal) =>
       ctx.call("team_memory", args, signal).then((outcome) => outcome.content),
     ),
   ],
-  prompt: () => PROMPT,
 };

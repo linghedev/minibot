@@ -71,6 +71,13 @@ function respond(messages: Message[]): AssistantMessage {
   const rest = messages.slice(at + 1);
   const results = rest.filter((m) => m.role === "toolResult");
   const step = results.length;
+  if (tag === "SKILL") {
+    const system = text(nth(messages, 0));
+    if (!system.includes("references/deliver.md") || system.includes("## 交付文件（deliver）"))
+      return fauxAssistantMessage(fauxText("内置技能或参考文件注入错误"));
+    if (step === 0) return call("skill", { action: "reference", path: "references/deliver.md" });
+    return fauxAssistantMessage(fauxText(text(nth(results, 0)).split("\n")[0]!));
+  }
   if (tag === "A") {
     if (step === 0) return call("write", { path: file, content: "hello" });
     if (step === 1) return call("edit", { path: file, oldText: "hello", newText: "world" });
@@ -277,4 +284,13 @@ test("routine 执行到一半时断线：runner 重连后重发，server 不执�
     routineCalls.filter(([source]) => source.jobId === id).map(([, args]) => args),
     [{ action: "delete", id: "r1" }],
   );
+});
+
+test("首轮请求只带内置技能正文，模型调用 skill 后能拿到交付说明", async () => {
+  const id = start("bot-skill", "[SKILL] 交付说明");
+  await until(finished(id));
+  assert.equal(state(id)?.status, "succeeded", state(id)?.error);
+  const read = state(id)?.parts.find((p) => p.kind === "tool");
+  assert.equal(read?.target, "reference references/deliver.md");
+  assert.deepEqual(lastText(id), { kind: "text", text: "## 交付文件（deliver）" });
 });

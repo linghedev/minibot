@@ -61,7 +61,7 @@ export type Part =
       tool: ToolName;
       /**
        * 显示在工具名后面的那段：bash 是命令；read、write、edit、deliver 是文件路径；routine 是例行任务的名称；
-       * skill、mcp 是动作和技能或连接的名称（如 `install log-check`）；team_memory 是动作；
+       * skill、mcp 是动作和技能或连接的名称（如 `install log-check`），读内置参考文件时是 `reference` 和文件路径；team_memory 是动作；
        * MCP 工具是参数的 JSON（最多 2000 个字符，可能截断），是哪条连接的哪个工具看 `mcp`。
        */
       target: string;

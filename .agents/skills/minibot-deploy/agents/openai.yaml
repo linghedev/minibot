@@ -1,0 +1,4 @@
+interface:
+  display_name: "minibot 部署与迁移"
+  short_description: "迁移 minibot 到 Mac 外置 SSD，配置免登录启动和 Cloudflare 隧道"
+  default_prompt: "使用 $minibot-deploy 检查源机和目标 Mac，迁移 minibot 到指定外置 SSD，配置免登录启动并验证原公网域名。"

@@ -3,20 +3,14 @@
  * 任务的状态记在 `job-state.ts` 的表里，各字段怎么变写在那个文件的开头。
  *
  * 一次任务：读台账，准备 Bot 记忆（`machine/memory.ts`），打开会话（`sessions.ts`），做各功能的准备，拼系统提示词（`prompt.ts`），
- * 交给 pi 执行（`pi.ts`）；结束时台账或记忆变了，就写进 `done` 报回 server。每次任务有哪些工具、系统提示词里有哪些功能的段落、
+ * 交给 pi 执行（`pi.ts`）；结束时台账或记忆变了，就写进 `done` 报回 server。每次任务有哪些工具、
  * 开始前要准备什么，都在 `features/features.ts` 里按功能登记。
  */
 import { hostname, type as osType, userInfo } from "node:os";
 import type { Abort, Ack, Done, EventMessage, Job, Steer } from "@minibot/protocol";
 import type { Calls } from "#connection/calls.ts";
 import { receiveAttachments } from "#features/attachments.ts";
-import {
-  changedTools,
-  type FeatureContext,
-  jobTools,
-  prepare,
-  promptSections,
-} from "#features/features.ts";
+import { changedTools, type FeatureContext, jobTools, prepare } from "#features/features.ts";
 import { isSafeId, listBots, saveBotName } from "#machine/home.ts";
 import { readLedger } from "#machine/ledger.ts";
 import { confirmMemory, prepareMemory, readMemory } from "#machine/memory.ts";
@@ -76,7 +70,7 @@ export function createJobs(options: JobsOptions) {
       botMemory: memoryAtStart.text,
       ledger: ledgerBefore,
       bots: await listBots(),
-      sections: promptSections(ctx),
+      skills: job.skills,
     });
     state.run = startAgent({
       serverUrl,

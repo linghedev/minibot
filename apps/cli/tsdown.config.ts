@@ -1,9 +1,11 @@
+import { loadFiles } from "@minibot/runner/skill-files";
 import { defineConfig } from "tsdown";
 
 // 发布的只有这一个包：server、runner、protocol 和下面列出的依赖都打进 dist，web 的构建结果和数据库的迁移 SQL 拷到旁边。
 export default defineConfig({
   entry: "src/cli.ts",
   dts: false,
+  define: { MINIBOT_BUNDLED_SKILL: JSON.stringify(loadFiles()) },
   copy: [
     { from: "../web/dist", rename: "web" },
     { from: "../server/drizzle", rename: "drizzle" },

@@ -258,7 +258,7 @@ function skillRef(args: unknown): SkillRef | undefined {
 }
 
 // 工具调用显示成什么（`Part` 里 `target` 的说明）：bash 是命令，read、write、edit、deliver 是路径，routine 是例行任务的名称
-// （没有名称的操作用 id），skill、mcp 是动作加名称，team_memory 是动作，连接工具是参数的 JSON（最多 `MCP_ARGS_MAX` 个字符）。
+// （没有名称的操作用 id），skill、mcp 是动作加名称（内置参考文件用路径），team_memory 是动作，连接工具是参数的 JSON（最多 `MCP_ARGS_MAX` 个字符）。
 // 参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
   const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
@@ -269,6 +269,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
       .map((key) => pick(key))
       .filter(Boolean)
       .join(" ");
+  if (tool === "skill" && a.action === "reference") return storable(joined("action", "path"));
   const target =
     tool === "bash"
       ? pick("command")

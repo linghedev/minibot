@@ -319,12 +319,13 @@ apps/runner/src/
 │   ├── jobs.ts        处理 job、steer、abort、ack：准备、交给 pi 执行、报回 done
 │   ├── pi.ts          和 pi 打交道的代码只在这里
 │   ├── sessions.ts    会话文件和上下文压缩
-│   └── prompt.ts      系统提示词和压缩上下文的提示词；prompt.snapshot.txt 是模型看到的全部固定文字
+│   └── prompt.ts      把内置技能正文和本次任务的资料拼在一起；prompt.snapshot.txt 是测试样例
+├── skills/          files.ts 读 Markdown，builtin.ts 提供内置技能和压缩提示词
 ├── tools/           四个基本工具，一个工具一个文件
 │   ├── bash.ts  read.ts  write.ts  edit.ts
 │   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
 │   └── tools.ts       登记处
-├── features/        每条功能的工具、系统提示词段落、开始前的准备，一条功能一个文件；features.ts 是登记处
+├── features/        每条功能的工具和开始前的准备，一条功能一个文件；features.ts 是登记处
 │                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts
 ├── machine/         本机的数据：home.ts（数据目录、机器凭证）、ledger.ts（台账）、
 │                    memory.ts（Bot 记忆在机器上的那份，和 server 上主本的同步）
@@ -334,17 +335,19 @@ apps/runner/src/
 - 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。`connection/` 和 `jobs/` 互相不 import：`main.ts` 先建连接，把它的 `send` 和 `calls.request` 交给 `createJobs`，再把建好的任务交给 `connect`。
 - 并发任务的状态集中写在 `jobs/job-state.ts`（n8n 的 `task-state.ts`）：一个任务从收到 `job` 到收到 `ack` 经过哪几步、发件箱怎么编号和补发，写在这个文件的开头。
 - 一个工具一个文件，导出参数 schema、说明文字和执行函数（合在一个 `ToolDef` 里），再在一处登记（pi 的 `core/tools/`）。
-- `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有工具和提示词段落，由 `jobs/jobs.ts` 在任务开始和结束时直接调用，和台账一样放在 `machine/`。
+- `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有单独的工具，由 `jobs/jobs.ts` 在任务开始和结束时直接调用，和台账一样放在 `machine/`。
 - 起子进程只在名单里的文件（coder 的 `noExecInAgent`）：现在只有 `tools/bash.ts`。
 - 版本号由 `main.ts` 从本包的 `package.json` 读：`import pkg from "#package.json" with { type: "json" }`。`#package.json` 是 `package.json` 的 `imports` 里目录别名以外唯一的一项，Node、tsc、tsdown 和 Bun 都认，这样不用写 `../package.json`。
 
 ### 提示词
 
-系统提示词由 `jobs/prompt.ts` 拼：身份 → 对所有任务都成立的规则 → 各功能的段落（`features/` 里的 `prompt`）→ 四份资料的原文。做法参考 T3 Code（`packages/provider-core` 的 `runtimeInstructions.ts`、`agentContextBudget.json`）和 Orca（`src/main/bots/bot-preamble.ts`、`bot-preamble-budget.test.ts`）。
+每次任务由 `jobs/prompt.ts` 依次放入内置技能正文、运行环境、成员安装的技能清单和四份资料的原文。内置技能由 runner 自动加载，成员技能仍按归属和名称用 `skill` 的 `use` 取用，两者同名也互不覆盖。
 
-- **一条规则只写一处。** 跨功能的写在 `prompt.ts`；只和一个功能有关的写在那个功能的 `prompt`；一个参数怎么填写在工具的参数说明里。「什么时候用」写在提示词，「怎么填」写在工具说明。
+- **通用规则写进 `apps/runner/skills/minibot/SKILL.md`**。保留工作、回复、指令来源、凭证保护和各项功能的使用时机。修改后重启源码运行的 runner，发布时重新构建。
+- **详细做法放进同目录的 `references/`**。添加参考文件时，在 `SKILL.md` 写明什么时候读，在 `src/skills/files.ts` 登记。模型用 `skill` 的 `reference` 动作传入完整相对路径，例如 `references/memory.md`。runner 只查内置文件表，不访问成员技能目录或 server。
+- **压缩模板独立放在 `apps/runner/skills/summary.md`**，只给摘要会话用。源码运行时按模块地址读取 Markdown，tsdown 和 Bun 构建时通过同一个 `loadFiles()` 把文件内容内嵌到 `MINIBOT_BUNDLED_SKILL`。
+- **一条规则只写一处。** 工具的参数、限制和调用结果跟着工具实现维护，路径和行数上限由运行环境提供。
 - **固定的在前，会变的在后。** 前面没变的部分，模型服务可以复用缓存（Orca 的规则在前、`SOUL.md` 和 `MEMORY.md` 在最后）。
-- **写在 `.ts` 里，不拆成 `.md`。** 里面要插路径和上限，拆出去还得多一步打包。
 - **资料是别人写的文字**，用 `quoted` 放进标签，原文不能提前结束标签（Orca 的 `fenceQuotedText`，T3 Code 的 `folderLabel`）。记忆和台账最多各放 `NOTES_LINES_MAX` 行，和 Orca 的 `MEMORY.md` 一样是 200。
 - **写具体的做法，不写「请仔细」「务必认真」。** 规则后面能带一句原因或例子时带上。
 

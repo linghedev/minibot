@@ -1,6 +1,6 @@
 /**
  * D2 成果：`deliver` 工具，把机器上的一个文件交付给团队。runner 读出文件，经 HTTP 上传给 server（`@minibot/protocol` 的
- * `DELIVER_PATH`，任务令牌鉴权，上限 `FILE_MAX_BYTES`）；server 存下并在回复里加一张成果卡片。系统提示词里说明什么时候用它。
+ * `DELIVER_PATH`，任务令牌鉴权，上限 `FILE_MAX_BYTES`）；server 存下并在回复里加一张成果卡片。
  *
  * 能在本地判断的错误（不是普通文件、读不了、超过上限）不发给 server，直接抛给模型，并写明怎么办（目录先打包、太大的压缩或拆开）。
  * 文件整个读进内存再上传：上限只有 20 MB，读进来之后按实际读到的字节数再判断一次，文件在 `stat` 之后变大也拦得住。
@@ -9,7 +9,7 @@
  */
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, extname, resolve } from "node:path";
 import {
   DELIVER_PATH,
   type DeliverResponse,
@@ -17,7 +17,6 @@ import {
   fileImageSrc,
 } from "@minibot/protocol";
 import type { Feature, FeatureContext } from "./features.ts";
-import { botDir } from "#machine/home.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
 /** 说明最多几个字符，和 server 的限制一致（`X-Note`）。 */
@@ -142,7 +141,7 @@ const parameters = {
 export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): ToolDef {
   return {
     name: "deliver",
-    description: `把本机上的一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，之后也能在「成果」里找到。适合报告、导出的数据、日志片段、写好的脚本、图表和截图、能交互的网页。成员要一份文件、报告或者比较长的结果时，先用 write 把内容写成文件（报告用 Markdown，.md），再用这个工具交付，回复里只说结论。交付图片后，工具结果里会给出把它放进回复正文的那一行。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
+    description: `把本机上的一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，之后也能在「成果」里找到。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
     parameters,
     async execute(params, signal, toolCallId) {
       const path = typeof params.path === "string" ? params.path.trim() : "";
@@ -183,16 +182,7 @@ export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): Too
   };
 }
 
-/** 系统提示词里成果的那一段。 */
-const prompt = (botId: string) => `## 交付文件（deliver）
-
-- 成员要文件、报告、导出的数据，或者结果比较长（超过二三十行、是表格或清单、以后还要翻看）时，写成文件（报告用 Markdown）交付。回复里只写结论和要紧的几点，不再贴一遍文件的内容。
-- 文件写在 ${join(botDir(botId), "outputs")}/ 下（没有就先建），文件名写清楚是什么、哪天的，如 disk-report-2026-12-18.md。
-- 要给成员看图时，存成 PNG、JPEG、GIF 或 WebP 交付，再把工具结果里给的那一行 \`![说明](/api/files/…)\` 写进回复正文，图就显示在那里。别的图片地址和本机路径都显示不出来。
-- 要成员动手操作的内容（能筛选、排序的表格，能切换的图表，小计算器），写成一个 .html 文件交付，成员点开就能用。脚本和样式写在文件里，不超过 1 MB；页面里用不了 localStorage、弹窗和下载。`;
-
-/** 成果这条功能：每个任务一个 `deliver` 工具，加上系统提示词里的说明。 */
+/** 成果这条功能：每个任务一个 `deliver` 工具。 */
 export const deliverFeature: Feature = {
   tools: (ctx) => [deliverTool(ctx)],
-  prompt: (ctx) => prompt(ctx.job.bot.id),
 };

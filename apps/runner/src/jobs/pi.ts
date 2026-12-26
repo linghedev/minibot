@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { JobEvent, JobModel, JobStatus, Thinking } from "@minibot/protocol";
-import { SUMMARY_PROMPT } from "./prompt.ts";
+import { SUMMARY_PROMPT } from "#skills/builtin.ts";
 import { contextTokens, type Msg, planCompaction, type Session, textTokens } from "./sessions.ts";
 import { type ToolDef, truncate } from "#tools/shared.ts";
 

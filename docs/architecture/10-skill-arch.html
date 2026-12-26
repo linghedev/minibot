@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minibot · 程序架构与技能加载</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --paper:light-dark(#fcfcfa,#14181c); --ink:light-dark(#192b39,#e8edf3);
+  --sub:light-dark(#516372,#b2c0cb); --edge:light-dark(#c8d2d9,#4a5763);
+  --server:light-dark(#295ba2,#98bfff); --runner:light-dark(#006c60,#7dd6c3);
+  --skill:light-dark(#934e0c,#ffbd76);
+}
+* {box-sizing:border-box}
+body {margin:0; background:var(--paper); color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main {max-width:950px; margin:auto; padding:28px 30px 26px}
+header,h2,.row,.ports,.wire,footer {display:flex;align-items:center}
+header,h2,footer {justify-content:space-between;gap:8px;flex-wrap:wrap}
+header {margin-bottom:23px}
+h1,h2,h3,p {margin:0}
+h1 {font-size:24px;letter-spacing:-.5px}
+h1 span {font-weight:500;margin-left:14px;font-size:20px}
+h2 {font-size:19px;color:var(--tone);margin-bottom:12px}
+h2 span,footer,header small {font-size:13px;color:var(--sub);font-weight:450}
+h3,strong {font-size:15px;font-weight:620}
+small,p {font-size:13px;color:var(--sub)}
+code,time {font:12px/1.55 ui-monospace,Menlo,monospace}
+.row,.ports {gap:12px}
+.row>* {min-width:0;flex:1}
+.ports {justify-content:center;gap:15px}
+.ports article {flex:1; display:flex; align-items:center;gap:14px;padding:11px 16px;border:1px solid var(--edge);border-radius:9px}
+.ports svg {width:48px; height:44px;stroke:var(--ink);stroke-width:1.4;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.ports path.detail {stroke:var(--server);stroke-width:2}
+.wire {justify-content:space-evenly;font-size:13px;color:var(--sub);gap:14px;padding:7px 0}
+.wire span {display:flex;align-items:center;gap:9px}
+.wire b {font-size:23px;font-weight:400;line-height:1.65;color:var(--ink)}
+section {border:1px solid color-mix(in srgb,var(--tone) 50%,var(--paper));background:color-mix(in srgb,var(--tone) 5%,var(--paper));border-radius:12px;padding:15px 18px 16px}
+.server {--tone:var(--server)}
+.runner {--tone:var(--runner)}
+.node {align-self:stretch;border-radius:7px;border:1px solid color-mix(in srgb,var(--tone) 25%,var(--paper));background:var(--paper);padding:11px 13px}
+.node p {margin-top:3px}
+.node code {color:var(--tone)}
+.edge {text-align:center;line-height:1.65;font-size:18px;color:var(--tone)}
+.edge small {vertical-align:2px;font-size:12px}
+.service {text-align:center}
+.service strong {font-weight:550;font-size:14px}
+.service p {font-size:12px}
+.run {display:grid;grid-template-columns:1fr 30px 1fr 30px 1fr; gap:0}
+.run .edge {font-size:21px}
+.run .node:nth-child(3) {border-color:var(--tone)}
+.store {padding-top:12px;color:var(--sub);font-size:13px}
+.store b {color:var(--runner);margin-right:12px}
+.sources {--tone:var(--skill);margin-top:19px}
+.sources .node {border-top:3px solid var(--tone)}
+.sources .node:nth-child(2) {border-top-style:dashed}
+.sources .node:nth-child(3) {--tone:var(--server);border-top-style:dashed}
+.sources h3 {margin:4px 0 2px}
+.sources code {overflow-wrap:anywhere}
+.sources .row {align-items:stretch}
+footer {border-top:1px solid var(--edge);margin-top:18px;padding-top:13px}
+details {max-width:890px;margin:0 auto 24px;border-top:1px solid var(--edge);padding:14px 0}
+summary {font-weight:600;cursor:pointer;color:var(--runner)}
+li {margin:8px 0}
+@media(max-width:790px){
+  main{padding:18px 13px} section{padding:12px} .row,.ports{gap:8px}.node{padding:9px} details{margin:0 14px 20px}
+}
+@media(max-width:620px){
+  header{margin-bottom:12px}h1{font-size:21px}h1 span{font-size:17px}
+  .row,.ports,.wire{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+  .wire{align-items:center;gap:0}.wire b{font-size:18px}.run .edge{transform:rotate(90deg);align-self:center;line-height:1}
+  .service{display:flex;gap:8px;align-items:baseline;justify-content:center;flex-wrap:wrap}
+  .server .row{display:grid;grid-template-columns:1fr}.server .edge{display:none}
+  .server .service{margin-top:9px;border-top:1px solid var(--edge);padding-top:9px}
+  .ports article{padding:9px}.ports svg{width:36px;height:36px}
+  .node code{font-size:11px}.store b{display:block}
+}
+</style>
+</head>
+<body>
+<main>
+<header><h1>minibot<span>程序架构与技能加载</span></h1><small>运行时视图　/　<time>2026-12-26</time></small></header>
+<div class="ports">
+  <article>
+    <svg viewBox="0 0 52 44" aria-hidden="true"><rect x="2" y="3" width="47" height="37" rx="4"/><path d="M2 12h47M8 8h1m4 0h1M15 12v28"/><path class="detail" d="M21 19h16m-16 5h21m-21 9h11"/></svg>
+    <div><h3>成员网页 · React</h3><p>发送消息、插话、停止任务，查看回复和成果</p></div>
+  </article>
+  <article>
+    <svg viewBox="0 0 52 44" aria-hidden="true"><circle cx="21" cy="23" r="17"/><path d="M21 6V2m-4 0h8M6 11l-3-3m33 3l3-3"/><path class="detail" d="M21 13v10l7 4m12-10h9m-7 6h6m-8 6h9"/></svg>
+    <div><h3>例行任务</h3><p>Server 定时调度，或由外部系统请求 webhook</p></div>
+  </article>
+</div>
+<div class="wire"><span><b>↕</b>HTTP  /api/*　·　WebSocket  /ws</span><span><b>↓</b>定时触发　·　/hook/:token</span></div>
+<section class="server">
+  <h2>Server　中心服务与外部依赖<span>Node.js · Hono　/　统一管理数据和凭证</span></h2>
+  <div class="row">
+    <div class="service"><strong>PostgreSQL</strong><p>对话、任务、记忆、成员技能</p></div>
+    <div class="service"><strong>模型服务</strong><p>模型推理与流式输出</p></div>
+    <div class="service"><strong>外部 MCP 服务</strong><p>监控、数据库等外部工具</p></div>
+  </div>
+  <div class="row" aria-hidden="true"><div class="edge">↕</div><div class="edge">↕</div><div class="edge">↕</div></div>
+  <div class="row">
+    <article class="node"><h3>业务服务</h3><p>选定 Bot，整理背景和任务资料<br>保存消息、台账副本与执行状态</p></article>
+    <article class="node"><h3>模型代理</h3><p>校验任务令牌，转发模型请求<br>返回流式结果并统计用量</p></article>
+    <article class="node"><h3>连接与服务端工具</h3><p>管理连接、成员技能和例行任务<br>调用 MCP，更新团队记忆</p></article>
+  </div>
+  <div class="store"><b style="color:var(--server)">Hub</b>维护机器连接，派发任务，汇总工具调用和回复事件</div>
+</section>
+<div class="wire">
+  <span><b>↕</b><span>任务与事件<br>/ws/runner</span></span>
+  <span><b>↕</b><span>模型请求与输出<br>/api/stream</span></span>
+  <span><b>↕</b><span>附件、成果与成员技能<br>/api/runner/*</span></span>
+</div>
+<section class="runner">
+  <h2>Runner　机器上的执行进程<span>每台机器一个进程，主动连接 Server</span></h2>
+  <div class="row run">
+    <article class="node"><code>jobs/prompt.ts</code><h3>组装任务上下文</h3><p>内置规则、机器环境、成员技能清单、职责、记忆与台账</p></article>
+    <div class="edge">→</div>
+    <article class="node"><code>jobs/pi.ts</code><h3>Pi Agent 执行任务</h3><p>带上会话历史和本次消息，经 Server 请求模型并处理工具调用</p></article>
+    <div class="edge">↔</div>
+    <article class="node"><code>tools/ · features/</code><h3>执行工具</h3><p>本机运行命令、读写文件，MCP 调用交给 Server</p></article>
+  </div>
+  <div class="store"><b>本机数据</b>会话日志　·　机器台账　·　Bot 记忆副本　·　附件与成员技能缓存</div>
+</section>
+<div class="sources">
+  <h2>技能如何进入模型上下文<span>内置文件随 Runner 发布，成员技能由 Server 保存</span></h2>
+  <div class="row">
+    <article class="node"><code>SKILL.md</code><h3>每次注入 · 内置正文</h3><p>身份、工作方式、回复规则与指令来源。首轮请求前自动加入，无需模型调用工具。</p></article>
+    <article class="node"><code>skill → reference</code><h3>按需读取 · 本机参考文件</h3><p>记忆、交付、定时任务、MCP 和技能管理。只读内置的五份说明，无需联网。</p></article>
+    <article class="node"><code>skill → use</code><h3>按需下载 · 成员技能</h3><p>先列名称、说明和归属，选用后再取正文及文件。同名技能无法替换内置规则。</p></article>
+  </div>
+</div>
+<footer><span>上下文过长时，独立摘要会话使用 <code>summary.md</code> 压缩较早消息。</span><span>协议　<code>@minibot/protocol</code></span></footer>
+</main>
+<details>
+<summary>走一遍任务　·　生成一份磁盘巡检报告</summary>
+<ol>
+<li>成员在网页发消息，Server 找到目标 Bot 和机器，把消息、对话背景、团队记忆、Bot 配置和技能清单交给 Runner。</li>
+<li>Runner 读取本机会话和台账，把内置技能正文放在系统提示词开头，Pi Agent 经 Server 请求模型。</li>
+<li>如果成员安装了适用的巡检技能，模型通过 <code>skill use</code> 从 Server 取用。Runner 在目标机器运行检查命令。</li>
+<li>模型通过 <code>skill reference</code> 读取 <code>references/deliver.md</code>，按说明写出报告并用 <code>deliver</code> 上传。</li>
+<li>Server 将工具事件、文件卡片和回复文字推送到对话，任务完成后保存最终结果。</li>
+</ol>
+</details>
+</body></html>

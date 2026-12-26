@@ -32,7 +32,7 @@
 - `apps/server`：HTTP、WebSocket、数据库。只有它连数据库。
 - `apps/runner`：每台机器上的常驻进程。
 - `apps/web`：React 页面，构建结果由 server 托管。
-- 加一种工具或一种消息段落，各在一处登记：由 server 执行的工具在 server 的 `tools.ts`，runner 的工具和系统提示词段落在 runner 的 `features/features.ts`，消息里的段落怎么显示在 web 的 `components/chat/part-kinds.tsx`。
+- 加一种工具或一种消息段落，各在一处登记：由 server 执行的工具在 server 的 `tools.ts`，runner 的工具在 runner 的 `features/features.ts`，通用规则在 `apps/runner/skills/minibot/SKILL.md`，按需读取的说明在同目录的 `references/`，消息里的段落怎么显示在 web 的 `components/chat/part-kinds.tsx`。
 - `packages/protocol`：runner ↔ server 的消息和工具参数，写成 zod schema，类型由 schema 推出；网页 ↔ server 的接口类型在 `@minibot/protocol/api`。
 - `packages/service`：把进程注册成 systemd 服务，server 和 runner 共用。
 - `packages/lint-rules`：本仓库自己的 oxlint 规则。

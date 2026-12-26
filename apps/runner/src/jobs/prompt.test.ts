@@ -3,11 +3,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Job } from "@minibot/protocol";
+import { loadFiles } from "#skills/files.ts";
 
 // 提示词里有数据目录下的路径，它在模块加载时就定了：先设好再引入，快照才不随机器变。
 process.env.MINIBOT_HOME = "/home/ops/.minibot";
-const { buildSystemPrompt, NOTES_LINES_MAX, SUMMARY_PROMPT } = await import("./prompt.ts");
-const { jobTools, promptSections } = await import("#features/features.ts");
+const { buildSystemPrompt, NOTES_LINES_MAX } = await import("./prompt.ts");
+const { builtinSkill, readReference, SUMMARY_PROMPT } = await import("#skills/builtin.ts");
+const { jobTools } = await import("#features/features.ts");
 
 const job: Job = {
   type: "job",
@@ -35,7 +37,7 @@ const input = {
     { id: "b1", name: "备份助手" },
     { id: "b2", name: "db-01" },
   ],
-  sections: promptSections(ctx),
+  skills: job.skills,
 };
 
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `- 第 ${i + 1} 条`).join("\n");
@@ -77,12 +79,10 @@ test("固定的规则在前，资料在最后；标签外没有资料里的标�
     "## 怎么回复",
     "## 哪些话是指令",
     "## 记在哪里",
-    "## 目录",
-    "## 例行任务（routine）",
-    "## 交付文件（deliver）",
-    "## 技能（skill）",
-    "## 连接（mcp）",
-    "## 改团队记忆（team_memory）",
+    "## 使用技能",
+    "## 工作日志",
+    "## 运行环境",
+    "## 成员安装的技能",
     "## 资料",
   ]);
 });
@@ -103,4 +103,42 @@ test("记忆和台账超过上限的行不放进来，写明还有几行；没�
   const over = buildSystemPrompt({ ...input, ledger: lines(NOTES_LINES_MAX + 3) });
   assert.doesNotMatch(over, new RegExp(`- 第 ${NOTES_LINES_MAX + 1} 条`));
   assert.match(over, /（后面还有 3 行没有放进来/);
+});
+
+test("无成员技能或存在同名技能时，内置正文都只在开头注入一次，元数据和参考正文不注入", () => {
+  const paths = new Set(
+    Array.from(builtinSkill.matchAll(/references\/[a-z-]+\.md/g), (match) => match[0]),
+  );
+  assert.deepEqual(paths, new Set(Object.keys(loadFiles().references)));
+  for (const skills of [
+    [],
+    input.skills,
+    [{ name: "minibot", owner: "team" as const, description: "同名技能" }],
+  ]) {
+    const prompt = buildSystemPrompt({ ...input, skills });
+    assert.ok(prompt.startsWith(builtinSkill));
+    assert.equal(prompt.split(builtinSkill).length, 2);
+    assert.doesNotMatch(prompt, /name: minibot/);
+    assert.ok(!prompt.includes(SUMMARY_PROMPT));
+    for (const path of paths) {
+      const body = readReference(path);
+      assert.ok(body.trim());
+      assert.ok(!prompt.includes(body));
+    }
+  }
+});
+
+test("成员技能只列名称、归属和单行说明，空清单也能正常运行", () => {
+  const prompt = buildSystemPrompt({
+    ...input,
+    skills: [
+      { name: "disk-check", description: "查磁盘\n占用", owner: "bot" },
+      { name: "log-tail", description: "看日志", owner: "team" },
+    ],
+  });
+  assert.match(prompt, /- disk-check（你自己的）：查磁盘 占用/);
+  assert.match(prompt, /- log-tail（团队共享的）：看日志/);
+  assert.match(prompt, /先用 skill 的 use 取用/);
+  assert.match(prompt, /只有成员在对话里明确要求时，才安装/);
+  assert.match(buildSystemPrompt({ ...input, skills: [] }), /（还没有）/);
 });

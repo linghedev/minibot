@@ -18,7 +18,7 @@ import type { FeatureContext } from "./features.ts";
 // `home.ts` 在加载时读 `MINIBOT_HOME`，所以先设好再加载被测的模块。
 const home = await mkdtemp(join(tmpdir(), "minibot-skill-home-"));
 process.env.MINIBOT_HOME = home;
-const { materialize, readSkillFolder, skillPrompt, skillTool } = await import("./skill.ts");
+const { materialize, readSkillFolder, skillTool } = await import("./skill.ts");
 
 const job: Job = {
   type: "job",
@@ -264,14 +264,27 @@ test("list、remove、move 经 call；缺参数时不发", async () => {
   ]);
 });
 
-test("系统提示词：列出名称、归属和说明，说明什么时候取用、只有成员要求时才安装", () => {
-  const text = skillPrompt([
-    { name: "disk-check", description: "查磁盘\n占用", owner: "bot" },
-    { name: "log-tail", description: "看日志", owner: "team" },
-  ]);
-  assert.match(text, /- disk-check（你自己的）：查磁盘 占用/);
-  assert.match(text, /- log-tail（团队共享的）：看日志/);
-  assert.match(text, /先用 use 取用/);
-  assert.match(text, /只有成员在对话里明确要求时，才安装/);
-  assert.match(skillPrompt([]), /（还没有）/);
+test("内置参考文件只按登记的路径读取，同名成员技能和归属不能改读其他内容", async () => {
+  const tool = skillTool({
+    job: { ...job, skills: [{ name: "minibot", owner: "bot", description: "同名技能" }] },
+    serverUrl: "http://s",
+    call: async () => assert.fail("内置参考文件不能发给 server"),
+  });
+  const reference = (path: string) =>
+    tool.execute({ action: "reference", path, name: "minibot", owner: "bot" });
+  const content = await reference("references/deliver.md");
+  assert.ok(typeof content === "string");
+  assert.match(content, /交付文件/);
+  for (const path of [
+    "",
+    "SKILL.md",
+    "summary.md",
+    "../summary.md",
+    "references/../SKILL.md",
+    "/etc/passwd",
+    "__proto__",
+    "constructor",
+  ]) {
+    await assert.rejects(reference(path), /没有这个内置参考文件/);
+  }
 });

@@ -1,6 +1,6 @@
 /**
- * 每次任务给 Bot 的工具和系统提示词里的段落，按功能登记在一处（`FEATURES`）。`jobs/jobs.ts` 收到 `job` 后调用这里的三个函数：
- * `prepare` 做任务开始前的准备（如下载附件），`jobTools` 拼出这次任务的全部工具，`promptSections` 拼出系统提示词里各功能的段落。
+ * 每次任务给 Bot 的工具和准备工作，按功能登记在一处（`FEATURES`）。`jobs/jobs.ts` 收到 `job` 后调用这里的函数：
+ * `prepare` 做任务开始前的准备（如下载附件），`jobTools` 拼出这次任务的全部工具。
  *
  * 加一条功能：写一个文件导出一个 `Feature`，在 `FEATURES` 里加一行。`bash`、`read`、`write`、`edit` 四个基本工具不属于哪条功能，
  * 总是排在最前面（`tools.ts`）。功能之间不互相引用。
@@ -32,8 +32,6 @@ export type Prepared = { text?: string; images?: { mime: string; data: string }[
 export type Feature = {
   /** 这次任务里它提供的工具。 */
   tools?(ctx: FeatureContext): ToolDef[];
-  /** 系统提示词里它的那一段（Markdown，以 `## 标题` 开头）；返回空字符串时不加。 */
-  prompt?(ctx: FeatureContext): string;
   /** 任务开始前的准备，在读会话之后、调用模型之前；抛错时任务失败，错误信息写进回复。 */
   prepare?(ctx: FeatureContext): Promise<Prepared | void>;
   /** 任务执行中它提供的工具变了没有（D5：新加了连接）；问过一次之后算作已知道，下次再变才再返回 `true`。 */
@@ -61,11 +59,6 @@ export function jobTools(ctx: FeatureContext): ToolDef[] {
 export function changedTools(ctx: FeatureContext): ToolDef[] | undefined {
   const changed = FEATURES.map((feature) => feature.toolsChanged?.(ctx) ?? false);
   return changed.includes(true) ? jobTools(ctx) : undefined;
-}
-
-/** 系统提示词里各功能的段落，按 `FEATURES` 的顺序，空的去掉。 */
-export function promptSections(ctx: FeatureContext): string[] {
-  return FEATURES.map((feature) => feature.prompt?.(ctx) ?? "").filter((text) => text.trim());
 }
 
 /**

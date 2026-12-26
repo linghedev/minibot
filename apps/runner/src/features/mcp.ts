@@ -1,7 +1,6 @@
 /**
  * D5 连接（MCP）：`mcp` 工具（`add`、`list`、`update`、`remove`、`enable`、`disable`、`reconnect`、`request_secret`，都经 `call` 请 server 执行），
- * 和 `job.mcpTools` 里的每个连接工具（调用时发 `mcp_tool` 的 `call`，结果可能带图片）。系统提示词里说明凭证要写成 `${secret:NAME}`，
- * 绝不让成员把密钥发在对话里。
+ * 和 `job.mcpTools` 里的每个连接工具（调用时发 `mcp_tool` 的 `call`，结果可能带图片）。
  *
  * 连接由 server 去连、去调，机器上没有凭证：这里只把模型填的参数整理成协议里的 `McpArgs`，把连接工具的调用转给 server。
  * `mcp` 改动了连接时 server 随结果带回这个 Bot 现在能用的全部连接工具（`mcpTools`），记在 `current` 里；
@@ -159,19 +158,9 @@ function connectionTool(ctx: FeatureContext, tool: JobMcpTool): ToolDef {
   };
 }
 
-const PROMPT = `## 连接（mcp）
-
-连接是接进来的外部服务（远程的 MCP 服务，有一个 HTTP 地址），由 server 去调用，它们的工具叫 mcp__<连接名>__<工具名>。
-
-- 只有成员在对话里明确要求时，才添加或修改连接。新加的默认是你自己的；成员说要全团队用时 owner 写 team。
-- 要令牌、密码时，在请求头的值里写 \${secret:NAME}，如 "Bearer \${secret:GITHUB_TOKEN}"。server 会在你的回复里放一张凭证卡片，成员在上面填，值直接存到 server，你看不到。等待凭证时告诉成员去填，不要反复去连；要换凭证用 request_secret。
-- 绝不要让成员把密钥发在对话里。已经发了的，不要用它，提醒成员到那个服务上作废、换一个新的，再填到卡片里。
-- 只提供本机命令（npx、uvx 之类）的 MCP 服务接不了。告诉成员，看它有没有远程地址，或者直接在机器上用它的命令行工具。`;
-
 /** 连接这条功能。 */
 export const mcpFeature: Feature = {
   tools: (ctx) => [mcpTool(ctx), ...toolsOf(ctx.job).map((tool) => connectionTool(ctx, tool))],
-  prompt: () => PROMPT,
   toolsChanged(ctx) {
     const state = current.get(ctx.job);
     if (!state?.changed) return false;

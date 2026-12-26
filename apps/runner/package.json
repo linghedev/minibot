@@ -5,6 +5,7 @@
   "type": "module",
   "imports": {
     "#connection/*": "./src/connection/*",
+    "#skills/*": "./src/skills/*",
     "#jobs/*": "./src/jobs/*",
     "#tools/*": "./src/tools/*",
     "#features/*": "./src/features/*",
@@ -12,7 +13,10 @@
     "#cli/*": "./src/cli/*",
     "#package.json": "./package.json"
   },
-  "exports": "./src/main.ts",
+  "exports": {
+    ".": "./src/main.ts",
+    "./skill-files": "./src/skills/files.ts"
+  },
   "scripts": {
     "build": "node build.ts"
   },

@@ -1,5 +1,5 @@
 /**
- * D4 技能：`skill` 工具和系统提示词里的技能清单。`install`、`list`、`remove`、`move` 经 `call` 请 server 执行
+ * D4 技能：`skill` 工具。reference 从 runner 内置技能读取参考文件。`install`、`list`、`remove`、`move` 经 `call` 请 server 执行
  * （`install` 先把文件夹经 `SKILL_UPLOAD_PATH` 上传）；`use` 经 `SKILL_PATH` 取回这条技能的全部文件，写到机器上的固定目录
  * （团队共享的在 `skills/<name>/`，Bot 自己的在 `bots/<botId>/skills/<name>/`，见 `home.ts`），把 `SKILL.md` 的正文、目录和文件清单交给模型。
  *
@@ -15,7 +15,6 @@ import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
-  type JobSkill,
   type OwnerArg,
   ownerArgSchema,
   SKILL_FILE_MAX_BYTES,
@@ -28,6 +27,7 @@ import {
 } from "@minibot/protocol";
 import type { Feature, FeatureContext } from "./features.ts";
 import { skillDir, teamSkillDir } from "#machine/home.ts";
+import { readReference, skillBody } from "#skills/builtin.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
 const MB = 1024 * 1024;
@@ -156,12 +156,6 @@ export async function materialize(dir: string, files: LocalFile[]): Promise<void
   await rm(temp, { recursive: true, force: true });
 }
 
-// `SKILL.md` 去掉开头的 frontmatter 之后的正文。没有 frontmatter 时是全文。
-function skillBody(text: string): string {
-  const match = /^﻿?---[ \t]*\r?\n[\s\S]*?(?:^|\r?\n)---[ \t]*(?:\r?\n|$)/.exec(text);
-  return match ? text.slice(match[0].length) : text;
-}
-
 // 模型有时把不用的字段填成空字符串，一律当作没写。
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 // 归属按协议里的 `ownerArgSchema` 认，不是 `team`、`bot` 的当作没写。
@@ -172,15 +166,15 @@ const parameters = {
   properties: {
     action: {
       type: "string",
-      enum: ["use", "list", "install", "remove", "move"],
+      enum: ["reference", "use", "list", "install", "remove", "move"],
       description:
-        "use 取用一条技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出你能用的全部技能；install 把机器上的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；remove 删除一条；move 改归属",
+        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出你能用的全部技能；install 把机器上的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；remove 删除一条；move 改归属",
     },
     name: { type: "string", description: "use、remove、move 必填：技能的名称" },
     path: {
       type: "string",
       description:
-        "install 必填：技能文件夹在这台机器上的路径。文件夹名要和 SKILL.md 里的 name 相同，最外层要有 SKILL.md",
+        "reference 必填：内置技能列出的 references/ 文件路径；install 必填：技能文件夹在这台机器上的路径。文件夹名要和 SKILL.md 里的 name 相同，最外层要有 SKILL.md",
     },
     owner: {
       type: "string",
@@ -192,12 +186,6 @@ const parameters = {
   },
   required: ["action"],
 };
-
-const DESCRIPTION = `使用和维护技能。技能是一个文件夹：SKILL.md（开头是 YAML frontmatter，至少有 name 和 description；后面是 Markdown 写的做法），还可以带 scripts/、references/、assets/ 等文件，格式和 Claude、Codex 用的 Agent Skills 相同。技能存在 server 上。
-- install 的文件夹从哪来你自己解决：成员给了地址，就用 bash 把仓库 git clone（或下载、解压）到 /tmp 下的临时目录，找到里面那条技能的文件夹再 install；成员附了压缩包就解开；成员说「把刚才的做法存成技能」，就自己写一个文件夹（SKILL.md 写清楚什么时候用、一步步怎么做，用到的脚本放进 scripts/ 并加上执行权限），再 install。
-- frontmatter 的规则：name 1～64 个字符，只能有小写字母、数字和 -，不能以 - 开头或结尾，不能有 --，要和文件夹同名；description 1～1024 个字符，写清楚做什么、什么时候用。不合规时 install 会列出每一条要改的地方，改好再装。
-- 要修改一条技能：先 use 取下来，在取下来的目录里改完（或复制到临时目录改），再 install 同一个归属，就覆盖了。
-- 成员要把一条技能拿出去（给别的系统、给 Claude Code 或 Codex 用）：先 use 取下来，用 bash 把那个目录打包（tar 或 zip，打包时以技能文件夹为顶层），再用 deliver 交付。`;
 
 /**
  * 生成一个任务用的 `skill` 工具。
@@ -277,10 +265,12 @@ ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`
 
   return {
     name: "skill",
-    description: DESCRIPTION,
+    description:
+      "读取内置技能参考文件，或取用和维护 server 上的成员技能。内置技能只读，不受同名成员技能影响。",
     parameters,
     async execute(params, signal) {
       const action = params.action;
+      if (action === "reference") return readReference(text(params.path) ?? "");
       if (action === "use") return use(params, signal);
       if (action === "install") return install(params, signal);
       if (action === "list") return (await ctx.call("skill", { action: "list" }, signal)).content;
@@ -298,36 +288,10 @@ ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`
           await ctx.call("skill", { action: "move", name, to, ...(owner && { owner }) }, signal)
         ).content;
       }
-      throw new Error("action 只能是 use、list、install、remove、move");
+      throw new Error("action 只能是 reference、use、list、install、remove、move");
     },
   };
 }
 
-/**
- * 系统提示词里的「技能」一段（S-6）：能用的技能的名称、说明和归属（不带正文），什么时候取用，什么时候才能安装。
- * @param skills `job.skills`
- */
-export function skillPrompt(skills: JobSkill[]): string {
-  const list = skills.length
-    ? skills
-        .map(
-          (s) =>
-            `- ${s.name}（${ownerText(s.owner)}）：${s.description.replace(/\s+/g, " ").trim()}`,
-        )
-        .join("\n")
-    : "（还没有）";
-  return `## 技能（skill）
-
-技能是成员让你装上的现成做法。你能用的技能（只有名称和说明，正文用到时再取）：
-
-${list}
-
-- 要做的事用得上其中一条时，先用 use 取用，照它的 SKILL.md 去做，不要凭说明自己猜步骤。
-- 只有成员在对话里明确要求时，才安装、修改、删除技能或改它的归属。新装的默认是你自己的；成员说要全团队用时，装成团队共享的。`;
-}
-
-/** 技能这条功能：每个任务一个 `skill` 工具，系统提示词里列出能用的技能。 */
-export const skillFeature: Feature = {
-  tools: (ctx) => [skillTool(ctx)],
-  prompt: (ctx) => skillPrompt(ctx.job.skills),
-};
+/** 成员技能和内置参考文件共用一个工具，只有成员技能需要访问 server。 */
+export const skillFeature: Feature = { tools: (ctx) => [skillTool(ctx)] };
