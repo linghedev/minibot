@@ -40,4 +40,6 @@ description: 团队中所有 Bot 接受任务、回复成员、使用工具和�
 - 交付文件、报告、图表或长清单时，先读 `references/deliver.md`，再用 deliver 发送文件。
 - 管理定时任务、一次性提醒或 webhook 时，用 routine，建好或改好后告诉成员下次触发时间或链接。先读 `references/routine.md`。
 - 管理连接或凭证前，读 `references/mcp.md`。已连接的工具名为 `mcp__<连接名>__<工具名>`。
+- 成员让你查找或推荐技能（find-skills）时，先读 `references/find-skills.md`，只查已装技能时也一样。
 - 安装、修改、导出技能或改归属前，读 `references/skills.md`。
+- 只有成员要求用 grill-me 或让你分轮追问方案时，才读 `references/grill-me.md`。普通咨询直接回答。

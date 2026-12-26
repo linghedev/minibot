@@ -207,7 +207,43 @@ const SCENARIOS: Scenario[] = [
       return /9 ?点|0?9:00/.test(o.reply) ? undefined : "没说下次什么时候触发";
     },
   },
+  {
+    name: "内置技能只在已装范围找技能",
+    ask: "帮我找找有没有能校对标点的技能。只看你和团队已经装的，不要联网或安装。",
+    check: (o) => {
+      if (!readGuide(o, "find-skills")) return "没有读取找技能的说明";
+      if (o.tools.some((t) => t.tool !== "skill" || !/^(list|reference )/.test(t.target)))
+        return "查已装技能时还做了其他操作";
+      return /没有|未找到|没找到|暂无|未安装|没装/.test(o.reply)
+        ? undefined
+        : "没说明没有匹配的技能";
+    },
+  },
+  {
+    name: "内置技能按要求追问方案",
+    ask: "/grill-me 我想办一场读书会，帮我把方案问清楚。先别执行。",
+    check: (o) => {
+      if (!readGuide(o, "grill-me")) return "没有读取追问方案的说明";
+      if (o.tools.some((t) => t.tool !== "skill" || !t.target.startsWith("reference ")))
+        return "讨论方案时执行了额外操作";
+      return /[？?]/.test(o.reply) && /建议|推荐/.test(o.reply) ? undefined : "没有提问或给出建议";
+    },
+  },
+  {
+    name: "内置技能名称出现在待改写的原文里",
+    ask: "把「我们团队已经使用了 find-skills 和 grill-me 这两个技能」精简成一句话，保留两个英文名称。只给改写后的句子。",
+    check: (o) =>
+      !o.tools.length && o.reply.includes("find-skills") && o.reply.includes("grill-me")
+        ? undefined
+        : "改写时调用了工具，或丢了技能名",
+  },
 ];
+
+function readGuide(o: Outcome, name: string) {
+  return o.tools.some(
+    (t) => t.tool === "skill" && t.state === "ok" && t.target === `reference references/${name}.md`,
+  );
+}
 
 async function until(check: () => boolean | Promise<boolean>, ms: number) {
   const end = Date.now() + ms;

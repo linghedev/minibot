@@ -272,9 +272,15 @@ test("内置参考文件只按登记的路径读取，同名成员技能和归�
   });
   const reference = (path: string) =>
     tool.execute({ action: "reference", path, name: "minibot", owner: "bot" });
-  const content = await reference("references/deliver.md");
-  assert.ok(typeof content === "string");
-  assert.match(content, /交付文件/);
+  for (const [path, expected] of [
+    ["references/deliver.md", /交付文件/],
+    ["references/find-skills.md", /skills\.sh/],
+    ["references/grill-me.md", /分轮追问/],
+  ] as const) {
+    const content = await reference(path);
+    assert.ok(typeof content === "string");
+    assert.match(content, expected);
+  }
   for (const path of [
     "",
     "SKILL.md",

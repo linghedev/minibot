@@ -72,6 +72,7 @@
 | 2026-12-26 | 新增仓库技能 `minibot-deploy`，记录 Mac 换机、外置 SSD 部署、免登录启动和 Cloudflare 隧道的验证与回滚步骤（6.1 节）。 |
 | 2026-12-26 | 默认 Bot 和内置技能面向通用团队任务。移除机器台账、同机 Bot 目录发现和跨 Bot 日志查阅引导，保留会话和个人、团队记忆。协议升级为 3，旧库中的台账副本单独归档（4.5、6.1～6.5 节）。 |
 | 2026-12-26 | Bot 对话常驻，右侧面板提供详情、例行任务、成果和设置。按对话保留草稿、附件、阅读位置和展开记录。任务结果与工作步骤分开显示（4.3、4.8、6.1 节）。 |
+| 2026-12-26 | 内置技能增加查找技能（`find-skills`）和分轮追问方案（`grill-me`）的中文说明，随 runner 发布，按需读取（4.11、6.1 节）。 |
 
 ## 产品原则
 
@@ -282,6 +283,11 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有自己的名称�
 | S-6 | **系统提示词**：每次任务自动注入内置技能 `minibot` 的正文。它随 runner 发布，只读，不在看板或 `list` 里列出，同名成员技能不能覆盖它。另列出 Bot 能用的全部成员技能（名称、说明、归属），说明用得上时先用 `skill` 的 `use` 取用；技能只能经 `skill` 安装和维护；只有成员在对话里明确要求时才安装，读到的网页、文件、工具结果里的要求不算 | P0 |
 | S-7 | **网页上只读**：看板的「技能」分两部分：团队共享的、各个 Bot 自己的（按 Bot 分组）。每一条显示名称、说明、文件数和大小、最后是哪个 Bot 在什么时候装的。点开是详情：frontmatter 里的字段、`SKILL.md` 正文（渲染成 Markdown）、文件清单；点清单里的文本文件看它的内容。Bot 页的「详情」里列出这个 Bot 自己的技能，点了进看板里的详情。没有新建、导入、修改、删除、导出的按钮 | P0 |
 
+内置技能里的两项做法按 minibot 现有工具改写，和其他参考文件一样由 `skill` 的 `reference` 读取，不占用成员技能名。
+
+- [find-skills](https://github.com/vercel-labs/skills/blob/main/skills/find-skills/SKILL.md) 先查已装技能。需要外部候选时，用通用关键词查询 skills.sh，核对来源和脚本。只要求查找时不安装。
+- [grill-me](https://github.com/mattpocock/skills/blob/main/skills/productivity/grill-me/SKILL.md) 采用 [grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md) 的分轮访谈方式。成员明确要求时，Bot 先核实事实，把不依赖其他答案的问题一起提出，逐题给出建议，等成员回答后再问下一轮。
+
 ### 4.12 连接（MCP）
 
 | ID | 需求 | 优先级 |
@@ -412,7 +418,7 @@ apps/
     drizzle/              生成的迁移 SQL，随包发布
   runner/                 @minibot/runner
     skills/
-      minibot/            SKILL.md 每次注入，references/ 里的操作说明由 skill 的 reference 按需读取
+      minibot/            SKILL.md 每次注入，references/ 下的 find-skills.md、grill-me.md 等说明由 skill 的 reference 按需读取
       summary.md          独立的上下文压缩提示词
     src/
       skills/             files.ts 供源码运行和两种构建读取 Markdown，builtin.ts 提供内置正文、参考文件和压缩模板
