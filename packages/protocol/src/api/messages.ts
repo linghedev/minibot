@@ -237,3 +237,38 @@ export const sendMessageBodySchema = z
 
 /** `POST /api/chats/:id/messages` 的请求体，见 `sendMessageBodySchema`。 */
 export type SendMessageBody = z.infer<typeof sendMessageBodySchema>;
+
+const NAME_CHAR = /[A-Za-z0-9_-]/;
+const BEFORE_AT = /[A-Za-z0-9._-]/;
+
+/**
+ * 找出一段文字里用 `@Bot名` 提到的 Bot。按现有的 Bot 名匹配，不区分大小写，名称里可以有空格和中文；
+ * 一个名称是另一个的开头时取长的那个。名称后面可以紧跟中英文标点或中文，不用留空格。
+ * 两种情况不算：`@` 前面紧挨着字母、数字（邮箱地址）；名称以字母、数字结尾，后面又紧跟字母、数字、`-`、`_`
+ * （如只有 `db` 时写 `@db-02`，那是另一个名字）。`@` 后面不是任何 Bot 名的（比如 @ 一个成员）不算。
+ * @returns 被提到的 Bot 的 id，按第一次出现的先后，同一个 Bot 只出现一次
+ */
+export function findMentions(
+  text: string,
+  bots: readonly { id: string; name: string }[],
+): string[] {
+  const byLength = bots
+    .filter((bot) => bot.name !== "")
+    .map((bot) => ({ id: bot.id, name: bot.name, lower: bot.name.toLowerCase() }))
+    .toSorted((a, b) => b.name.length - a.name.length);
+  const found: string[] = [];
+  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
+    if (at > 0 && BEFORE_AT.test(text[at - 1]!)) continue;
+    const start = at + 1;
+    const hit = byLength.find(({ name, lower }) => {
+      const end = start + name.length;
+      if (text.slice(start, end).toLowerCase() !== lower) return false;
+      const next = text[end];
+      return !(next && NAME_CHAR.test(name.at(-1)!) && NAME_CHAR.test(next));
+    });
+    if (!hit) continue;
+    if (!found.includes(hit.id)) found.push(hit.id);
+    at += hit.name.length;
+  }
+  return found;
+}

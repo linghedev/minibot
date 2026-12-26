@@ -1,5 +1,5 @@
 /**
- * 对话底部的输入框（DESIGN.md「输入框」「输入框里的附件」两条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 弹出 Bot 列表；
+ * 对话底部的输入框（DESIGN.md「输入框」「输入框里的附件」两条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 提及 Bot、`/` 选技能；
  * 左边的按钮附上文件，也可以把文件拖进对话区、在输入框里粘贴图片（D7）。
  * 用输入法打中文时，选字的回车不算发送。@ 的识别和替换在 `composer.logic.ts`，草稿和上传由 `lib/chats/draft.ts` 管理。
  * 发送成功后才清空文字和附件；失败时原因显示在输入框上面，写的内容和附件都留着，可以直接再发。
@@ -14,10 +14,13 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useSyncExternalStore,
   useRef,
   useState,
 } from "react";
+import { findMentions, skillCommand } from "@minibot/protocol/api";
+import type { ConversationDirectory } from "./conversation.tsx";
 import { createPortal } from "react-dom";
 import { AttachmentChip, DropOverlay } from "./attachments.tsx";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
@@ -31,7 +34,13 @@ import {
   type Uploader,
 } from "#lib/chats/attachments.ts";
 import { createDraft, type Draft } from "#lib/chats/draft.ts";
-import { activeMention, applyMention } from "./composer.logic.ts";
+import {
+  activeMention,
+  applyMention,
+  activeSkill,
+  applySkill,
+  skillChoices,
+} from "./composer.logic.ts";
 import { cn } from "#lib/utils.ts";
 
 /** `@` 列表里的一项：一个 Bot，`detail` 是它所在的机器。 */
@@ -50,6 +59,8 @@ export function Composer({
   placeholder,
   candidates = [],
   draft: shared,
+  dir,
+  botId,
   onSend,
   upload,
   initial = [],
@@ -57,6 +68,8 @@ export function Composer({
   placeholder: string;
   candidates?: readonly MentionCandidate[];
   draft?: Draft;
+  dir?: ConversationDirectory;
+  botId?: string;
   onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
   upload: Uploader;
   initial?: readonly PendingAttachment[];
@@ -72,27 +85,56 @@ export function Composer({
   const picker = useRef<HTMLInputElement>(null);
   const [caret, setCaret] = useState(0);
   const [highlight, setHighlight] = useState(0);
-  // 按 Esc 关掉的是哪一个 @（它的位置），同一个 @ 不再自动弹出。
+  // Esc 关闭本次补全，继续输入时重新显示。
   const [dismissedAt, setDismissedAt] = useState(-1);
   const area = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
 
+  const text = value.trim();
+  const targets = botId
+    ? [botId]
+    : dir && text.includes("@")
+      ? findMentions(text, [...dir.bots.values()])
+      : [];
   const mention = candidates.length ? activeMention(value, caret) : undefined;
+  const slash = activeSkill(value, caret, candidates);
+  const active = mention ?? slash;
+  const choices =
+    slash && dir?.pi
+      ? skillChoices(
+          dir.skills ?? [],
+          dir.pi,
+          targets.map((id) => dir.bots.get(id) ?? { id }),
+        )
+      : [];
+  const query = active?.query.toLowerCase() ?? "";
   const matches = mention
-    ? candidates
-        .filter((c) => c.name.toLowerCase().includes(mention.query.toLowerCase()))
-        .slice(0, 8)
-    : [];
-  const open = Boolean(mention && matches.length && dismissedAt !== mention.start);
+    ? candidates.filter((c) => c.name.toLowerCase().includes(query)).slice(0, 8)
+    : choices
+        .filter((c) => c.name.includes(query) || c.description.toLowerCase().includes(query))
+        .toSorted((a, b) => Number(b.name === query) - Number(a.name === query));
+  const open = Boolean(active && matches.length && dismissedAt !== active.start);
   const current = Math.min(highlight, matches.length - 1);
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${current}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, current, listId]);
 
+  const selection = useRef<number | null>(null);
+  // React 写入草稿后立即恢复光标。推迟到下一帧可能把正在输入的参数插回命令中间。
+  useLayoutEffect(() => {
+    if (selection.current === null) return;
+    area.current?.setSelectionRange(selection.current, selection.current);
+    selection.current = null;
+  });
   const pick = (name: string) => {
-    if (!mention) return;
-    const next = applyMention(value, caret, mention, name);
+    if (!active) return;
+    const next = slash
+      ? applySkill(value, caret, slash, name)
+      : applyMention(value, caret, active, name);
+    selection.current = next.caret;
+    setHighlight(0);
     draft.change(next.value);
     setCaret(next.caret);
-    // 受控的 textarea 要等 React 写入新值后再移动光标。
-    requestAnimationFrame(() => area.current?.setSelectionRange(next.caret, next.caret));
   };
   const attach = (files: readonly File[]) => {
     draft.attach(files, upload);
@@ -106,11 +148,16 @@ export function Composer({
     attach(images.map((file) => new File([file], pasteName(now, file.type), { type: file.type })));
   };
 
-  const text = value.trim();
-  const ready = canSend(text, attached);
+  // 群聊里普通消息可以只说给成员听，技能命令需要明确交给一个 Bot。
+  const requested = !botId && !targets.length ? skillCommand(text, candidates) : undefined;
+  const needsBot =
+    requested &&
+    dir?.pi &&
+    skillChoices(dir.skills ?? [], dir.pi, []).some((s) => s.name === requested);
+  const ready = !needsBot && canSend(text, attached);
   // 写了字才说明哪里不行（如超过 20000 个字符）；什么都没写时不报「请填写消息」，只是不能发送。
   const problem = text ? messageProblem(text, attached) : undefined;
-  const send = () => draft.send(onSend);
+  const send = () => ready && draft.send(onSend);
 
   // 找到对话区，监听拖放。`dragenter` 和 `dragleave` 在子元素之间移动时也会成对触发，用计数判断是不是真的离开了。
   // `attach` 每次渲染都是新的函数，包成 effect event，免得每次渲染都重新挂监听。
@@ -154,17 +201,17 @@ export function Composer({
     };
   }, [area]);
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
       setHighlight((current + step + matches.length) % matches.length);
-    } else if (open && (e.key === "Enter" || e.key === "Tab")) {
+    } else if (open && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) {
       e.preventDefault();
       pick(matches[current]!.name);
     } else if (open && e.key === "Escape") {
       e.preventDefault();
-      setDismissedAt(mention!.start);
+      setDismissedAt(active!.start);
     } else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void send();
@@ -173,6 +220,11 @@ export function Composer({
 
   return (
     <div className="relative">
+      {needsBot && !open && (
+        <p role="status" className="px-5 pb-2 text-label-sm text-muted-foreground">
+          {candidates.length ? "请在正文里 @ 要处理这条指令的 Bot。" : "请先在侧栏新建一个 Bot。"}
+        </p>
+      )}
       {error && !open && (
         <p role="alert" className="px-5 pb-2 text-label-sm text-destructive">
           没发出去：{error}
@@ -182,8 +234,11 @@ export function Composer({
         <ul
           id={listId}
           role="listbox"
-          aria-label="可以 @ 的 Bot"
-          className="absolute bottom-full left-0 mb-2 w-72 rounded-lg border bg-popover p-1 shadow-popover"
+          aria-label={slash ? "可用技能" : "可以 @ 的 Bot"}
+          className={cn(
+            "absolute bottom-full left-0 z-10 mb-2 max-h-64 max-w-full overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1 shadow-popover",
+            slash ? "w-96" : "w-72",
+          )}
         >
           {matches.map((c, i) => (
             <li
@@ -191,22 +246,35 @@ export function Composer({
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === current}
-              // 用 mousedown 而不是 click：click 之前输入框会先失去焦点。
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pick(c.name);
-              }}
+              // 鼠标按下时保留光标，等点击才选中，触屏滚动列表时不误选。
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pick(c.name)}
               onMouseEnter={() => setHighlight(i)}
               className={cn(
-                "flex h-11 cursor-pointer items-center gap-2.5 rounded-sm px-2",
+                "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5",
                 i === current && "bg-accent",
               )}
             >
-              <BotAvatar id={c.botId} size={24} mood={c.online ? "idle" : "offline"} />
-              <span className="min-w-0 flex-1 truncate text-label-lg">{c.name}</span>
-              <span className="text-label-sm text-muted-foreground">
-                {c.online ? c.detail : `${c.detail} · 离线`}
-              </span>
+              {"botId" in c ? (
+                <>
+                  <BotAvatar id={c.botId} size={24} mood={c.online ? "idle" : "offline"} />
+                  <span className="min-w-0 flex-1 truncate text-label-lg">{c.name}</span>
+                  <span className="text-label-sm text-muted-foreground">
+                    {c.online ? c.detail : `${c.detail} · 离线`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Icon name="skill" className="shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-label-lg">/{c.name}</span>
+                    <span className="line-clamp-2 text-label-sm text-muted-foreground wrap-anywhere">
+                      {c.description}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-label-sm text-muted-foreground">{c.source}</span>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -250,17 +318,24 @@ export function Composer({
             value={value}
             placeholder={placeholder}
             aria-label={placeholder}
-            role={candidates.length ? "combobox" : undefined}
-            aria-autocomplete={candidates.length ? "list" : undefined}
-            aria-expanded={candidates.length ? open : undefined}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={open}
+            aria-description={
+              candidates.length ? "输入 / 选择技能，输入 @ 提及 Bot" : "输入 / 选择技能"
+            }
             aria-controls={open ? listId : undefined}
             aria-activedescendant={open ? `${listId}-${current}` : undefined}
             onChange={(e) => {
+              setDismissedAt(-1);
               draft.change(e.target.value);
               setCaret(e.target.selectionStart);
               setHighlight(0);
             }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onBlur={() => {
+              if (active) setDismissedAt(active.start);
+            }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             className="field-sizing-content max-h-48 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-body-lg outline-none placeholder:text-faint-foreground"

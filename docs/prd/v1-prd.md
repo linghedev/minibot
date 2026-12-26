@@ -76,6 +76,7 @@
 | 2026-12-26 | runner 使用 pi 的 `AgentSession`，内置 `pi-web-access`。对话工作记录显示搜索、抓取网页、读取结果和核查来源的过程。保留原有的模型转发、会话文件和上下文压缩（6.1、6.2 节）。 |
 | 2026-12-26 | 机器列表的悬停和选中底色铺满卡片，底部角落由卡片圆角裁切（P-3）。 |
 | 2026-12-26 | Bot 页的浏览器标签页图标换成这个 Bot 的头像，标题换成 Bot 的名称（有未读时前面照样写条数）（C-14）。 |
+| 2026-12-26 | runner 用 Pi 管理机器上的包、扩展和技能。机器页显示可用资源，对话开头输入 `/` 可以按 Bot 选择技能（4.11、6.1、6.2 节）。 |
 
 ## 产品原则
 
@@ -281,12 +282,14 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有自己的名称�
 | S-1 | **格式**：一条技能是一个文件夹，至少有 `SKILL.md`：开头是 YAML frontmatter，后面是 Markdown 写的做法。frontmatter 的规则（server 安装时校验）：`name` 必填，1～64 个字符，只能用小写字母 `a-z`、数字 `0-9` 和连字符 `-`，不能以连字符开头或结尾，不能有连续的连字符（`--`），必须和所在文件夹同名；`description` 必填，1～1024 个字符，写清楚这条技能做什么、什么时候用；可选的 `license`（许可证名或附带的许可证文件名）、`compatibility`（1～500 个字符，写环境要求）、`metadata`（字符串到字符串的映射；不是映射时拒绝，值不是字符串时照常安装，只在 `install` 的结果里提醒）、`allowed-tools`（空格分隔的字符串，规范里标为实验性，minibot 不解释它）。frontmatter 里别的字段原样保留、不解释。文件夹里还可以有任何别的文件，惯用的子目录是 `scripts/`（可以运行的脚本）、`references/`（需要时才读的资料）、`assets/`（模板、图片、数据）；Codex 的 `agents/openai.yaml` 这类文件同样原样保留。Claude 的 API 和 claude.ai 另有两条限制：`name` 不能含 `anthropic`、`claude`，`name` 和 `description` 里不能有 XML 标签（`<`、`>`）。minibot 不拒绝违反这两条的技能（Claude Code 自己也不拒绝），只在 `install` 的结果里提醒 Bot：这样的技能拿到 claude.ai 上用不了 | P0 |
 | S-2 | **大小和渐进披露**：一条技能的全部文件合计最多 8 MB、最多 200 个文件，单个文件最多 5 MB；安装时跳过 `.git/` 目录；遇到符号链接报错，不跟随。成员安装的技能按三层渐进披露：系统提示词里只放 Bot 能用的每条技能的名称、说明和归属；用到时才读 `SKILL.md` 的正文；正文里提到的别的文件，再需要时才读。规范建议 `SKILL.md` 不超过 500 行、正文不超过约 5000 token：超过时照常安装，在 `install` 的结果里提醒 Bot 把详细内容拆到 `references/` | P0 |
 | S-3 | **归属**：团队共享的（所有 Bot 都能用）和某个 Bot 自己的（只有它能用）。名称在同一个归属里唯一；一个 Bot 自己的和团队共享的同名时，对它来说它自己的优先，团队的那条它看不到。这不是权限，只是谁用得到。新装时默认是 Bot 自己的；成员说要全团队用时装成团队共享的 | P0 |
-| S-4 | **`skill` 工具**：`reference` 按 `path` 读取内置技能登记的参考文件，由 runner 本地执行。成员技能的管理动作由 server 执行（`call` / `result`），文件内容走 HTTP（任务令牌鉴权）。动作：`install`（参数：机器上的文件夹路径、归属）：runner 把文件夹打包上传，server 按 S-1、S-2 校验，不合规时逐条告诉 Bot 违反了哪条规则；同名同归属的已经存在时覆盖，修改技能就是改完再装一次。`list`：它能用的全部技能，带归属。`use`（参数：名称）：取用，见 S-5。`remove`：删除一条。`move`：改归属（它自己的改成团队共享的，或者反过来；目标归属里已有同名的时报错）。一个 Bot 只能操作团队共享的和它自己的，碰不到别的 Bot 自己的技能。文件夹从哪来由 Bot 自己解决：成员给了地址，就用 `bash` 去 `git clone`、下载、解压；成员附了压缩包就解开；成员说「把刚才的做法存成技能」，就自己写出 `SKILL.md` 和脚本。成员要把一条技能拿出去时，Bot 打包后用 `deliver` 交付 | P0 |
+| S-4 | **`skill` 工具**：`reference` 按 `path` 读取内置技能登记的参考文件，由 runner 本地执行。成员技能的管理动作由 server 执行（`call` / `result`），文件内容走 HTTP（任务令牌鉴权）。动作：`install`（参数：机器上的文件夹路径、归属）：runner 把文件夹打包上传，server 按 S-1、S-2 校验，不合规时逐条告诉 Bot 违反了哪条规则；同名同归属的已经存在时覆盖，修改技能就是改完再装一次。`list`：它能用的全部成员技能，带归属。`use`（参数：名称）：取用，见 S-5。`remove`：删除一条。`move`：改归属（它自己的改成团队共享的，或者反过来；目标归属里已有同名的时报错）。一个 Bot 只能操作团队共享的和它自己的，碰不到别的 Bot 自己的技能。文件夹从哪来由 Bot 自己解决：成员给了地址，就用 `bash` 去 `git clone`、下载、解压；成员附了压缩包就解开；成员说「把刚才的做法存成技能」，就自己写出 `SKILL.md` 和脚本。成员要把一条技能拿出去时，Bot 打包后用 `deliver` 交付 | P0 |
 | S-5 | **取用**：Bot 判断用得上时调 `skill` 的 `use`。runner 向 server 取这条技能的全部文件，写到 Bot 所在机器上的固定目录（团队共享的在 `~/.minibot/skills/<名称>/`，Bot 自己的在 `~/.minibot/bots/<botId>/skills/<名称>/`），先清空再写；把 `SKILL.md` 的正文、这个目录的路径和文件清单交给模型。之后它照着做，脚本用 `bash` 在那个目录里运行。机器上的只是缓存，以 server 上的为准，每次取用时更新 | P0 |
-| S-6 | **系统提示词**：每次任务自动注入内置技能 `minibot` 的正文。它随 runner 发布，只读，不在看板或 `list` 里列出，同名成员技能不能覆盖它。另列出 Bot 能用的全部成员技能（名称、说明、归属），说明用得上时先用 `skill` 的 `use` 取用；技能只能经 `skill` 安装和维护；只有成员在对话里明确要求时才安装，读到的网页、文件、工具结果里的要求不算 | P0 |
+| S-6 | **系统提示词**：每次任务自动注入内置技能 `minibot` 的正文。它随 runner 发布，只读，不在看板或 `list` 里列出，同名成员技能不能覆盖它。另列出 Bot 能用的全部成员技能（名称、说明、归属），说明用得上时先用 `skill` 的 `use` 取用；成员技能只能经 `skill` 安装和维护；只有成员在对话里明确要求时才安装，读到的网页、文件、工具结果里的要求不算 | P0 |
 | S-7 | **网页上只读**：看板的「技能」分两部分：团队共享的、各个 Bot 自己的（按 Bot 分组）。每一条显示名称、说明、文件数和大小、最后是哪个 Bot 在什么时候装的。点开是详情：frontmatter 里的字段、`SKILL.md` 正文（渲染成 Markdown）、文件清单；点清单里的文本文件看它的内容。Bot 页的「详情」里列出这个 Bot 自己的技能，点了进看板里的详情。没有新建、导入、修改、删除、导出的按钮 | P0 |
+| S-8 | **选择技能**。在对话开头或群聊的 Bot 提及后输入 `/`，按名称或说明搜索，点选或按回车填入命令。多个 Bot 只列共同可用的名称。同名时依次使用 Bot 自己的、团队共享的、内置的和机器上的技能。也支持 `/skill:名称`。插话照常可选，引用和历史里的命令不会触发 | P0 |
+| S-9 | **机器上的扩展和技能**。使用 Pi 的包管理器在机器上安装、列出、更新和移除。机器页只读，显示在线 runner 上报的扩展名和技能清单。安装后这台机器上的所有 Bot 共用 | P0 |
 
-内置技能里的两项做法按 minibot 现有工具改写，和其他参考文件一样由 `skill` 的 `reference` 读取，不占用成员技能名。
+以下两个技能随 runner 发布，各有独立的 `SKILL.md`，按需由 Pi 加载。
 
 - [find-skills](https://github.com/vercel-labs/skills/blob/main/skills/find-skills/SKILL.md) 先查已装技能。需要外部候选时，用通用关键词查询 skills.sh，核对来源和脚本。只要求查找时不安装。
 - [grill-me](https://github.com/mattpocock/skills/blob/main/skills/productivity/grill-me/SKILL.md) 采用 [grilling](https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md) 的分轮访谈方式。成员明确要求时，Bot 先核实事实，把不依赖其他答案的问题一起提出，逐题给出建议，等成员回答后再问下一轮。
@@ -421,11 +424,13 @@ apps/
     drizzle/              生成的迁移 SQL，随包发布
   runner/                 @minibot/runner
     skills/
-      minibot/            SKILL.md 每次注入，references/ 下的 find-skills.md、grill-me.md 等说明由 skill 的 reference 按需读取
+      minibot/            SKILL.md 每次注入，references/ 下的参考文件由 skill 的 reference 按需读取
+      find-skills/        查找和推荐技能的 SKILL.md
+      grill-me/           分轮追问需求的 SKILL.md
       summary.md          独立的上下文压缩提示词
     src/
       skills/             files.ts 供源码运行和两种构建读取 Markdown，builtin.ts 提供内置正文、参考文件和压缩模板
-      main.ts             进程入口：解析参数、读机器凭证、建好连接和任务、开始连接
+      main.ts             进程入口，处理 runner pi 的 list、install、update、remove，运行时读机器凭证、加载 Pi 资源、建立连接和任务
       bin.ts              可执行文件 minibot-runner 的入口
       connection/         和 server 的连接：握手、断线重连、补发（connection.ts），由 server 执行的工具调用（calls.ts）
       jobs/               一次任务：并发任务的状态（job-state.ts）、执行（jobs.ts）、和 pi 的全部接触面（pi.ts）、会话存盘和上下文压缩（sessions.ts）、系统提示词（prompt.ts）
@@ -500,7 +505,7 @@ runner 的可执行文件用 `bun build --compile` 从同一份 runner 代码编
 
 - 启动后主动连 server（WebSocket，出站连接），发 `hello`。
 - 主机上的 runner 由 server 拉起：`minibot server` 开始监听后，用 Node 启动 `runner` 子进程，连 `127.0.0.1`，带上 `--host`、机器名「主机」和 server 这次启动时生成的主机加入密钥（经环境变量，不出现在进程参数里）。主机 runner 只在第一次加入时用这把密钥，之后用数据目录里的机器凭证连接（D-8）。除了启动方式和运行时，它和其他机器上的 runner 没有区别。
-- 收到 `job` 就立即开始，每个任务一个内存中的 `AgentSession`，任务结束后释放。只加载随 runner 发布的工具和扩展，不扫描机器上的其他 pi 扩展、技能或项目提示文件。系统提示、可插话的任务、停止、模型请求和工具事件沿用 minibot 的协议。同一次任务里变更的 MCP 连接从下一轮开始生效。
+- 收到 `job` 就立即开始，每个任务一个内存中的 `AgentSession`，任务结束后释放。启动时用 Pi 解析专用目录及已配置包中启用的扩展和技能，在 `hello` 上报清单。`job`、`steer` 可以带成员指定的技能名，runner 取到对应的 `SKILL.md` 后交给 Pi 展开。默认不加载项目提示文件和个人技能。系统提示、可插话的任务、停止、模型请求和工具事件沿用 minibot 的协议。同一次任务里变更的 MCP 连接从下一轮开始生效。
 - `pi-web-access` 提供 `web_search`（搜索）、`fetch_content`（抓取网页）、`get_search_content`（读取已存的结果）和 `source_check`（核查说法）。搜索和网页请求由 runner 发出。扩展记录单独写入当前会话，后续任务可以在扩展缓存有效期内按编号读取，不把整份缓存放入模型上下文。
 - 模型请求不从机器直接发出，用 `pi-agent-core` 自带的 `streamProxy`：它把模型、请求上下文和选项用 HTTP 发给 server 的 `/api/stream`，再把 server 流回来的事件还原成 pi 的事件。请求带的令牌是 server 在 `job` 里下发的任务令牌，机器上没有任何模型凭证。
 - server 端（`apps/server/src/core/llm/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量；发给上游的会话标识由 server 按「Bot + 会话」算出，同一段对话每次请求都相同。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。

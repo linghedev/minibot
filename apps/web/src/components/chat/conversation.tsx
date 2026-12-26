@@ -18,7 +18,7 @@ import type { SecretFill } from "./secret-card.tsx";
 import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
-import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
+import type { Author, Bot, Member, Message, PiCatalog, Skill } from "@minibot/protocol/api";
 import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { segmentParts } from "#lib/chats/work-log.ts";
@@ -26,6 +26,9 @@ import { segmentParts } from "#lib/chats/work-log.ts";
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  /** / 选择器只需要成员技能清单和在线机器公布的资源，不读技能正文。 */
+  skills?: readonly Skill[] | undefined;
+  pi?: ReadonlyMap<string, PiCatalog>;
   bots: ReadonlyMap<string, Bot>;
   members: ReadonlyMap<string, Member>;
   /** 所在机器离线的 Bot，它们的头像显示成离线的样子。 */

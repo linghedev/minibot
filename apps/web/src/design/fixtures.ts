@@ -149,12 +149,20 @@ export function seed(): DesignState {
     { id: "li", name: "小李", email: "li@example.com" },
     { id: "zhao", name: "老赵", email: "zhao@example.com" },
   ];
+  const pi = {
+    extensions: ["pi-web-access"],
+    skills: [
+      { name: "find-skills", description: "查找已安装的技能，按需求推荐外部技能", builtin: true },
+      { name: "grill-me", description: "分轮追问，逐步澄清需求并完善方案", builtin: true },
+    ],
+  };
   const machines: Machine[] = [
     {
       id: "host",
       name: "主机",
       isHost: true,
       online: true,
+      pi,
       os: "Ubuntu 24.04",
       arch: "x64",
       runnerVersion: "0.1.0",
@@ -166,6 +174,7 @@ export function seed(): DesignState {
       name: "file-server",
       isHost: false,
       online: true,
+      pi,
       os: "Ubuntu 24.04",
       arch: "x64",
       runnerVersion: "0.1.0",
@@ -177,6 +186,7 @@ export function seed(): DesignState {
       name: "db-01",
       isHost: false,
       online: true,
+      pi,
       os: "Debian 12",
       arch: "x64",
       runnerVersion: "0.1.0",
@@ -199,6 +209,7 @@ export function seed(): DesignState {
       name: "nas-01",
       isHost: false,
       online: true,
+      pi,
       os: "Debian 12",
       arch: "x64",
       runnerVersion: "0.1.0",
@@ -210,6 +221,7 @@ export function seed(): DesignState {
       name: "财务电脑",
       isHost: false,
       online: true,
+      pi,
       os: "Ubuntu 22.04",
       arch: "x64",
       runnerVersion: "0.1.0",

@@ -73,6 +73,8 @@ export function BotChatView({
         </p>
       )}
       <Composer
+        dir={dir}
+        botId={bot.id}
         placeholder={running ? zh`${bot.name}还在做，可以接着补充` : zh`跟${bot.name}说点什么`}
         draft={state.draft}
         onSend={onSend}

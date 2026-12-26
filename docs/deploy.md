@@ -271,7 +271,7 @@ runner（`minibot runner` 或 `minibot-runner`）读的：
 | --- | --- | --- |
 | `MINIBOT_JOIN_KEY` | 加入密钥，等同于 `--key`；命令行同时给了 `--key` 时以命令行为准。只在这台机器第一次加入时用到，之后用机器凭证连接（[4.7](#47-机器凭证machinejson)）。runner 读完后把它从自己的环境里删掉，Bot 执行的命令读不到 | 无 |
 | `MINIBOT_HOME` | 数据目录 | `~/.minibot` |
-| `PI_CODING_AGENT_DIR` | runner 的联网扩展在该目录读取 `web-search.json` 和保存网页缓存。不会改变 server 存放模型凭证的目录。 | `<数据目录>/pi` |
+| `PI_CODING_AGENT_DIR` | runner 的 Pi 目录，存放包配置、扩展、技能、`web-search.json` 和网页缓存。不会改变 server 存放模型凭证的目录。 | `<数据目录>/pi` |
 
 runner 已内置 [pi-web-access](https://github.com/nicobailon/pi-web-access)。直接让 Bot 搜索或读取网址即可，机器需要能访问搜索服务和目标网页。未配置密钥时可通过 Exa MCP 搜索，服务可能限流。搜索词、要核查的说法和网址可能发给外部服务，工作记录会显示相关内容。
 
@@ -484,6 +484,8 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 | `bots/<botId>/sessions/<会话 id>.jsonl` | 会话的完整记录，包括每次工具调用的输入和输出。Bot 在自己的对话、每个群聊里各有一个文件；例行任务每次触发一个新文件 |
 | `bots/<botId>/skills/<名称>/` | 这个 Bot 自己的技能，取用时从 server 取来。只是缓存：每次取用时先清空再按 server 上的重写，删掉也没关系 |
 | `bots/<botId>/outputs/` | 系统提示词建议 Bot 把要交付的文件写在这里（由 Bot 自己建）。交付后文件内容已经在 server 上，这里的不会自动删 |
+| `builtin-skills/<名称>/` | runner 启动时写入的内置技能，重启时覆盖 |
+| `pi/` | 默认的 Pi 目录，见 [4.9](#49-在机器上管理-pi-包和技能)。设置了 `PI_CODING_AGENT_DIR` 时 runner 用指定的目录 |
 | `skills/<名称>/` | 团队共享的技能，取用时从 server 取来，这台机器上的 Bot 共用。同样只是缓存 |
 | `attachments/<消息 id>/<文件名>` | 成员随消息发来的附件，任务开始前下载到这里，同一条消息 @ 了这台机器上的几个 Bot 时共用一份。不随任务结束删除；runner 每次准备附件时顺带清理（最多一小时一次）：7 天没动过的消息目录删掉，总量超过 1 GB 时从最旧的删起 |
 
@@ -547,6 +549,25 @@ minibot runner --server http://192.168.1.10:3000 --key <加入密钥>
 装成服务的：`sudo -u <服务的用户> rm ~<服务的用户>/.minibot/machine.json`，确认 `/etc/minibot/minibot-runner.env` 里的 `MINIBOT_JOIN_KEY` 是现在的加入密钥（换过的带上新的 `--key` 重新安装），再 `sudo systemctl restart minibot-runner`。
 
 它作为一台新机器加入，上面没有 Bot；原来的 Bot 要用的话，在它们的「设置」里换到这台。
+
+### 4.9 在机器上管理 Pi 包和技能
+
+在网页的「机器」里选中一台在线机器，可以看到它的 Pi 扩展和技能。每台机器自带联网扩展 `pi-web-access` 和两个技能 `find-skills`、`grill-me`。
+
+用运行这台 runner 的系统用户操作，保持 `MINIBOT_HOME` 和 `PI_CODING_AGENT_DIR` 与进程一致。扩展以这个用户的权限执行代码，这台机器上的所有 Bot 都会加载它，只安装你信任的包。
+
+```sh
+minibot runner pi install ./my-package   # 载入本地 Pi 包
+minibot runner pi list                   # 列出配置的包来源
+minibot runner pi update                 # 更新所有包，末尾加来源只更新指定包
+minibot runner pi remove ./my-package    # 移除这个包的配置
+```
+
+独立可执行文件把 `minibot runner` 换成 `minibot-runner`。来源也可以用 Pi 支持的 `npm:` 包名或 `git:` 仓库地址，机器上需要能运行相应的 npm 或 Git 命令。Pi 把包配置记在 Pi 目录的 `settings.json`。也可以直接放入 `skills/<名称>/SKILL.md` 或 `extensions/`。默认不加载用户的 `~/.agents/skills` 和项目的 `.pi/`。
+
+改完后重启这台 runner。主机 runner 由 server 启动，重启 server 即可。看到 `runner: 有 Pi 包尚未安装，已跳过。用 minibot runner pi list 查看配置。` 时，检查包来源和运行用户，补装后再重启。
+
+在对话开头输入 `/` 选择技能，或直接发送 `/grill-me 帮我梳理需求`。也支持 Pi 的 `/skill:grill-me` 写法。群聊用 `@团队助手 /find-skills 找 PDF 工具`，同时提及多个 Bot 时菜单只列出它们都能用的技能。Bot 自己的技能优先于团队共享的，再依次是内置和这台机器的技能。成员技能仍由 server 按归属管理，安装和更新不需要重启。
 
 ## 5. 注册成系统服务（Linux systemd）
 

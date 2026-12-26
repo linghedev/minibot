@@ -2,8 +2,13 @@
  * 技能（D4）在网页上怎么显示：归属的说法、大小、看板里的分组、对话里事件行的文字、详情里「字段」一栏的内容。
  * 不依赖 React，看板、Bot 设置、对话和测试共用。
  */
-import type { Bot, Owner, Part, Skill } from "@minibot/protocol/api";
+import type { Bot, Machine, Owner, Part, Skill } from "@minibot/protocol/api";
 import { zh } from "#lib/text/spacing.ts";
+
+/** 只使用当前在线的 runner 在握手时公布的技能，避免离线后显示旧清单。 */
+export function onlinePi(machines: readonly Machine[] = []) {
+  return new Map(machines.flatMap((m) => (m.online && m.pi ? [[m.id, m.pi] as const] : [])));
+}
 
 /**
  * 归属怎么说：团队共享的是「团队共享」，Bot 自己的是「db-01 自己的」。

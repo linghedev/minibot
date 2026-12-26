@@ -201,8 +201,9 @@ export function applyEvent(cache: EventCache, event: ServerEvent): void {
           return { ...m, online: event.online, lastSeenAt: event.lastSeenAt };
         }),
       );
-      // 列表里没有这台机器：它是刚加入的，整份重新取。
-      if (!known) cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
+      // 新加入或重连时重取，runner 可能换过版本、技能或扩展。
+      if (!known || event.online)
+        cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       return;
     }
     case "changed":

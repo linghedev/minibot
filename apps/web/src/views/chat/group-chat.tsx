@@ -123,6 +123,7 @@ export function GroupChatView({
           <Composer
             placeholder="@ 一个 Bot 让它来做"
             candidates={candidates}
+            dir={dir}
             draft={state.draft}
             onSend={onSend}
             upload={upload}

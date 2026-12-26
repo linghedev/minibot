@@ -16,6 +16,8 @@ import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { errorText } from "#lib/errors.ts";
 import { uploadFile } from "#lib/files/queries.ts";
+import { onlinePi } from "#lib/skills/skills.ts";
+import { skillQueries } from "#lib/skills/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 
 /**
@@ -29,6 +31,7 @@ export function useConversation(chatId: string) {
   const members = useQuery(accountQueries.members());
   const bots = useQuery(botQueries.list());
   const machines = useQuery(machineQueries.list());
+  const skills = useQuery(skillQueries.list());
   const session = useQuery(accountQueries.session());
   const send = useSendMessage(chatId);
   const stop = useStopRun();
@@ -53,6 +56,8 @@ export function useConversation(chatId: string) {
     const online = new Set(machines.data?.filter((m) => m.online).map((m) => m.id));
     return {
       meId,
+      skills: skills.data,
+      pi: onlinePi(machines.data),
       bots: new Map(bots.data?.map((b) => [b.id, b])),
       members: new Map(members.data?.map((m) => [m.id, m])),
       // 没有机器的 Bot 不算离线（D1）：它没睡，只是没地方干活，头像是空闲的神态。
@@ -61,7 +66,7 @@ export function useConversation(chatId: string) {
       ),
       connections: connections.data && new Set(connections.data.map((c) => c.id)),
     };
-  }, [meId, bots.data, members.data, machines.data, connections.data]);
+  }, [meId, bots.data, members.data, machines.data, skills.data, connections.data]);
 
   const candidates = useMemo<MentionCandidate[]>(
     () =>

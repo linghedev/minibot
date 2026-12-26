@@ -44,6 +44,7 @@ import { EntryCard, LoginView, SetupView } from "#views/auth/onboarding.tsx";
 import { ResetPasswordView } from "#views/auth/reset-password.tsx";
 import { SettingsView } from "#views/settings/settings.tsx";
 import { commonTimezones } from "#lib/text/timezones.ts";
+import { onlinePi } from "#lib/skills/skills.ts";
 import { DESIGN_SKILLS } from "./skills.ts";
 
 const BASE = "/design";
@@ -88,6 +89,8 @@ function useDir(): ConversationDirectory {
           .filter((b) => b.machineId && !s.machines.find((m) => m.id === b.machineId)?.online)
           .map((b) => b.id),
       ),
+      skills: DESIGN_SKILLS.list,
+      pi: onlinePi(s.machines),
       connections: CONNECTION_IDS,
     }),
     [s.meId, s.bots, s.members, s.machines],
