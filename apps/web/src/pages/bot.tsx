@@ -1,12 +1,11 @@
 /**
- * Bot 页，全站的主界面：对话、例行任务、成果（D2）、设置四个标签，各有自己的地址（PRD P-2）。
+ * Bot 页的对话常驻，按地址在旁边打开详情、例行任务、成果或设置（PRD P-2）。
  * Bot 可以没有机器（D1），这时 `machine` 是 `undefined`，各标签按离线显示。
- * 例行任务的列表在每个标签里都取：删除 Bot 时的确认要它的数量。
  */
 import type { Bot, Machine, Owner } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import { BotFrame } from "#components/layout/bot-header.tsx";
+import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
 import { deliverableWhere } from "#components/files/deliverable-list.tsx";
 import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { errorText } from "#lib/errors.ts";
@@ -31,18 +30,18 @@ import { skillQueries } from "#lib/skills/queries.ts";
 import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot/chat.tsx";
+import { BotDetailsView } from "#views/bot/details.tsx";
 import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 
-function ChatTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
+function BotConversation({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
   const now = useNow(false);
   const c = useConversation(bot.chatId);
   if (c.loading)
     return c.error ? <LoadError what="对话" error={c.error} onRetry={c.retry} /> : <Loading />;
   return (
     <BotChatView
-      key={bot.chatId}
       bot={bot}
       machine={machine}
       running={c.messages.some((m) => isRunning(m, bot.id))}
@@ -144,28 +143,40 @@ function DeliverablesTab({ bot }: { bot: Bot }) {
   );
 }
 
-function SettingsTab({
-  bot,
-  machine,
-  routineCount,
-}: {
-  bot: Bot;
-  machine: Machine | undefined;
-  routineCount: number | undefined;
-}) {
+function DetailsTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
+  const now = useNow(false);
+  const skills = useQuery(skillQueries.list());
+  const connections = useQuery(connectionQueries.list());
+  const own = (owner: Owner) => owner.kind === "bot" && owner.botId === bot.id;
+  return (
+    <BotDetailsView
+      bot={bot}
+      machine={machine}
+      now={now}
+      skills={{
+        list: skills.data?.filter((s) => own(s.owner)),
+        error: skills.isError && !skills.data ? errorText(skills.error) : undefined,
+        onRetry: () => void skills.refetch(),
+      }}
+      connections={{
+        list: connections.data?.filter((c) => own(c.owner)),
+        error: connections.isError ? errorText(connections.error) : undefined,
+        onRetry: () => void connections.refetch(),
+      }}
+    />
+  );
+}
+
+function SettingsTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
   const paths = usePaths();
   const navigate = useNavigate();
-  const now = useNow(false);
+  const routines = useQuery(routineQueries.list(bot.id));
   const bots = useQuery(botQueries.list());
   const providers = useQuery(settingsQueries.providers());
   const settings = useQuery(settingsQueries.settings());
   const machines = useQuery(machineQueries.list());
-  const skills = useQuery(skillQueries.list());
-  const connections = useQuery(connectionQueries.list());
   const updateBot = useUpdateBot();
   const deleteBot = useDeleteBot();
-  // 只留这个 Bot 自己的技能和连接。
-  const own = (owner: Owner) => owner.kind === "bot" && owner.botId === bot.id;
   if (!providers.data || !settings.data) {
     const failed = [providers, settings].find((q) => q.isError);
     return failed ? (
@@ -180,23 +191,13 @@ function SettingsTab({
   }
   return (
     <BotSettingsView
-      key={bot.id}
       bot={bot}
       machine={machine}
       machines={machines.data ?? []}
       providers={providers.data}
       defaultModel={settings.data.defaultModel}
       takenNames={new Set(bots.data?.filter((b) => b.id !== bot.id).map((b) => b.name))}
-      routineCount={routineCount}
-      now={now}
-      skills={{
-        list: skills.data?.filter((s) => own(s.owner)),
-        error: skills.isError && !skills.data ? errorText(skills.error) : undefined,
-      }}
-      connections={{
-        list: connections.data?.filter((c) => own(c.owner)),
-        error: connections.isError ? errorText(connections.error) : undefined,
-      }}
+      routineCount={routines.data?.length}
       onSave={(draft) => updateBot.mutateAsync({ id: bot.id, ...botPatch(bot, draft) })}
       onMove={(machineId) => updateBot.mutateAsync({ id: bot.id, machineId })}
       onDelete={async () => {
@@ -211,13 +212,10 @@ function SettingsTab({
  * Bot 页。
  * @param props.tab 当前是哪个标签，由路由表按地址给
  */
-export function BotPage({ tab }: { tab: "chat" | "routines" | "deliverables" | "settings" }) {
+export function BotPage({ tab }: { tab: BotTab }) {
   const { botId } = useParams();
   const bots = useQuery(botQueries.list());
   const machines = useQuery(machineQueries.list());
-  // 只在 Bot 还在列表里时取：删掉这个 Bot 后、跳走之前，页面还会再渲染一次，这时不能再请求它的例行任务。
-  const known = Boolean(botId && bots.data?.some((b) => b.id === botId));
-  const routines = useQuery({ ...routineQueries.list(botId ?? ""), enabled: known });
   if (!bots.data || !machines.data) {
     const failed = [bots, machines].find((q) => q.isError);
     return failed ? (
@@ -233,15 +231,18 @@ export function BotPage({ tab }: { tab: "chat" | "routines" | "deliverables" | "
   const bot = bots.data.find((b) => b.id === botId);
   if (!bot) return <NotFound what=" Bot" />;
   const machine = machines.data.find((m) => m.id === bot.machineId);
-  const routineCount = routines.data?.length;
   return (
-    <BotFrame bot={bot} machine={machine}>
-      {tab === "chat" && <ChatTab bot={bot} machine={machine} />}
-      {tab === "routines" && <RoutinesTab key={bot.id} bot={bot} />}
-      {tab === "deliverables" && <DeliverablesTab key={bot.id} bot={bot} />}
-      {tab === "settings" && (
-        <SettingsTab bot={bot} machine={machine} routineCount={routineCount} />
-      )}
+    <BotFrame
+      key={bot.id}
+      bot={bot}
+      machine={machine}
+      active={tab}
+      chat={<BotConversation bot={bot} machine={machine} />}
+    >
+      {tab === "details" && <DetailsTab bot={bot} machine={machine} />}
+      {tab === "routines" && <RoutinesTab bot={bot} />}
+      {tab === "deliverables" && <DeliverablesTab bot={bot} />}
+      {tab === "settings" && <SettingsTab bot={bot} machine={machine} />}
     </BotFrame>
   );
 }

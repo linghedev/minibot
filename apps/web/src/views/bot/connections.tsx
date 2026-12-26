@@ -1,10 +1,11 @@
 /**
- * Bot 设置里「自己的连接」一节（D5）：列出这个 Bot 自己的连接（名称、类型、状态），点一行进看板的「连接」并展开这一条。
- * 只读，不能填凭证、不能增删改。这一节嵌在设置页里，只接收数据：连接列表由 Bot 页（`pages/bot.tsx`）取好、只留这个 Bot 自己的再交进来。
+ * Bot 详情里「自己的连接」一节（D5）：列出这个 Bot 自己的连接（名称、类型、状态），点一行进看板的「连接」并展开这一条。
+ * 只读，不能填凭证、不能增删改。这一节只接收数据：连接列表由 Bot 页（`pages/bot.tsx`）取好、只留这个 Bot 自己的再交进来。
  */
 import type { Connection } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { Icon } from "#components/graphics/icon.tsx";
+import { Button } from "#components/ui/button.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { usePaths } from "#lib/paths.ts";
 import { connectionAnchor, ConnectionStatusBadge } from "#views/board/connections.tsx";
@@ -16,10 +17,11 @@ import { connectionAnchor, ConnectionStatusBadge } from "#views/board/connection
 export type OwnConnections = {
   list?: readonly Connection[] | undefined;
   error?: string | undefined;
+  onRetry?: () => void;
 };
 
-/** 「自己的连接」一节。还没取到时只有标题和说明。 */
-export function BotConnectionsSection({ list, error }: OwnConnections) {
+/** 「自己的连接」一节。没取到时在卡片内重试。 */
+export function BotConnectionsSection({ list, error, onRetry }: OwnConnections) {
   const paths = usePaths();
   return (
     <Card>
@@ -29,10 +31,21 @@ export function BotConnectionsSection({ list, error }: OwnConnections) {
           在看板里看全部连接
         </Link>
       </CardHeader>
-      <p className="text-body-sm text-muted-foreground">要改，到「对话」里告诉它。</p>
       {error ? (
-        <p className="text-body-sm text-destructive">没有取到连接：{error}</p>
-      ) : !list ? null : list.length === 0 ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 text-body-sm text-destructive"
+        >
+          没有取到连接：{error}
+          {onRetry && (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              重试
+            </Button>
+          )}
+        </div>
+      ) : !list ? (
+        <p className="text-body-sm text-muted-foreground">正在读取</p>
+      ) : list.length === 0 ? (
         <p className="text-body-sm text-muted-foreground">
           它还没有自己的连接。在对话里告诉它要接哪个服务。
         </p>

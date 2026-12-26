@@ -19,6 +19,7 @@ import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
 import type { Author, Bot, Member, Message } from "@minibot/protocol/api";
+import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { segmentParts } from "#lib/chats/work-log.ts";
 
@@ -95,19 +96,22 @@ const MessageBody = memo(function MessageBody({
   onStop: (runId: string) => Promise<unknown> | void;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
-  // 跳到消息（`?message=`，见 `chat-pane.tsx`）用的锚点；绝对定位，不占消息之间的间距。
-  const out: ReactNode[] = [
-    <span key="anchor" id={messageAnchor(message.id)} aria-hidden className="absolute" />,
-  ];
+  const out: ReactNode[] = [];
   // 附件在文字气泡上面；只发了附件时那段文字是空的，不画气泡。
   if (message.attachments?.length)
     out.push(<MessageAttachments key="attachments" files={message.attachments} self={self} />);
-  const parts = message.attachments?.length
-    ? message.parts.filter((part) => part.kind !== "text" || part.text !== "")
-    : message.parts;
+  const run = message.run;
+  // server 追加在末尾的失败原因由任务行展开，离线等没有任务的提示照常显示。
+  const parts =
+    run?.status === "failed" && message.parts.at(-1)?.kind === "notice"
+      ? message.parts.slice(0, -1)
+      : message.attachments?.length
+        ? message.parts.filter((part) => part.kind !== "text" || part.text !== "")
+        : message.parts;
   // 连续的工具调用合成一段工作记录，其余段落各自画。
   for (const seg of segmentParts(parts, message.parts)) {
-    if (seg.kind === "work") out.push(<WorkLog key={seg.key} steps={seg.steps} />);
+    if (seg.kind === "work")
+      out.push(<WorkLog key={seg.key} messageId={message.id} steps={seg.steps} />);
     else
       out.push(
         renderPart(seg.part, seg.index, {
@@ -119,12 +123,27 @@ const MessageBody = memo(function MessageBody({
         }),
       );
   }
-  const run = message.run;
   if (run && message.author.kind === "bot") {
     const botId = message.author.id;
-    out.push(<RunLine key="run" botId={botId} run={run} onStop={() => onStop(run.id)} />);
+    out.push(
+      <RunLine
+        key="run"
+        botId={botId}
+        run={run}
+        parts={message.parts}
+        onStop={() => onStop(run.id)}
+      />,
+    );
   }
-  return out;
+  return (
+    <div
+      id={messageAnchor(message.id)}
+      data-message
+      className={cn("flex w-full min-w-0 flex-col gap-1.5", self ? "items-end" : "items-start")}
+    >
+      {out}
+    </div>
+  );
 });
 
 /** 当前成员自己最近一条消息的 id，给 `ChatPane` 的 `ownId`。 */

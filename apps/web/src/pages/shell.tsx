@@ -1,9 +1,9 @@
 /**
  * 登录后的外框（PRD P-1）：左边是侧栏（Bot 列表、群聊列表、底部的几个入口和当前成员），右边是当前地址对应的页面。
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数和浏览器通知（D3）也由它挂着。
- * 组件里很多处要用、又不便一层层传的两样也在这里放进去：每个 Bot 选的头像（`BotLooksProvider`），
- * 预览文件时怎么取文字内容（`FileTextProvider`）。
+ * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
+import { ChatSession } from "#components/chat/session.tsx";
 import type { FileRef, Member } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -103,7 +103,9 @@ export function AppShell({ me }: { me: Member }) {
             "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
           }
         >
-          <Outlet />
+          <ChatSession key={me.id} chats={chats.data}>
+            <Outlet />
+          </ChatSession>
           <NewBot open={newBot} onOpenChange={setNewBot} />
           <NewChatDialog
             open={newChat}

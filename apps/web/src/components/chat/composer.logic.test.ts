@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeMention, applyMention, getDraft, setDraft } from "./composer.logic.ts";
+import { activeMention, applyMention } from "./composer.logic.ts";
 
 test("@ 在开头或空白之后才算", () => {
   assert.deepEqual(activeMention("@db", 3), { start: 0, query: "db" });
@@ -20,13 +20,4 @@ test("替换正在输入的提及并补空格，光标移到空格后", () => {
   const value = "请 @d 看看";
   const result = applyMention(value, 4, { start: 2, query: "d" }, "db-01");
   assert.deepEqual(result, { value: "请 @db-01  看看", caret: 9 });
-});
-
-test("对话草稿按对话 id 记住，空字符串清掉", () => {
-  assert.equal(getDraft("draft-test-a"), "");
-  setDraft("draft-test-a", "写了一半");
-  assert.equal(getDraft("draft-test-a"), "写了一半");
-  assert.equal(getDraft("draft-test-b"), "");
-  setDraft("draft-test-a", "");
-  assert.equal(getDraft("draft-test-a"), "");
 });

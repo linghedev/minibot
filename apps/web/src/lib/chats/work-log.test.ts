@@ -50,7 +50,7 @@ test("显示成事件行或成果卡片的工具调用不进工作记录", () =>
   );
 });
 
-test("摘要按类型统计，同一个文件只算一次", () => {
+test("含出错或未完成的步骤只报步数，不提前宣称成功", () => {
   const s = workSummary([
     tool("a"),
     tool("b", { state: "error" }),
@@ -61,11 +61,22 @@ test("摘要按类型统计，同一个文件只算一次", () => {
     tool("g", { tool: "skill", target: "list", state: "running" }),
   ]);
   assert.deepEqual(s, {
-    text: "已运行 2 条命令、已读取 1 个文件、已修改 1 个文件和已调用 1 次工具",
+    text: "工作记录 · 7 步",
     leading: "edit",
     failed: 1,
     running: true,
   });
+});
+
+test("所有步骤成功才按类型总结，同一个文件只算一次", () => {
+  const steps = [
+    tool("a"),
+    tool("b", { tool: "edit", target: "/a" }),
+    tool("c", { tool: "write", target: "/a" }),
+  ];
+  assert.equal(workSummary(steps).text, "已运行 1 条命令和已修改 1 个文件");
+  for (const state of ["running", "error"] as const)
+    assert.equal(workSummary([tool("d", { tool: "write", state })]).text, "工作记录 · 1 步");
 });
 
 test("摘要前的图标按改了文件、运行命令、读取文件、其他工具的顺序选", () => {

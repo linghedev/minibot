@@ -33,7 +33,7 @@ export function ConnectionStatusBadge({ status }: { status: Connection["status"]
   );
 }
 
-/** 看板上一条连接的锚点：Bot 设置里点一条连接跳过来时，地址带着它，这一条展开。 */
+/** 看板上一条连接的锚点：Bot 详情里点一条连接跳过来时，地址带着它，这一条展开。 */
 export function connectionAnchor(id: string): string {
   return `connection-${id}`;
 }

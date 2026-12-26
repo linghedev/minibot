@@ -1,0 +1,46 @@
+/**
+ * 对话状态的作用域。外框随登录成员挂载，消息区只提供当前对话的展开记录，设计稿里单独展示的零件用自己的状态。
+ */
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createChatSession } from "#lib/chats/session.ts";
+
+const Session = createContext<ReturnType<typeof createChatSession> | null>(null);
+const Expanded = createContext<Map<string, boolean> | null>(null);
+
+/** 放在登录后的外框里，按成员 id 给 key。退出或切换账号时中止未完成的上传并释放预览。 */
+export function ChatSession({
+  chats,
+  children,
+}: {
+  chats: readonly { id: string }[] | undefined;
+  children: ReactNode;
+}) {
+  const [session] = useState(createChatSession);
+  useEffect(() => {
+    if (chats) session.sync(chats);
+  }, [chats, session]);
+  useEffect(() => session.dispose, [session]);
+  return <Session value={session}>{children}</Session>;
+}
+
+/** 同一条对话反复打开时取回同一份状态。 */
+export function useChatState(chatId: string) {
+  const session = useContext(Session);
+  if (!session) throw new Error("对话需要放在登录后的外框里");
+  return session.get(chatId);
+}
+
+/** 仅消息区内的工作记录和任务详情用，避免把展开选择传到别的对话。 */
+export const ExpandedProvider = Expanded.Provider;
+
+/** 没点过时跟随默认值，点过后记住成员的选择。 */
+export function useExpanded(key: string, fallback = false) {
+  const choices = useContext(Expanded);
+  const [chosen, setChosen] = useState(() => choices?.get(key));
+  const open = chosen ?? fallback;
+  const toggle = () => {
+    choices?.set(key, !open);
+    setChosen(!open);
+  };
+  return { open, toggle };
+}

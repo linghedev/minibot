@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { resolveObjectURL } from "node:buffer";
+import { test } from "node:test";
+import type { FileRef } from "@minibot/protocol/api";
+import { attachmentIds } from "./attachments.ts";
+import { createDraft } from "./draft.ts";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const file = new File(["test"], "test.png", { type: "image/png" });
+const ref = { id: "file-id", name: file.name, size: file.size, mime: file.type };
+
+test("离开时上传继续，传完再回来可以发送，发送后释放预览", async () => {
+  const draft = createDraft();
+  const upload = deferred<FileRef>();
+  const unsubscribe = draft.subscribe(() => {});
+  draft.attach([file], (_file, progress) => {
+    progress(30);
+    return upload.promise;
+  });
+  const item = draft.snapshot().attached[0]!;
+  assert.equal(item.state === "uploading" && item.progress, 30);
+  unsubscribe();
+  const calls: { text: string; ids: string[] }[] = [];
+  const send = (text: string, ids: string[]) => {
+    calls.push({ text, ids });
+  };
+  await draft.send(send);
+  assert.equal(calls.length, 0);
+  upload.resolve(ref);
+  await upload.promise;
+  assert.ok(resolveObjectURL(item.preview!));
+  await draft.send(send);
+  assert.deepEqual(calls, [{ text: "", ids: ["file-id"] }]);
+  assert.equal(draft.snapshot().attached.length, 0);
+  assert.equal(resolveObjectURL(item.preview!), undefined);
+});
+
+test("传输失败可以重试，发送失败保留原内容，快捷提问不会带上或清空草稿", async () => {
+  const draft = createDraft();
+  draft.change("  继续  ");
+  draft.attach([file], async () => {
+    throw new Error("断线");
+  });
+  await Promise.resolve();
+  const item = draft.snapshot().attached[0]!;
+  assert.equal(item.state === "failed" && item.error, "断线");
+  draft.retry(item, async (original) => {
+    assert.equal(original, file);
+    return ref;
+  });
+  await Promise.resolve();
+  await draft.send(() => {
+    throw new Error("未送达");
+  });
+  assert.equal(draft.snapshot().error, "未送达");
+  const calls: { text: string; ids: string[] }[] = [];
+  const send = (text: string, ids: string[]) => {
+    calls.push({ text, ids });
+  };
+  await draft.send(send, "提问");
+  assert.deepEqual(calls, [{ text: "提问", ids: [] }]);
+  assert.equal(draft.snapshot().value, "  继续  ");
+  assert.deepEqual(attachmentIds(draft.snapshot().attached), [ref.id]);
+  await draft.send(send);
+  assert.deepEqual(calls.at(-1), { text: "继续", ids: [ref.id] });
+  assert.equal(draft.snapshot().value, "");
+  assert.equal(draft.snapshot().error, undefined);
+});
+
+test("发送中切走再切回不能重复发送，旧请求成功只清理已发送的附件和文字", async () => {
+  const draft = createDraft();
+  const request = deferred<void>();
+  draft.change("第一条");
+  draft.attach([file], async () => ref);
+  await Promise.resolve();
+  const sending = draft.send(() => request.promise);
+  assert.equal(draft.snapshot().pending, true);
+  let repeated = false;
+  await draft.send(() => {
+    repeated = true;
+  });
+  assert.equal(repeated, false);
+  draft.change("第二条");
+  draft.attach([file], async () => ({ ...ref, id: "new" }));
+  request.resolve();
+  await sending;
+  assert.equal(draft.snapshot().pending, false);
+  assert.equal(draft.snapshot().value, "第二条");
+  assert.deepEqual(attachmentIds(draft.snapshot().attached), ["new"]);
+  draft.dispose();
+});
+
+test("移除正在上传的文件释放预览，迟到的结果不影响新附件", async () => {
+  const draft = createDraft();
+  const upload = deferred<FileRef>();
+  draft.attach([file], () => upload.promise);
+  const item = draft.snapshot().attached[0]!;
+  draft.remove(item);
+  assert.equal(resolveObjectURL(item.preview!), undefined);
+  draft.attach([file], async () => ({ ...ref, id: "new" }));
+  upload.resolve(ref);
+  await upload.promise;
+  assert.deepEqual(attachmentIds(draft.snapshot().attached), ["new"]);
+  draft.dispose();
+});

@@ -1,6 +1,6 @@
 /**
  * 设计稿里技能（D4）的假数据：几条团队共享的和 Bot 自己的技能、它们的详情和文本文件的内容。
- * 看板「技能」和 Bot 设置「自己的技能」由 `app.tsx` 从这里取出要显示的那部分，交给和正式版同一套界面。
+ * 看板「技能」和 Bot 详情「自己的技能」由 `app.tsx` 从这里取出要显示的那部分，交给和正式版同一套界面。
  */
 import type { Skill, SkillDetail, SkillFileContent } from "@minibot/protocol/api";
 

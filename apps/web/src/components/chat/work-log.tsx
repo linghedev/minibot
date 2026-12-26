@@ -4,7 +4,7 @@
  *
  * 还有步骤在执行时默认展开，全部结束后默认收起；成员点过之后以成员的选择为准，不再跟着状态变。
  */
-import { useState } from "react";
+import { useExpanded } from "./session.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
 import { WorkingDots } from "#components/status.tsx";
 import { highlightShell, type ShellTokenKind } from "#lib/text/shell-highlight.ts";
@@ -31,22 +31,21 @@ function toolIcon(tool: string): IconName {
  * 一段工作记录。
  * @param props.steps 连续的工具调用，至少一步，都是 `isWorkStep` 认可的
  */
-export function WorkLog({ steps }: { steps: readonly ToolPart[] }) {
-  const [chosen, setChosen] = useState<boolean>();
+export function WorkLog({ steps, messageId }: { steps: readonly ToolPart[]; messageId?: string }) {
   const summary = workSummary(steps);
-  const open = chosen ?? summary.running;
+  const { open, toggle } = useExpanded(`work:${messageId}:${steps[0]?.id}`, summary.running);
   return (
     <div className="flex min-w-0 flex-col self-stretch">
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setChosen(!open)}
+        onClick={toggle}
         className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 px-4 py-0.5 text-left text-label-md text-muted-foreground transition-colors hover:text-foreground"
       >
         <Icon name={toolIcon(summary.leading)} className="shrink-0" />
         <span className="min-w-0 truncate">{summary.text}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
-          {summary.failed > 0 && <span className="text-destructive">{summary.failed} 步失败</span>}
+          {open && summary.failed > 0 && <span>{summary.failed} 步出错</span>}
           {summary.running && <WorkingDots />}
           <Icon name={open ? "chevron-down" : "chevron-right"} className="text-faint-foreground" />
         </span>
@@ -55,7 +54,7 @@ export function WorkLog({ steps }: { steps: readonly ToolPart[] }) {
         <ul className="flex min-w-0 flex-col pl-4">
           {steps.map((step) => (
             <li key={step.id} className="min-w-0">
-              <WorkStep part={step} />
+              <WorkStep part={step} choiceKey={`step:${messageId}:${step.id}`} />
             </li>
           ))}
         </ul>
@@ -93,15 +92,15 @@ function Command({ tool, text }: { tool: string; text: string }) {
 }
 
 /** 工作记录里的一步：一行图标加命令，行尾是展开箭头；点了在下面展开完整的命令和输出。 */
-function WorkStep({ part }: { part: ToolPart }) {
-  const [open, setOpen] = useState(false);
+function WorkStep({ part, choiceKey }: { part: ToolPart; choiceKey: string }) {
+  const { open, toggle } = useExpanded(choiceKey);
   const { label, full } = stepText(part);
   return (
     <>
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         className={cn(
           "flex w-full min-w-0 cursor-pointer items-center gap-2 px-4 py-0.5 text-left text-label-md transition-colors hover:text-foreground",
           open ? "text-foreground" : "text-muted-foreground",

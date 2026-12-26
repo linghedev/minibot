@@ -5,10 +5,11 @@
 import type { ReactNode } from "react";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
-import { RUN_STATUS_TEXT } from "#components/status.tsx";
+import { RUN_STATUS_TEXT, runResult } from "#lib/chats/run-result.ts";
+import { useExpanded } from "./session.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { formatDuration } from "#lib/text/format.ts";
-import type { Run } from "@minibot/protocol/api";
+import type { Part, Run } from "@minibot/protocol/api";
 import { useAction } from "#lib/use-action.ts";
 import { useNow } from "#lib/use-now.ts";
 import { cn } from "#lib/utils.ts";
@@ -59,27 +60,32 @@ export function EventLine({
 }
 
 /**
- * 一次任务的最后一行。执行中时是动着的小头像、计时和「停止」；结束后换成「完成 · 48 秒」这样一行。
+ * 一条回复只给出一个任务结果。结束后按需展开失败原因，等凭证时可以跳到本条回复中的卡片。
  * 「停止」返回 Promise 时，等待期间按钮不可点，没停下来的原因写在旁边；停下来后的状态从 `/ws` 来。
  */
 export function RunLine({
   botId,
   run,
+  parts = [],
   onStop,
 }: {
   botId: string;
   run: Run;
+  parts?: readonly Part[];
   onStop?: () => Promise<unknown> | void;
 }) {
   // 失联的任务还没有结束时间，耗时接着走。
   const now = useNow(run.status === "running" || run.status === "lost");
+  const { open, toggle } = useExpanded(`result:${run.id}`);
   const stop = useAction(() => onStop?.());
   const took = formatDuration((run.endedAt ?? now) - run.startedAt);
   if (run.status === "running")
     return (
       <div className="flex flex-wrap items-center gap-2 px-1 text-label-md text-muted-foreground">
         <BotAvatar id={botId} size={22} mood="working" />
-        <span>执行中 · {took}</span>
+        <span>
+          {RUN_STATUS_TEXT.running} · {took}
+        </span>
         {onStop && (
           <Button
             variant="outline"
@@ -87,31 +93,67 @@ export function RunLine({
             disabled={stop.pending}
             onClick={() => void stop.run()}
           >
-            停止
+            {stop.pending ? "正在停止" : "停止"}
           </Button>
         )}
         {stop.error && (
-          <span className="text-label-sm text-destructive">没停下来：{stop.error}</span>
+          <span role="alert" className="text-label-sm text-destructive">
+            没停下来：{stop.error}
+          </span>
         )}
       </div>
     );
-  const mood = run.status === "succeeded" ? "happy" : run.status === "failed" ? "sad" : "idle";
+  const { kind, detail } = runResult(run.status, parts);
+  const mood = kind === "succeeded" ? "happy" : kind === "failed" ? "sad" : "idle";
   return (
-    <div
-      className={cn(
-        "flex items-center gap-2 px-1 text-label-sm",
-        run.status === "failed"
-          ? "text-destructive"
-          : run.status === "lost"
-            ? "text-attention"
-            : "text-muted-foreground",
+    <div className="flex min-w-0 max-w-full flex-col gap-1 px-1 text-label-sm">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-x-2 gap-y-1",
+          kind === "failed"
+            ? "text-destructive"
+            : kind === "lost" || kind === "waiting" || kind === "partial"
+              ? "text-attention"
+              : "text-muted-foreground",
+        )}
+      >
+        <BotAvatar id={botId} size={20} mood={mood} />
+        <span>
+          {RUN_STATUS_TEXT[kind]} · {took}
+          {kind === "lost" && "（机器断线，重连后更新结果）"}
+        </span>
+        {detail && (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={toggle}
+            className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground"
+          >
+            {open ? "收起" : kind === "partial" ? "查看详情" : "查看原因"}
+            <Icon name={open ? "chevron-down" : "chevron-right"} />
+          </button>
+        )}
+        {kind === "waiting" && (
+          <button
+            type="button"
+            className="cursor-pointer text-brand hover:underline"
+            onClick={(event) => {
+              const field = event.currentTarget
+                .closest("[data-message]")
+                ?.querySelector<HTMLInputElement>('input[type="password"]');
+              field?.scrollIntoView({ block: "center" });
+              field?.focus({ preventScroll: true });
+            }}
+          >
+            填写凭证
+          </button>
+        )}
+      </div>
+      {open && detail && (
+        <p className="max-h-64 overflow-auto pl-7 text-body-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+          {detail}
+        </p>
       )}
-    >
-      <BotAvatar id={botId} size={20} mood={mood} />
-      <span>
-        {RUN_STATUS_TEXT[run.status]} · {took}
-        {run.status === "lost" && "（机器断线，重连后以机器上报的为准）"}
-      </span>
     </div>
   );
 }

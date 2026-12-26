@@ -1,5 +1,5 @@
 /**
- * 连接（D5）在网页上的文字和分组，不依赖 React：看板「连接」、Bot 设置「自己的连接」、对话里的事件行和凭证卡片共用，测试也用。
+ * 连接（D5）在网页上的文字和分组，不依赖 React：看板「连接」、Bot 详情「自己的连接」、对话里的事件行和凭证卡片共用，测试也用。
  * 状态只用 DESIGN.md 用词表里的五个词：已连上、正在连接、等待凭证、已停用、出错。
  */
 import type { Bot, Chat, Connection, ConnectionStatus, Part } from "@minibot/protocol/api";

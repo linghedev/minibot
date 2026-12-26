@@ -1,6 +1,5 @@
 /**
- * 从左边滑出的抽屉，拷自 shadcn/ui（new-york-v4）的 sheet，基于 Radix Dialog。只用来在窄屏上放侧栏，
- * 所以只留了左侧这一种；关闭按钮由放进去的内容自己决定。
+ * 窄屏抽屉，拷自 shadcn/ui（new-york-v4）的 sheet，基于 Radix Dialog。左边放侧栏，右边放 Bot 详情。
  */
 import { Dialog as SheetPrimitive } from "radix-ui";
 import type * as React from "react";
@@ -16,8 +15,12 @@ function SheetContent({
   className,
   children,
   title,
+  side = "left",
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & { title: string }) {
+}: React.ComponentProps<typeof SheetPrimitive.Content> & {
+  title: string;
+  side?: "left" | "right";
+}) {
   return (
     <SheetPrimitive.Portal>
       <SheetPrimitive.Overlay
@@ -28,7 +31,10 @@ function SheetContent({
         data-slot="sheet-content"
         aria-describedby={undefined}
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-sidebar max-w-[85vw] flex-col shadow-popover",
+          "fixed inset-y-0 z-50 flex flex-col shadow-popover",
+          side === "left"
+            ? "left-0 w-sidebar max-w-[85vw]"
+            : "right-0 w-100 max-w-full bg-background",
           className,
         )}
         {...props}

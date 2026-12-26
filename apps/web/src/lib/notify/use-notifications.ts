@@ -171,7 +171,7 @@ export function useNotifications(me: Member): void {
         .getQueryData<Chat[]>(chatQueries.list().queryKey)
         ?.find((c) => c.id === chatId);
       if (!chat) return;
-      // 要滚到某条消息时（凭证卡片）带上它：不在最新一页里时对话页会往前取，直到它出来。
+      // 要滚到某条消息时（任务结果或凭证卡片）带上它：不在最新一页里时对话页会往前取，直到它出来。
       if (focus) {
         const page =
           chat.kind === "bot"

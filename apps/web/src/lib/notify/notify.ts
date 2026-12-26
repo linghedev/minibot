@@ -7,7 +7,8 @@
  * 合并的办法：每 `BURST_MS` 里最多单独弹 `BURST_MAX` 条；超出的不再单独弹，合成一条「还有 N 条」的通知，
  * 用同一个 `tag` 不断替换（系统只留一条、不重复响），窗口过去后计数清零。
  */
-import type { Chat, Message, Part, RunStatus } from "@minibot/protocol/api";
+import type { Chat, Message, Part } from "@minibot/protocol/api";
+import { runResult, RUN_STATUS_TEXT } from "#lib/chats/run-result.ts";
 import { secretAnchor } from "#lib/connections/connections.ts";
 import { formatDuration } from "#lib/text/format.ts";
 import { zh } from "#lib/text/spacing.ts";
@@ -55,14 +56,8 @@ export type NotifyContent = {
   tag: string;
   /** 点了之后打开的对话。 */
   chatId: string;
-  /** 点了之后滚到的消息和消息里的锚点（凭证卡片）；没有时打开对话停在底部。 */
+  /** 点了之后滚到的消息和消息里的锚点（凭证卡片）；没有时恢复原来的阅读位置。 */
   focus?: { messageId: string; anchor?: string };
-};
-
-const STATUS_WORD: Record<Exclude<RunStatus, "running" | "lost">, string> = {
-  succeeded: "完成",
-  failed: "失败",
-  cancelled: "已停止",
 };
 
 // 去掉一行开头的 Markdown 记号（标题、引用、列表），通知里只要文字。
@@ -118,15 +113,21 @@ export function runNotice(input: {
         ? zh`${input.botName}的例行任务「${input.routineName}」`
         : zh`${input.botName} · ${input.routineOwner}的例行任务「${input.routineName}」`;
   if (input.chatName !== undefined) title += `（${input.chatName}）`;
-  const head = run
-    ? `${STATUS_WORD[run.status as keyof typeof STATUS_WORD]} · ${formatDuration((run.endedAt ?? run.startedAt) - run.startedAt)}`
-    : "未执行";
-  const snippet = firstParagraph(reply.parts);
+  const result = run && runResult(run.status, reply.parts);
+  const head =
+    run && result
+      ? `${RUN_STATUS_TEXT[result.kind]} · ${formatDuration((run.endedAt ?? run.startedAt) - run.startedAt)}`
+      : "未执行";
+  const snippet =
+    result?.detail && reply.parts.at(-1)?.kind === "notice"
+      ? firstParagraph([{ kind: "notice", text: result.detail }])
+      : firstParagraph(reply.parts);
   return {
     title,
     body: snippet ? `${head}\n${snippet}` : head,
     tag: `minibot-${reply.id}`,
     chatId: reply.chatId,
+    focus: { messageId: reply.id },
   };
 }
 

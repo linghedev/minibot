@@ -69,9 +69,10 @@ test("回复的第一段：跳过空段和代码块，去掉 Markdown 记号，�
 test("任务结束的通知：标题是 Bot 的名称，内容是状态、耗时和回复的第一段", () => {
   assert.deepEqual(runNotice({ botName: "file-server", reply: reply() }), {
     title: "file-server",
-    body: "完成 · 48 秒\n磁盘用了 82%。",
+    body: "已完成 · 48 秒\n磁盘用了 82%。",
     tag: "minibot-m1",
     chatId: "c1",
+    focus: { messageId: "m1" },
   });
   const routine = runNotice({
     botName: "file-server",
@@ -88,7 +89,7 @@ test("任务结束的通知：标题是 Bot 的名称，内容是状态、耗时
       ?.title,
     "主机 · db-01 的例行任务「巡检」",
   );
-  assert.equal(routine?.body, "失败 · 1 分 04 秒");
+  assert.equal(routine?.body, "执行失败 · 1 分 04 秒");
   assert.equal(
     runNotice({ botName: "主机", chatName: "值班", reply: reply() })?.title,
     "主机（值班）",
@@ -152,4 +153,18 @@ test("同一个标记只通知一次，最多记 max 个", () => {
   assert.deepEqual(rememberNotified([], "a"), ["a"]);
   assert.equal(rememberNotified(["a"], "a"), undefined);
   assert.deepEqual(rememberNotified(["a", "b"], "c", 2), ["b", "c"]);
+});
+
+test("任务通知和对话共用结果，失败优先给出原因，等待凭证不能显示已完成", () => {
+  const failure = reply({
+    parts: [text("准备开始"), { kind: "notice", text: "任务失败：连接中断" }],
+    run: { id: "r", status: "failed", startedAt: 0, endedAt: 2_000 },
+  });
+  assert.equal(runNotice({ botName: "助手", reply: failure })?.body, "执行失败 · 2 秒\n连接中断");
+  const waiting = reply({
+    parts: [
+      { kind: "secret", connectionId: "c", connection: "wiki", name: "TOKEN", state: "waiting" },
+    ],
+  });
+  assert.equal(runNotice({ botName: "助手", reply: waiting })?.body, "等待你的回复 · 48 秒");
 });

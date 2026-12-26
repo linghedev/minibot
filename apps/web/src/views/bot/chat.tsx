@@ -1,5 +1,5 @@
 /**
- * Bot 页的「对话」标签（PRD C-1 ~ C-8）。只接收数据和回调，不取数据：正式页面和设计稿（`/design`）共用它。
+ * Bot 页常驻的对话（PRD C-1 ~ C-8）。只接收数据和回调，不取数据：正式页面和设计稿（`/design`）共用它。
  * 在这里发的消息都是给这个 Bot 的，不用 @。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
@@ -14,10 +14,11 @@ import {
 import { EmptyState } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
+import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import type { Uploader } from "#lib/chats/attachments.ts";
 import { usePaths } from "#lib/paths.ts";
-import { useAction } from "#lib/use-action.ts";
+import { useChatState } from "#components/chat/session.tsx";
 import { zh } from "#lib/text/spacing.ts";
 
 const SUGGESTIONS = ["你能帮我做什么？", "帮我拟一份周会议程", "每个工作日 9 点提醒我整理待办"];
@@ -56,7 +57,8 @@ export function BotChatView({
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
   upload: Uploader;
 }) {
-  const send = useAction(onSend);
+  const state = useChatState(bot.chatId);
+  const pending = useSyncExternalStore(state.draft.subscribe, () => state.draft.snapshot().pending);
   const paths = usePaths();
   const footer = (
     <div className="flex flex-col gap-2">
@@ -72,15 +74,15 @@ export function BotChatView({
       )}
       <Composer
         placeholder={running ? zh`${bot.name}还在做，可以接着补充` : zh`跟${bot.name}说点什么`}
-        pending={send.pending}
-        error={send.error}
-        onSend={send.run}
+        draft={state.draft}
+        onSend={onSend}
         upload={upload}
       />
     </div>
   );
   return (
     <ChatPane
+      state={state}
       footer={footer}
       older={older}
       firstId={messages[0]?.id}
@@ -105,8 +107,8 @@ export function BotChatView({
                   key={text}
                   variant="outline"
                   size="sm"
-                  disabled={send.pending}
-                  onClick={() => void send.run(text, [])}
+                  disabled={pending}
+                  onClick={() => void state.draft.send(onSend, text)}
                 >
                   {text}
                 </Button>

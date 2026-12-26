@@ -29,6 +29,7 @@ export function paths(base: string) {
     invite: (token: string) => `${base}/invite/${token}`,
     reset: (token: string) => `${base}/reset/${token}`,
     bot: (botId: string) => `${base}/bots/${botId}`,
+    botDetails: (botId: string) => `${base}/bots/${botId}/details`,
     botRoutines: (botId: string) => `${base}/bots/${botId}/routines`,
     botDeliverables: (botId: string) => `${base}/bots/${botId}/deliverables`,
     botSettings: (botId: string) => `${base}/bots/${botId}/settings`,

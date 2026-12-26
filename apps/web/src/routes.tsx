@@ -29,6 +29,7 @@ export const router = createBrowserRouter([
       // 没登录时这里显示的是登录页（由 Gate 给）；已经登录的人打开它，直接去首页。
       { path: "login", element: <Navigate to="/" replace /> },
       { path: "bots/:botId", element: <BotPage tab="chat" /> },
+      { path: "bots/:botId/details", element: <BotPage tab="details" /> },
       { path: "bots/:botId/routines", element: <BotPage tab="routines" /> },
       { path: "bots/:botId/deliverables", element: <BotPage tab="deliverables" /> },
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },

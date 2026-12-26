@@ -1,19 +1,11 @@
 /**
- * 状态的显示：任务、机器、例行任务各有哪几个词、用什么颜色，全站只在这里定（DESIGN.md「Colors」一节的状态表）。
+ * 任务、机器和例行任务的状态标签。任务用词与对话、通知共用。
  * 状态永远是颜色加词，不能只有颜色。
  */
 import { Badge } from "#components/ui/badge.tsx";
 import type { RunStatus } from "@minibot/protocol/api";
+import { RUN_STATUS_TEXT } from "#lib/chats/run-result.ts";
 import { cn } from "#lib/utils.ts";
-
-/** 任务状态对应的词。 */
-export const RUN_STATUS_TEXT: Record<RunStatus, string> = {
-  running: "执行中",
-  succeeded: "完成",
-  failed: "失败",
-  cancelled: "已停止",
-  lost: "失联",
-};
 
 const RUN_VARIANT = {
   running: "brand",
@@ -44,7 +36,7 @@ export function WorkingDots({
   );
 }
 
-/** 任务状态标签：执行中、完成、失败、已停止、失联。 */
+/** 只知道执行状态时使用的任务标签。 */
 export function RunBadge({ status }: { status: RunStatus }) {
   return (
     <Badge variant={RUN_VARIANT[status]}>

@@ -104,7 +104,8 @@ export function workSummary(steps: readonly ToolPart[]): {
     ].filter((clause): clause is string => Boolean(clause)),
   );
   return {
-    text,
+    // 有步骤还没成功时只说做了几步，不能把写入失败的文件算成已修改。
+    text: steps.every((step) => step.state === "ok") ? text : `工作记录 · ${steps.length} 步`,
     leading: editTool ?? (commands ? "bash" : (readTool ?? otherTool ?? steps[0]?.tool ?? "bash")),
     failed: steps.filter((s) => s.state === "error").length,
     running: steps.some((s) => s.state === "running"),

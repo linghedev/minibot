@@ -121,11 +121,16 @@ export function Gallery() {
     },
     {
       to: paths.bot("bot-backup-23"),
-      title: "Bot 页 · 执行中",
+      title: "Bot 页 · 正在处理",
       note: "打开时它正在执行，可以点「停止」或插话",
     },
     { to: paths.bot("bot-fin-30"), title: "Bot 页 · 空对话", note: "空状态和推荐的问题" },
     { to: paths.bot("bot-web-10"), title: "Bot 页 · 机器离线", note: "离线时的回复和提示（C-7）" },
+    {
+      to: paths.botDetails("bot-host-35"),
+      title: "Bot 页 · 详情",
+      note: "在对话旁查看职责、记忆、技能和连接",
+    },
     {
       to: paths.botRoutines("bot-host-35"),
       title: "Bot 页 · 例行任务",
@@ -139,7 +144,7 @@ export function Gallery() {
     {
       to: paths.botSettings("bot-backup-23"),
       title: "Bot 页 · 设置",
-      note: "名称、职责说明、模型、Bot 记忆、删除（N-3、N-4、K-3）",
+      note: "名称、职责说明、模型、换机器、删除（N-3、N-4、N-6）",
     },
     {
       to: paths.chat("g-patrol"),
@@ -405,6 +410,7 @@ export function Gallery() {
             <RunLine
               botId={SAMPLES[1]!}
               run={{ id: "r3", status: "failed", startedAt: started, endedAt: started + 64_000 }}
+              parts={[{ kind: "notice", text: "任务失败：连接中断。" }]}
             />
             <EventLine icon="clock">团队助手的例行任务「进度提醒」· 今天 09:00</EventLine>
             <EventLine>已创建例行任务「进度提醒」</EventLine>

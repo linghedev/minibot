@@ -13,7 +13,7 @@ import {
 } from "#components/chat/conversation.tsx";
 import type { Chat, Message } from "@minibot/protocol/api";
 import type { Uploader } from "#lib/chats/attachments.ts";
-import { useAction } from "#lib/use-action.ts";
+import { useChatState } from "#components/chat/session.tsx";
 import { type ChatMenu, ChatTitleMenu } from "./chat-menu.tsx";
 
 type GroupChat = Extract<Chat, { kind: "group" }>;
@@ -95,7 +95,7 @@ export function GroupChatView({
   upload: Uploader;
   menu?: ChatMenu;
 }) {
-  const send = useAction(onSend);
+  const state = useChatState(chat.id);
   const botIds = [
     ...new Set(
       messages.flatMap((m) =>
@@ -115,17 +115,16 @@ export function GroupChatView({
         menu={menu}
       />
       <ChatPane
+        state={state}
         older={older}
         firstId={messages[0]?.id}
         ownId={lastOwnId(messages, dir.meId)}
         footer={
           <Composer
-            draftKey={chat.id}
             placeholder="@ 一个 Bot 让它来做"
             candidates={candidates}
-            pending={send.pending}
-            error={send.error}
-            onSend={send.run}
+            draft={state.draft}
+            onSend={onSend}
             upload={upload}
           />
         }

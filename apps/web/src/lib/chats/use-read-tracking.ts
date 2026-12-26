@@ -29,7 +29,7 @@ function useVisible(): boolean {
 export function useMarkReadWhenSeen(chatId: string, messages: readonly Message[]): void {
   const client = useQueryClient();
   const chats = useQuery(chatQueries.list());
-  const bottom = useAtBottom();
+  const bottom = useAtBottom(chatId);
   const visible = useVisible();
   const markRead = useMarkRead();
   const { mutate } = markRead;

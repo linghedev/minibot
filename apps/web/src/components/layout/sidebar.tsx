@@ -4,6 +4,7 @@
  * 只负责显示和跳转，数据由外层给。当前页面对应的那一行由 react-router 的 NavLink 标成 aria-current。
  * 宽屏时可以收起（`useSidebarMode`）：只留 logo、Bot 的头像和底部的入口图标，名称放在悬停提示和 `aria-label` 里，群聊和分组标题不显示。
  */
+import { RUN_STATUS_TEXT } from "#lib/chats/run-result.ts";
 import type { ReactNode } from "react";
 import { NavLink } from "react-router";
 import { BotAvatar, botTextColor, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
@@ -186,7 +187,7 @@ export function Sidebar({
         const online = machine?.online ?? false;
         const look = botLook(machine, bot.running);
         const status = machine
-          ? `${machine.name} · ${!online ? "离线" : bot.running ? "执行中" : "在线"}`
+          ? `${machine.name} · ${!online ? "离线" : bot.running ? RUN_STATUS_TEXT.running : "在线"}`
           : "没有机器";
         if (collapsed)
           return (

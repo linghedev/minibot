@@ -1,19 +1,22 @@
 /**
- * 对话页面的主体：上面是可以滚动的消息，下面是固定的输入框。
- * 新消息出现时，只有用户本来就在底部才自动滚到底（DESIGN.md「Motion」一节），往上翻着看时不打扰；
- * 例外是自己刚发了一条：这时总是回到底部，看得到自己的话和接下来的回复。
- * 翻到顶上时取更早的一页；更早的消息加在上面后，保持用户眼前的内容不动。
- * 不经过这里重新渲染的高度变化（窗口变窄、展开一条工具调用的输出）由 `ResizeObserver` 处理，同样只在底部时跟到底。
- * 是否在底部同时报给 `lib/chats/at-bottom.ts`：在底部才算读过（D3）。
- * 地址带 `?message=<id>` 时（从成果「跳到消息」来，D2）滚到那条消息：它不在已经取到的几页里时一页页往前取，直到找到或取完；
- * 取完还没有（消息已经不在了）就停在原处。定位一次之后从地址里去掉这个参数（锚点留着），之后照常跟到底部。
+ * 对话的消息区和固定输入框。往上读时记住视口顶部那条消息，切回来、加载更早的消息、展开详情改变行宽时仍看同一处。
+ * 贴底时跟随新消息，自己刚发消息也回到底部。成果「跳到消息」优先于记住的位置，定位后只去掉地址里的 message 参数。
  */
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { EventLine } from "./parts.tsx";
+import { ExpandedProvider } from "./session.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { MESSAGE_PARAM, messageAnchor } from "#lib/paths.ts";
 import { reportAtBottom } from "#lib/chats/at-bottom.ts";
+import type { ChatState, ReadingPosition } from "#lib/chats/session.ts";
 
 /** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
 export type OlderMessages = {
@@ -23,96 +26,133 @@ export type OlderMessages = {
   onLoad: () => void;
 };
 
-/** 离顶部多近时开始取更早的一页，像素。 */
+/** 窄屏详情抽屉盖住对话时仍然接收消息，但不能把新消息标成已读。 */
+export const ChatCovered = createContext(false);
+
 const LOAD_AT = 240;
 
+function position(el: HTMLElement): ReadingPosition | undefined {
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) return undefined;
+  const messages = el.querySelectorAll<HTMLElement>("[data-message]");
+  // 消息按时间竖排，找第一条底边还在视口内的消息，避免每次滚动都读取整页的布局。
+  const top = el.getBoundingClientRect().top;
+  let lo = 0;
+  let hi = messages.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (messages[mid]!.getBoundingClientRect().bottom < top) lo = mid + 1;
+    else hi = mid;
+  }
+  const message = messages[lo];
+  return message && { anchor: message.id, offset: message.getBoundingClientRect().top - top };
+}
+
+function restore(el: HTMLElement, saved: ReadingPosition | undefined) {
+  if (!saved) {
+    el.scrollTop = el.scrollHeight;
+    return true;
+  }
+  const message = document.getElementById(saved.anchor);
+  if (!message) return false;
+  el.scrollTop +=
+    message.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset;
+  return true;
+}
+
 /**
+ * @param props.state 当前对话独有的草稿、阅读位置和展开记录
  * @param props.footer 输入框以及它上面的提示，固定在底部
- * @param props.older 有分页时给：翻到顶上时调 `onLoad`
- * @param props.firstId 当前最早一条消息的 id。它变了说明上面加了更早的消息，这时保持滚动位置
- * @param props.ownId 当前成员自己最近一条消息的 id。它变了说明自己刚发了一条，这时回到底部
+ * @param props.older 有分页时给，翻到顶上时调 `onLoad`
+ * @param props.firstId 当前最早一条消息的 id，用来区分翻页和新发的消息
+ * @param props.ownId 当前成员自己最近一条消息的 id
  */
 export function ChatPane({
   children,
+  state,
   footer,
   older,
   firstId,
   ownId,
 }: {
   children: ReactNode;
+  state: ChatState;
   footer: ReactNode;
   older?: OlderMessages | undefined;
   firstId?: string | undefined;
   ownId?: string | undefined;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const atBottom = useRef(true);
-  // 上一次渲染后内容底部离可见区域顶部的距离，和那时最早一条消息的 id。
-  const fromBottom = useRef(0);
-  const lastFirstId = useRef(firstId);
-  const lastOwnId = useRef(ownId);
-  // 每次渲染后（新消息、流式输出追加文字、加了更早的消息）把滚动位置和「是否在底部」同步一次。
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    if (ownId !== lastOwnId.current) atBottom.current = true;
-    lastOwnId.current = ownId;
-    if (atBottom.current) el.scrollTop = el.scrollHeight;
-    else if (firstId !== lastFirstId.current) el.scrollTop = el.scrollHeight - fromBottom.current;
-    lastFirstId.current = firstId;
-    fromBottom.current = el.scrollHeight - el.scrollTop;
-    reportAtBottom(atBottom.current);
-  });
-  useEffect(() => {
-    const el = scroller.current;
-    const content = el?.firstElementChild;
-    if (!el || !content) return;
-    const observer = new ResizeObserver(() => {
-      if (atBottom.current) el.scrollTop = el.scrollHeight;
-      fromBottom.current = el.scrollHeight - el.scrollTop;
-    });
-    observer.observe(el);
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, []);
+  const covered = useContext(ChatCovered);
   const [params] = useSearchParams();
   const { hash } = useLocation();
   const navigate = useNavigate();
   const focusId = params.get(MESSAGE_PARAM);
-  // 每次渲染后看一眼：要找的消息出来了就滚过去；还没有就再取一页更早的。
-  useEffect(() => {
-    if (!focusId) return;
-    const target = document.getElementById(messageAnchor(focusId));
-    // 去掉参数时保留锚点：凭证卡片要靠它滚到自己（secret-card.tsx），`setSearchParams` 会把它丢掉。
-    const done = () => {
-      const rest = new URLSearchParams(params);
-      rest.delete(MESSAGE_PARAM);
-      const search = rest.size > 0 ? `?${rest}` : "";
-      void navigate({ search, hash }, { replace: true });
-    };
-    if (target) {
-      atBottom.current = false;
-      target.scrollIntoView({ block: "start" });
-      const el = scroller.current;
-      if (el) fromBottom.current = el.scrollHeight - el.scrollTop;
-      done();
-    } else if (older?.hasMore) {
-      if (!older.loading && !older.error) older.onLoad();
-    } else done();
-  });
-  const onScroll = () => {
+  const previous = useRef({ firstId, ownId });
+  const restoring = useRef(true);
+
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    reportAtBottom(atBottom.current);
-    fromBottom.current = el.scrollHeight - el.scrollTop;
+    const prepended = firstId !== previous.current.firstId;
+    if (!prepended && ownId !== previous.current.ownId) state.remember(undefined);
+    previous.current = { firstId, ownId };
+
+    const target = focusId ? { anchor: messageAnchor(focusId), offset: 0 } : state.position;
+    if (focusId || restoring.current || prepended || !target) {
+      const found = restore(el, target);
+      // 消息缓存过期后可能只剩最新一页。等更早的页回来再定位，期间不把对话标成已读。
+      restoring.current = !found && Boolean(older?.hasMore);
+      if (!restoring.current) {
+        if (!found && !focusId) {
+          state.remember(undefined);
+          restore(el, undefined);
+        } else if (found) state.remember(position(el));
+      }
+    }
+    reportAtBottom(!covered && !restoring.current && !state.position ? state.id : undefined);
+  });
+  useEffect(() => {
+    if (restoring.current) {
+      if (older && !older.loading && !older.error) older.onLoad();
+      return;
+    }
+    if (!focusId) return;
+    const rest = new URLSearchParams(params);
+    rest.delete(MESSAGE_PARAM);
+    // 保留凭证卡片的锚点，让卡片继续处理焦点。
+    void navigate({ search: rest.toString(), hash }, { replace: true });
+  });
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const content = el?.firstElementChild;
+    if (!el || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (!restoring.current) restore(el, state.position);
+    });
+    observer.observe(el);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      reportAtBottom(undefined);
+    };
+  }, [state]);
+
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el || restoring.current) return;
+    state.remember(position(el));
+    reportAtBottom(!covered && !state.position ? state.id : undefined);
     if (older?.hasMore && !older.loading && !older.error && el.scrollTop < LOAD_AT) older.onLoad();
   };
   return (
     // `data-drop-zone`：输入框把拖到这里的文件当附件，提示也盖在这一层上（composer.tsx）。
     <div data-drop-zone className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-        {/* `relative`：消息的锚点是绝对定位的，要以这里为参照，`scrollIntoView` 才会滚动这个区域。 */}
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
+      >
         <div className="relative mx-auto max-w-content px-4 pt-6 pb-4 md:px-6">
           {older?.hasMore && (
             <div className="flex flex-col items-center gap-2 pb-5">
@@ -133,7 +173,7 @@ export function ChatPane({
               </div>
             </div>
           )}
-          {children}
+          <ExpandedProvider value={state.expanded}>{children}</ExpandedProvider>
         </div>
       </div>
       <div className="mx-auto w-full max-w-content px-4 pb-4 md:px-6">{footer}</div>

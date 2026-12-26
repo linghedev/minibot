@@ -84,9 +84,9 @@ function Row({
     </>
   );
   const main =
-    "flex min-w-0 flex-1 basis-0 items-center gap-3 self-stretch py-2 text-left max-md:basis-full";
+    "flex min-w-0 flex-1 basis-0 items-center gap-3 self-stretch py-2 text-left @max-2xl:basis-full";
   return (
-    <li className="flex min-h-14 flex-wrap items-center gap-x-3 border-b px-4 last:border-b-0 hover:bg-accent max-md:pb-2">
+    <li className="flex min-h-14 flex-wrap items-center gap-x-3 border-b px-4 last:border-b-0 hover:bg-accent @max-2xl:pb-2">
       {opener.action === "preview" ? (
         <button type="button" onClick={opener.show} className={`${main} cursor-pointer`}>
           {body}
@@ -100,15 +100,15 @@ function Row({
           {body}
         </a>
       )}
-      <div className="flex min-w-0 items-center gap-3 text-label-sm text-muted-foreground max-md:w-full max-md:pl-11">
+      <div className="flex min-w-0 items-center gap-3 text-label-sm text-muted-foreground @max-2xl:w-full @max-2xl:pl-11">
         {bot !== undefined && (
-          <span className="flex min-w-0 shrink items-center gap-1.5 text-foreground md:w-28">
+          <span className="flex min-w-0 shrink items-center gap-1.5 text-foreground @2xl:w-28">
             {bot !== "unknown" && <BotAvatar id={bot.id} size={20} />}
             <span className="truncate">{bot === "unknown" ? "已删除的 Bot" : bot.name}</span>
           </span>
         )}
-        <span className="min-w-0 truncate md:w-32">{where.text}</span>
-        <span className="whitespace-nowrap tabular-nums md:w-24">
+        <span className="min-w-0 truncate @2xl:w-32">{where.text}</span>
+        <span className="whitespace-nowrap tabular-nums @2xl:w-24">
           {formatTime(item.createdAt, now)}
         </span>
         <span className="ml-auto flex items-center">
@@ -203,7 +203,7 @@ export function DeliverableList({
         <section key={group} className="flex flex-col gap-2">
           <h2 className="text-label-md text-muted-foreground">{DAY_GROUP_TITLES[group]}</h2>
           <Card className="gap-0 overflow-hidden p-0">
-            <ul>
+            <ul className="@container">
               {list.map((item) => (
                 <Row
                   key={item.id}

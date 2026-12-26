@@ -1,0 +1,43 @@
+/**
+ * 对话、例行任务和浏览器通知共用的任务用词。任务的成败以 server 上报的状态为准。
+ * 工具可能报错后换个办法做成，不能用失败步数或回复里的关键词猜测任务结果。
+ */
+import type { Part, RunStatus } from "@minibot/protocol/api";
+
+/** 只有任务状态的地方用前五种；看到回复里的凭证卡片、成果时可以补充等待和部分完成。 */
+export const RUN_STATUS_TEXT = {
+  running: "正在处理",
+  succeeded: "已完成",
+  failed: "执行失败",
+  cancelled: "已停止",
+  lost: "失联",
+  waiting: "等待你的回复",
+  partial: "部分完成",
+} satisfies Record<RunStatus | "waiting" | "partial", string>;
+
+/**
+ * 任务失败时，server 把原因放在回复末尾的提示里。只在失败的任务确实已经交付文件时报告部分完成。
+ * 等待填写的凭证只改变成功结束后的提示，不遮住仍能停止的任务、失联、停止或失败。
+ */
+export function runResult(status: RunStatus, parts: readonly Part[]) {
+  if (status === "failed") {
+    const last = parts.at(-1);
+    const reason = last?.kind === "notice" ? last.text.replace(/^任务失败[：。]/, "").trim() : "";
+    const count = parts.filter((part) => part.kind === "deliverable").length;
+    return {
+      kind: count ? "partial" : "failed",
+      detail: [
+        count ? `执行失败前已交付 ${count} 个文件。` : "",
+        reason || "没有收到具体的失败原因。",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    } as const;
+  }
+  if (
+    status === "succeeded" &&
+    parts.some((part) => part.kind === "secret" && part.state === "waiting")
+  )
+    return { kind: "waiting" } as const;
+  return { kind: status };
+}

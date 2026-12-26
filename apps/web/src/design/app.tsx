@@ -4,9 +4,10 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
-import { BotFrame } from "#components/layout/bot-header.tsx";
+import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import { NewBotDialog, NewChatDialog } from "#components/bots/create-dialogs.tsx";
@@ -32,6 +33,7 @@ import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
 import { BoardMemoryView } from "#views/board/memory.tsx";
 import { BoardSkillsView, SkillDetailView, SkillFileView } from "#views/board/skills.tsx";
 import { BotChatView } from "#views/bot/chat.tsx";
+import { BotDetailsView } from "#views/bot/details.tsx";
 import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
@@ -135,7 +137,9 @@ function DesignShell({ children }: { children: ReactNode }) {
     <BotLooksProvider value={looks}>
       <FileTextProvider value={renderDesignFileText}>
         <Shell sidebar={sidebar}>
-          {children}
+          <ChatSession key={s.meId} chats={s.chats}>
+            {children}
+          </ChatSession>
           <NewBotDialog
             open={newBot}
             onOpenChange={setNewBot}
@@ -156,7 +160,7 @@ function DesignShell({ children }: { children: ReactNode }) {
   );
 }
 
-function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "settings" }) {
+function DesignBot({ tab }: { tab: BotTab }) {
   const s = useDesign();
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const dir = useDir();
@@ -175,8 +179,12 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
   );
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
-    <BotFrame bot={bot} machine={machine}>
-      {tab === "chat" && (
+    <BotFrame
+      key={bot.id}
+      bot={bot}
+      machine={machine}
+      active={tab}
+      chat={
         <BotChatView
           bot={bot}
           machine={machine}
@@ -188,6 +196,16 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
           onStop={actions.stop}
           onFillSecret={designFillSecret}
           upload={designUpload}
+        />
+      }
+    >
+      {tab === "details" && (
+        <BotDetailsView
+          bot={bot}
+          machine={machine}
+          now={now}
+          skills={{ list: DESIGN_SKILLS.list.filter((skill) => ownedBy(bot.id, skill.owner)) }}
+          connections={{ list: DESIGN_CONNECTIONS.filter((c) => ownedBy(bot.id, c.owner)) }}
         />
       )}
       {tab === "routines" && (
@@ -222,7 +240,6 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
       )}
       {tab === "settings" && (
         <BotSettingsView
-          key={bot.id}
           bot={bot}
           machine={machine}
           machines={s.machines}
@@ -230,9 +247,6 @@ function DesignBot({ tab }: { tab: "chat" | "routines" | "deliverables" | "setti
           defaultModel={s.defaultModel}
           takenNames={new Set(s.bots.filter((b) => b.id !== bot.id).map((b) => b.name))}
           routineCount={routines.length}
-          now={now}
-          skills={{ list: DESIGN_SKILLS.list.filter((skill) => ownedBy(bot.id, skill.owner)) }}
-          connections={{ list: DESIGN_CONNECTIONS.filter((c) => ownedBy(bot.id, c.owner)) }}
           onSave={(draft) => actions.updateBot(bot.id, draft)}
           onMove={(machineId) => actions.moveBot(bot.id, machineId)}
           onDelete={() => {
@@ -258,6 +272,7 @@ function DesignChat() {
   if (chat?.kind !== "group") return <NotFound what="群聊" />;
   return (
     <GroupChatView
+      key={chat.id}
       chat={chat}
       messages={s.messages.filter((m) => m.chatId === chat.id)}
       dir={dir}
@@ -525,6 +540,7 @@ export default function DesignApp() {
         <Route path="reset/:token" element={<DesignReset />} />
         <Route index element={page(<Gallery />)} />
         <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
+        <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
         <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
         <Route path="bots/:botId/deliverables" element={page(<DesignBot tab="deliverables" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />

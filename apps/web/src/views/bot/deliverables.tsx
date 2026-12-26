@@ -29,22 +29,20 @@ export function BotDeliverablesView({
   onDelete: (item: Deliverable) => Promise<unknown> | void;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-content flex-col gap-3 px-4 py-6 md:px-6">
-        {items.length === 0 ? (
-          <EmptyState botId={bot.id} title="还没有成果">
-            在对话里告诉它需要什么文件，例如「把这次会议的决定和分工整理成一份纪要发我」。
-          </EmptyState>
-        ) : (
-          <DeliverableList
-            items={items}
-            now={now}
-            timezone={timezone}
-            where={where}
-            onDelete={onDelete}
-          />
-        )}
-      </div>
+    <div className="flex flex-col gap-3">
+      {items.length === 0 ? (
+        <EmptyState botId={bot.id} title="还没有成果">
+          在对话里告诉它需要什么文件，例如「把这次会议的决定和分工整理成一份纪要发我」。
+        </EmptyState>
+      ) : (
+        <DeliverableList
+          items={items}
+          now={now}
+          timezone={timezone}
+          where={where}
+          onDelete={onDelete}
+        />
+      )}
     </div>
   );
 }

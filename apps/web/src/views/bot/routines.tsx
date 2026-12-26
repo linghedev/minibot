@@ -194,28 +194,26 @@ export function BotRoutinesView({
   onDelete: (routineId: string) => Promise<unknown> | void;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-content flex-col gap-3 px-4 py-6 md:px-6">
-        {routines.length === 0 ? (
-          <EmptyState botId={bot.id} title="还没有例行任务">
-            在对话里告诉它「每个工作日 9 点提醒我整理待办」。也可以让它生成 webhook
-            链接，收到新报名时自动汇总信息。
-          </EmptyState>
-        ) : (
-          routines.map((routine) => (
-            <RoutineCard
-              key={routine.id}
-              routine={routine}
-              chatName={chatName(routine.chatId)}
-              mentions={mentions}
-              now={now}
-              onToggle={(enabled) => onToggle(routine.id, enabled)}
-              onTrigger={() => onTrigger(routine.id)}
-              onDelete={() => onDelete(routine.id)}
-            />
-          ))
-        )}
-      </div>
+    <div className="flex flex-col gap-3">
+      {routines.length === 0 ? (
+        <EmptyState botId={bot.id} title="还没有例行任务">
+          在对话里告诉它「每个工作日 9 点提醒我整理待办」。也可以让它生成 webhook
+          链接，收到新报名时自动汇总信息。
+        </EmptyState>
+      ) : (
+        routines.map((routine) => (
+          <RoutineCard
+            key={routine.id}
+            routine={routine}
+            chatName={chatName(routine.chatId)}
+            mentions={mentions}
+            now={now}
+            onToggle={(enabled) => onToggle(routine.id, enabled)}
+            onTrigger={() => onTrigger(routine.id)}
+            onDelete={() => onDelete(routine.id)}
+          />
+        ))
+      )}
     </div>
   );
 }
