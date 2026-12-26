@@ -133,6 +133,11 @@ describe("团队记忆的端到端流程", { skip: skipWithoutDatabase }, () => 
     };
     await web.post(`/api/chats/${bot.chatId}/messages`, { text: "看看磁盘" });
     await until(async () => idle() && (await messages()).length === 4);
+    await deps.runs.settled();
     assert.deepEqual(sent, ["- 改配置文件之前先备份原文件"]);
+
+    runner.kill();
+    await until(() => deps.hub.machines().length === 0);
+    await deps.persist.settled();
   });
 });

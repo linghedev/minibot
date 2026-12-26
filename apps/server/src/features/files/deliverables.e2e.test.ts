@@ -122,5 +122,9 @@ describe("成果的端到端流程", { skip: skipWithoutDatabase }, () => {
     assert.equal(listed?.messageId, reply.id);
     const file = await app.request(`/api/files/${card.file.id}`, { headers: { cookie } });
     assert.equal(await file.text(), "# 报告\n磁盘 40%\n");
+
+    runner.kill();
+    await until(() => deps!.hub.machines().length === 0);
+    await deps.persist.settled();
   });
 });
