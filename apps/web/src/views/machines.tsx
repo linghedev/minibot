@@ -192,15 +192,16 @@ export function MachinesView({
     >
       {/* relative：表头里 sr-only 的「操作」是绝对定位的，没有它会以页面为准撑出横向滚动条。 */}
       <Card className="relative overflow-x-auto p-1">
-        <table className="w-full min-w-180 text-body-sm whitespace-nowrap">
+        {/* border-separate 才能让单元格的圆角生效，分隔线因此改画在单元格上。 */}
+        <table className="w-full min-w-180 border-separate border-spacing-0 text-body-sm whitespace-nowrap">
           <thead>
-            <tr className="border-b text-left text-label-md text-muted-foreground">
-              <th className="px-3 py-2 font-normal">机器</th>
-              <th className="px-3 py-2 font-normal">状态</th>
-              <th className="px-3 py-2 font-normal">系统</th>
-              <th className="px-3 py-2 font-normal">上面的 Bot</th>
-              <th className="px-3 py-2 font-normal">最近任务</th>
-              <th className="px-3 py-2">
+            <tr className="text-left text-label-md text-muted-foreground">
+              <th className="border-b px-3 py-2 font-normal">机器</th>
+              <th className="border-b px-3 py-2 font-normal">状态</th>
+              <th className="border-b px-3 py-2 font-normal">系统</th>
+              <th className="border-b px-3 py-2 font-normal">上面的 Bot</th>
+              <th className="border-b px-3 py-2 font-normal">最近任务</th>
+              <th className="border-b px-3 py-2">
                 <span className="sr-only">操作</span>
               </th>
             </tr>
@@ -208,23 +209,26 @@ export function MachinesView({
           <tbody>
             {machines.map((m) => {
               const last = m.lastRun;
+              const selectedRow = m.id === selected?.id;
+              // 行底色放在单元格上，首尾单元格带圆角，和卡片内圆角对齐。
+              const cell = cn(
+                "border-b px-3 py-2.5 first:rounded-l-lg last:rounded-r-lg",
+                selectedRow ? "bg-accent" : "group-hover:bg-accent",
+              );
               return (
                 <tr
                   key={m.id}
                   onClick={() => setSelectedId(m.id)}
-                  aria-selected={m.id === selected?.id}
-                  className={cn(
-                    "cursor-pointer border-b last:border-0 hover:bg-accent",
-                    m.id === selected?.id && "bg-accent",
-                  )}
+                  aria-selected={selectedRow}
+                  className="group cursor-pointer last:*:border-0"
                 >
-                  <td className="px-3 py-2.5">
+                  <td className={cell}>
                     <span className="font-medium">{m.name}</span>
                     {m.isHost && (
                       <span className="ml-2 text-label-sm text-muted-foreground">server 自带</span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className={cell}>
                     <OnlineBadge online={m.online} />
                     {!m.online && (
                       <span className="ml-2 text-label-sm text-muted-foreground">
@@ -232,13 +236,13 @@ export function MachinesView({
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className={cell}>
                     {m.os}
                     <span className="block text-label-sm text-muted-foreground">
                       {m.arch} · runner {m.runnerVersion}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className={cell}>
                     <div className="flex flex-wrap gap-x-3 gap-y-1">
                       {botsOn(m.id).map((b) => (
                         <Link
@@ -253,7 +257,7 @@ export function MachinesView({
                       ))}
                     </div>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className={cell}>
                     {last ? (
                       <span className="flex items-center gap-2">
                         <RunBadge status={last.status} />
@@ -270,7 +274,7 @@ export function MachinesView({
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className={cell}>
                     <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <Button variant="ghost" size="sm" onClick={() => onNewBot(m.id)}>
                         <Icon name="plus" />
