@@ -110,8 +110,13 @@ export function Gallery() {
   const [started] = useState(() => Date.now() - 21_000);
   const pages = [
     {
-      to: paths.bot("bot-fs-26"),
+      to: paths.bot("bot-host-35"),
       title: "Bot 页 · 对话",
+      note: "整理周会纪要和待办，直接给出结果",
+    },
+    {
+      to: paths.bot("bot-fs-26"),
+      title: "Bot 页 · 工具调用",
       note: "排障、清理日志；发消息后 Bot 会模拟执行（P-2、C-1 ~ C-8）",
     },
     {
@@ -122,7 +127,7 @@ export function Gallery() {
     { to: paths.bot("bot-fin-30"), title: "Bot 页 · 空对话", note: "空状态和推荐的问题" },
     { to: paths.bot("bot-web-10"), title: "Bot 页 · 机器离线", note: "离线时的回复和提示（C-7）" },
     {
-      to: paths.botRoutines("bot-fs-26"),
+      to: paths.botRoutines("bot-host-35"),
       title: "Bot 页 · 例行任务",
       note: "定时、一次性；启用、立即触发、删除（R-7）",
     },
@@ -139,14 +144,14 @@ export function Gallery() {
     {
       to: paths.chat("g-patrol"),
       title: "群聊 · 例行任务",
-      note: "每日巡检触发两次，几个 Bot 各自回报；失败、离线、接着 @ 一个 Bot；点群聊名可以删除（C-1、C-2、C-6、R-5）",
+      note: "进度提醒触发两次，几个 Bot 各自回报；失败、离线、接着 @ 一个 Bot；点群聊名可以删除（C-1、C-2、C-6、R-5）",
     },
     {
       to: paths.chat("g-ops"),
-      title: "群聊 · 跨机器排查",
-      note: "@ 一个 Bot 去查另一台机器报的告警（场景 5）",
+      title: "群聊 · 跨机器协作",
+      note: "请编辑根据活动策划的回复写邀请短信（场景 5）",
     },
-    { to: paths.machines, title: "机器", note: "列表、台账、上面的 Bot、加机器的命令（P-3）" },
+    { to: paths.machines, title: "机器", note: "列表、上面的 Bot、加机器的命令（P-3）" },
     { to: paths.board(), title: "看板", note: "只读的总览：记忆、技能、连接、成果（D6）" },
     {
       to: paths.settings,
@@ -299,19 +304,19 @@ export function Gallery() {
           <Card className="grid gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="g-name">名称</Label>
-              <Input id="g-name" placeholder="例如：备份助手" />
+              <Input id="g-name" placeholder="例如：会议助手" />
               <FieldHint>全团队唯一，在群聊里用 @名称 找它。</FieldHint>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="g-bad">名称（出错）</Label>
-              <Input id="g-bad" defaultValue="db-01" aria-invalid />
-              <FieldHint error>已经有一个叫「db-01」的 Bot 了，换一个名称</FieldHint>
+              <Input id="g-bad" defaultValue="活动策划" aria-invalid />
+              <FieldHint error>已经有一个叫「活动策划」的 Bot 了，换一个名称</FieldHint>
             </div>
             <div className="flex flex-col gap-1.5 md:col-span-2">
               <Label htmlFor="g-prompt">职责说明</Label>
               <Textarea
                 id="g-prompt"
-                defaultValue="负责 /opt/backup 下的备份脚本和每晚的备份任务，出问题时排查并修复。"
+                defaultValue="整理会议纪要，列出每项待办的负责人和截止日期。"
               />
             </div>
             <label className="flex items-center gap-3 text-body-sm">
@@ -337,8 +342,8 @@ export function Gallery() {
             <div className="flex flex-col items-end">
               <Bubble self>
                 <InlineText
-                  text="@db-01 看看是哪张表涨得最快"
-                  mentions={new Set(["db-01"])}
+                  text="@活动策划 和昨天比增加了多少人？"
+                  mentions={new Set(["活动策划"])}
                   onPrimary
                 />
               </Bubble>
@@ -401,10 +406,10 @@ export function Gallery() {
               botId={SAMPLES[1]!}
               run={{ id: "r3", status: "failed", startedAt: started, endedAt: started + 64_000 }}
             />
-            <EventLine icon="clock">file-server 的例行任务「每日巡检」· 今天 09:00</EventLine>
-            <EventLine>已创建例行任务「每日巡检」</EventLine>
-            <EventLine>已修改例行任务「每日巡检」</EventLine>
-            <EventLine>已删除例行任务「每日巡检」</EventLine>
+            <EventLine icon="clock">团队助手的例行任务「进度提醒」· 今天 09:00</EventLine>
+            <EventLine>已创建例行任务「进度提醒」</EventLine>
+            <EventLine>已修改例行任务「进度提醒」</EventLine>
+            <EventLine>已删除例行任务「进度提醒」</EventLine>
           </Card>
         </Section>
 

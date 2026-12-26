@@ -20,7 +20,7 @@ import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { zh } from "#lib/text/spacing.ts";
 
-const SUGGESTIONS = ["这台机器现在什么情况", "磁盘为什么满了", "以后每个工作日 9 点巡检一次"];
+const SUGGESTIONS = ["你能帮我做什么？", "帮我拟一份周会议程", "每个工作日 9 点提醒我整理待办"];
 
 /**
  * @param props.running 这个 Bot 此刻在这个对话里有没有任务在执行（在别的对话里执行不算），决定输入框的提示

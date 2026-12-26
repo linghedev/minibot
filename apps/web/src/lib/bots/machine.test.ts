@@ -12,7 +12,6 @@ const machine = (id: string, name: string, over: Partial<Machine> = {}): Machine
   arch: "x64",
   runnerVersion: "0",
   lastSeenAt: 0,
-  ledger: "",
   running: 0,
   ...over,
 });

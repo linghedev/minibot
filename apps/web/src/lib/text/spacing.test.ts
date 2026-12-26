@@ -5,8 +5,8 @@ import { zh } from "./spacing.ts";
 test("zh：名称挨着中文的那一端是英文或数字时留空格，是中文时不留", () => {
   assert.equal(zh`跟${"主机"}说点什么`, "跟主机说点什么");
   assert.equal(zh`跟${"file-server"}说点什么`, "跟 file-server 说点什么");
-  assert.equal(zh`${"db-01"}的台账`, "db-01 的台账");
-  assert.equal(zh`${"主机"}的台账`, "主机的台账");
+  assert.equal(zh`${"db-01"}上的 Bot`, "db-01 上的 Bot");
+  assert.equal(zh`${"主机"}上的 Bot`, "主机上的 Bot");
   // 两端不一样：只在需要的那一端补
   assert.equal(zh`跟${"主机 2"}说点什么`, "跟主机 2 说点什么");
   assert.equal(zh`跟${"nas 备份"}说点什么`, "跟 nas 备份说点什么");

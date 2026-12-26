@@ -33,7 +33,7 @@ export function BotDeliverablesView({
       <div className="mx-auto flex max-w-content flex-col gap-3 px-4 py-6 md:px-6">
         {items.length === 0 ? (
           <EmptyState botId={bot.id} title="还没有成果">
-            让它把报告、导出的数据写成文件交给你，例如「把今天的巡检结果整理成一份报告发我」。
+            在对话里告诉它需要什么文件，例如「把这次会议的决定和分工整理成一份纪要发我」。
           </EmptyState>
         ) : (
           <DeliverableList

@@ -1,5 +1,5 @@
 /**
- * 机器页（PRD P-3、N-1 ~ N-3、L-4、D-5）：机器列表、选中机器的台账和上面的 Bot、加机器的命令。
+ * 机器页（PRD P-3、N-1 ~ N-3、D-5）：机器列表、选中机器上的 Bot、加机器的命令。
  * 选中哪台机器、哪个弹窗开着是本地状态；改名、移除、新建 Bot 交给外层。改名和移除的结果在各自的弹窗里显示。
  */
 import { type SubmitEvent, useState } from "react";
@@ -8,7 +8,6 @@ import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { CopyField } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Page } from "#components/layout/layout.tsx";
-import { Markdown } from "#components/markdown.tsx";
 import { OnlineBadge, RunBadge } from "#components/status.tsx";
 import {
   AlertDialog,
@@ -138,7 +137,7 @@ function RemoveText({ machine, bots }: { machine: Machine; bots: readonly Bot[] 
         : "它上面没有 Bot。"}
       {machine.online &&
         "它现在在线：server 会断开它，那台机器上的 runner 随即退出，正在执行的任务记为失败。"}
-      机器本地的台账和工作日志不受影响。它的机器凭证随即作废；要让那台机器重新加入，在那台机器上删掉数据目录里的{" "}
+      机器上的本地文件不受影响。它的机器凭证随即作废；要让那台机器重新加入，在那台机器上删掉数据目录里的{" "}
       <code className="font-mono">machine.json</code>，再用加入密钥启动 runner，它会作为一台没有 Bot
       的新机器加入。
     </AlertDialogDescription>
@@ -298,64 +297,43 @@ export function MachinesView({
       </Card>
 
       {selected && (
-        // 窄屏时只有一列：写成 `grid-cols-1`（`minmax(0,1fr)`），否则台账里的长行会把这一列撑得比屏幕还宽。
-        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Card>
-            <CardHeader>
-              <CardTitle>{zh`${selected.name}的台账`}</CardTitle>
-              <span className="ml-auto text-label-sm text-muted-foreground">
-                {selected.ledgerSyncedAt
-                  ? `同步于 ${formatTime(selected.ledgerSyncedAt, now)}`
-                  : "还没有同步"}
-              </span>
-            </CardHeader>
-            <p className="text-label-sm text-muted-foreground">Bot 装软件或改配置后会更新它。</p>
-            {selected.ledger.trim() ? (
-              <Markdown text={selected.ledger} className="text-body-sm" />
-            ) : (
-              <p className="text-body-sm text-muted-foreground">
-                还没有内容。这台机器上的 Bot 第一次执行任务时会写下初稿，之后同步到这里。
-              </p>
-            )}
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>这台机器上的 Bot</CardTitle>
-              <Button
-                variant="outline"
-                size="sm"
-                className="ml-auto"
-                onClick={() => onNewBot(selected.id)}
-              >
-                <Icon name="plus" />
-                在这台机器上新建 Bot
-              </Button>
-            </CardHeader>
-            {botsOn(selected.id).length === 0 && (
-              <p className="text-body-sm text-muted-foreground">
-                这台机器上还没有 Bot 在干活。在这里新建一个，或者在别的 Bot 的「设置」里把它换过来。
-              </p>
-            )}
-            <ul className="flex flex-col">
-              {botsOn(selected.id).map((b) => (
-                <li key={b.id}>
-                  <Link
-                    to={paths.bot(b.id)}
-                    className="flex items-center gap-3 rounded-lg p-2 hover:bg-accent"
-                  >
-                    <BotAvatar id={b.id} size={36} mood={botMood(selected, b)} />
-                    <span className="min-w-0">
-                      <span className="block text-label-lg">{b.name}</span>
-                      <span className="block truncate text-label-sm text-muted-foreground">
-                        {b.prompt || "没有写职责说明"}
-                      </span>
+        <Card>
+          <CardHeader>
+            <CardTitle>{zh`${selected.name}上的 Bot`}</CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-auto"
+              onClick={() => onNewBot(selected.id)}
+            >
+              <Icon name="plus" />
+              在这台机器上新建 Bot
+            </Button>
+          </CardHeader>
+          {botsOn(selected.id).length === 0 && (
+            <p className="text-body-sm text-muted-foreground">
+              这台机器上还没有 Bot 在干活。在这里新建一个，或者在别的 Bot 的「设置」里把它换过来。
+            </p>
+          )}
+          <ul className="flex flex-col">
+            {botsOn(selected.id).map((b) => (
+              <li key={b.id}>
+                <Link
+                  to={paths.bot(b.id)}
+                  className="flex items-center gap-3 rounded-lg p-2 hover:bg-accent"
+                >
+                  <BotAvatar id={b.id} size={36} mood={botMood(selected, b)} />
+                  <span className="min-w-0">
+                    <span className="block text-label-lg">{b.name}</span>
+                    <span className="block truncate text-label-sm text-muted-foreground">
+                      {b.prompt || "没有写职责说明"}
                     </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
 
       <AddMachineDialog commands={addCommands} open={adding} onOpenChange={setAdding} />

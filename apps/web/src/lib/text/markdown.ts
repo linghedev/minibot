@@ -1,5 +1,5 @@
 /**
- * 把 Bot 回复、台账、团队记忆里的 Markdown 拆成块和行内片段，由 `components/markdown.tsx` 显示。
+ * 把 Bot 回复、团队记忆里的 Markdown 拆成块和行内片段，由 `components/markdown.tsx` 显示。
  * shortcut: 只认标题、段落、列表、代码块、表格、单独一行的图片、加粗、行内代码和 @提及；Bot 开始输出链接、引用、多层嵌套列表时换成 react-markdown。
  * 图片只在单独一行时才算（`![说明](地址)`），夹在文字、列表、表格里的按文字处理；显示哪些地址的图片由显示的一方决定。
  *

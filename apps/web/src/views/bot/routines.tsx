@@ -169,7 +169,7 @@ function RoutineCard({
 }
 
 /**
- * @param props.chatName 例行任务发到哪个对话，返回「自己的对话」或「群聊 # 巡检」这样的文字
+ * @param props.chatName 例行任务发到哪个对话，返回「自己的对话」或「群聊 # 读书会」这样的文字
  * @param props.mentions 指令里哪些 `@名称` 要高亮
  * @param props.onToggle 启用或停用。三个操作返回 Promise 时，等待期间按钮不可点，失败的原因写在卡片里
  * @param props.onTrigger 立即触发，成功后由调用方跳到它的目标对话
@@ -198,8 +198,8 @@ export function BotRoutinesView({
       <div className="mx-auto flex max-w-content flex-col gap-3 px-4 py-6 md:px-6">
         {routines.length === 0 ? (
           <EmptyState botId={bot.id} title="还没有例行任务">
-            到「对话」里告诉它要定期做什么，例如「以后每个工作日 9 点巡检一次」；或者让它给你一个
-            webhook 链接，监控系统告警时调用它。
+            在对话里告诉它「每个工作日 9 点提醒我整理待办」。也可以让它生成 webhook
+            链接，收到新报名时自动汇总信息。
           </EmptyState>
         ) : (
           routines.map((routine) => (

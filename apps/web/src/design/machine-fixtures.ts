@@ -21,7 +21,7 @@ export function withMachineFixtures(s: DesignState): DesignState {
       ...s.bots,
       {
         id: "bot-log-7",
-        name: "日志助手",
+        name: "翻译助手",
         prompt: "",
         thinking: "off",
         chatId: "c-bot-log-7",
