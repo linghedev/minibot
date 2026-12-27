@@ -16,7 +16,7 @@ export type BotWithChat = { bot: BotRow; chatId: string };
 
 type BotColumns = typeof bots.$inferInsert;
 
-/** 新建 Bot 时写的列；不写的列用表的默认值（职责说明为空、思考强度 `off`、记忆为空）。 */
+/** 新建 Bot 时写的列。职责说明、思考强度和记忆等未指定的列用表的默认值。 */
 export type NewBot = Pick<
   BotColumns,
   "name" | "machineId" | "prompt" | "model" | "avatarShape" | "avatarColor"

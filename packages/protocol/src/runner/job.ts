@@ -78,7 +78,7 @@ export type JobAttachment = z.infer<typeof jobAttachmentSchema>;
  * - `machineName`：这台机器在 server 上的名称（成员在网页上改过的名字，对话里的「换到了 …」用的也是它）。
  *   runner 写进系统提示词；没有这个字段时用 runner 自己的 `--name`。
  * - `thinking`：这次任务的思考强度，runner 作为 pi 的 `thinkingLevel` 交给主任务（压缩上下文的那次请求不思考）。
- *   Bot 设成「默认」、或者这次用的模型不支持思考（pi 模型目录里 `reasoning` 为假）时没有这个字段，等于 `off`。
+ *   Bot 设成「模型默认」、或者这次用的模型不支持思考（pi 模型目录里 `reasoning` 为假）时没有这个字段，等于 `off`。
  */
 export const jobSchema = looseObject({
   type: z.literal("job"),

@@ -31,7 +31,7 @@ export type BotAvatarLook = z.infer<typeof botAvatarSchema>;
  * `machineId` 是它现在在哪台机器上干活，没有这个字段就是「没有机器」：新建时选了「先不安排」，或者它所在的机器被移除了。
  * `memory` 是 Bot 记忆全文（Markdown），主本在 server 上：任务下发时带给 runner，任务结束时有变化就报回来存下（PRD 6.4）。
  * 网页只读；`memoryUpdatedAt` 是最近一次被 Bot 改动的时间，从没改过时没有。
- * `thinking` 是思考强度，新建的 Bot 是 `off`。它实际用的模型不支持思考时，值照旧保留，只是任务里不带。
+ * `thinking` 是思考强度，新建的 Bot 是 `high`。它实际用的模型不支持思考时，值照旧保留，只是任务里不带。
  */
 export type Bot = {
   id: string;

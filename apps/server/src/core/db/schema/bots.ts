@@ -1,7 +1,7 @@
 /**
  * Bot 的表。机器被移除时上面的 Bot 不删，`bots.machine_id` 置空（D1）。
  */
-import type { Thinking } from "@minibot/protocol";
+import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
 import { sql } from "drizzle-orm";
 import { index, integer, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createdAt, id, time } from "./columns.ts";
@@ -12,7 +12,7 @@ import { machines } from "./machines.ts";
  * `machine_id` 是它现在在哪台机器上干活，为空是「没有机器」（D1）。`memory` 是 Bot 记忆的主本（D1），
  * `memory_updated_at` 是 runner 最近一次报回改动的时间。`avatar_shape`、`avatar_color` 是新建时选的头像，
  * 两列同时有值或同时为空；为空的是加这两列之前建的 Bot，网页按 id 算头像。`thinking` 是思考强度（`THINKING_LEVELS` 之一），
- * 只由接口写入，接口已经校验过；加这一列之前就有的 Bot 是 `off`。
+ * 新建时取表的默认值，修改时由接口校验。更改默认值不影响已有 Bot。
  */
 export const bots = pgTable(
   "bots",
@@ -22,7 +22,7 @@ export const bots = pgTable(
     machineId: text("machine_id").references(() => machines.id, { onDelete: "set null" }),
     prompt: text("prompt").notNull().default(""),
     model: text("model"),
-    thinking: text("thinking").$type<Thinking>().notNull().default("off"),
+    thinking: text("thinking").$type<Thinking>().notNull().default(DEFAULT_BOT_THINKING),
     memory: text("memory").notNull().default(""),
     memoryUpdatedAt: time("memory_updated_at"),
     avatarShape: text("avatar_shape"),

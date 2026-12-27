@@ -78,6 +78,13 @@
       "when": 1798333147087,
       "tag": "0010_doc-origins",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798335005161,
+      "tag": "0011_bot-default-thinking-high",
+      "breakpoints": true
     }
   ]
 }

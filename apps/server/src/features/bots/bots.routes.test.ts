@@ -65,7 +65,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
       machineId: "m2",
       prompt: "专管备份脚本",
       model: "faux/m",
-      thinking: "off",
+      thinking: "high",
       memory: "",
       running: false,
     });

@@ -2,6 +2,7 @@
  * 设计稿里 D1（Bot 和机器）的假数据：一个还没安排机器的 Bot（对话是空的，看空状态和「没有机器」），
  * 以及「备份助手」被小王从主机换到 file-server 时它的对话里那一行事件。只往 `seed()` 的结果上加，不改原有的数据。
  */
+import { DEFAULT_BOT_THINKING } from "@minibot/protocol";
 import type { DesignState } from "./fixtures.ts";
 
 /** 在 `seed()` 生成的数据上加 D1 的假数据。 */
@@ -23,7 +24,7 @@ export function withMachineFixtures(s: DesignState): DesignState {
         id: "bot-log-7",
         name: "翻译助手",
         prompt: "",
-        thinking: "off",
+        thinking: DEFAULT_BOT_THINKING,
         chatId: "c-bot-log-7",
         memory: "",
         running: false,

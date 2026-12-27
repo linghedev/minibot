@@ -14,7 +14,7 @@ import { testDeps, type TestDeps } from "#testing/app.ts";
 const boss = { name: "小王", email: "boss@example.com", password: "correct horse" };
 const lastJob = (ws: FakeSocket) => ws.sent.filter((m) => m.type === "job").at(-1);
 
-// 按顺序进行：主机 m1 上自动建的「主机」Bot。模型 `faux/think` 支持思考，`faux/plain` 不支持。
+// 按顺序进行：主机 m1 上自动建的「团队助手」。模型 `faux/think` 支持思考，`faux/plain` 不支持。
 describe("Bot 的思考强度", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   let deps: TestDeps;
@@ -36,7 +36,7 @@ describe("Bot 的思考强度", { skip: skipWithoutDatabase }, () => {
     return job;
   }
 
-  test("准备：新 Bot 默认是 off，provider 列表标出支持思考的模型", async () => {
+  test("团队助手首个任务默认按 high 下发，provider 列表标出支持思考的模型", async () => {
     const models = await createModels(mkdtempSync(join(tmpdir(), "minibot-test-pi-")));
     const faux = fauxProvider({
       provider: "faux",
@@ -56,29 +56,28 @@ describe("Bot 的思考强度", { skip: skipWithoutDatabase }, () => {
     await web.post("/api/setup", boss);
     await web.patch("/api/settings", { defaultModel: "faux/think" });
     [bot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
-    assert.equal(bot.thinking, "off");
+    assert.equal(bot.thinking, "high");
+    assert.equal((await nextJob()).thinking, "high");
     const providers = (await web.get<Provider[]>("/api/providers")).body;
     const fauxRow = providers.find((p) => p.id === "faux")!;
     assert.deepEqual(fauxRow.thinkingModels, ["faux/think"]);
   });
 
-  test("改成 high：存下、推 changed: bots；不认的值 400 且不改", async () => {
+  test("改成 low：存下、推 changed: bots；不认的值 400 且不改", async () => {
     events.length = 0;
-    const ok = await patch({ thinking: "high" });
+    const ok = await patch({ thinking: "low" });
     assert.equal(ok.status, 200);
-    assert.equal(ok.body.thinking, "high");
+    assert.equal(ok.body.thinking, "low");
     assert.ok(events.some((e) => e.type === "changed" && e.resource === "bots"));
     for (const bad of ["xhigh", "minimal", "HIGH", "", null, 2]) {
       const res = await patch({ thinking: bad });
       assert.equal(res.status, 400, `thinking: ${JSON.stringify(bad)}`);
     }
     const [now] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
-    assert.equal(now.thinking, "high");
+    assert.equal(now.thinking, "low");
   });
 
   test("下发 job：模型支持思考时带上，off 时不带", async () => {
-    assert.equal((await nextJob()).thinking, "high");
-    await patch({ thinking: "low" });
     assert.equal((await nextJob()).thinking, "low");
     await patch({ thinking: "off" });
     assert.equal("thinking" in (await nextJob()), false);

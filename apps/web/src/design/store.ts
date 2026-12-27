@@ -13,7 +13,7 @@ import {
   retryMode,
   type RetryMessageBody,
 } from "@minibot/protocol/api";
-import type { Thinking } from "@minibot/protocol";
+import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
 import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "./fixtures.ts";
 import { withMachineFixtures } from "./machine-fixtures.ts";
@@ -416,7 +416,7 @@ export const actions = {
         {
           id,
           chatId,
-          thinking: "off",
+          thinking: DEFAULT_BOT_THINKING,
           memory: "",
           running: false,
           ...rest,

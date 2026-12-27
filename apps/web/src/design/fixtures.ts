@@ -2,6 +2,7 @@
  * 设计稿的假数据：一个六台机器、六个 Bot 的小团队，包括通用助手和有指定职责的 Bot。
  * 时间都相对于打开页面的时刻生成，所以「今天」「昨天」总是对的。
  */
+import { DEFAULT_BOT_THINKING } from "@minibot/protocol";
 import { messageReference } from "@minibot/protocol/api";
 import type {
   Bot,
@@ -76,7 +77,7 @@ const bot = (id: string, name: string, machineId: string, prompt: string, model?
   machineId,
   prompt,
   model,
-  thinking: "off",
+  thinking: DEFAULT_BOT_THINKING,
   chatId: `c-${id}`,
   memory: "",
   running: false,
