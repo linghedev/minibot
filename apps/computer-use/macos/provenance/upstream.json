@@ -1,0 +1,17 @@
+{
+  "package": "@deepseek-ai/dsh-cua-macos",
+  "version": "0.3.0-rc.4",
+  "tarball": "https://registry.npmjs.org/@deepseek-ai/dsh-cua-macos/-/dsh-cua-macos-0.3.0-rc.4.tgz",
+  "integrity": "sha512-CpsiQYC8G7E6ps4OK6du6uH22RJkMCkuntoj9tbk+GvYFEVeal10bK6hX995gSV59/ZRVI/Ei8iR5ID3ze6s0w==",
+  "sourceDirectory": "package/native/Sources/CuaNative",
+  "excludedFiles": ["Main.swift"],
+  "repository": "https://github.com/deepseek-ai/deepseek-harness",
+  "license": "MIT",
+  "licenseSource": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/22a53e17f6b4c38096bfa655da76c46f2f9887b3/LICENSE",
+  "cuaDriverAttribution": "cua-driver.json",
+  "upstreamHelper": {
+    "commit": "4dc8703c334f03becd46d65654a70ca4303424be",
+    "version": "0.3.0-rc.3",
+    "sourceDigest": "188f8f9f8dea5725b3eea8d6ec91c54ade6f33817cb40ed9f4325d081b878d29"
+  }
+}

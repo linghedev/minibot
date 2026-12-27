@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import {
+  computerAppsSchema,
   deviceCapabilitySchema,
   deviceClientSchema,
   deviceServerSchema,
@@ -14,6 +15,14 @@ import {
   type DeviceClientMessage,
   type DeviceServerMessage,
 } from "@minibot/protocol";
+import {
+  computerTerminalAvailable,
+  createComputerDriver,
+  type ComputerDriver,
+} from "#capabilities/computer/index.ts";
+import { enabledComputer } from "#cli/computer-component.ts";
+import { dataDir } from "#machine/home.ts";
+import { deviceComputer } from "./computer.ts";
 import { deviceOperations } from "./operations.ts";
 import {
   checkDeviceStatePath,
@@ -30,9 +39,10 @@ import {
 } from "./state.ts";
 
 const usage = `用法：
-  minibot runner device --server URL --root /专用绝对目录 [--allow read,disk] [--name 名称] [--revoke]
+  minibot runner device --server URL --root /专用绝对目录 [--allow read,disk] [--computer-app com.apple.TextEdit] [--name 名称] [--revoke]
   minibot runner device --help
-能力：read、create、update、delete、disk、command。默认不开启能力。
+能力：read、create、update、delete、disk、command、computer。默认不开启能力。
+启用 computer 需要先安装并启用 computer 组件，在 Apple 芯片的 Mac 本机交互终端运行，并用 --computer-app 指定 1 至 5 个不同的应用 Bundle ID。macOS 14.0 和 14.1 仅支持核对窗口，完整功能需要 macOS 14.2 或更新版本。
 设备身份默认保存在 ~/.minibot-device，可用 MINIBOT_DEVICE_HOME 指定。
 停止进程会暂停本机设备。`;
 
@@ -87,13 +97,14 @@ function pairInput(signal: AbortSignal) {
 
   return {
     async code(): Promise<string> {
-      process.stdout.write("一次性配对码（输入不会显示）：");
       const tty = process.stdin.isTTY;
       if (tty) {
         process.stdin.setRawMode(true);
         process.stdin.on("data", onData);
       }
       try {
+        // 提示出现后就可能收到粘贴的配对码，必须先关闭终端回显。
+        process.stdout.write("一次性配对码（输入不会显示）：");
         const line = await lines.next();
         if (!validDeviceSecret(line.value)) throw new DeviceSetupError("一次性配对码不可用。");
         return line.value;
@@ -128,6 +139,7 @@ function session(input: {
   pair: Pair | undefined;
   signal: AbortSignal;
   revoke: boolean;
+  computerDriver: ComputerDriver | undefined;
 }): Promise<SessionResult> {
   const { origin, name, deviceId, local, state, identity, pair, signal } = input;
   const url = new URL("/ws/device", origin);
@@ -147,7 +159,15 @@ function session(input: {
     socket.send(JSON.stringify(checked.data));
   }
 
-  const operations = deviceOperations(origin, deviceId, local, state, send);
+  const computer =
+    local.policy.computerApps &&
+    input.computerDriver &&
+    deviceComputer(
+      local.policy.computerApps,
+      () => (identity ?? confirmed)?.ownerId,
+      input.computerDriver,
+    );
+  const operations = deviceOperations(origin, deviceId, local, state, send, computer);
   const hello = {
     type: "device.hello" as const,
     protocol: PROTOCOL_VERSION,
@@ -258,7 +278,8 @@ function session(input: {
         (message.type === "device.prepare" ||
           message.type === "device.execute" ||
           message.type === "device.query" ||
-          message.type === "device.cancel")
+          message.type === "device.cancel" ||
+          message.type === "device.computer.close")
       ) {
         await operations.receive(message);
         return;
@@ -339,6 +360,7 @@ export async function runDevice(args: string[]): Promise<void> {
         server: { type: "string" },
         root: { type: "string" },
         allow: { type: "string" },
+        "computer-app": { type: "string", multiple: true },
         name: { type: "string" },
         revoke: { type: "boolean" },
         help: { type: "boolean" },
@@ -376,7 +398,30 @@ export async function runDevice(args: string[]): Promise<void> {
           ].toSorted();
     const name = values.name ?? "个人设备";
     if (!/^[^\p{Cc}\p{Cf}]{1,96}$/u.test(name)) throw new DeviceSetupError("设备名称不可用。");
-    const local = await createDevicePolicy(paths.root, revoke ? [] : capabilities, deviceId);
+    const computerApps = values["computer-app"]?.toSorted();
+    let computerDriver: ComputerDriver | undefined;
+    if (!revoke && (capabilities.includes("computer") || computerApps !== undefined)) {
+      if (!capabilities.includes("computer") || !computerAppsSchema.safeParse(computerApps).success)
+        throw new DeviceSetupError(
+          "请用 --allow computer 和 --computer-app 指定 1 至 5 个不同的应用 Bundle ID。",
+        );
+      if (!(await computerTerminalAvailable(controller.signal)))
+        throw new DeviceSetupError(
+          "电脑操作需要非 root 用户在 Apple silicon 的 macOS 14 或更新版本本机图形会话的交互终端运行。",
+        );
+      const executable = await enabledComputer(dataDir, controller.signal);
+      if (!executable)
+        throw new DeviceSetupError("请先安装并启用 computer 组件，并检查本机安装完整性。");
+      computerDriver = await createComputerDriver(executable, {
+        enabled: (signal) => enabledComputer(dataDir, signal),
+      });
+    }
+    const local = await createDevicePolicy(
+      paths.root,
+      revoke ? [] : capabilities,
+      deviceId,
+      revoke ? undefined : computerApps,
+    );
     let pair: Pair | undefined;
     if (!identity) {
       input = pairInput(controller.signal);
@@ -397,6 +442,11 @@ export async function runDevice(args: string[]): Promise<void> {
                 local.policy.root +
                 "\n允许能力：" +
                 (local.policy.capabilities.join(", ") || "无") +
+                (local.policy.computerApps
+                  ? "\n允许应用：" +
+                    local.policy.computerApps.join(", ") +
+                    "\n电脑操作需要本机已安装并启用 computer 组件。每步都须在本机弹窗确认。"
+                  : "") +
                 "\n核对后请输入 yes 确认配对：",
             );
           } finally {
@@ -418,6 +468,7 @@ export async function runDevice(args: string[]): Promise<void> {
         pair,
         signal: controller.signal,
         revoke,
+        computerDriver,
       });
       if (result !== "offline") {
         process.stdout.write(describe(result) + "\n");

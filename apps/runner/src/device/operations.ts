@@ -1,7 +1,14 @@
 /** 设备只执行当前连接上预检过的操作。取消可以与文件操作、命令和上传并行到达。 */
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { DeviceClientMessage, DeviceOutcome, DeviceServerMessage } from "@minibot/protocol";
+import {
+  COMPUTER_EXECUTE_MS,
+  type ComputerAction,
+  type DeviceClientMessage,
+  type DeviceOutcome,
+  type DeviceServerMessage,
+} from "@minibot/protocol";
+import type { deviceComputer } from "./computer.ts";
 import {
   DeviceFailure,
   deviceDigest,
@@ -16,11 +23,15 @@ type Execute = Extract<DeviceServerMessage, { type: "device.execute" }>;
 type OperationMessage =
   | Prepare
   | Execute
-  | Extract<DeviceServerMessage, { type: "device.cancel" | "device.query" }>;
+  | Extract<
+      DeviceServerMessage,
+      { type: "device.cancel" | "device.query" | "device.computer.close" }
+    >;
 type Prepared = {
   digest: string;
   expiresAt: number;
   abort: AbortController;
+  computerContext?: string | undefined;
   result?: { fingerprint: string; target: string };
 };
 const maxPending = 128;
@@ -33,8 +44,25 @@ function operationDigest({
   scope,
   expiresAt,
   operation,
+  computerContext,
+  computerAccess,
 }: Prepare | Execute): string {
-  return deviceDigest([operationId, deviceId, policyVersion, scope, expiresAt, operation]);
+  return deviceDigest([
+    operationId,
+    deviceId,
+    policyVersion,
+    scope,
+    expiresAt,
+    operation,
+    computerContext,
+    computerAccess,
+  ]);
+}
+
+function computerRequest(message: Prepare | Execute, operation: ComputerAction) {
+  const { operationId, scope, computerContext, computerAccess } = message;
+  if (!computerContext || !computerAccess) throw new DeviceFailure("invalid");
+  return { operationId, scope, operation, computerContext, computerAccess };
 }
 
 function upload(
@@ -77,9 +105,13 @@ export function deviceOperations(
   local: LocalPolicy,
   state: ReturnType<typeof deviceState>,
   send: (message: DeviceClientMessage) => void,
+  computer?: ReturnType<typeof deviceComputer>,
 ) {
   const prepared = new Map<string, Prepared>();
-  const running = new Map<string, AbortController>();
+  const running = new Map<
+    string,
+    { abort: AbortController; computerContext?: string | undefined }
+  >();
   let stopped = false;
 
   function available(): boolean {
@@ -91,9 +123,13 @@ export function deviceOperations(
   }
 
   function cancel(operationId: string): void {
-    prepared.get(operationId)?.abort.abort();
+    const pending = prepared.get(operationId);
+    const current = running.get(operationId);
+    pending?.abort.abort();
     prepared.delete(operationId);
-    running.get(operationId)?.abort();
+    current?.abort.abort();
+    const context = pending?.computerContext ?? current?.computerContext;
+    if (context) computer?.close(context);
     state.markCancelled(deviceId, operationId);
   }
 
@@ -102,6 +138,7 @@ export function deviceOperations(
       if (item.expiresAt <= Date.now()) {
         item.abort.abort();
         prepared.delete(id);
+        if (item.computerContext) computer?.close(item.computerContext);
       }
     }
   }
@@ -131,17 +168,27 @@ export function deviceOperations(
       }
       if (prepared.size >= maxPending) throw new DeviceFailure("limit");
       const abort = new AbortController();
-      const item: Prepared = { digest, expiresAt: message.expiresAt, abort };
+      const item: Prepared = {
+        digest,
+        expiresAt: message.expiresAt,
+        abort,
+        computerContext: message.computerContext,
+      };
       prepared.set(operationId, item);
       try {
-        const result = await prepareDeviceOperation(
-          local,
-          message.operation,
-          AbortSignal.any([
-            abort.signal,
-            AbortSignal.timeout(Math.min(message.expiresAt - Date.now(), 10_000)),
-          ]),
-        );
+        const { operation } = message;
+        const result =
+          operation.action === "computer"
+            ? computer?.prepare(computerRequest(message, operation))
+            : await prepareDeviceOperation(
+                local,
+                operation,
+                AbortSignal.any([
+                  abort.signal,
+                  AbortSignal.timeout(Math.min(message.expiresAt - Date.now(), 10_000)),
+                ]),
+              );
+        if (!result) throw new DeviceFailure("denied");
         validate(message);
         if (abort.signal.aborted) return;
         item.result = result;
@@ -163,7 +210,7 @@ export function deviceOperations(
   }
 
   async function execute(message: Execute): Promise<void> {
-    const { operationId, scope } = message;
+    const { operationId, scope, operation, computerContext } = message;
     const digest = deviceDigest(message);
     let existing: ReturnType<typeof state.receipt>;
     try {
@@ -180,11 +227,10 @@ export function deviceOperations(
       const ttl = message.deadline - Date.now();
       if (ttl <= 0) throw new DeviceFailure("expired");
       if (message.deadline > message.expiresAt) throw new DeviceFailure("invalid");
-      if (
-        message.operation.action === "read"
-          ? message.uploadToken === undefined
-          : message.uploadToken !== undefined
-      ) {
+      const canUpload =
+        operation.action === "read" ||
+        (operation.action === "computer" && operation.step.kind === "screenshot");
+      if (canUpload !== (message.uploadToken !== undefined)) {
         throw new DeviceFailure("invalid");
       }
       const preflight = prepared.get(operationId);
@@ -199,28 +245,42 @@ export function deviceOperations(
       state.claim(deviceId, operationId, scope, digest);
       prepared.delete(operationId);
       const abort = new AbortController();
-      running.set(operationId, abort);
+      running.set(operationId, { abort, computerContext });
       const signal = AbortSignal.any([
         abort.signal,
-        AbortSignal.timeout(Math.min(ttl, maxExecuteMs)),
+        AbortSignal.timeout(
+          Math.min(ttl, operation.action === "computer" ? COMPUTER_EXECUTE_MS : maxExecuteMs),
+        ),
       ]);
       let outcome: DeviceOutcome;
       try {
         signal.throwIfAborted();
         validate(message);
         if (message.deadline <= Date.now()) throw new DeviceFailure("expired");
-        outcome = await executeDeviceOperation(
-          local,
-          message.operation,
-          message.fingerprint,
-          message.deadline,
-          signal,
-          async (bytes) => {
-            if (!available()) throw new DeviceFailure("cancelled");
-            if (message.deadline <= Date.now()) throw new DeviceFailure("expired");
-            await upload(origin, operationId, message.uploadToken!, bytes, signal);
-          },
-        );
+        const transfer = async (bytes: Buffer) => {
+          if (!available() || !message.uploadToken) throw new DeviceFailure("cancelled");
+          if (message.deadline <= Date.now()) throw new DeviceFailure("expired");
+          await upload(origin, operationId, message.uploadToken, bytes, signal);
+        };
+        if (operation.action === "computer") {
+          if (!computer) throw new DeviceFailure("denied");
+          outcome = await computer.execute(
+            computerRequest(message, operation),
+            message.fingerprint,
+            message.deadline,
+            signal,
+            transfer,
+          );
+        } else {
+          outcome = await executeDeviceOperation(
+            local,
+            operation,
+            message.fingerprint,
+            message.deadline,
+            signal,
+            transfer,
+          );
+        }
         signal.throwIfAborted();
       } catch (error) {
         outcome =
@@ -230,7 +290,11 @@ export function deviceOperations(
       } finally {
         running.delete(operationId);
       }
-      state.complete(deviceId, operationId, { scope, digest, outcome });
+      state.complete(deviceId, operationId, {
+        scope,
+        digest,
+        outcome: operation.action === "computer" ? { kind: "unknown" } : outcome,
+      });
       if (!state.isCancelled(deviceId, operationId) && !abort.signal.aborted)
         sendResult(operationId, outcome);
     } catch (error) {
@@ -255,6 +319,13 @@ export function deviceOperations(
         case "device.cancel":
           cancel(message.operationId);
           break;
+        case "device.computer.close":
+          for (const [id, item] of prepared)
+            if (item.computerContext === message.computerContext) cancel(id);
+          for (const [id, item] of running)
+            if (item.computerContext === message.computerContext) cancel(id);
+          computer?.close(message.computerContext);
+          break;
         case "device.query": {
           let outcome: DeviceOutcome = { kind: "unknown" };
           try {
@@ -274,7 +345,8 @@ export function deviceOperations(
     stop(): void {
       stopped = true;
       for (const item of prepared.values()) item.abort.abort();
-      for (const abort of running.values()) abort.abort();
+      for (const { abort } of running.values()) abort.abort();
+      computer?.stop();
       prepared.clear();
     },
   };

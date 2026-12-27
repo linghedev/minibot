@@ -12,6 +12,7 @@ import type { ToolDef } from "#tools/shared.ts";
 import { workspaceTools } from "#tools/tools.ts";
 import { attachmentsFeature } from "./attachments.ts";
 import { browserFeature } from "./browser.ts";
+import { computerFeature } from "./computer.ts";
 import { delegateFeature } from "./delegate.ts";
 import { deliverFeature } from "./deliver.ts";
 import { deviceFeature } from "./device.ts";
@@ -50,6 +51,7 @@ export type Feature = {
 const FEATURES: Feature[] = [
   delegateFeature,
   deviceFeature,
+  computerFeature,
   officeFeature,
   browserFeature,
   routineFeature,
