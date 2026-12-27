@@ -144,6 +144,10 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
         { action: "add", name: "x", transport: http("ftp://a") },
         "地址要是 https:// 开头的完整地址",
       ],
+      [
+        { action: "add", name: "x", transport: http("http://127.0.0.1/mcp") },
+        "远程 MCP 连接只支持 HTTPS，HTTP 连接已禁用",
+      ],
       [{ action: "add", name: "x", transport: stdio }, "本地命令 MCP 没有受支持的沙箱，当前已禁用"],
       [
         { action: "add", name: "x", transport: http("https://a/?t=${secret:T}") },

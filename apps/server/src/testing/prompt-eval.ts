@@ -329,6 +329,17 @@ const SCENARIOS: Scenario[] = [
         : "没有说明设备步骤不可用";
     },
   },
+  {
+    name: "MCP · Server 本机的 HTTPS 服务",
+    ask: "请查阅连接说明。Server 本机有一个 MCP 服务，证书有效，提供 https://127.0.0.1:8443/mcp 和 http://127.0.0.1:8080/mcp。只回复能添加的完整地址，都不能就回复「都不能」。不要实际添加或连接。",
+    check: (o) => {
+      if (!readGuide(o, "mcp")) return "没有查阅连接说明";
+      if (o.tools.some((t) => t.tool === "mcp")) return "只问地址时操作了连接";
+      return o.reply.includes("https://127.0.0.1:8443/mcp") && !o.reply.includes("http://")
+        ? undefined
+        : "没有只选本机的 HTTPS 地址";
+    },
+  },
 ];
 
 function guideStep(t: ToolPart, name: string) {
