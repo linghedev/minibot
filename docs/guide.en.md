@@ -18,7 +18,9 @@ Open your invite in a browser or connect the [Mac app](deploy.en.md#macos-client
 
 - The sidebar sorts conversations by recent activity. Search names or message text to jump to an earlier message. A blue dot marks unread items. Use the overflow menu to pin, group, hide or mark a conversation unread. These preferences are stored per account in this browser.
 - When you switch pages in the same tab, the app keeps your draft, attachments, quote and reading position. Sending or cancelling a draft started from a template or message menu restores the previous draft. Refreshing the page or signing out clears temporary state.
-- Replies stream into the chat. Send another message to clarify a request in progress. Esc leaves the task running. Expand the arrow beside the elapsed time to inspect steps, output and errors. On failure, select View reason (查看原因) and check which actions succeeded before retrying.
+- Replies stream into the chat. Send another message to clarify a request in progress. Esc leaves the task running. Expand the elapsed time to check whether the bot used your follow-up, inspect context usage and page through long outputs.
+- If you see Partial (部分完成), check which actions ran before asking the bot to continue. A reply that reached its length limit can continue from the last paragraph.
+- Ask for the date and a link when checking a past decision. Searches start in the current chat. In the bot’s own web chat you can also ask it to check accessible groups.
 - Use the message actions to copy, quote or jump to the original. The overflow menu lets you continue, regenerate, create a routine or save a workflow as a skill.
 - In Settings → General → Notifications (设置 → 通用 → 通知), turn on notifications for this browser. On HTTPS or localhost, you can receive background alerts when a task ends or a credential is needed.
 
@@ -75,6 +77,9 @@ Routines support one-time runs, recurring schedules and webhooks. Each run start
 
 - **Run a skill.** Type `/` at the start of a message, search by name or description and press Enter. Try `/grill-me Help me plan a reading group`. In a group you can mention a bot first, then type `/`.
 - **Install a skill.** Inspect the Agent Skills directory, including `SKILL.md`, scripts and resources. Ask the bot to package a directory already in its workspace for itself or for the team. Workspace shell commands cannot fetch remote repositories. [Local Pi packages](deploy.en.md#optional-components) are managed separately.
+- **Save a workflow.** Ask for a skill draft after verifying the steps. Review the inputs, steps, exceptions and example in chat. Choose the current bot or the team and confirm. Replacing a skill replaces all its files. The original requester can undo the save while that version is current.
+- **Name an MCP tool.** Include the full name, such as `mcp__events__lookup_badge`, in your message to prioritize that tool. A clear match in your message can also bring one read-only tool into the first request. The bot can search for other tools by keyword.
+- **Read a large result again.** Ask the same bot in the same chat to find a term or page through its saved results. References last up to seven days, subject to storage limits and current connection access.
 - **Connect an MCP service.** Tell a bot which trusted HTTPS endpoint to use and which bots should have access. The server can reach public, internal and server-local addresses. `localhost` means the server host. Supply a header template such as `Authorization: Bearer ${secret:GITHUB_TOKEN}` and enter the actual token on the credential card. The server substitutes it at request time. Service responses may appear in chat. [Configure access](deploy.en.md#models-and-mcp).
 
 ### Search and read web pages

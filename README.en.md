@@ -62,7 +62,7 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 | Split a task across bots     | [Create a group and choose a lead](docs/guide.en.md#groups-and-delegation). Mention several bots for independent replies or ask the lead to delegate and summarize.                                                                   |
 | Keep a weekly report current | Ask a bot to create a [live document](docs/guide.en.md#files-and-live-documents). Use a [routine](docs/guide.en.md#routines) to update it on a schedule or when a form sends a webhook.                                               |
 | Work from your team's chat   | [Connect a messaging channel](docs/guide.en.md#messaging-channels) such as Feishu, WeChat, Telegram, Slack or Discord. Support for replies varies by channel.                                                                         |
-| Reuse your team's workflows  | Type `/` to choose a skill or use [MCP connections](docs/guide.en.md#skills-and-mcp) to call services your team runs.                                                                                                                 |
+| Reuse your team's workflows  | Choose a skill with `/`, review a workflow draft in chat or use [MCP connections](docs/guide.en.md#skills-and-mcp) to call services your team runs.                                                                                   |
 | Search and read web pages    | Under Settings → Team, open [Web search and page retrieval](docs/deploy.en.md#web-search-and-page-retrieval). The built-in Exa index handles search by default. Direct fetches can reach local and internal sites from the workspace. |
 | Work with files and apps     | Enable [Browser Use or Office](docs/deploy.en.md#optional-components) as needed. [Pair a device](docs/deploy.en.md#pair-a-device) to request a file or interact with a Mac app.                                                       |
 
@@ -72,7 +72,7 @@ Sign in, then choose Devices → Connect this Mac (设备 → 接入这台 Mac�
 
 Choose Use devices (使用设备) beside the message box to limit a task to specific operations on up to eight devices. The bot can read a Git log on one Mac and a spreadsheet summary on another. For signed-in sites, the owner sets up a dedicated browser on the device and reviews each excerpt before sharing it.
 
-Protocol 6 requires matching Server, workspace Runner, device Runner and desktop device builds. See [upgrade and restore](docs/deploy.en.md#upgrade-and-restore).
+Let active tasks finish and back up PostgreSQL and the workspace data directories before upgrading. Protocol 7 requires matching Server, workspace Runner, device Runner and desktop device builds. See [upgrade and restore](docs/deploy.en.md#upgrade-and-restore).
 
 ## Architecture
 

@@ -62,7 +62,7 @@ HOST=127.0.0.1 node apps/cli/dist/cli.mjs server
 | 几个 Bot 一起做事 | [建群并指定负责人](docs/guide.md#群聊与分工)。点名多个 Bot 让它们并行回复，或只交给负责人，再由它分派和汇总。                                            |
 | 持续更新周报      | 让 Bot 创建[在线文档](docs/guide.md#文件与在线文档)，再设[例行任务](docs/guide.md#例行任务)按时更新。表单系统也能用 Webhook 触发。                       |
 | 在现有群里提问    | 从 Bot 设置[接入聊天软件](docs/guide.md#接入聊天软件)。支持飞书、微信、Telegram、Slack、Discord 等，各平台的收发能力不同。                               |
-| 复用团队做法      | 用 `/` 选技能，或通过 [MCP 连接](docs/guide.md#技能和连接)调用团队已有的服务。                                                                           |
+| 复用团队做法      | 用 `/` 选技能，也可以请 Bot 把已验证的流程整理成草案，在对话里确认保存。通过 [MCP 连接](docs/guide.md#技能和连接)调用团队已有的服务。                    |
 | 搜索和读取网页    | 在「设置 → 团队 → [网页搜索与获取](docs/deploy.md#27-网页搜索与获取)」中选择或添加提供方。默认用内置 Exa 搜索，由工作环境直接读取网页，支持本机和内网。  |
 | 处理工作文件      | 按需开启 [Browser Use 和 Office](docs/deploy.md#410-可选组件)。要读取成员电脑上的文件或操作 Mac 应用时，再[配对设备](docs/deploy.md#48-设备配对和撤销)。 |
 
@@ -84,7 +84,7 @@ Mac 客户端登录后，选应用菜单「设备 → 接入这台 Mac…」。�
 
 ## 部署前须知
 
-本次使用协议 6。升级时请同时更新 Server、网页、所有 Runner 和提供设备接入的 Mac 客户端，详见[升级步骤](docs/deploy.md#81-升级)。
+本次使用协议 7。升级前请让运行中的任务结束，备份 PostgreSQL 数据库和工作环境的数据目录。升级时请同时更新 Server、网页、所有 Runner 和提供设备接入的 Mac 客户端，详见[升级步骤](docs/deploy.md#81-升级)。
 
 - **平台。** Linux 可运行普通问答。工作区文件、Shell 和设备操作需要支持隔离的 macOS 和非 root 账号。浏览器、Office 和 Mac 应用操作组件均按需安装。工作环境浏览器默认可访问本机和内网，可设置 `MINIBOT_BROWSER_ORIGINS` 限定站点。
 - **数据。** 模型凭证由 Server 管理。模型可能收到任务内容、获准的文件或截图。MCP 凭证和网页提供方的 API 密钥以明文存入 PostgreSQL，请保护数据库、工作日志和备份。只连接受信任的服务。MCP 的 `localhost` 指 Server，直接读取网页时指工作环境。

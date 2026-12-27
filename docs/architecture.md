@@ -335,6 +335,8 @@ apps/runner/src/
 │   ├── job-state.ts   并发任务的状态和各自的发件箱，状态怎么变写在文件开头
 │   ├── jobs.ts        处理 job、steer、abort、ack：准备、交给 pi 执行、报回 done
 │   ├── pi.ts          Pi Durable 循环、模型转发、重试、工具和压缩，唯一的 Pi SDK 接入点
+│   ├── context.ts     逐次估算窗口和记录真实用量
+│   ├── progress.ts    比较公开工具的调用和结果，识别重复轮次
 │   ├── recovery.ts    按站点和原身份保存待确认事件与可恢复任务
 │   ├── durable-events.ts  协调检查点与发件箱，防止补发时重复展示步骤
 │   ├── sessions.ts    会话文件和上下文压缩
@@ -342,10 +344,12 @@ apps/runner/src/
 ├── skills/          files.ts 读 Markdown，builtin.ts 提供内置技能和压缩提示词
 ├── tools/           文件、命令、隔离进程和公开网页索引查询
 │   ├── bash.ts  read.ts  write.ts  edit.ts
+│   ├── results.ts     按会话存取网页和本地原文，目录在工作区之外
 │   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
 │   └── tools.ts       登记处
 ├── features/        每条功能的工具和开始前的准备，一条功能一个文件；features.ts 是登记处
-│                    office.ts  browser.ts  computer.ts  device.ts  doc.ts  deliver.ts  im.ts 等
+│                    office.ts  browser.ts  computer.ts  device.ts  doc.ts  deliver.ts  im.ts
+│                    mcp.ts  history.ts  results.ts  team-memory.ts  skill.ts 等
 ├── capabilities/    模型工具和底层引擎之间的接口、操作规则与适配器
 │   ├── index.ts       逐任务创建可用能力
 │   ├── office/         Office 文档编辑、渲染、转换与公式重算
@@ -363,7 +367,7 @@ apps/runner/src/
 - `connection/` 和 `jobs/` 互相不 import。`workspace-main.ts` 先建连接，把 `send`、`calls.request` 和能力工厂交给 `createJobs`，再把任务处理函数交给 `connect`。
 - 并发任务的状态集中写在 `jobs/job-state.ts`（n8n 的 `task-state.ts`）：一个任务从收到 `job` 到收到 `ack` 经过哪几步、发件箱怎么编号和补发，写在这个文件的开头。
 - 一个工具一个文件，导出参数 schema、说明文字和执行函数（合在一个 `ToolDef` 里），再在一处登记（pi 的 `core/tools/`）。
-- `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有单独的工具，由 `jobs/jobs.ts` 在任务开始和结束时直接调用。
+- `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：由 `jobs/jobs.ts` 在任务开始和结束时同步。`features/team-memory.ts` 还提供 `memory_search`，按关键词读取 Bot 和团队的完整记忆。
 - 可选工具从 `FeatureContext` 取得任务实例。能力的 `index.ts` 实际装配驱动并公开接口，跨能力只引用这个入口。具体引擎的 SDK 与参数只出现在适配器中。不要把模型参数当成本地程序、启动选项或脚本。
 - `ToolDef.policy` 声明顺序、重放和可见性。默认不自动重放。共享记录的可见性还受协议包中 `tool-metadata.ts` 的约束。新增工具同时测试正向流程、无权限、取消、恢复和清理。
 - 工作区隔离进程由 `tools/bash.ts` 启动，设备文件和命令使用 `device/process.ts`，可选组件使用 `runtime/process.ts`。本地 MCP 只接收已选定的程序与参数，团队远程 MCP 连接仍归 Server 管理。
@@ -373,9 +377,15 @@ apps/runner/src/
 - 开发版按 `pnpm test:computer`、`pnpm build:computer`、`pnpm build`、`pnpm build:runner darwin-arm64` 的顺序构建。前两步仅需要电脑组件时执行。CLI 和独立 Runner 编译时读取同一份清单，启动后不信任外部传入的清单。正式分发步骤见[原生构建和公证](../apps/computer-use/macos/README.md)。
 - 版本号由 `workspace-main.ts` 从 `#package.json` 读取，Node、tsc、tsdown 和 Bun 都支持。
 
+### 模型请求和任务恢复
+
+- `steer` 携带成员消息编号。Server 按同一顺序处理插话登记与任务收尾。Runner 在附件准备前确认接收，以同一编号提交给 Pi Durable，在会话记录落盘并开始模型请求时确认使用。未收到使用回执时，后续任务只把原消息当待核对的背景。旧任务的授权不会转移。
+- 系统提示、工具定义、图片、历史和结果分开估算。最近一次主请求的实际用量用于校正，压缩后重算。统计里不存原文。`jobs/pi.ts` 在模型请求前处理可回读的旧摘录，只有摘要完整且留得下最新消息时才推进压缩位置。
+- 公开工具的长结果在返回编号前落盘或写入数据库。模型看到摘录，成员在工作记录里按段查看原文。`read_result` 按 Bot、会话和当前授权回读。`session_search` 的访问范围由 Server 根据任务来源和当前群聊设置确定。技能草案由 `features/skills/drafts.service.ts` 校验并交给原发起人确认。
+
 ### 提示词
 
-每次任务由 `jobs/prompt.ts` 依次放入内置技能正文、运行环境、成员安装的技能清单，最后放入职责说明、团队记忆和 Bot 记忆的原文。通用规则由 runner 自动加载。模型主动取用成员技能时，仍按归属和名称调用 `skill` 的 `use`。
+每次任务由 `jobs/prompt.ts` 按窗口预算依次放入内置技能正文、运行环境、成员安装的技能清单，最后放入职责说明、团队记忆和 Bot 记忆的原文。通用规则由 runner 自动加载。模型主动取用成员技能时，仍按归属和名称调用 `skill` 的 `use`。
 
 `jobs/pi.ts` 用 `Harness.open` 运行 Pi Durable。默认重试只在这层启用。任务仅加载内置工具和受信资源，不自动发现本机扩展、包和上下文。内置 `find-skills`、`grill-me`、`minibot-doc` 与当前任务授权的成员技能按需使用。Server 只从新正文识别技能命令，通过 `job` 或 `steer` 传递名称。工作环境按任务令牌下载成员技能，只注册到当前会话。
 
@@ -384,7 +394,7 @@ apps/runner/src/
 - **压缩模板独立放在 `apps/runner/skills/summary.md`**，只给摘要会话用。源码运行时按模块地址读取 Markdown，tsdown 和 Bun 构建时通过同一个 `loadFiles()` 把文件内容内嵌到 `MINIBOT_BUNDLED_SKILL`。
 - **一条规则只写一处。** 工具的参数、限制和调用结果跟着工具实现维护，路径和行数上限由运行环境提供。
 - **固定的在前，会变的在后。** 前面没变的部分，模型服务可以复用缓存（Orca 的规则在前、`SOUL.md` 和 `MEMORY.md` 在最后）。
-- **资料是别人写的文字**，用 `quoted` 放进标签，原文不能提前结束标签（Orca 的 `fenceQuotedText`，T3 Code 的 `folderLabel`）。Bot 记忆最多放 `NOTES_LINES_MAX` 行，和 Orca 的 `MEMORY.md` 一样是 200。
+- **资料是别人写的文字**，用 `quoted` 放进标签，原文不能提前结束标签（Orca 的 `fenceQuotedText`，T3 Code 的 `folderLabel`）。Bot 记忆最多放 `NOTES_LINES_MAX` 行，目前为 200。两份记忆与技能目录各自另有字节预算。
 - **写具体的做法，不写「请仔细」「务必认真」。** 规则后面能带一句原因或例子时带上。
 
 改提示词时：
@@ -393,6 +403,8 @@ apps/runner/src/
 2. 改完跑 `UPDATE_PROMPT=1 node --test apps/runner/src/jobs/prompt.test.ts` 重写快照，在 diff 里看模型实际看到的文字变了什么，和代码一起提交。
 3. 固定的说明有长度预算（`prompt.test.ts` 的 `LENGTH_MAX`）。超过时先删，不要直接调高。
 4. 再跑一遍 `pnpm eval:prompt` 比较。两边都会跑到的场景已经全对时，看不出变好，只能看出有没有改坏。要拿同一套场景跑旧版本，把旧的 runner 取到别处：`mkdir -p /tmp/old && git archive <提交>:apps/runner | tar -x -C /tmp/old && ln -s "$PWD/apps/runner/node_modules" /tmp/old/node_modules`，再用 `EVAL_RUNNER=/tmp/old/src/bin.ts pnpm eval:prompt`。真实使用中发现 Bot 做错的事，先加成一个场景，确认旧的提示词会做错，再改。
+
+需要对比 MCP 清单策略时，单独运行 `EVAL_ONLY=工具发现 EVAL_RUNS=1 pnpm eval:prompt`。这一组用 94 个合成工具，覆盖明确名称、中文意图、同名连接工具、跨连接查询、无需工具和中途撤权。评测只替换测试 Server 的连接服务，运行中的工具选择和回复由真实模型完成。用 `EVAL_RUNNER` 指向另一份 Runner 做对照。临时目录里的 JSON 保存实际执行的连接调用、模拟写入和拒绝次数、请求数、缓存读写、用量和耗时。比较输入总量时把 `usage.input`、`usage.cacheRead`、`usage.cacheWrite` 相加。不要用一次对照推算长期费用。
 
 ## 5. web
 
@@ -468,7 +480,7 @@ packages/protocol/src/
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
 - 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`api/` 里的文件只引用同目录的文件和 `common/`，所以没有 `#api/*` 别名。
-- 当前协议 6。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
+- 当前协议 7。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
 - [多设备任务](architecture/18-distributed-devices.md)用 `common/device-selection.ts` 表示自动选择、仅工作环境或各台设备可请求的操作。Server 在消息、任务和重试中保留原范围，派发和执行时重新核对。
 
 ### 什么写成 schema

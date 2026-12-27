@@ -289,7 +289,9 @@ The installer prints the privileged command with the environment variable names 
 
 ## Upgrade and restore
 
-Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 6. Migration `0019_task_device_selection` stores the original device selection for retries. Older messages retain automatic selection.
+Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 7. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history.
+
+Workspace Runners store web and local results under `bots/<botId>/results/<sessionId>/`. The server stores redacted MCP results in PostgreSQL and checks current access on each read. Each store keeps up to 128 results and 64 MiB per bot and session. References expire after seven days. Quotas can remove older results sooner. Work logs and conversation histories have separate lifetimes. Direct fetch accepts responses up to 4 MiB and provider responses are limited to 2 MiB.
 
 <details>
 <summary>Locate team records, workspace files, device identities and recovery journals</summary>
