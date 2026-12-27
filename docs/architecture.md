@@ -18,12 +18,14 @@ apps/cli         发布的包，只有命令行入口
 apps/server      HTTP、WebSocket、数据库；只有它连数据库
 apps/runner      每台机器上的常驻进程
 apps/web         React 页面
+packages/doc       独立文档包，提供格式、编译、增量更新、React 阅读器、SDK 和归档
 packages/protocol  runner ↔ server 的消息、网页 ↔ server 的接口：zod schema 和由它得到的类型
 packages/service   把进程注册成 systemd 服务
 packages/lint-rules  本仓库自己的 oxlint 规则
 ```
 
 - server、runner、web 都依赖 protocol。
+- protocol 只从 `@minibot/doc/schema` 引入文档格式。server 使用无界面的根入口，web 另用阅读器、SDK 和归档。doc 不依赖 minibot 的协议、页面、身份或持久化。独立接入见[包说明](../packages/doc/README.md)和[架构说明](architecture/11-minibot-doc.md)。
 - server 和 runner 互相不引用（woodpecker 用 depguard 禁止 agent 和 server 互相引用）。
 - web 从 protocol 引用类型和常量；表单校验也用 protocol 里的 schema，和 server 用同一份规则，不在网页里另写一份。网页不校验 server 返回的数据。
 
@@ -370,7 +372,7 @@ apps/web/src/
 │   ├── shell.tsx     登录后的外框：/ws 连接、通知，以及组件里很多处要用的 Provider
 │   └── use-*.ts      几个页面共用的取数据（use-conversation.ts：对话页和群聊页）
 ├── views/            页面的界面：只接收数据和回调，正式页面和设计稿共用；子目录和 pages/ 对应
-│                     （auth/、bot/、chat/、settings/、board/，以及 machines.tsx）
+│                     （auth/、bot/、chat/、settings/、library.tsx 和 machines.tsx）
 ├── components/
 │   ├── ui/           从 shadcn/ui 拷进来的组件
 │   ├── graphics/     图标、logo、Bot 头像：全站只有这里能写 <svg>

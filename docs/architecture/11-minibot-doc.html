@@ -1,0 +1,332 @@
+<!doctype html>
+<!-- Minibot Doc 的架构草案。文档指令和 Bot 回执都在页面内模拟，不连接外部服务。 -->
+<html lang="zh-CN" class="standalone">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minibot Doc · 独立包架构草案</title>
+  <style>
+    :root {
+      --ink: var(--foreground, light-dark(#182939, #e5eef4));
+      --sub: color-mix(in srgb, var(--ink) 28%, var(--muted-foreground, light-dark(#505e6a, #acbdca)));
+      --line: var(--border, light-dark(#ccd5db, #41515f));
+      --paper: var(--background, light-dark(#fcfdfd, #12191f));
+      --panel: var(--card, light-dark(#fff, #1b242b));
+      --primary-ink: var(--chart-2, light-dark(#006d60, #74dbc4));
+      --host-ink: color-mix(in srgb, var(--ink) 32%, var(--chart-1, light-dark(#305ea5, #95bcff)));
+      --radius-box: var(--radius, 12px);
+      --mono: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+    }
+    :root.standalone { color-scheme: light dark; background: var(--paper); padding: 30px 20px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); font: 14px/1.55 var(--font-sans, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif); }
+    main { max-width: 852px; margin: auto; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 23px; letter-spacing: -.4px; }
+    header, .cap, .stage, .pills, .flow { display: flex; align-items: center; }
+    header, .cap { justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    header { margin-bottom: 20px; }
+    header small, .cap small, .stage { font-size: 12px; color: var(--sub); }
+    :root:not(.standalone) header { display: none; }
+    code { font: .93em var(--mono); }
+    .pills { gap: 8px; margin: 0 0 16px; }
+    button {
+      flex: 1; padding: 8px 2px; border: 1px solid var(--line); border-radius: var(--radius-box);
+      color: var(--sub); background: transparent; font: inherit; font-size: 13px; cursor: pointer;
+    }
+    button:hover { border-color: var(--primary-ink); }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--ring, var(--primary-ink)); outline-offset: 3px; }
+    button[aria-pressed="true"] {
+      color: var(--ink); font-weight: 650;
+      background: color-mix(in srgb, var(--primary-ink) 11%, transparent);
+      border-color: color-mix(in srgb, var(--primary-ink) 70%, var(--line));
+    }
+    .stage { gap: 8px; margin: 0 0 5px; }
+    .stage::after { content: ""; flex: 1; border-block-start: 1px solid var(--line); }
+    .flow { --tone: var(--host-ink); gap: 4px; padding: 6px 0 4px; }
+    .node { flex: 1 1 0; min-width: 0; text-align: center; overflow-wrap: anywhere; }
+    .node h3 { font-size: 15px; font-weight: 620; }
+    .node p { font-size: 12px; margin-top: 3px; color: var(--sub); }
+    .wire { position: relative; width: 8%; height: 1px; background: var(--tone); }
+    .wire::before, .wire::after, .stem::after, [data-dir="both"] .stem::before {
+      position: absolute; content: ""; width: 6px; height: 6px;
+      border: solid var(--tone); border-width: 1.5px 1.5px 0 0;
+    }
+    .wire::after { right: 0; top: -3px; transform: rotate(45deg); }
+    .wire::before { left: 0; top: -3px; transform: rotate(-135deg); display: none; }
+    .wire[data-dir="both"]::before, .wire[data-dir="left"]::before { display: block; }
+    .wire[data-dir="left"]::after, .wire[data-dir="none"]::after { display: none; }
+    .wire[data-dir="none"] { background: transparent; border-top: 1px dashed var(--line); }
+    .bridge {
+      --tone: var(--host-ink); display: grid; grid-template-columns: 1fr 1fr;
+      align-items: center; min-height: 48px; font-size: 12px; color: var(--sub);
+    }
+    .bridge span { grid-column: 2; grid-row: 1; padding: 5px 0 5px 13px; }
+    .stem { position: relative; border-left: 1.5px solid var(--tone); grid-column: 2; grid-row: 1; justify-self: start; align-self: stretch; margin: 4px 0 7px; }
+    .stem::after { bottom: 0; left: -4.5px; transform: rotate(135deg); }
+    [data-dir="up"] .stem::after, [data-dir="both"] .stem::before { top: 0; left: -4.5px; transform: rotate(-45deg); }
+    [data-dir="none"] .stem { border-left: 1px dashed var(--line); }
+    [data-dir="none"] .stem::after { display: none; }
+    .package {
+      --tone: var(--primary-ink); padding: 16px; border-radius: var(--radius-box);
+      background: color-mix(in srgb, var(--tone) 5%, var(--panel));
+      border: 1px solid color-mix(in srgb, var(--tone) 48%, var(--line));
+    }
+    .package .cap h2 { font: 650 16px var(--mono); letter-spacing: -.4px; }
+    .package .flow { --tone: var(--primary-ink); padding-top: 18px; }
+    .package .node code, .adapter code { font-size: 12px; color: var(--sub); }
+    .package .node h3 { margin-top: 2px; }
+    .package .bridge { --tone: var(--primary-ink); min-height: 39px; }
+    .adapter { display: flex; align-items: baseline; gap: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--tone) 32%, var(--line)); }
+    .adapter h3 { font-size: 14px; white-space: nowrap; }
+    .adapter p { flex: 1; font-size: 13px; color: var(--sub); }
+    .result { margin: 16px 0 0; }
+    .result h2 { margin: 6px 0; font-size: 16px; }
+    .result p { font-size: 13px; color: var(--sub); }
+    .feedback { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+    .feedback > div { flex: 1 1 280px; }
+    #release {
+      flex: none; padding: 9px 16px; border-color: transparent;
+      font-weight: 600; background: var(--ink); color: var(--paper);
+    }
+    #release:disabled { background: color-mix(in srgb, var(--primary-ink) 13%, transparent); color: var(--ink); cursor: default; }
+    details { margin-top: 14px; font-size: 13px; border-top: 1px solid var(--line); }
+    summary { padding: 10px 0 4px; cursor: pointer; color: var(--sub); }
+    ol { padding-left: 24px; margin: 6px 0; }
+    li { padding: 2px 0; }
+    @media (max-width: 540px) {
+      :root.standalone { padding: 15px 10px; }
+      .pills { gap: 4px; margin-bottom: 12px; }
+      button { font-size: 12px; padding: 8px 0; }
+      .flow { gap: 3px; }
+      .wire { width: 5%; }
+      .node h3, .adapter h3 { font-size: 13px; }
+      .node p, .package .node code, .package .cap small, .bridge { font-size: 11px; }
+      .package .cap h2 { font-size: 14px; }
+      .package .flow { padding-top: 12px; }
+      .adapter { gap: 7px; flex-wrap: wrap; }
+      .adapter p { flex-basis: 100%; }
+      .bridge span { padding-left: 8px; }
+      .result h2 { font-size: 15px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Minibot Doc · 独立包架构</h1>
+      <small>11 &nbsp; / &nbsp; 设计草案 &nbsp; · &nbsp; 2026-12-26</small>
+    </header>
+    <nav class="pills" aria-label="切换示例场景">
+      <button type="button" data-mode="patch" aria-pressed="false">局部更新</button>
+      <button type="button" data-mode="filter" aria-pressed="false">组件联动</button>
+      <button type="button" data-mode="request" aria-pressed="true">双向交互</button>
+      <button type="button" data-mode="import" aria-pressed="false">跨应用复用</button>
+    </nav>
+    <div id="diagram">
+      <section aria-labelledby="host">
+        <h2 id="host" class="stage">宿主应用</h2>
+        <div class="flow" id="outside">
+          <div class="node"><h3></h3><p></p></div>
+          <i class="wire" aria-hidden="true"></i>
+          <div class="node"><h3></h3><p></p></div>
+          <i class="wire" aria-hidden="true"></i>
+          <div class="node"><h3></h3><p></p></div>
+        </div>
+        <div class="bridge" id="exchange"><i class="stem" aria-hidden="true"></i><span></span></div>
+      </section>
+      <section class="package" aria-labelledby="engine">
+        <div class="cap"><h2 id="engine">@minibot/doc</h2><small>独立包 · 设计草案</small></div>
+        <div class="flow">
+          <div class="node">
+            <code>/schema</code><h3>文档模型</h3><p id="schema"></p>
+          </div>
+          <i class="wire" aria-hidden="true"></i>
+          <div class="node">
+            <code>主入口</code><h3>核心运行时</h3><p id="runtime"></p>
+          </div>
+          <i class="wire" aria-hidden="true" data-dir="left"></i>
+          <div class="node">
+            <code>/sdk</code><h3>组件契约</h3><p id="sdk"></p>
+          </div>
+        </div>
+        <div class="bridge" id="binding"><i class="stem" aria-hidden="true"></i><span></span></div>
+        <div class="adapter">
+          <code>/react</code><h3>呈现与交互</h3><p id="render"></p>
+        </div>
+      </section>
+      <section class="result" aria-labelledby="outcome">
+        <div class="stage">知识库上线进度 · 本地模拟</div>
+        <div class="feedback">
+          <div aria-live="polite" aria-atomic="true">
+            <h2 id="outcome"></h2>
+            <p id="explain"></p>
+          </div>
+          <button type="button" id="release" hidden>通过后开放</button>
+        </div>
+      </section>
+    </div>
+    <details>
+      <summary>查看这条路径的调用顺序</summary>
+      <ol id="steps"></ol>
+    </details>
+    <noscript>切换四种示例需要启用 JavaScript。文字说明见同目录的 11-minibot-doc.md。</noscript>
+  </main>
+
+  <script>
+    const scenarios = {
+      patch: {
+        host: "宿主应用 · minibot",
+        nodes: [["汇报 Bot 小满", "只读一条任务"], ["文档服务", "检查版本并提交"], ["任务记录", "版本 7 → 8"]],
+        wires: ["right", "both"],
+        exchange: ["down", "序号 42 · 仅传一条变更"],
+        inside: ["记录与操作类型", "定位受影响的绑定", "状态值与展示规则"],
+        binding: ["down", "通知订阅这条任务的组件"],
+        render: "架构图、待办和计数共用一条任务记录",
+        outcome: "纠正 8 张扫描件的方向 · 待处理 → 进行中",
+        explain: "小满只修改一次任务状态。两位读者同步看到进展，各自的筛选保持不变。利润图没有订阅这条记录，无需重算。",
+        steps: [
+          "小满读取 tasks/rotate 的状态和版本，提交带幂等键与版本条件的 patch。",
+          "宿主在同一事务中保存记录、回执和变更日志，提交后通知阅读器。",
+          "阅读器从上次位置 41 补拉变更。运行时按行 ID 查依赖，只通知发生变化的订阅者。"
+        ]
+      },
+      filter: {
+        host: "宿主应用 · 无需参与本次交互",
+        nodes: [["汇报 Bot 小满", "无需唤醒"], ["文档服务", "无需请求"], ["共享数据", "仍在提交 42"]],
+        wires: ["none", "none"],
+        exchange: ["none", "使用已加载的数据"],
+        inside: ["负责人字段类型", "写入 view.owner", "传值与选中事件"],
+        binding: ["both", "筛选事件与视图订阅"],
+        render: "筛选器、待办清单和详情放在同一个进度面板里",
+        outcome: "你只看阿拓的任务，同事仍能看见整个团队",
+        explain: "筛选条件属于当前阅读视图。父组件接收选中事件，待办清单读取同一字段。换一个页面打开文档，筛选互不影响。",
+        steps: [
+          "负责人选择器发出 change 事件。父组件把声明过的值写入 view.owner。",
+          "运行时只重算这一个视图的任务列表和计数。行展开状态按组件实例与行 ID 保存。",
+          "另一份视图沿用自己的筛选。没有共享数据写入，也没有 Bot 调用。"
+        ]
+      },
+      request: {
+        host: "宿主应用 · minibot",
+        nodes: [["维护 Bot 小满", "接收指令并执行"], ["文档服务", "校验、派发和去重"], ["请求记录", "保存进度与回执"]],
+        wires: ["both", "both"],
+        exchange: ["both", "提交指令 · 回写执行进度"],
+        inside: ["AI 生成的交互定义", "按请求 ID 跟踪", "事件与回写范围"],
+        binding: ["both", "按钮事件与节点更新"],
+        render: "AI 生成按钮、触发条件和反馈。读者在原处操作，看 Bot 回写结果。",
+        outcome: "检索验收 19 / 20 · 仅本机可用",
+        explain: "让小满等最后一项验收通过后，自动向团队开放知识库。",
+        label: "通过后开放",
+        steps: [
+          "写作 Bot 为这份文档生成 release.whenReady，指定接收者、验收条件和结果写入位置。",
+          "读者点击「通过后开放」。宿主校验目标与版本，按请求 ID 去重，将事件直接派给小满。",
+          "验收通过后，小满复核条件并执行。收到成功回执后，文档中的试用安排更新为已开放。"
+        ]
+      },
+      import: {
+        host: "另一款应用 · 离线阅读器",
+        nodes: [[".mdoc 快照", "结构、数据与资源"], ["导入适配器", "校验并创建副本"], ["本地组件库", "核对版本与摘要"]],
+        wires: ["right", "both"],
+        exchange: ["down", "快照与可用组件"],
+        inside: ["校验格式版本", "创建内存视图", "匹配锁定的组件"],
+        binding: ["down", "绑定到新应用的阅读器"],
+        render: "React 应用可直接挂载 DocView，也可自行适配界面",
+        outcome: "另一款应用也能浏览、筛选和钻取任务",
+        explain: "导入副本不携带原团队凭据。缺少的组件显示静态摘要，「通过后开放」默认禁用，直到新宿主明确接入动作处理。",
+        steps: [
+          "由 /archive 检查归档大小、路径、格式和资源摘要，按需完成格式迁移。",
+          "新宿主分配文档 ID，保留内部节点和记录 ID，按组件锁解析可用实现。",
+          "从快照创建运行时与视图。需要持续同步时，由新宿主接入自己的存储和消息传输。"
+        ]
+      }
+    }
+
+    const byId = (name) => document.getElementById(name)
+    const buttons = document.querySelectorAll("button[data-mode]")
+    const release = byId("release")
+    const progress = {
+      ready: scenarios.request,
+      waiting: {
+        outcome: "检索验收 19 / 20 · 小满已受理",
+        explain: "小蓝正在复测「设备报修」。小满已记下开放条件，你可以继续阅读。",
+        label: "等待验收"
+      },
+      running: {
+        outcome: "检索验收 20 / 20 · 正在开放",
+        explain: "最后一项已通过。小满正在为团队开通试用，等待执行结果。",
+        label: "执行中"
+      },
+      complete: {
+        outcome: "检索验收 20 / 20 · 已向团队开放试用",
+        explain: "小满收到成功回执，团队现在可以检索全部 1,248 份资料。",
+        label: "已完成"
+      }
+    }
+    let phase = "ready"
+
+    function showResult(result) {
+      byId("outcome").textContent = result.outcome
+      byId("explain").textContent = result.explain
+      release.hidden = !result.label
+      if (result.label) {
+        release.textContent = result.label
+        release.disabled = phase !== "ready"
+      }
+    }
+
+    // 切换示例时保留请求进度，回执只更新当前可见的试用安排。
+    function receive(next) {
+      phase = next
+      if (!release.hidden) showResult(progress[phase])
+    }
+
+    release.addEventListener("click", () => {
+      if (phase !== "ready") return
+      receive("waiting")
+      setTimeout(() => receive("running"), 2200)
+      setTimeout(() => receive("complete"), 4300)
+    })
+
+    function connect(id, [direction, text]) {
+      const bridge = byId(id)
+      bridge.dataset.dir = direction
+      bridge.querySelector("span").textContent = text
+    }
+
+    function showScenario(mode) {
+      const scenario = scenarios[mode]
+      for (const button of buttons) {
+        button.setAttribute("aria-pressed", String(button.dataset.mode === mode))
+      }
+      byId("host").textContent = scenario.host
+      byId("render").textContent = scenario.render
+      showResult(mode === "request" ? progress[phase] : scenario)
+      document.querySelectorAll("#outside .node").forEach((node, index) => {
+        const [title, hint] = scenario.nodes[index]
+        node.querySelector("h3").textContent = title
+        node.querySelector("p").textContent = hint
+      })
+      document.querySelectorAll("#outside .wire").forEach((wire, index) => {
+        wire.dataset.dir = scenario.wires[index]
+      })
+      connect("exchange", scenario.exchange)
+      connect("binding", scenario.binding)
+      const modules = ["schema", "runtime", "sdk"]
+      modules.forEach((field, index) => {
+        byId(field).textContent = scenario.inside[index]
+      })
+      byId("steps").replaceChildren(...scenario.steps.map((step) => {
+        const item = document.createElement("li")
+        item.textContent = step
+        return item
+      }))
+    }
+
+    for (const button of buttons) {
+      button.addEventListener("click", () => showScenario(button.dataset.mode))
+    }
+    showScenario("request")
+  </script>
+</body>
+</html>

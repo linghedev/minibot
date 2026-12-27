@@ -11,8 +11,8 @@ React 19、Vite、TanStack Query、react-router、Tailwind 4。有哪些页面�
 - `src/pages/`：路由组件。只取数据（TanStack Query）、处理跳转，把数据和回调交给 `views/`。
   - `auth/`：登录前的几页。`gate.tsx` 按登录状态分流（首次访问、登录页、正常页面）；`setup.tsx`、`invite.tsx`、`reset.tsx` 是首次访问、邀请注册、重置密码。
   - `shell.tsx`：登录后的外框和侧栏，挂着 `/ws` 连接和浏览器通知。组件里很多处要用、又不便一层层传的两样也由它经 Provider 放进去：每个 Bot 选的头像（`BotLooksProvider`）、预览文件时怎么取文字内容（`FileTextProvider`）。
-  - `use-conversation.ts`：对话页和群聊页共用的取数据，以及交给界面的操作（发送、停止、填凭证、上传附件）。
-- `src/views/`：每个页面的界面，只接收数据和回调，不取数据。正式页面和设计稿共用。按页面分：`auth/`、`bot/`（Bot 页的几个标签）、`chat/`（群聊）、`settings/`、`board/`（看板的五个标签），以及 `machines.tsx`。
+  - `use-conversation.ts`：对话页和群聊页共用的取数据，以及交给界面的操作（发送、填凭证、上传附件）。
+- `src/views/`：每个页面的界面，只接收数据和回调，不取数据。正式页面和设计稿共用。按页面分：`auth/`、`bot/`（Bot 页的几个标签）、`chat/`（群聊）、`settings/`（含团队记忆、技能和连接）、`library.tsx`（团队和 Bot 共用的资料库）、`machines.tsx`。
 - `src/components/`：多个页面共用的零件，同样不取数据。
   - `ui/`：从 shadcn/ui 拷进来的组件。
   - `graphics/`：图标（`icon.tsx`，全部图形在 `icon-glyphs.ts`）、logo（`logo.tsx`，小写 m 加一个圆点，用法见 DESIGN.md 的 Logo 一节）、Bot 头像（`bot-avatar.tsx`，是插画不是图标）。全站只有这三个文件能写 `<svg>`。
@@ -48,6 +48,8 @@ React 19、Vite、TanStack Query、react-router、Tailwind 4。有哪些页面�
 - **自己写一个 shadcn 已有的组件，或者在使用的地方覆盖它的样式。** 先把组件拷进 `components/ui/`，按 DESIGN.md 的 Components 一节改一次，之后各处直接用。
 - **修改类的操作没有反馈，或者弹窗先关了。** view 里修改类的回调返回 Promise，用 `lib/use-action.ts` 的 `useAction` 在原地显示进行中和失败的原因；弹窗等结果出来再关。每个页面都要有加载中、出错（显示 server 给的原因和「重试」）、空状态。
 - **把名称拼进中文句子时手写空格。** 用 `lib/text/spacing.ts` 的 `zh` 模板标签，它只在名称挨着中文的那一端是英文或数字时补空格。
+- **把实现细节当成页面内容。** 页面只展示能帮助成员做判断或完成当前操作的信息。技能在对话框里用 `/` 选择，机器页不重复列出技能，也不展示 Pi 插件清单和包管理命令。部署和排障说明写在[部署文档](../../docs/deploy.md)里。
+- **给每个控件都配一段解释。** 去掉这句话，成员会选错什么、漏掉什么重要后果，或出错后卡在哪一步？说不出具体情况就省略。先试着把标签写清楚，或让控件直接避免误操作。重要后果在操作前提醒，纠错办法在出错时给出。
 - **界面文字用词不统一。** 按 DESIGN.md 的用词表：Bot、机器、对话、任务、例行任务。状态只用它列出的那几个词。不用 toast，不用 emoji，图标按钮必须有 `aria-label`。
 - **在页面里直接写 `<svg>`，或者装一个图标库。** 图标是自己画的，统一用 `<Icon name="…" />`。没有合适的图标时，按 [minibot-icons](../../.agents/skills/minibot-icons/SKILL.md) 画一个加进 `components/graphics/icon-glyphs.ts`。lint 会拦住别处的 `<svg>`。
 - **跨目录用相对路径引用。** `src` 里同一目录用 `./`，跨目录用 `#` 别名（定义在 `package.json` 的 `imports` 里），都带扩展名：`import { api } from "#lib/api.ts"`。lint 会拦住 `../`。
