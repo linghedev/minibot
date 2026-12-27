@@ -59,6 +59,8 @@ import {
   createDeliverablesService,
   type DeliverablesService,
 } from "#features/files/deliverables.service.ts";
+import { createDocsService, type DocsService } from "#features/docs/docs.service.ts";
+import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createFilesRoutes } from "#features/files/files.routes.ts";
 import { createFilesService, type FilesService } from "#features/files/files.service.ts";
 import { createUploadsRoutes } from "#features/files/uploads.routes.ts";
@@ -132,6 +134,7 @@ type Modules = {
   serverUrl: string | undefined;
   /** 消息和任务：派发并唤醒 Bot、插话、停止、重启后收拾、等被停掉的任务存完（chats）。 */
   runs: RunsService;
+  docs: DocsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
   /** 对话的列出、新建群聊、删除（chats）。 */
@@ -207,7 +210,7 @@ export function assemble(config: AppConfig): App {
     onDisconnect: persist.disconnected,
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
-    calls: callHandlers(() => ({ routines, skills, connections, teamMemory })),
+    calls: callHandlers(() => ({ routines, skills, connections, teamMemory, docs })),
   });
   const files = createFilesService({ db, dir: config.filesDir });
   const attachments = createAttachmentsService({ db, hub, files });
@@ -225,6 +228,7 @@ export function assemble(config: AppConfig): App {
     reads,
     jobContext: (input) => jobContext({ skills, connections, attachments }, input),
   });
+  const docs = createDocsService({ db, events, runs, hub });
   const skills = createSkillsService({ db, events });
   const pool = createPool({ db, events });
   const connections = createConnectionsService({
@@ -239,6 +243,7 @@ export function assemble(config: AppConfig): App {
   const scheduler = createScheduler({
     db,
     events,
+    document: docs.routine,
     dispatch: runs.dispatch,
     onEnded: runs.onEnded,
     defaultTimezone,
@@ -270,6 +275,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
     settled: runs.settled,
     pruneConnections: () => connections.prune(),
+    onRemoved: docs.botRemoved,
   });
   const account = createAccountService({ db, events, hostBot });
   const settings = createSettingsService({
@@ -287,6 +293,7 @@ export function assemble(config: AppConfig): App {
     hub,
     events,
     runs,
+    docs,
     routines,
     connections,
     serverUrl,
@@ -329,6 +336,7 @@ export function assemble(config: AppConfig): App {
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
   ["GET", /^\/api\/health$/],
+  ["POST", /^\/api\/shared\/[\w-]+(?:\/request)?$/],
   // 模型转发给 runner 用，它自己用任务令牌鉴权（`core/llm/llm.ts`）。
   ["POST", /^\/api\/stream$/],
   // runner 交付成果、上传和取用技能、下载附件，用任务令牌鉴权（`core/http/runner-job.ts` 的 `runnerJob`）。
@@ -375,6 +383,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
 
   const routes = [
     createSessionRoutes(account),
+    createDocsRoutes(deps.docs),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createPasswordRoutes(account),

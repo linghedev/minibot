@@ -13,11 +13,11 @@ function read(path: string): string {
 /** 读取必读正文、参考文件和压缩模板。缺少任一文件时直接报错。 */
 export function loadFiles() {
   const references: Record<string, string> = {};
-  for (const name of ["memory", "deliver", "routine", "mcp", "skills"]) {
+  for (const name of ["memory", "deliver", "doc", "routine", "mcp", "skills"]) {
     const path = `references/${name}.md`;
     references[path] = read(`minibot/${path}`);
   }
-  const commands = ["find-skills", "grill-me"].map((name) => ({
+  const commands = ["find-skills", "grill-me", "minibot-doc"].map((name) => ({
     name,
     markdown: read(`${name}/SKILL.md`),
   }));

@@ -50,6 +50,34 @@
       "when": 1798278877869,
       "tag": "0006_team-deliverables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798327573681,
+      "tag": "0007_minibot-doc",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798330045015,
+      "tag": "0008_doc-request-context",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798331320324,
+      "tag": "0009_doc-snapshot-order",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798333147087,
+      "tag": "0010_doc-origins",
+      "breakpoints": true
     }
   ]
 }

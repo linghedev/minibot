@@ -153,6 +153,11 @@ export function seed(): DesignState {
     extensions: ["pi-web-access"],
     skills: [
       { name: "find-skills", description: "查找已安装的技能，按需求推荐外部技能", builtin: true },
+      {
+        name: "minibot-doc",
+        description: "用可交互文档交付数据看板、团队进度和表单",
+        builtin: true,
+      },
       { name: "grill-me", description: "分轮追问，逐步澄清需求并完善方案", builtin: true },
     ],
   };

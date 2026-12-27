@@ -39,6 +39,7 @@ export type ChangedResource =
  *   标记已读的那个浏览器自己也会收到。
  */
 export type ServerEvent =
+  | { type: "doc.changed"; docId: string; seq: number; allVersions?: boolean }
   | { type: "message"; message: Message }
   | { type: "part.delta"; chatId: string; messageId: string; index: number; text: string }
   | { type: "part"; chatId: string; messageId: string; index: number; part: Part }

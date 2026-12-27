@@ -8,6 +8,7 @@
 import type { CallArgs, CallTool, Job } from "@minibot/protocol";
 import { attachmentsFeature } from "./attachments.ts";
 import type { CallOutcome } from "#connection/calls.ts";
+import { docFeature } from "./doc.ts";
 import { deliverFeature } from "./deliver.ts";
 import { mcpFeature } from "./mcp.ts";
 import { routineFeature } from "./routine.ts";
@@ -41,6 +42,7 @@ export type Feature = {
 const FEATURES: Feature[] = [
   routineFeature,
   deliverFeature,
+  docFeature,
   skillFeature,
   mcpFeature,
   teamMemoryFeature,

@@ -23,3 +23,4 @@ export * from "./settings.ts";
 export * from "./files.ts";
 export * from "./skills.ts";
 export * from "./connections.ts";
+export * from "./docs.ts";

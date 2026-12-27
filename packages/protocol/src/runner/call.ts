@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { filled, looseObject } from "#common/fields.ts";
+import { docArgsSchema } from "./doc.ts";
 import { jobMcpToolSchema } from "./job.ts";
 import { mcpArgsSchema, mcpToolArgsSchema } from "./mcp.ts";
 import { routineArgsSchema } from "./routine.ts";
@@ -39,6 +40,7 @@ const callOf = <T extends string, A extends z.ZodType>(tool: T, args: A) =>
  * `tool` 和 `args` 一一对应：`tool` 不是这几种的，或者 `args` 不合这种工具的参数，整条不通过。
  */
 export const callSchema = z.discriminatedUnion("tool", [
+  callOf("doc", docArgsSchema),
   callOf("routine", routineArgsSchema),
   callOf("skill", skillArgsSchema),
   callOf("mcp", mcpArgsSchema),

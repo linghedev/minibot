@@ -16,6 +16,7 @@
 import { randomUUID } from "node:crypto";
 import type { Author, RunStatus } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
+import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
 import { replyText } from "#features/chats/prompt.ts";
 import {
@@ -91,6 +92,8 @@ export type SchedulerDeps = {
   defaultTimezone: () => Promise<string>;
   /** 不传就用系统时钟。 */
   clock?: Clock | undefined;
+  /** 触发时按 ID 查当前绑定，回收站期间跳过且不补跑。 */
+  document?: (id: string) => Promise<{ docId: string; paused: boolean; title: string } | undefined>;
 };
 
 type Fire = {
@@ -264,6 +267,15 @@ export function createScheduler(deps: SchedulerDeps) {
   async function fireNow(id: string, via: Via, request?: HookRequest): Promise<string | undefined> {
     const row = await findRoutine(db, id);
     if (!row) return undefined;
+    const document = await deps.document?.(id);
+    if (document?.paused) {
+      if (via === "schedule") return undefined;
+      throw new AppError("conflict", "关联文档已移入回收站或被删除，例行任务暂停");
+    }
+    const instruction = document
+      ? row.instruction +
+        `\n\n本任务维护文档「${document.title}」，docId 为 ${document.docId}。先用 doc 按需读取，只更新有变化的节点和记录。`
+      : row.instruction;
     const timezone = row.timezone ?? (await deps.defaultTimezone());
     const fireId = randomUUID();
     const given = await handoff(row, timezone);
@@ -277,7 +289,7 @@ export function createScheduler(deps: SchedulerDeps) {
       dispatched = await deps.dispatch({
         chatId: row.channelId,
         author: { kind: "routine", id, botId: row.botId, name: row.name, via },
-        text: request ? webhookText(row.instruction, request) : row.instruction,
+        text: request ? webhookText(instruction, request) : instruction,
         mentionsIn: row.instruction,
         fireId,
         sessionId: randomUUID(),

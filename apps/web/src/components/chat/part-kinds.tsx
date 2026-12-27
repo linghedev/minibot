@@ -5,6 +5,7 @@
 import { fileIdOfImageSrc } from "@minibot/protocol";
 import type { ReactNode } from "react";
 import type { ConversationDirectory } from "./conversation.tsx";
+import { DocumentCard } from "./document-card.tsx";
 import { DeliverableCard } from "./deliverable-card.tsx";
 import { MessageImage } from "./message-image.tsx";
 import { Bubble, EventLine } from "./parts.tsx";
@@ -65,6 +66,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
         </Bubble>
       );
     }),
+  doc: (part, key) => <DocumentCard key={key} part={part} />,
   notice: (part, key) => (
     <Bubble key={key} muted>
       {part.text}

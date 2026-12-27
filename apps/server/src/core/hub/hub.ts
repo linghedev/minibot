@@ -194,6 +194,7 @@ const TOOLS: readonly string[] = [
   "source_check",
   "routine",
   "deliver",
+  "doc",
   "skill",
   "mcp",
   "team_memory",
@@ -276,6 +277,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
       .map((key) => pick(key))
       .filter(Boolean)
       .join(" ");
+  if (tool === "doc") return storable(joined("op", "docId").slice(0, TOOL_ARGS_MAX));
   if (tool === "skill" && a.action === "reference") return storable(joined("action", "path"));
   // 联网工具只展示查询对象，不保存代理设置等额外参数。
   if (tool === "web_search" || tool === "fetch_content") {
@@ -785,13 +787,19 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
 
     /**
      * 往执行中任务的回复末尾加一段（D2 的成果卡片、D5 的凭证卡片），并像别的变化一样调用 `onPart`。
-     * 末尾那段还没写完的文字先算作写完。调用时那次工具调用（`deliver`、`mcp`）还在执行，一般就紧跟在它后面；
+     * 同一回复里重复交付同一份在线文档或同一份历史报告，沿用已有卡片。末尾那段还没写完的文字先算作写完。调用时那次工具调用（`deliver`、`mcp`）还在执行，一般就紧跟在它后面；
      * 模型同时调了几个工具时可能隔着别的工具调用。
      * @returns 加上之后这一段的下标；任务不存在或已经结束时返回 `undefined`，什么都不做（调用方自己把它写进已入库的消息）
      */
     appendPart(jobId: string, part: Part): number | undefined {
       const job = jobs.get(jobId);
       if (!job) return undefined;
+      if (part.kind === "doc") {
+        const existing = job.parts.findIndex(
+          (p) => p.kind === "doc" && p.docId === part.docId && p.seq === part.seq,
+        );
+        if (existing !== -1) return existing;
+      }
       closeText(job);
       job.parts.push(part);
       const index = job.parts.length - 1;

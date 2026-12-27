@@ -1,0 +1,219 @@
+/** HTTP、runner 的 call、回复卡片和真实任务派发在同一套应用中验证。 */
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { randomUUID } from "node:crypto";
+import { quotation } from "@minibot/doc/examples";
+import type { Receipt } from "@minibot/doc";
+import type { Bot, DocPage, DocSummary, DocUpdates, MessagePage } from "@minibot/protocol/api";
+import { testDeps } from "#testing/app.ts";
+import { testClient } from "#testing/client.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { joinRunner } from "#testing/runner.ts";
+
+async function until(check: () => boolean) {
+  const end = Date.now() + 5000;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("未收到 runner 回应");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+describe("文档入口", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("从 Bot 草稿到交付、快照、请求、移除和接管，文档始终归团队", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(deps.http),
+      visitor = testClient(deps.http);
+    const runner = await joinRunner(deps.hub);
+    await web.post("/api/setup", {
+      name: "成员",
+      email: "me@example.com",
+      password: "testsecret1",
+    });
+    await web.patch("/api/settings", { defaultModel: "faux/m" });
+    await deps.persist.settled();
+    const bot = async (name: string) =>
+      (await web.post<Bot>("/api/bots", { machineId: "m1", name, prompt: "" })).body;
+    const editor = await bot("采购"),
+      other = await bot("接手");
+    assert.ok(editor.id);
+    const jobs = () => runner.sent.filter((item) => item.type === "job");
+    await web.post(`/api/chats/${editor.chatId}/messages`, { text: "创建询价单" });
+    const jobId = jobs().at(-1).jobId;
+    async function call<T = unknown>(args: unknown, job = jobId): Promise<T> {
+      const callId = randomUUID();
+      runner.receive({ type: "call", jobId: job, callId, tool: "doc", args });
+      const result = () =>
+        runner.sent.find((item) => item.type === "result" && item.callId === callId);
+      await until(() => !!result());
+      assert.equal(result().ok, true, result().error);
+      return JSON.parse(result().content);
+    }
+    const { docId } = await call<{ docId: string }>({ op: "create", document: quotation });
+    const url = "/api/docs/" + docId;
+    assert.equal((await visitor.get(url)).status, 401);
+    assert.equal((await visitor.post(url + "/request", {})).status, 401);
+    assert.equal((await web.get<DocSummary[]>("/api/docs")).body.length, 0);
+    for (const path of ["/history", "/revision?seq=1"])
+      assert.equal((await visitor.get(url + path)).status, 401);
+    assert.equal((await visitor.post(url + "/restore", {})).status, 401);
+    const outline = await call<{ nodes: { id: string }[] }>({ op: "outline", docId });
+    assert.ok(outline.nodes.some((n) => n.id === "quote"));
+    assert.equal((await call<{ posted: boolean }>({ op: "deliver", docId })).posted, true);
+    await call({ op: "deliver", docId });
+    await call({ op: "publish", docId, seq: 1, summary: "第一期询价" });
+    const chat = async () =>
+      (await web.get<MessagePage>(`/api/chats/${editor.chatId}/messages`)).body.messages;
+    const reply = (await chat()).at(-1)!;
+    assert.deepEqual(
+      reply.parts.filter((p) => p.kind === "doc").map((p) => p.seq),
+      [undefined, 1],
+    );
+    const listed = async () => (await web.get<DocSummary[]>("/api/docs")).body;
+    const delivery = await listed();
+    assert.equal(delivery.length, 1);
+    await call({
+      op: "patch",
+      docId,
+      idempotencyKey: "name",
+      expectedSeq: 1,
+      ops: [{ op: "configure", set: { title: "第二期询价" } }],
+    });
+    assert.equal((await listed())[0]!.deliveredAt, delivery[0]!.deliveredAt);
+    assert.equal((await chat()).length, 2);
+    assert.equal((await web.get<DocPage>(url + "?seq=1")).body.snapshot.title, quotation.title);
+    assert.equal(
+      (await web.get<DocUpdates>(url + "/changes?since=1")).body.changes[0]?.delta.manifest?.title,
+      "第二期询价",
+    );
+    assert.equal((await web.get(url + "/history?limit=1")).status, 200);
+    assert.equal((await web.get(url + "/revision?seq=1")).status, 200);
+    assert.equal((await web.get(url + "/revision?seq=0")).status, 400);
+    assert.equal((await web.get(url + "/revision?seq=3")).status, 404);
+    const share = await web.post<{ token: string }>(url + "/shares", {
+      label: "报价",
+      actions: ["offer"],
+    });
+    assert.equal(share.status, 200);
+    const external = "/api/shared/" + share.body.token;
+    const who = { visitor: randomUUID() };
+    assert.equal((await visitor.post(external, who)).status, 200);
+    assert.equal(
+      (await visitor.post(external, { ...who, payload: "x".repeat(65536) })).status,
+      413,
+    );
+    const input = {
+      ...who,
+      intent: {
+        seq: 2,
+        request: "offer",
+        nodeId: "quote",
+        version: 1,
+        idempotencyKey: "my-quote",
+        confirmed: false,
+        inputs: { amount: 28, vendor: "@接手", delivery: "2027-01-14" },
+      },
+    };
+    const accepted = await visitor.post<Receipt>(external + "/request", input);
+    assert.equal(accepted.body.status, "running", JSON.stringify(accepted.body));
+    assert.equal(jobs().length, 2);
+    assert.equal(jobs().at(-1).bot.id, editor.id);
+    assert.match(jobs().at(-1).prompt, new RegExp(accepted.body.id));
+    assert.equal(
+      (await visitor.post<Receipt>(external + "/request", input)).body.id,
+      accepted.body.id,
+    );
+    assert.equal(jobs().length, 2);
+    runner.receive({ type: "done", jobId, seq: 1, status: "succeeded" });
+    await deps.runs.settled();
+    await deps.bots.remove(editor.id);
+    assert.equal((await listed())[0]!.botName, "采购");
+    const after = (await web.get<DocPage>(url)).body;
+    assert.equal(after.info.maintainer, null);
+    assert.equal(after.receipts[0]!.status, "unknown");
+    assert.equal(
+      (await web.post(url + "/manage", { op: "maintainer", botId: other.id })).status,
+      200,
+    );
+    assert.equal(jobs().length, 2);
+    await deps.docs.execute(other.id, {
+      op: "receipt",
+      docId,
+      requestId: accepted.body.id,
+      status: "succeeded",
+      message: "已核实收件",
+    });
+    assert.equal(
+      (await visitor.post<{ receipts: Receipt[] }>(external, who)).body.receipts[0]!.message,
+      "已核实收件",
+    );
+    await deps.docs.execute(other.id, { op: "trash", docId });
+    assert.equal((await listed()).length, 0);
+    assert.equal((await visitor.post(external, who)).status, 410);
+    assert.equal((await web.post(url + "/manage", { op: "restore" })).status, 200);
+    assert.equal((await visitor.post(external, who)).status, 200);
+    assert.equal((await web.get<DocPage>(url + "?seq=1")).body.snapshot.title, quotation.title);
+    await web.post(url + "/manage", { op: "trash" });
+    assert.equal((await web.post(url + "/manage", { op: "purge", title: "错误名称" })).status, 400);
+    assert.equal(
+      (await web.post(url + "/manage", { op: "purge", title: "第二期询价" })).status,
+      200,
+    );
+    assert.equal((await web.get(url)).status, 404);
+
+    const reviewer = await bot("复核");
+    await web.post(`/api/chats/${other.chatId}/messages`, { text: "请复核" });
+    const creator = jobs().at(-1).jobId;
+    const target = await call<{ docId: string }>(
+      {
+        op: "create",
+        document: {
+          title: "单独委派",
+          source: '<Action id="review" request="ask"/>',
+          actions: { ask: { target: reviewer.id, label: "发起复核", intent: "核对现有记录" } },
+        },
+      },
+      creator,
+    );
+    const response = await web.post<Receipt>("/api/docs/" + target.docId + "/request", {
+      seq: 1,
+      request: "ask",
+      nodeId: "review",
+      version: 1,
+      idempotencyKey: "ask-one",
+      confirmed: false,
+      inputs: {},
+    });
+    assert.equal(response.body.status, "running");
+    const delegated = jobs().at(-1);
+    assert.equal(delegated.bot.id, reviewer.id);
+    const requests = async (requestId: string) =>
+      (
+        await call<{ requests: Receipt[] }>(
+          {
+            op: "requests",
+            docId: target.docId,
+            requestId,
+          },
+          delegated.jobId,
+        )
+      ).requests;
+    assert.deepEqual(await requests(accepted.body.id), []);
+    assert.equal((await requests(response.body.id))[0]!.status, "running");
+    const received = await call<Receipt>(
+      {
+        op: "receipt",
+        docId: target.docId,
+        requestId: response.body.id,
+        status: "succeeded",
+        message: "已复核",
+      },
+      delegated.jobId,
+    );
+    assert.equal(received.status, "succeeded");
+    for (const completed of [creator, delegated.jobId])
+      runner.receive({ type: "done", jobId: completed, seq: 1, status: "succeeded" });
+    await deps.runs.settled();
+    assert.equal((await deps.docs.open(target.docId)).receipts[0]!.message, "已复核");
+  });
+});

@@ -179,7 +179,7 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     const machine = (await web.get<Machine[]>("/api/machines")).body[0]!;
     assert.deepEqual(
       machine.pi?.skills.map((s) => s.name),
-      ["find-skills", "grill-me", "local"],
+      ["find-skills", "grill-me", "minibot-doc", "local"],
     );
     assert.ok(machine.pi?.extensions.includes("probe.js"));
     const send = async (text: string, replyTo?: string) => {
@@ -193,6 +193,7 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     };
     for (const [command, expected] of [
       ["/grill-me", "分轮追问方案"],
+      ["/minibot-doc", "局部更新"],
       ["/skill:find-skills", "skills.sh"],
       ["/local", "这是本机技能的内容"],
       ["/disk-top", "运行 scripts/top.sh"],

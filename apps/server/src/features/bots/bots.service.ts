@@ -51,6 +51,8 @@ export type BotsServiceDeps = {
   settled: () => Promise<void>;
   /** 删 Bot 之后断开它自己的连接（`connections.prune`）。 */
   pruneConnections: () => Promise<void>;
+  /** 保留团队文档，移除维护者并标记待核对的执行请求。 */
+  onRemoved?: (id: string) => Promise<void>;
 };
 
 /** Bot 这一层，见 `createBotsService`。 */
@@ -162,6 +164,7 @@ export function createBotsService(deps: BotsServiceDeps) {
       hub.stopBot(id);
       await deps.settled();
       await deleteBot(db, id);
+      await deps.onRemoved?.(id);
       await deps.pruneConnections();
       events.publish({ type: "changed", resource: "bots" });
       events.publish({ type: "changed", resource: "chats" });

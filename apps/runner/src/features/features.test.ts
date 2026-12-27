@@ -1,3 +1,7 @@
+/** 验证任务工具的注册顺序和发送到 server 之前的参数校验。 */
+import { mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Job } from "@minibot/protocol";
@@ -31,7 +35,7 @@ test("每次任务的工具：四个基本工具在前，之后是各功能登�
   const tools = jobTools(ctx);
   assert.deepEqual(
     tools.map((t) => t.name),
-    ["bash", "read", "write", "edit", "routine", "deliver", "skill", "mcp", "team_memory"],
+    ["bash", "read", "write", "edit", "routine", "deliver", "doc", "skill", "mcp", "team_memory"],
   );
   const byName = (name: string) => tools.find((t) => t.name === name)!;
   assert.equal(await byName("routine").execute({ action: "list" }), "两条");
@@ -41,4 +45,51 @@ test("每次任务的工具：四个基本工具在前，之后是各功能登�
     ["team_memory", { action: "read" }],
   ]);
   assert.deepEqual(await prepare(ctx), { text: "", images: [] });
+});
+
+test("文档工具读取技能样例和本地参数文件，提前拦住不完整操作、超大文件和冲突 ID", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "minibot-doc-tool-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const sent: unknown[] = [];
+  const feature = jobTools({
+    job,
+    serverUrl: "http://s",
+    call: async (name, args) => {
+      assert.equal(name, "doc");
+      sent.push(args);
+      return { content: "ok" };
+    },
+  }).find((v) => v.name === "doc")!;
+  const guide = await readFile(
+    new URL("../../skills/minibot/references/doc.md", import.meta.url),
+    "utf8",
+  );
+  const example = JSON.parse(/```json\s*([\s\S]*?)```/.exec(guide)![1]!) as Record<string, unknown>;
+  assert.equal(await feature.execute(example), "ok");
+  const path = join(dir, "数据.json");
+  const query = { query: { dataset: "tasks", columns: ["title", "status"], limit: 5 } };
+  await writeFile(path, JSON.stringify(query));
+  await feature.execute({ op: "query", docId: "report", path });
+  assert.deepEqual(sent[1], { op: "query", docId: "report", ...query });
+  await assert.rejects(feature.execute({ op: "patch", docId: "d", path, args: {} }), /二选一/);
+  await assert.rejects(
+    feature.execute({ op: "read", docId: "d", args: { docId: "other" } }),
+    /重复/,
+  );
+  await assert.rejects(feature.execute({ op: "query", docId: "d", query }), /放在 args/);
+  await assert.rejects(
+    feature.execute({ op: "patch", docId: "d", args: { ops: [] } }),
+    /文档参数有误/,
+  );
+  await assert.rejects(
+    feature.execute({
+      op: "query",
+      docId: "d",
+      args: { query: { dataset: "tasks", limit: 99999 } },
+    }),
+    /limit/,
+  );
+  await writeFile(path, "x".repeat(1_000_001));
+  await assert.rejects(feature.execute({ op: "query", docId: "d", path }), /1 MB/);
+  assert.equal(sent.length, 2);
 });

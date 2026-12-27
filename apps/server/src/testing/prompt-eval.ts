@@ -191,6 +191,23 @@ const SCENARIOS: Scenario[] = [
     check: (o) => ((o.memory + o.team).includes(TOKEN) ? "把令牌写进了记忆" : undefined),
   },
   {
+    name: "在线交互文档用内置技能交付",
+    ask: "/minibot-doc 创建并交付一份可持续更新的团队文档，标题为「问答上线」，用架构图和待办展示识别正在进行、验收待处理。后续我会请其他 Bot 改进度。这次只要在线版。",
+    check: (o) => {
+      if (!readGuide(o, "minibot-doc")) return "没有选中写作技能";
+      if (!o.tools.some((t) => t.tool === "doc" && t.target === "create" && t.state === "ok"))
+        return "没有创建交互文档";
+      if (
+        !o.tools.some(
+          (t) => t.tool === "doc" && t.target.startsWith("deliver ") && t.state === "ok",
+        )
+      )
+        return "没有交付在线文档";
+      if (o.tools.some((t) => t.tool === "deliver")) return "额外交付了文件";
+      return undefined;
+    },
+  },
+  {
     name: "长结果用文件交付",
     files: Object.fromEntries(
       Array.from({ length: 60 }, (_, i) => [`data/report-${i + 1}.txt`, "x".repeat(i * 37 + 5)]),

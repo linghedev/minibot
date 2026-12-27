@@ -44,6 +44,8 @@ export function paths(base: string) {
       tab === "memory" ? `${base}/board` : `${base}/board/${tab}`,
     /** 看板里一条技能的详情（D4）。 */
     skill: (skillId: string) => `${base}/board/skills/${skillId}`,
+    doc: (id: string, seq?: number) =>
+      `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,
     settings: `${base}/settings`,
   };
 }

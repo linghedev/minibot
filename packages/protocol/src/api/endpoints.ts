@@ -28,6 +28,7 @@ import type {
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type { Chat, ChatImpact, CreateChatBody, MarkReadBody, ReadState } from "./chats.ts";
 import type { Connection, FillSecretBody } from "./connections.ts";
+import type { DocApi } from "./docs.ts";
 import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
@@ -56,7 +57,7 @@ export type Ok = { ok: true };
  * `response` 是成功时的响应体。成功一律 200。路径里 `:xxx` 是对应资源的 id。
  * 除注明「不用登录」的以外都要登录。模型转发 `POST /api/stream` 给 runner 用，格式由 pi 决定，不在这里。
  */
-export type Api = {
+export type Api = DocApi & {
   /** 不用登录。server 是否在运行。 */
   "GET /api/health": { response: Ok };
 

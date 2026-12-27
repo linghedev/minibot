@@ -39,6 +39,7 @@ export type BuiltinTool =
   | "get_search_content"
   | "source_check"
   | "routine"
+  | "doc"
   | "deliver"
   | "skill"
   | "mcp"
@@ -105,6 +106,8 @@ export type Part =
     }
   /** 不是 Bot 说的话，是 server 替它说的，例如机器离线时（PRD C-7、R-6）。 */
   | { kind: "notice"; text: string }
+  /** 未指定序号时打开在线文档，正式报告始终打开发布位置。 */
+  | { kind: "doc"; docId: string; title: string; summary: string; seq?: number }
   /**
    * D2：Bot 这次交付的一份成果，显示成卡片。由 server 在收到 runner 上传的文件时加在回复的末尾（那时 `deliver` 工具调用还在执行，
    * 一般就紧跟在它后面），
@@ -185,6 +188,7 @@ export function messageText(message: Pick<Message, "parts" | "attachments">): st
   return [
     ...message.parts.map((part) => {
       if (part.kind === "text" || part.kind === "notice") return part.text;
+      if (part.kind === "doc") return "文档「" + part.title + "」";
       if (part.kind === "deliverable" && !part.removed) return "成果「" + part.file.name + "」";
       return "";
     }),

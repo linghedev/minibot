@@ -1,0 +1,52 @@
+{
+  "name": "@minibot/doc",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "imports": {
+    "#examples": "./src/examples.ts",
+    "#schema/*": "./src/schema/*.ts",
+    "#model/*": "./src/model/*.ts",
+    "#authoring/*": "./src/authoring/*.ts",
+    "#runtime/*": "./src/runtime/*.ts",
+    "#sdk/*": "./src/sdk/*.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./examples": "./src/examples.ts",
+    "./schema": "./src/schema/index.ts",
+    "./react": "./src/react/index.ts",
+    "./style.css": {
+      "types": "./src/react/style.css.d.ts",
+      "default": "./src/react/style.css"
+    },
+    "./sdk": "./src/sdk/index.ts",
+    "./archive": "./src/archive/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node build.ts",
+    "pack:local": "pnpm build && pnpm --dir dist/package pack --pack-destination .."
+  },
+  "dependencies": {
+    "@noble/hashes": "2.0.1",
+    "fflate": "^0.8.2",
+    "marked": "18.0.11",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  }
+}

@@ -616,3 +616,78 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     await settle();
   });
 });
+
+describe("例行任务维护团队文档", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("文档改名仍按 ID 汇报，移入回收站后不触发，恢复不补发，彻底删除后保持暂停", async () => {
+    const time = fakeClock(T0);
+    const deps = await testDeps(t.db, { clock: time.clock });
+    const web = testClient(deps.http);
+    const ws = await joinRunner(deps.hub);
+    await deps.persist.settled();
+    await web.post("/api/setup", boss);
+    await web.patch("/api/settings", { defaultModel: "faux/m", timezone: SH });
+    const bot = (await web.get<Bot[]>("/api/bots")).body[0]!;
+    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "更新团队进度" });
+    const job = jobs(ws).at(-1);
+    const { routine } = await deps.routines.create(
+      { jobId: job.jobId, botId: bot.id, machineId: "m1", sessionId: job.sessionId },
+      {
+        action: "create",
+        name: "半小时汇报",
+        instruction: "汇总最新任务进度",
+        schedule: { cron: "*/30 * * * *" },
+        webhook: false,
+      },
+    );
+    const { docId } = (await deps.docs.execute(bot.id, {
+      op: "create",
+      document: {
+        title: "进度",
+        source: "# 工作概览",
+        datasets: {},
+        initial: {},
+        formulas: {},
+        actions: {},
+        components: {},
+        rules: {},
+        summary: "",
+      },
+    })) as { docId: string };
+    await deps.docs.execute(bot.id, { op: "bindRoutine", docId, routineId: routine.id });
+    await deps.docs.execute(bot.id, {
+      op: "patch",
+      docId,
+      expectedSeq: 1,
+      idempotencyKey: "rename",
+      ops: [{ op: "configure", set: { title: "每周进度" } }],
+    });
+    const tick = () => time.advance(30 * 60000, () => deps.routines.settled());
+    const before = jobs(ws).length;
+    try {
+      await deps.docs.manage(docId, { op: "trash" });
+      await tick();
+      await tick();
+      assert.equal(jobs(ws).length, before);
+      await assert.rejects(deps.routines.trigger(routine.id), /暂停/);
+      await deps.docs.manage(docId, { op: "restore" });
+      assert.equal(jobs(ws).length, before);
+      await tick();
+      assert.equal(jobs(ws).length, before + 1);
+      const latest = jobs(ws).at(-1);
+      assert.match(JSON.stringify(latest), new RegExp(docId));
+      assert.match(JSON.stringify(latest), /每周进度/);
+      await deps.docs.manage(docId, { op: "trash" });
+      await deps.docs.manage(docId, { op: "purge", title: "每周进度" });
+      await tick();
+      assert.equal(jobs(ws).length, before + 1);
+      assert.equal((await deps.docs.routine(routine.id))?.paused, true);
+    } finally {
+      deps.routines.stop();
+      for (const task of jobs(ws))
+        ws.receive({ type: "done", seq: 1, jobId: task.jobId, status: "succeeded" });
+      await deps.runs.settled();
+      await deps.routines.settled();
+    }
+  });
+});

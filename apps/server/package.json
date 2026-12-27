@@ -22,6 +22,7 @@
     "@earendil-works/pi-ai": "catalog:",
     "@earendil-works/pi-coding-agent": "catalog:",
     "@hono/node-server": "^2.1.11",
+    "@minibot/doc": "workspace:*",
     "@minibot/protocol": "workspace:*",
     "@minibot/service": "workspace:*",
     "croner": "^11.1.0",

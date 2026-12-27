@@ -22,3 +22,4 @@ export * from "./settings.ts";
 export * from "./skills.ts";
 export * from "./team-memory.ts";
 export * from "./ws.ts";
+export * from "./docs.ts";

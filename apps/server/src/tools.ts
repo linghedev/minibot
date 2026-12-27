@@ -8,6 +8,8 @@
  * 处理函数抛的 `AppError`，hub 把它的原因原样写进失败的结果交给模型（`core/hub/hub.ts` 的 `onCall`）。
  */
 import type { CallHandlers } from "#core/hub/hub.ts";
+import type { DocsService } from "#features/docs/docs.service.ts";
+import { docTool } from "#features/docs/docs.tool.ts";
 import type { ConnectionsService } from "#features/connections/connections.service.ts";
 import { mcpToolTool } from "#features/connections/mcp-tool.tool.ts";
 import { mcpTool } from "#features/connections/mcp.tool.ts";
@@ -20,6 +22,7 @@ import type { TeamMemoryService } from "#features/team-memory/team-memory.servic
 
 /** 处理函数用到的各功能的 service。 */
 export type CallDeps = {
+  docs: DocsService;
   routines: RoutinesService;
   skills: SkillsService;
   connections: ConnectionsService;
@@ -32,6 +35,7 @@ export type CallDeps = {
  */
 export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
+    doc: (source, args) => docTool(deps().docs)(source, args),
     routine: (source, args) => routineTool(deps().routines)(source, args),
     skill: (source, args) => skillTool(deps().skills)(source, args),
     mcp: (source, args) => mcpTool(deps().connections)(source, args),

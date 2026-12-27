@@ -1,0 +1,777 @@
+/*
+ * 独立阅读器的固定排版。优先使用宿主颜色变量；离开宿主仍提供明暗两套完整色板。
+ * 选择器只在正文内部生效。文档声明不能注入样式。
+ */
+.mdoc {
+  --mdoc-ink: var(--foreground, #16181d);
+  --mdoc-muted: var(--muted-foreground, #626670);
+  --mdoc-faint: var(--faint-foreground, #9399a4);
+  --mdoc-card: var(--card, #fff);
+  --mdoc-wash: var(--secondary, #f4f5f7);
+  --mdoc-border: var(--border, #e3e6eb);
+  --mdoc-brand: var(--brand, #1d58d8);
+  --mdoc-good: var(--success, #0a7a47);
+  --mdoc-bad: var(--destructive, #c62828);
+  --mdoc-warn: var(--attention, #8f5f00);
+  --mdoc-series-0: var(--mdoc-brand);
+  --mdoc-series-1: var(--mdoc-good);
+  --mdoc-series-2: #9462da;
+  --mdoc-series-3: #d47c32;
+  --mdoc-series-4: #c25885;
+  --mdoc-series-5: #229caf;
+  --mdoc-selected: color-mix(in srgb, var(--mdoc-brand) 8%, var(--mdoc-card));
+  --mdoc-tone: var(--mdoc-ink);
+  color: var(--mdoc-ink);
+  font:
+    400 15px/1.75 system-ui,
+    -apple-system,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  overflow-wrap: anywhere;
+  container: mdoc / inline-size;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+.mdoc[data-theme="dark"] {
+  --mdoc-ink: var(--foreground, #f1f3f6);
+  --mdoc-muted: var(--muted-foreground, #adb1ba);
+  --mdoc-card: var(--card, #181a20);
+  --mdoc-wash: var(--secondary, #22252b);
+  --mdoc-border: var(--border, #343840);
+  --mdoc-brand: var(--brand, #83aeff);
+  --mdoc-good: var(--success, #43cd98);
+  --mdoc-bad: var(--destructive, #ff8583);
+  --mdoc-warn: var(--attention, #efb04a);
+  color-scheme: dark;
+}
+.mdoc * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.mdoc :where(figure, form, blockquote, p, h1, h2, h3, h4, h5, h6, pre, table, ul, ol) {
+  margin: 0;
+}
+.mdoc [data-tone="active"],
+.mdoc [data-tone="brand"] {
+  --mdoc-tone: var(--mdoc-brand);
+}
+.mdoc [data-tone="positive"] {
+  --mdoc-tone: var(--mdoc-good);
+}
+.mdoc [data-tone="warning"] {
+  --mdoc-tone: var(--mdoc-warn);
+}
+.mdoc [data-tone="negative"] {
+  --mdoc-tone: var(--mdoc-bad);
+}
+.mdoc [data-tone="muted"] {
+  --mdoc-tone: var(--mdoc-muted);
+}
+.mdoc :where(h1, h2, h3, h4, h5, h6, summary) {
+  line-height: 1.45;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+}
+.mdoc h1 {
+  font-size: 26px;
+}
+.mdoc h2 {
+  font-size: 20px;
+}
+.mdoc h3,
+.mdoc summary {
+  font-size: 16px;
+}
+.mdoc :is(h4, h5, h6) {
+  font-size: 15px;
+}
+.mdoc strong,
+.mdoc b {
+  font-weight: 600;
+}
+.mdoc :where(.mdoc-text, .mdoc-section, .mdoc-form, details, .mdoc-custom) > * + * {
+  margin-block-start: 12px;
+}
+.mdoc > .mdoc-node + .mdoc-node {
+  margin-block-start: 30px;
+}
+.mdoc .mdoc-section > .mdoc-node[data-type="Section"] {
+  margin-block-start: 24px;
+}
+.mdoc .mdoc-node:empty {
+  display: none;
+}
+.mdoc .mdoc-node {
+  scroll-margin-top: 80px;
+}
+.mdoc .mdoc-note,
+.mdoc small,
+.mdoc figcaption,
+.mdoc-empty {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--mdoc-muted);
+}
+.mdoc .mdoc-empty {
+  text-align: center;
+  padding: 24px;
+}
+.mdoc .mdoc-section > h2 + .mdoc-note {
+  margin-top: 4px;
+}
+.mdoc .mdoc-text :is(h1, h2, h3):not(:first-child) {
+  margin-block-start: 24px;
+}
+.mdoc .mdoc-text :is(ul, ol) {
+  padding-inline-start: 24px;
+  list-style: disc;
+}
+.mdoc .mdoc-text ol {
+  list-style: decimal;
+}
+.mdoc li + li {
+  margin-block-start: 4px;
+}
+.mdoc a {
+  color: var(--mdoc-brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mdoc img {
+  max-width: 100%;
+  border-radius: 8px;
+  height: auto;
+}
+.mdoc blockquote {
+  border-inline-start: 3px solid var(--mdoc-border);
+  padding-inline-start: 14px;
+  color: var(--mdoc-muted);
+}
+.mdoc :is(pre, code) {
+  background: var(--mdoc-wash);
+  border-radius: 5px;
+  font:
+    13px/1.7 ui-monospace,
+    monospace;
+}
+.mdoc code {
+  padding: 2px 5px;
+}
+.mdoc pre {
+  overflow: auto;
+  padding: 16px;
+  border-radius: 10px;
+}
+.mdoc pre code {
+  padding: 0;
+}
+.mdoc hr {
+  border: none;
+  border-top: 1px solid var(--mdoc-border);
+}
+.mdoc summary {
+  cursor: pointer;
+}
+.mdoc :is(input, select, textarea, button) {
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  background: transparent;
+  outline: none;
+}
+.mdoc :is(input, select, textarea) {
+  accent-color: var(--mdoc-brand);
+  border: 1px solid var(--mdoc-border);
+  border-radius: 8px;
+  padding: 7px 11px;
+  max-width: 100%;
+  background: var(--mdoc-card);
+}
+.mdoc textarea {
+  resize: vertical;
+}
+.mdoc button {
+  border: 0;
+  padding: 0;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.mdoc :is(button:not(:disabled), [role="button"], [tabindex="0"]) {
+  cursor: pointer;
+}
+.mdoc :disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mdoc :is(input, textarea, select, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--mdoc-brand);
+  outline-offset: 2px;
+}
+.mdoc .mdoc-grid {
+  display: grid;
+  gap: 14px;
+  align-items: stretch;
+}
+.mdoc .mdoc-grid > .mdoc-node > .mdoc-node:only-child,
+.mdoc .mdoc-section[data-kind="metric"] {
+  height: 100%;
+}
+.mdoc .mdoc-section[data-kind="metric"],
+.mdoc .mdoc-section[data-kind="callout"],
+.mdoc .mdoc-form {
+  background: var(--mdoc-card);
+  border: 1px solid var(--mdoc-border);
+  padding: 18px 20px;
+  border-radius: 12px;
+}
+.mdoc .mdoc-section[data-kind="callout"] {
+  background: var(--mdoc-selected);
+  border-color: color-mix(in srgb, var(--mdoc-brand) 18%, transparent);
+}
+.mdoc .mdoc-section[data-kind="callout"] h2 {
+  font-size: 17px;
+}
+.mdoc .mdoc-value {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mdoc .mdoc-value strong,
+.mdoc .mdoc-custom [data-tone] {
+  color: var(--mdoc-tone);
+}
+.mdoc .mdoc-value[data-kind="metric"] {
+  display: grid;
+  gap: 4px;
+}
+.mdoc .mdoc-value[data-kind="metric"] > span {
+  color: var(--mdoc-muted);
+  font-size: 14px;
+}
+.mdoc .mdoc-value[data-kind="metric"] strong {
+  font-size: clamp(22px, 4cqi, 30px);
+  line-height: 1.35;
+  letter-spacing: -0.03em;
+  font-weight: 630;
+}
+.mdoc .mdoc-value strong small {
+  margin-inline-start: 6px;
+  font-weight: 400;
+}
+.mdoc .mdoc-value:has(> strong:only-child) strong {
+  font-weight: 400;
+}
+.mdoc progress {
+  height: 8px;
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  accent-color: var(--mdoc-brand);
+}
+.mdoc .mdoc-between,
+.mdoc .mdoc-action,
+.mdoc .mdoc-pager,
+.mdoc .mdoc-legend,
+.mdoc .mdoc-chart-readout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mdoc .mdoc-between {
+  justify-content: space-between;
+}
+.mdoc .mdoc-between:not(:empty) {
+  margin-bottom: 12px;
+}
+.mdoc .mdoc-table input {
+  margin-inline-start: auto;
+}
+.mdoc .mdoc-scroll {
+  overflow: auto;
+  max-width: 100%;
+}
+.mdoc .mdoc-table .mdoc-scroll,
+.mdoc .mdoc-text > .mdoc-scroll {
+  border: 1px solid var(--mdoc-border);
+  border-radius: 10px;
+}
+.mdoc table {
+  min-width: 100%;
+  width: max-content;
+  border-collapse: collapse;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.mdoc table :is(td, th) {
+  padding: 10px 15px;
+  text-align: start;
+  max-width: 34em;
+}
+.mdoc table th {
+  font-weight: 550;
+  background: var(--mdoc-wash);
+  color: var(--mdoc-muted);
+}
+.mdoc table th button {
+  font-weight: inherit;
+  width: 100%;
+  text-align: inherit;
+}
+.mdoc td {
+  border-top: 1px solid var(--mdoc-border);
+}
+.mdoc :is(tr, .mdoc-item)[tabindex]:hover {
+  background: var(--mdoc-wash);
+}
+.mdoc [data-selected="true"],
+.mdoc [data-selected="true"][tabindex]:hover {
+  background: var(--mdoc-selected);
+}
+.mdoc .mdoc-pager {
+  justify-content: flex-end;
+  color: var(--mdoc-muted);
+  font-size: 13px;
+  margin-top: 8px;
+}
+.mdoc .mdoc-pager span {
+  margin-right: auto;
+}
+.mdoc .mdoc-badge {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--mdoc-tone);
+}
+.mdoc :is(.mdoc-badge, .mdoc-pie button, .mdoc-legend) i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.mdoc .mdoc-repeat h3 {
+  margin: 0 0 10px;
+}
+.mdoc .mdoc-item + .mdoc-item {
+  border-top: 1px solid var(--mdoc-border);
+}
+.mdoc .mdoc-item {
+  padding: 12px 2px;
+}
+.mdoc .mdoc-item[data-selected] {
+  box-shadow: inset 3px 0 var(--mdoc-brand);
+}
+.mdoc .mdoc-repeat[data-kind="tasks"] .mdoc-item {
+  padding: 12px;
+}
+.mdoc .mdoc-task {
+  display: grid;
+  grid-template-columns: 16px 1fr minmax(40px, 15%) 74px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.mdoc .mdoc-task [data-status] {
+  border: 1.4px solid var(--mdoc-faint);
+  border-radius: 5px;
+  display: inline-grid;
+  place-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  width: 16px;
+  height: 16px;
+}
+.mdoc .mdoc-task :is([data-status="done"], [data-status="succeeded"], [data-status="已完成"]) {
+  background: var(--mdoc-good);
+  color: var(--mdoc-card);
+  border-color: transparent;
+}
+.mdoc .mdoc-task [data-status="active"] {
+  box-shadow: inset 0 0 0 3px var(--mdoc-card);
+  border-color: var(--mdoc-brand);
+  background: var(--mdoc-brand);
+}
+.mdoc .mdoc-repeat[data-kind="timeline"] .mdoc-item {
+  position: relative;
+  border: none;
+  padding: 10px 0 10px 26px;
+}
+.mdoc .mdoc-repeat[data-kind="timeline"] .mdoc-item:before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 6px;
+  border-left: 1px solid var(--mdoc-border);
+}
+.mdoc .mdoc-repeat[data-kind="timeline"] .mdoc-item:after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 19px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mdoc-brand);
+}
+.mdoc .mdoc-tabs [role="tablist"] {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--mdoc-border);
+  margin-bottom: 14px;
+  overflow: auto;
+}
+.mdoc .mdoc-tabs [role="tab"] {
+  padding: 6px 0;
+  flex-shrink: 0;
+  color: var(--mdoc-muted);
+  border-bottom: 2px solid transparent;
+}
+.mdoc .mdoc-tabs [aria-selected="true"] {
+  color: var(--mdoc-ink);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.mdoc .mdoc-field {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+  max-width: 100%;
+}
+.mdoc .mdoc-form .mdoc-field:not([data-toggle]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+}
+.mdoc .mdoc-form .mdoc-field[data-toggle] {
+  flex-direction: row-reverse;
+}
+.mdoc .mdoc-field :is(input[type="checkbox"]) {
+  width: 16px;
+  height: 16px;
+}
+.mdoc [role="alert"],
+.mdoc .mdoc-required {
+  color: var(--mdoc-bad);
+  font-size: 14px;
+}
+.mdoc .mdoc-action > button,
+.mdoc .mdoc-custom button,
+.mdoc .mdoc-more {
+  border: 1px solid var(--mdoc-border);
+  background: var(--mdoc-card);
+  border-radius: 8px;
+  padding: 7px 15px;
+  font-weight: 500;
+}
+.mdoc .mdoc-action .mdoc-primary {
+  background: var(--mdoc-brand);
+  border-color: transparent;
+  color: var(--mdoc-card);
+}
+.mdoc .mdoc-action button:not(:disabled):hover {
+  filter: brightness(0.93);
+}
+.mdoc .mdoc-receipt {
+  font-size: 14px;
+  color: var(--mdoc-tone);
+}
+.mdoc .mdoc-fallback {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--mdoc-border);
+}
+
+.mdoc .mdoc-graph,
+.mdoc .mdoc-chart {
+  border-radius: 12px;
+  background: var(--mdoc-card);
+  border: 1px solid var(--mdoc-border);
+  padding: 16px;
+}
+.mdoc .mdoc-graph {
+  padding: 8px 10px 12px;
+}
+.mdoc .mdoc-graph .mdoc-between {
+  margin: 0;
+  padding: 2px 4px 0;
+}
+.mdoc :is(.mdoc-chart, .mdoc-graph) svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: auto;
+  overflow: visible;
+}
+.mdoc .mdoc-chart .mdoc-scroll svg {
+  min-width: 550px;
+}
+.mdoc :is(.mdoc-chart, .mdoc-graph) text {
+  font:
+    13px system-ui,
+    sans-serif;
+  fill: var(--mdoc-muted);
+}
+.mdoc .mdoc-legend button,
+.mdoc .mdoc-chart-readout {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--mdoc-muted);
+}
+.mdoc .mdoc-legend button[aria-pressed="false"] {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.mdoc .mdoc-chart-readout {
+  min-height: 24px;
+  gap: 16px;
+}
+.mdoc .mdoc-pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.mdoc .mdoc-pie > div {
+  min-width: 200px;
+  flex: 1;
+}
+.mdoc .mdoc-pie svg {
+  flex: 0 1 230px;
+  cursor: pointer;
+}
+.mdoc .mdoc-pie .mdoc-total {
+  font-size: 22px;
+  fill: var(--mdoc-ink);
+  font-weight: 600;
+}
+.mdoc .mdoc-pie button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.mdoc .mdoc-pie strong {
+  margin-inline-start: auto;
+}
+.mdoc .mdoc-pie span {
+  color: var(--mdoc-muted);
+}
+.mdoc .mdoc-plot {
+  max-height: 550px;
+  cursor: grab;
+  user-select: none;
+}
+.mdoc .mdoc-plot:active {
+  cursor: grabbing;
+}
+.mdoc .mdoc-zoom {
+  display: flex;
+  align-items: center;
+}
+.mdoc .mdoc-zoom button {
+  border-radius: 6px;
+  padding: 2px 8px;
+  line-height: 24px;
+  color: var(--mdoc-muted);
+  font-size: 18px;
+}
+.mdoc .mdoc-zoom button:nth-child(2) {
+  font-size: 12px;
+}
+.mdoc .mdoc-zoom button:hover {
+  background: var(--mdoc-wash);
+}
+.mdoc .mdoc-graph .mdoc-edge {
+  paint-order: stroke;
+  stroke: var(--mdoc-card);
+  stroke-width: 5px;
+  font-size: 12px;
+}
+.mdoc .mdoc-zone {
+  fill: color-mix(in srgb, var(--mdoc-wash) 78%, transparent);
+  stroke: var(--mdoc-border);
+  stroke-dasharray: 5 3;
+}
+.mdoc .mdoc-vertex rect {
+  stroke: var(--mdoc-border);
+  fill: var(--mdoc-card);
+  stroke-width: 1.3px;
+}
+.mdoc .mdoc-vertex circle,
+.mdoc .mdoc-graph .mdoc-node-status {
+  fill: var(--mdoc-tone);
+}
+.mdoc .mdoc-graph .mdoc-node-name {
+  fill: var(--mdoc-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.mdoc .mdoc-vertex[data-tone="active"] rect {
+  stroke: var(--mdoc-brand);
+}
+.mdoc .mdoc-vertex:hover rect,
+.mdoc .mdoc-vertex[aria-pressed="true"] rect {
+  stroke: var(--mdoc-brand);
+  fill: var(--mdoc-selected);
+  stroke-width: 2px;
+}
+.mdoc .mdoc-graph figcaption {
+  padding: 6px 12px 0;
+}
+.mdoc .mdoc-gantt {
+  min-width: 500px;
+}
+.mdoc .mdoc-gantt > .mdoc-between {
+  padding-inline-start: 25%;
+  font-size: 13px;
+  color: var(--mdoc-muted);
+}
+.mdoc .mdoc-gantt button {
+  display: grid;
+  grid-template-columns: 25% 1fr;
+  padding: 7px 0;
+  text-align: left;
+  width: 100%;
+}
+.mdoc .mdoc-gantt button > span + span {
+  position: relative;
+  background: var(--mdoc-wash);
+}
+.mdoc .mdoc-gantt i {
+  position: absolute;
+  inset-block: 2px;
+  background: var(--mdoc-tone);
+  border-radius: 4px;
+}
+@container mdoc (max-width:680px) {
+  .mdoc .mdoc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+  .mdoc .mdoc-grid > .mdoc-node:only-child,
+  .mdoc .mdoc-grid > .mdoc-node:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+  .mdoc .mdoc-section[data-kind="metric"] {
+    padding: 14px;
+  }
+}
+@container mdoc (max-width:480px) {
+  .mdoc .mdoc-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .mdoc .mdoc-task {
+    grid-template-columns: 16px 1fr auto;
+    gap: 4px 10px;
+  }
+  .mdoc .mdoc-task .mdoc-note {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .mdoc .mdoc-task .mdoc-badge {
+    grid-row: 1/3;
+    grid-column: 3;
+  }
+  .mdoc .mdoc-repeat[data-kind="tasks"] .mdoc-item {
+    padding-inline: 6px;
+  }
+  .mdoc .mdoc-grid > .mdoc-node[data-type="MetricCard"] .mdoc-value {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mdoc .mdoc-grid > .mdoc-node[data-type="MetricCard"] .mdoc-value strong {
+    margin-left: auto;
+  }
+  .mdoc .mdoc-grid > .mdoc-node[data-type="MetricCard"] .mdoc-value > small {
+    display: none;
+  }
+}
+@media print {
+  .mdoc :is(.mdoc-zoom, button, .mdoc-action, .mdoc-field) {
+    display: none;
+  }
+  .mdoc .mdoc-scroll {
+    overflow: visible;
+    max-height: none;
+  }
+  .mdoc .mdoc-plot svg {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+  .mdoc :where(figure, .mdoc-chart, .mdoc-item, .mdoc-value) {
+    break-inside: avoid;
+  }
+}
+
+.mdoc-history {
+  margin-block: 12px 0;
+  font-size: 13px;
+  color: var(--mdoc-muted);
+}
+.mdoc-history > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.mdoc-history article {
+  display: grid;
+  gap: 6px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--mdoc-border);
+}
+.mdoc-history article:first-of-type {
+  margin-top: 8px;
+}
+.mdoc-history dl {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+}
+.mdoc-history dl > div {
+  display: flex;
+  gap: 8px;
+}
+.mdoc-history dd,
+.mdoc-history p {
+  margin: 0;
+  color: var(--mdoc-ink);
+  white-space: pre-wrap;
+}
+
+.mdoc .mdoc-node[data-highlight="node"]:not(:has([data-highlight])) {
+  background: var(--mdoc-selected);
+  outline: 2px solid color-mix(in srgb, var(--mdoc-brand) 55%, transparent);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.mdoc [data-highlight="row"] {
+  background: var(--mdoc-selected);
+  box-shadow: inset 3px 0 0 var(--mdoc-brand);
+}
+.mdoc td[data-highlight="field"] {
+  background: color-mix(in srgb, var(--mdoc-brand) 17%, var(--mdoc-card));
+  font-weight: 600;
+}
+.mdoc .mdoc-graph .mdoc-vertex[data-highlight="vertex"] rect {
+  fill: var(--mdoc-selected);
+  stroke: var(--mdoc-brand);
+  stroke-width: 3;
+}

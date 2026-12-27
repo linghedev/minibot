@@ -39,7 +39,7 @@ test("用 Pi 在专用目录管理本地包，遵守资源过滤规则，不读�
   const { catalog } = await loadPiResources();
   assert.deepEqual(
     catalog.skills.map((s) => s.name),
-    ["find-skills", "grill-me", "notes"],
+    ["find-skills", "grill-me", "minibot-doc", "notes"],
   );
   assert.deepEqual(catalog.extensions, ["pi-web-access", "echo.js"]);
   assert.ok(!JSON.stringify(catalog).includes(root));
