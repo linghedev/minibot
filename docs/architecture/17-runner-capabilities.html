@@ -1,0 +1,192 @@
+<!doctype html>
+<!-- 用固定样例展示工具经过的进程、授权检查和可见数据。离线演示，不读取部署配置或调用真实引擎。 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>minibot · Runner 可选能力</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: var(--foreground, light-dark(#18212b, #f4f5f6));
+      --sub: color-mix(in srgb, var(--ink) 70%, transparent);
+      --line: var(--border, light-dark(#d6dae0, #41474e));
+      --paper: var(--card, light-dark(#fff, #22252a));
+      --track: color-mix(in srgb, var(--ink) 5%, var(--paper));
+      --blue: var(--chart-1, light-dark(#1d56a6, #94c7ff));
+      --green: var(--chart-2, light-dark(#046a55, #79d8bf));
+      --amber: var(--chart-3, light-dark(#8c4e0c, #ffbe76));
+      --corner: var(--radius, 12px);
+      --mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
+      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.55; }
+    main { max-width: 900px; margin-inline: auto; }
+    header, nav, label, footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    header, footer { justify-content: space-between; }
+    nav { gap: 3px; padding: 3px; border-radius: 10px; background: var(--track); }
+    button, select { font: inherit; color: inherit; font-weight: 550; cursor: pointer; }
+    button { border: 1px solid transparent; background: transparent; padding: 6px 12px; border-radius: 8px; }
+    button[aria-pressed=true], select { background: var(--paper); border: 1px solid var(--line); }
+    button[aria-pressed=false]:hover { color: var(--blue); }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--ring, var(--blue)); outline-offset: 2px; }
+    select { padding: 6px 8px; border-radius: 8px; }
+    h1 { font-size: 18px; line-height: 1.4; margin: 22px 0 5px; }
+    p { margin: 0; }
+    label, #setup, footer, .place { font-size: 13px; color: var(--sub); }
+    code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; color: var(--sub); }
+    ol { margin: 20px 0; padding: 0; list-style: none; counter-reset: stage; }
+    li { display: grid; grid-template-columns: 96px 28px 1fr; gap: 14px; position: relative; counter-increment: stage; }
+    .place { padding-top: 12px; text-align: right; }
+    .point { position: relative; padding-top: 8px; color: var(--tone); }
+    .point::before {
+      content: counter(stage); display: grid; place-content: center; border: 1.5px solid; border-radius: 50%;
+      width: 25px; height: 25px; background: var(--paper); font: 600 12px var(--mono);
+    }
+    li:not(:last-child) .point::after {
+      content: ""; position: absolute; left: 13px; top: 36px; bottom: -8px; border-left: 1px solid var(--line);
+    }
+    .note { padding: 10px 0 13px; }
+    li + li .note { border-top: 1px solid var(--line); }
+    .note div { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 12px; flex-wrap: wrap; }
+    .note p { color: var(--sub); margin-top: 3px; font-size: 13px; }
+    .note strong { font-weight: 600; }
+    li, aside { --tone: var(--blue); }
+    .engine { --tone: var(--green); }
+    .stop { --tone: var(--amber); }
+    .stop strong { color: var(--tone); }
+    aside { border-radius: var(--corner); padding: 16px; background: color-mix(in srgb, var(--tone) 7%, var(--paper)); }
+    aside b { color: var(--tone); }
+    aside p { margin-top: 4px; }
+    footer { padding-block: 12px 4px; font-size: 12px; }
+    @media (max-width: 530px) {
+      nav { flex: 1 0 100%; }
+      button { flex: 1; padding: 7px 3px; font-size: 13px; }
+      header { justify-content: flex-end; }
+      li { grid-template-columns: 28px 1fr; gap: 0 11px; }
+      .point { grid-area: 1 / 1 / 3 / 2; }
+      .place { text-align: left; padding-top: 11px; font-size: 12px; }
+      .note { padding-top: 2px; }
+      li + li .note { border-top: 0; }
+      li + li .place { border-top: 1px solid var(--line); }
+      .note div { display: grid; }
+      h1 { margin-top: 18px; font-size: 16px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <nav aria-label="选择能力">
+      <button type="button" aria-pressed="true">Browser Use</button>
+      <button type="button" aria-pressed="false">Office</button>
+      <button type="button" aria-pressed="false">电脑操作</button>
+    </nav>
+    <label>场景 <select id="case"><option>正常执行</option><option>缺少组件</option><option>权限受限</option><option>任务中断</option></select></label>
+  </header>
+  <section aria-live="polite" aria-atomic="true">
+    <h1 id="request"></h1>
+    <p id="setup"></p>
+    <ol id="path" aria-label="调用顺序"></ol>
+    <aside id="result"><b id="outcome"></b><p id="records"></p></aside>
+  </section>
+  <footer><span>minibot · 协议 5</span><span>离线示意，切换场景不会修改配置</span></footer>
+  <noscript>请启用 JavaScript，或阅读同目录下的 17-runner-capabilities.md。</noscript>
+</main>
+<script>
+  const scenarios = [
+    {
+      request: "把工作区里的报价表上传到供应商网站",
+      setup: "工作环境已启用 browser，指定了 Chromium、站点和交互权限。",
+      stages: [
+        ["Server", "确定 Bot 和工作环境", "派发任务和模型信息，模型凭证留在 Server。", "dispatch.service.ts"],
+        ["工作环境", "准备本次任务的浏览器", "首次访问才启动 Browser Use 和专用 Chromium，不读取成员的个人浏览器。", "browser · navigate"],
+        ["出站代理", "核对站点与连接地址", "逐个检查 HTTPS 来源和域名解析结果，拒绝内网、环回、明文 HTTP 和 WebSocket。", "browser/proxy.ts", "engine"],
+        ["浏览器", "找到文件选择框", "用最新结构快照中的元素编号核对页面和控件。", "browser · snapshot", "engine"],
+        ["工作环境", "把文件副本交给已授权网页", "只暂存本次指定的工作区文件。提交后检查页面回执，任务结束时关闭浏览器。", "browser · upload / click"],
+      ],
+      result: ["团队可见执行状态和最终回复", "网页结构、表单和截图用于当前任务。共享工作记录隐藏这些内容。文件进入第三方网页后不能靠停止任务撤回。"],
+      cases: [
+        [1,"尚未安装浏览器组件","工作环境","没有浏览器工具","问答和其他工具仍可使用。部署者可以安装 browser，显式启用并配置允许的站点。"],
+        [4,"只允许浏览","工作环境","上传被拒绝","未启用页面交互。点击、输入、上传和下载都不可用，网页不会收到文件。"],
+        [5,"提交后连接中断","工作环境","等待核对网页结果","浏览器临时会话无法恢复。不要再次提交，先向网站核对上次提交是否生效。"],
+      ],
+    },
+    {
+      request: "更新 Excel 里的单价，重算并交付新表",
+      setup: "工作环境已分别启用 office 和 office-render，原件来自本次附件。",
+      stages: [
+        ["Server", "授予当前 Bot 读取附件的权限", "任务令牌只能下载这次被允许使用的文件。", "attachments"],
+        ["工作环境", "读取原件，准备临时副本", "核对文件范围和内容。先检查文档结构，再进入隔离进程。", "office · read"],
+        ["Python", "修改指定单元格", "用 openpyxl 生成新的 XLSX。原件不变，结果写入独立目录。", "office · edit", "engine"],
+        ["渲染引擎", "重算并回读结果", "用 LibreOffice Kit 重算，再由 Python 回读缓存值。例如 21 乘以 2 得到 42。", "office · recalculate", "engine"],
+        ["Server", "交付核对过的新文件", "只在 Bot 调用 deliver 后将选定文件放入团队资料库。", "deliver"],
+      ],
+      result: ["团队收到独立的成果副本", "工作记录显示 Office 的操作类型和状态。文档正文和预览图不进入步骤详情，主动交付的成品对团队可见。"],
+      cases: [
+        [3,"仅启用了 office","工作环境","可以编辑，无法重算","新副本仍可使用。旧缓存不代表改动后的计算结果，交付前需说明未完成重算。"],
+        [1,"指定文件超出授权范围","工作环境","拒绝读取","不会启动文档引擎。应重新选择当前 Bot 获准使用的附件或工作区文件。"],
+        [3,"编辑完成后任务中断","工作环境","核对已写入的副本","已导入的文件留在工作区。恢复时不自动重做编辑，也不会替成员交付未核对的文件。"],
+      ],
+    },
+    {
+      request: "在我的 Mac 上核对「文本编辑」里已打开的日报",
+      setup: "设备所有者在 Bot 直接对话中发起，模型支持图片。个人设备在线并已允许操作目标应用。",
+      stages: [
+        ["Server", "核对发起人、模型和在线设备", "只有本人的直接对话可获得电脑操作工具，群聊、委派和例行任务均不具备该权限。", "job.computer"],
+        ["工作环境", "请求核对指定窗口", "传入设备编号、应用 Bundle ID 和准确的窗口标题。所有者在网页批准，再到 Mac 的原生弹窗核对。", "computer · observe"],
+        ["个人设备", "核对当前应用和窗口", "设备 Runner 校验已启用的组件。Minibot Computer Use 在本机确认后核对窗口，返回临时窗口编号。", "Minibot Computer Use", "engine"],
+        ["所有者", "为截图另行批准", "网页显示接收模型和数据去向。本机再次核对目标，在 Mac 弹窗中选择「仅允许此次」才会截图。", "computer · screenshot", "engine"],
+        ["Server", "核对原调用与图片摘要", "只授权这张图进入下一次模型请求。后续点击、滚动和输入分别申请，不沿用截图许可。", "claimComputerImage"],
+      ],
+      result: ["私密审批与团队对话分开", "团队只见步骤状态和最终回复。窗口截图不自动保存到资料库，也不写入会话。模型服务仍会接收已批准的图片。"],
+      cases: [
+        [0,"设备未安装或未启用 computer","Server","没有可用的电脑操作工具","只有工作环境仍在线时才能继续普通对话。工作环境不会代替成员安装或配置个人设备。"],
+        [3,"成员拒绝截图","个人设备","停止在窗口核对步骤","观察窗口的批准不能用于截图。拒绝后不会发送窗口图片。"],
+        [4,"发送图片前有人插话","Server","截图许可作废","旧帧和待发送的图片失效，恢复时不会自动重拍或重发。本次任务不再接受电脑操作。"],
+      ],
+    },
+  ];
+  const buttons = [...document.querySelectorAll("nav button")];
+  const choice = document.querySelector("#case");
+  const el = id => document.getElementById(id);
+  function node(tag, text, style) {
+    const out = document.createElement(tag);
+    if (text) out.textContent = text;
+    if (style) out.className = style;
+    return out;
+  }
+  function render() {
+    const scenario = scenarios[buttons.findIndex(button => button.getAttribute("aria-pressed") === "true")];
+    const problem = scenario.cases[choice.selectedIndex - 1];
+    const stages = scenario.stages.slice(0, problem?.[0] ?? scenario.stages.length);
+    if (problem) stages.push([problem[2], problem[3], problem[4], "", "stop"]);
+    el("request").textContent = scenario.request;
+    el("setup").textContent = problem?.[1] ?? scenario.setup;
+    el("path").replaceChildren(...stages.map(([owner, title, detail, action, style]) => {
+      const row = node("li", "", style);
+      const main = node("section", "", "note");
+      const head = node("div");
+      head.append(node("strong", title));
+      if (action) head.append(node("code", action));
+      main.append(head, node("p", detail));
+      const point = node("span", "", "point");
+      point.setAttribute("aria-hidden","true");
+      row.append(node("span", owner, "place"), point, main);
+      return row;
+    }));
+    el("result").hidden = !!problem;
+    el("result").className = "engine";
+    el("outcome").textContent = scenario.result[0];
+    el("records").textContent = scenario.result[1];
+  }
+  buttons.forEach(active => active.addEventListener("click", () => {
+    buttons.forEach(button => button.setAttribute("aria-pressed", String(button === active)));
+    render();
+  }));
+  choice.addEventListener("change", render);
+  render();
+</script>
+</body>
+</html>

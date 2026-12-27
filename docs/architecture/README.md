@@ -1,13 +1,14 @@
 # 架构图
 
-用浏览器直接打开 HTML 即可查看。09 至 16 支持浅色和深色，部分早期图依赖 T3 主题变量。
+用浏览器直接打开 HTML 即可查看。09 至 17 支持浅色和深色，部分早期图依赖 T3 主题变量。
 
 macOS 当前实现见 [16 的单团队客户端方案](16-macos-desktop.md)。12 和 13 保留早期的多引擎设计，当前沿用团队 Server 和 Pi 管理模型。
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
+| [17-runner-capabilities.html](17-runner-capabilities.html) | 切换 Browser Use、Office 和设备端 Computer Use，查看正常执行、缺少组件、权限受限和任务中断时的调用顺序。[实现、授权与恢复规则](17-runner-capabilities.md) | 当前实现，协议 5 |
 | [15-im-gateway.html](15-im-gateway.html) | 模拟跨平台插话、群内话题、重试和例行任务投递，点模块查看职责。详见[接入设计与平台清单](15-im-gateway.md) | 消息网关 |
-| [10-skill-arch.html](10-skill-arch.html) | 2026-12-26 的程序架构。展示内置技能、按需参考文件和成员技能的加载方式，可展开查看报名汇总报告的执行流程 | **当前架构，先看这张** |
+| [10-skill-arch.html](10-skill-arch.html) | 2026-12-26 的程序架构。展示内置技能、按需参考文件和成员技能的加载方式，可展开查看报名汇总报告的执行流程 | 技能架构 |
 | [11-minibot-doc.html](11-minibot-doc.html) | Minibot Doc 独立包的模块边界、任务更新、组件联动和跨应用复用。点击「通过后开放」可模拟 Bot 接收指令并回写进度。实际接口见[架构说明](11-minibot-doc.md)和[独立接入示例](../../packages/doc/README.md) | 交互原型，正式阅读器在 `/design/docs/launch` |
 | [12-desktop-and-agents.html](12-desktop-and-agents.html) | 切换本机与团队模式，查看同一个 Bot 在 API 模型、Codex 和 Claude Code 之间交接工作。[实现方案和验证记录](12-desktop-and-agents.md) | 设计草案，交互示例使用模拟数据 |
 | [13-desktop-refactor.html](13-desktop-refactor.html) | 对照桌面启动和消息执行两条流程，点选模块查看现状、拆分方式和验收条件。[目录、接口与迁移顺序](13-desktop-refactor.md) | 工程设计草案 |
