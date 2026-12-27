@@ -1,71 +1,89 @@
 /**
- * 新建 Bot 时选头像（DESIGN.md「新建 Bot 的弹窗」）：头像预览的左下角有一个「编辑头像」的小按钮，
- * 点了弹出浮层，六种形状乘六种颜色排成一格一个，点一格就选中并关上浮层。
- * 只管显示和选择，选中的值由外层保存。
+ * 新建 Bot 时分两排选形状和颜色。两排共用同一份头像，切换一项时保留另一项。
+ * 用原生单选框支持方向键，当前样式由外层预览并随表单提交。
  */
 import type { BotAvatarLook } from "@minibot/protocol/api";
-import { useState } from "react";
 import { BOT_COLORS, BOT_SHAPES, BotAvatar } from "#components/graphics/bot-avatar.tsx";
-import { Icon } from "#components/graphics/icon.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "#components/ui/popover.tsx";
 
-/**
- * 头像预览加「编辑头像」按钮。
- * @param props.id 预览用的 id，只影响眨眼的节奏
- * @param props.value 现在显示的头像
- * @param props.onChange 选了一个头像
- */
+const SHAPE_NAMES = {
+  round: "圆形",
+  squircle: "圆角方形",
+  pill: "胶囊",
+  cloud: "云朵",
+  gear: "齿轮",
+  pebble: "鹅卵石",
+};
+const COLOR_NAMES = { 1: "青色", 2: "紫色", 3: "粉色", 4: "蓝色", 5: "绿色", 6: "橙色" };
+
+const option =
+  "relative grid min-w-0 cursor-pointer place-items-center rounded-md has-focus-visible:outline-2 has-focus-visible:outline-ring";
+
+/** 点选当前按名称生成的形状或颜色，也算手动选定，之后改名保持这份头像。 */
+function radio(
+  name: string,
+  value: string | number,
+  label: string,
+  checked: boolean,
+  pick: () => void,
+) {
+  return (
+    <input
+      className="peer sr-only"
+      type="radio"
+      name={name}
+      value={value}
+      aria-label={label}
+      checked={checked}
+      onChange={pick}
+      onClick={checked ? pick : undefined}
+    />
+  );
+}
+
+/** 两排都直接反映 `value`。每次选中后把完整的形状和颜色交给 `onChange`。 */
 export function AvatarPicker({
-  id,
   value,
   onChange,
 }: {
-  id: string;
   value: BotAvatarLook;
   onChange: (avatar: BotAvatarLook) => void;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <span className="relative inline-flex shrink-0">
-      <BotAvatar id={id} avatar={value} size={56} />
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label="编辑头像"
-            title="编辑头像"
-            className="absolute -bottom-1 -left-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <Icon name="edit" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-3">
-          <p className="pb-2 text-label-md text-muted-foreground">选一个头像</p>
-          <div role="radiogroup" aria-label="头像" className="grid grid-cols-6 gap-1">
-            {BOT_COLORS.map((color) =>
-              BOT_SHAPES.map((shape) => {
-                const selected = value.shape === shape && value.color === color;
-                return (
-                  <button
-                    key={`${shape}-${color}`}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    aria-label={`形状 ${BOT_SHAPES.indexOf(shape) + 1}，颜色 ${color}`}
-                    onClick={() => {
-                      onChange({ shape, color });
-                      setOpen(false);
-                    }}
-                    className="inline-flex size-10 cursor-pointer items-center justify-center rounded-lg border border-transparent hover:bg-accent aria-checked:border-border aria-checked:bg-accent"
-                  >
-                    <BotAvatar id={`${id}-${shape}-${color}`} avatar={{ shape, color }} size={28} />
-                  </button>
-                );
-              }),
-            )}
-          </div>
-        </PopoverContent>
-      </Popover>
-    </span>
+    <fieldset className="min-w-0">
+      <legend className="px-3 pb-1.5 text-label-md text-muted-foreground">头像</legend>
+      <div className="rounded-lg border bg-card px-2 py-2 sm:px-3">
+        <div role="radiogroup" aria-label="形状" className="grid grid-cols-6 pb-2">
+          {BOT_SHAPES.map((shape) => {
+            const selected = value.shape === shape;
+            return (
+              <label key={shape} className={option + " h-12"}>
+                {radio("new-bot-shape", shape, SHAPE_NAMES[shape], selected, () =>
+                  onChange({ ...value, shape }),
+                )}
+                <BotAvatar
+                  id={shape}
+                  avatar={{ shape, color: value.color }}
+                  size={36}
+                  selected={selected}
+                />
+              </label>
+            );
+          })}
+        </div>
+        <div role="radiogroup" aria-label="颜色" className="grid grid-cols-6 border-t pt-2">
+          {BOT_COLORS.map((color) => (
+            <label key={color} className={option + " h-10"}>
+              {radio("new-bot-color", color, COLOR_NAMES[color], value.color === color, () =>
+                onChange({ ...value, color }),
+              )}
+              <span
+                className="size-6 rounded-full outline-muted-foreground/60 outline-offset-2 peer-checked:outline-1"
+                style={{ backgroundColor: `var(--bot-${color})` }}
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    </fieldset>
   );
 }

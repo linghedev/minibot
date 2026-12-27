@@ -5,7 +5,7 @@
  */
 import { type SubmitEvent, useState } from "react";
 import { AvatarPicker } from "./avatar-picker.tsx";
-import { botLook } from "#components/graphics/bot-avatar.tsx";
+import { BotAvatar, botLook } from "#components/graphics/bot-avatar.tsx";
 import { ModelSelect } from "#components/models/model-select.tsx";
 import { Button } from "#components/ui/button.tsx";
 import {
@@ -22,6 +22,7 @@ import { newBotMachine, NO_MACHINE } from "#lib/bots/machine.ts";
 import { nameProblem } from "#lib/bots/form.ts";
 import { schemaProblem } from "#lib/form.ts";
 import { useAction } from "#lib/use-action.ts";
+import { cn } from "#lib/utils.ts";
 import {
   type BotAvatarLook,
   createChatBodySchema,
@@ -92,74 +93,96 @@ function NewBotForm({
     if (created) onClose();
   };
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>新建 Bot</DialogTitle>
-        <DialogDescription>新建后自带一个对话，以后可以换机器。</DialogDescription>
-      </DialogHeader>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="new-bot-name">名称</Label>
-        <div className="flex items-center gap-3">
-          <AvatarPicker
-            id={previewId}
-            value={avatar}
-            onChange={(picked) => setDraft({ ...draft, avatar: picked })}
-          />
+    <form onSubmit={submit} className="flex min-h-0 flex-col">
+      <DialogTitle className="px-14 pt-5 pb-1 text-center">新建 Bot</DialogTitle>
+      <div className="@container flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-2 [@media(max-height:46rem)]:gap-2 [@media(max-height:46rem)]:py-1">
+        <BotAvatar
+          id={previewId}
+          avatar={avatar}
+          size={88}
+          className="min-h-12 shrink self-center [&>svg]:h-full"
+        />
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="new-bot-name" className="px-3">
+            名称
+          </Label>
           <Input
             id="new-bot-name"
-            placeholder="例如：会议助手"
             value={draft.name}
             aria-invalid={Boolean(nameError)}
+            aria-describedby={nameError ? "new-bot-name-error" : undefined}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           />
+          {nameError && (
+            <FieldHint id="new-bot-name-error" error className="wrap-anywhere">
+              {nameError}
+            </FieldHint>
+          )}
         </div>
-        <FieldHint error={Boolean(nameError)}>
-          {nameError ?? "全团队唯一，在群聊里用 @名称 找它。"}
-        </FieldHint>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="new-bot-prompt">职责说明</Label>
-        <Textarea
-          id="new-bot-prompt"
-          placeholder="可以先空着，之后在对话里告诉它。例如：整理会议纪要，列出每项待办的负责人和截止日期。"
-          value={draft.prompt}
-          onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
+        <AvatarPicker
+          value={avatar}
+          onChange={(picked) => setDraft({ ...draft, avatar: picked })}
         />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="new-bot-model">模型</Label>
-        <ModelSelect
-          id="new-bot-model"
-          providers={providers}
-          value={draft.model}
-          withDefault
-          defaultModel={defaultModel}
-          onChange={(model) => setDraft({ ...draft, model })}
-        />
-      </div>
-      {machines && !machine.hidden && (
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label htmlFor="new-bot-machine" className="px-3">
-            机器
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="new-bot-prompt" className="px-3">
+            职责说明
           </Label>
-          <MachineSelect
-            id="new-bot-machine"
-            machines={machines}
-            value={machine.value}
-            onChange={(picked) => setDraft({ ...draft, machine: picked })}
+          <Textarea
+            id="new-bot-prompt"
+            className="min-h-16 max-h-40"
+            value={draft.prompt}
+            onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
           />
-          {machine.removed && <FieldHint error>所选机器已移除，请重新选择。</FieldHint>}
-          {!machines.length && <FieldHint>还没有机器，可以选「先不安排」。</FieldHint>}
         </div>
+        <div className="grid grid-cols-1 gap-3 @sm:grid-cols-3">
+          <div
+            className={cn(
+              "flex min-w-0 flex-col gap-1.5",
+              machine.hidden || !machines ? "col-span-full" : "@sm:col-span-2",
+            )}
+          >
+            <Label htmlFor="new-bot-model" className="px-3">
+              模型
+            </Label>
+            <ModelSelect
+              id="new-bot-model"
+              providers={providers}
+              value={draft.model}
+              withDefault
+              modelNameOnly
+              defaultModel={defaultModel}
+              onChange={(model) => setDraft({ ...draft, model })}
+            />
+          </div>
+          {machines && !machine.hidden && (
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="new-bot-machine" className="px-3">
+                机器
+              </Label>
+              <MachineSelect
+                id="new-bot-machine"
+                machines={machines}
+                value={machine.value}
+                onChange={(picked) => setDraft({ ...draft, machine: picked })}
+              />
+              {machine.removed && <FieldHint error>所选机器已移除，请重新选择。</FieldHint>}
+              {!machines.length && <FieldHint>还没有机器，可以选「先不安排」。</FieldHint>}
+            </div>
+          )}
+        </div>
+        {!machines && <MachineLoadStatus error={machineError} onRetry={onRetryMachines} />}
+      </div>
+      {create.error && (
+        <FieldHint error role="alert" className="px-4 wrap-anywhere">
+          {create.error}
+        </FieldHint>
       )}
-      {!machines && <MachineLoadStatus error={machineError} onRetry={onRetryMachines} />}
-      {create.error && <FieldHint error>{create.error}</FieldHint>}
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
+      <DialogFooter className="px-4 pt-2 pb-4">
+        <Button variant="outline" className="flex-1" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" disabled={disabled}>
-          新建 Bot
+        <Button type="submit" className="flex-1" disabled={disabled}>
+          创建
         </Button>
       </DialogFooter>
     </form>
@@ -167,7 +190,7 @@ function NewBotForm({
 }
 
 /**
- * 新建 Bot 的弹窗。没选头像时按名称实时算一个预览，点头像左下角的按钮可以自己选；建好后就是预览的那个。
+ * 新建 Bot 的弹窗。没选头像时按名称实时预览，选过形状或颜色后固定。
  * @param props.machineId 预先选中的机器（从机器页某一行点进来时）；不给时选主机
  * @param props.defaultModel 团队的默认模型，还没选时是 `undefined`
  * @param props.onCreate 创建。返回 Promise 时等它结束才关弹窗，被拒绝时显示它的原因
@@ -182,7 +205,10 @@ export function NewBotDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[calc(100dvh-1rem)] grid-rows-1 overflow-hidden p-0"
+      >
         {open && <NewBotForm {...form} onClose={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>

@@ -23,8 +23,8 @@ import { cn } from "#lib/utils.ts";
 
 export { BOT_SHAPES } from "./bot-avatar-shapes.ts";
 
-/** 全部颜色的编号，对应 `bot-1` 到 `bot-6`。 */
-export const BOT_COLORS: readonly BotAvatarLook["color"][] = [1, 2, 3, 4, 5, 6];
+/** 选头像时按色相排列，编号仍对应 `bot-1` 到 `bot-6`。 */
+export const BOT_COLORS: readonly BotAvatarLook["color"][] = [6, 5, 1, 4, 2, 3];
 
 /**
  * 头像的神态：`idle` 偶尔眨眼；`working` 身体上下晃、眼睛左右看；`offline` 闭眼、变灰、冒出 z；
@@ -213,6 +213,7 @@ function useGaze(enabled: boolean) {
  * Bot 头像。名字总是写在头像旁边，所以头像本身对读屏软件隐藏。
  * @param props.size 边长（px），常用 20、24、28、40、72
  * @param props.avatar 指定画哪个头像；不给时用这个 id 的 Bot 选的，没选过就按 id 算
+ * @param props.selected 在头像选择器里沿身体轮廓画选中框
  * @param props.presence 给了就在右下角画在线圆点；`ringClassName` 是圆点描边的颜色，要和头像所在的底色相同
  */
 export function BotAvatar({
@@ -220,6 +221,7 @@ export function BotAvatar({
   avatar,
   size = 40,
   mood = "idle",
+  selected = false,
   presence,
   ringClassName = "border-sidebar",
   className,
@@ -228,6 +230,7 @@ export function BotAvatar({
   avatar?: BotAvatarLook;
   size?: number;
   mood?: BotMood;
+  selected?: boolean;
   presence?: "online" | "offline" | undefined;
   ringClassName?: string;
   className?: string;
@@ -253,6 +256,17 @@ export function BotAvatar({
         aria-hidden="true"
       >
         <g className={cn("bot-body", FILLS[look.color - 1])}>
+          {selected && (
+            <g strokeLinejoin="round">
+              {/* 先画外圈和留白，再用身体盖住云朵和齿轮内部相交的描边。 */}
+              <g className="stroke-muted-foreground/60" strokeWidth={8}>
+                <BodyParts parts={parts} />
+              </g>
+              <g className="stroke-card" strokeWidth={5}>
+                <BodyParts parts={parts} />
+              </g>
+            </g>
+          )}
           <BodyParts parts={parts} />
           <g className="bot-look">
             <g className="bot-gaze">

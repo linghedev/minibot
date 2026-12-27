@@ -57,7 +57,7 @@ export function MachineSelect({
 }) {
   return (
     <Select value={value} disabled={disabled} onValueChange={onChange}>
-      <SelectTrigger id={id}>
+      <SelectTrigger id={id} className="grow">
         <SelectValue placeholder="选择机器" />
       </SelectTrigger>
       <SelectContent>
