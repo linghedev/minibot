@@ -1,6 +1,8 @@
 # 架构图
 
-用浏览器直接打开 HTML 即可查看。09 至 15 支持浅色和深色，部分早期图依赖 T3 主题变量。
+用浏览器直接打开 HTML 即可查看。09 至 16 支持浅色和深色，部分早期图依赖 T3 主题变量。
+
+macOS 当前实现见 [16 的单团队客户端方案](16-macos-desktop.md)。12 和 13 保留早期的多引擎设计，当前沿用团队 Server 和 Pi 管理模型。
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
@@ -10,6 +12,7 @@
 | [13-desktop-refactor.html](13-desktop-refactor.html) | 对照桌面启动和消息执行两条流程，点选模块查看现状、拆分方式和验收条件。[目录、接口与迁移顺序](13-desktop-refactor.md) | 工程设计草案 |
 | [14-bot-host.html](14-bot-host.html) | 模拟合盖、切换主机和数据源，判断日报能否准时更新。[常在线主机、持久工作区和个人设备的职责](14-bot-host.md) | 从零设计的建议，交互示例使用模拟数据 |
 | [15-im-gateway.html](15-im-gateway.html) | 逐步查看飞书、Telegram 和 Slack 消息如何进入 Bot 对话，切换插话、去重、补发和定时推送场景。[消息网关设计与渠道清单](15-im-gateway.md) | 设计草案，交互示例使用模拟数据 |
+| [16-macos-desktop.md](16-macos-desktop.md) | macOS 首版只连接已有团队，复用站点登录、会话和 Bot 页面。[早期双模式原型](16-macos-desktop.html)保留供以后评估本机能力 | 单团队客户端已实现 |
 | [09-current-arch.html](09-current-arch.html) | 按 2026-12-23 的代码画：网页、server、runner 和外部服务之间怎么通信，各个包和 server 内部的依赖方向。自带浅色和深色，不依赖 T3 主题变量 | 通信和包依赖 |
 | [08-v1-summary.html](08-v1-summary.html) | 一页总览：系统结构、已定的设计、按里程碑拆开的开发 todo、还没定的问题 | 早期方案，仅供参考 |
 | [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 极简方案：每台机器一个 runner、多个 Bot，runner 内嵌 pi，配套 [PRD](../prd/v1-prd.md) | v1 最初的方案，和现在的代码有出入，以 09、10 为准 |

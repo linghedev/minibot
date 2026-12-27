@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>minibot for Mac · 首次使用</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: var(--foreground, light-dark(#1c1c1c, #f5f5f5));
+      --surface: var(--card, light-dark(#fff, #222224));
+      --paper: var(--background, light-dark(#fcfcfc, #19191b));
+      --line: var(--border, color-mix(in srgb, var(--ink) 14%, transparent));
+      --hint: color-mix(in srgb, var(--ink) 71%, var(--paper));
+      --faint: color-mix(in srgb, var(--ink) 5%, var(--paper));
+      --blue: light-dark(#1d58d8, #8fb5ff);
+      --green: light-dark(#11765a, #67d9bb);
+      --warn: light-dark(#a34908, #ffba86);
+      --curve: var(--radius, 14px);
+      --a: #4fb8a8;
+      --b: #9366f7;
+      --c: #3b82f6;
+      --d: #f0752e;
+    }
+    * { box-sizing: border-box }
+    body { margin: 0; color: var(--ink); font: 420 14px/1.55 var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif); -webkit-font-smoothing: antialiased }
+    main { max-width: 790px; margin: auto }
+    h1, h2, p { margin: 0 }
+    h1 { font-weight: 600; font-size: 24px; letter-spacing: -.7px; text-wrap: balance; line-height: 1.35 }
+    p { color: var(--hint); text-wrap: pretty }
+    button, select { color: inherit; font: inherit; font-weight: 500; border: none; cursor: pointer }
+    button { background: none; padding: 0; border-radius: 10px; transition: background .14s, border-color .14s }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px }
+    button[disabled] { opacity: .44; cursor: default }
+    button:active:not(:disabled) { opacity: .78 }
+    button:hover:not(:disabled), select:hover { background: var(--faint) }
+    .bar, .row, .tools, .group, .actions, .status, .caption, .lights { display: flex; align-items: center }
+    .bar, .row, .status, .caption { justify-content: space-between; gap: 8px }
+    .bar { height: 47px; border-bottom: 1px solid var(--line); font-size: 13px }
+    .lights { gap: 7px; margin: 0 8px 0 2px }
+    .lights i { height: 11px; width: 11px; border-radius: 50%; background: #ff6057 }
+    .lights i:nth-child(2) { background: #ffbd44 }
+    .lights i:nth-child(3) { background: #28c840 }
+    .tools { gap: 3px }
+    .group { gap: 10px }
+    .txt, select { font-size: 13px; background: transparent; padding: 6px 8px; border-radius: 8px }
+    .link { color: var(--blue) }
+    .strong { font-weight: 600 }
+    .sub { color: var(--hint); font-size: 13px }
+    .stage { min-height: 415px; display: grid; place-items: center; padding-block: 25px }
+    .inner { width: min(100%, 475px); margin: auto }
+    .lead { text-align: center; margin-bottom: 24px }
+    .lead p { font-size: 14px; margin-top: 7px }
+    .brand { display: block; width: 60px; margin: 0 auto 15px; color: var(--ink) }
+    .start { width: min(100%, 558px) }
+    .choices { display: grid; gap: 14px; grid-template-columns: 1fr 1fr }
+    .choice { display: flex; flex-direction: column; align-items: start; text-align: left; padding: 18px 19px 17px; border: 1px solid var(--line); border-radius: var(--curve); background: var(--surface); font-weight: 420 }
+    .choice:is(:hover,:focus-visible):not(:disabled) { border-color: color-mix(in srgb, var(--blue) 55%, var(--line)); background: color-mix(in srgb, var(--blue) 4%, var(--surface)) }
+    .choice .name { font-weight: 600; font-size: 17px; margin: 10px 0 5px; letter-spacing: -.3px }
+    .choice .go { display: block; margin-top: auto; padding-top: 15px; font-size: 13px; color: var(--blue); font-weight: 600 }
+    .choice .avatars { display: flex; align-items: center; min-height: 39px }
+    .avatars svg + svg { margin-left: -6px }
+    .bot { display: block; width: 39px; height: 39px; flex-shrink: 0 }
+    .panel { padding: 16px; background: var(--faint); border-radius: var(--curve); font-size: 14px; overflow-wrap: anywhere }
+    .panel .row + .row { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px }
+    .panel .row > :last-child { text-align: right }
+    .panel .row > :first-child { flex-shrink: 0; color: var(--hint); font-size: 13px }
+    .mono { font: 13px/1.6 var(--font-mono, ui-monospace, monospace) }
+    .actions { justify-content: end; gap: 8px; margin-top: 20px; flex-wrap: wrap }
+    .btn { font-size: 14px; min-height: 36px; padding: 6px 16px; border-radius: 22px; border: 1px solid var(--line) }
+    .btn.main { border-color: transparent; color: var(--paper); background: var(--ink) }
+    .btn.main:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 87%, var(--paper)) }
+    .tip { font-size: 13px; margin-top: 12px }
+    .status { border-top: 1px solid var(--line); padding-block: 13px; font-size: 12px; color: var(--hint) }
+    .lamps { display: flex; gap: 19px; flex-wrap: wrap }
+    .lamp { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap }
+    .lamp::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 27%, var(--paper)) }
+    .on { color: var(--green) }
+    .on::before { background: var(--green) }
+    .paused { color: var(--warn) }
+    .paused::before { background: var(--warn) }
+    .caption { color: var(--hint); font-size: 12px; padding: 0 0 3px }
+    .caption .txt { font-size: 12px }
+    .chat { width: min(100%, 560px) }
+    .message { display: flex; align-items: start; gap: 9px; margin-top: 20px }
+    .message .bot { width: 31px; height: 31px }
+    .bubble { background: var(--faint); padding: 10px 14px; border-radius: 15px; max-width: 86%; font-size: 14px }
+    .out { margin: 24px 0 0 auto; width: fit-content; background: #137465; color: white }
+    .chat .actions { justify-content: start; padding-left: 40px; margin-top: 13px }
+    .check { display: flex; align-items: center; gap: 7px; cursor: pointer; margin-top: 12px }
+    .site-input { font: 13px/1.5 var(--font-mono, ui-monospace, monospace); width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 7px; color: var(--ink); background: var(--surface) }
+    .site-input:focus-visible { outline: 2px solid var(--blue) }
+    .brandname { overflow-wrap: anywhere }
+    .bar .group { min-width: 0 }
+    .bar .tools, .bar button { flex-shrink: 0 }
+    .bar .brandname { max-width: 270px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    #alert { color: var(--warn) }
+    .row .address { flex: 1 }
+    input[type=checkbox] { margin: 0; width: 16px; height: 16px; accent-color: var(--blue) }
+    @media (max-width: 540px) {
+      .stage { min-height: 409px; padding-block: 18px }
+      .choices { grid-template-columns: 1fr; gap: 10px }
+      .choice { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: center; padding: 14px 13px }
+      .choice .name { margin: 0; grid-column: 2; font-size: 15px }
+      .choice .avatars { grid-row: 1 / 3; grid-column: 1; width: 39px; justify-content: center }
+      .avatars svg:nth-child(n+2) { display: none }
+      .choice .go { padding: 0; margin: 0; grid-row: 1; grid-column: 3 }
+      .choice .sub { grid-row: 2; grid-column: 2/-1 }
+      .lights { display: none }
+      .brand { width: 52px }
+      h1 { font-size: 21px }
+      .lead { margin-bottom: 18px }
+      .lamps { gap: 4px 13px }
+      .status, .caption { align-items: start; flex-wrap: wrap }
+      .status { padding-block: 10px }
+      .caption { align-items: center; gap: 1px 7px }
+      .bar .txt, .txt, select { padding: 5px 4px; font-size: 12px }
+      .btn { padding: 6px 12px; font-size: 13px }
+      .chat .actions { padding-left: 0 }
+      .brandname { font-size: 12px }
+      .group { gap: 6px }
+      .panel .row { gap: 8px; font-size: 13px }
+      .lamp { gap: 4px }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="bar" id="bar"></header>
+  <section class="stage" id="stage" aria-live="polite"></section>
+  <div id="status" class="status" role="status"></div>
+  <footer class="caption"><span>交互原型 · 仅用示例数据，不访问网络和文件</span><button class="txt link" data-do="reset">重新开始</button></footer>
+</main>
+<script>
+  // 原型只保存本次浏览的模拟状态。标志和头像复用 Web 的图形参数。
+  const $ = (id) => document.getElementById(id)
+  const logo = '<svg class="brand" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4.7 23.4V13.4a4 4 0 0 1 8 0v10M12.7 13.4a4 4 0 0 1 8 0v10" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26.7" cy="9.15" r="3.1" fill="var(--blue)"/></svg>'
+  function bot(tone) {
+    const shapes = {
+      a: '<rect x="3" y="3" width="34" height="34" rx="12"/>',
+      b: '<circle cx="20" cy="20" r="18"/>',
+      c: '<circle cx="12.5" cy="23" r="9"/><circle cx="21" cy="15.5" r="10.5"/><circle cx="28.5" cy="22.5" r="9.5"/><rect x="12.5" y="21" width="16" height="11"/>',
+      d: '<rect x="1.5" y="8" width="37" height="24" rx="12"/>'
+    }
+    const y = (tone === 'c' ? 23 : tone === 'd' ? 20 : 21) - 3.8
+    const eyes = [15,25].map(x => `<rect x="${x-2.1}" y="${y}" width="4.2" height="7.6" rx="2.1" fill="white"/>`).join('')
+    return `<svg class="bot" viewBox="0 0 40 40" aria-hidden="true" fill="var(--${tone})">${shapes[tone]}${eyes}</svg>`
+  }
+  const fresh = () => ({
+    page: 'start', space: '', site: 'bot.example.com', local: false, team: false, model: {local:'本机模型',team:'团队模型'},
+    device: {local:'off',team:'off'}, result: {local:'',team:''}, choice: false, stopped: false
+  })
+  let s = fresh()
+  const btn = (op, name, cls='btn', disabled=false) => `<button type="button" class="${cls}" data-do="${op}" ${disabled?'disabled':''}>${name}</button>`
+  const primary = (op, name, disabled=false) => btn(op,name,'btn main',disabled)
+  const actions = (...items) => `<div class="actions">${items.join('')}</div>`
+  const lead = (title,desc) => `<div class="lead"><h1>${title}</h1><p>${desc}</p></div>`
+  const info = (...items) => '<div class="panel">'+items.map(([key,value])=>`<div class="row"><span>${key}</span><span>${value}</span></div>`).join('')+'</div>'
+  const tip = (msg) => `<p class="tip">${msg}</p>`
+  const center = (content) => `<div class="inner">${content}</div>`
+  const choice = (op, name, desc, avatars, cta) => `<button data-do="${op}" class="choice"><span class="avatars">${avatars}</span><span class="name">${name}</span><span class="sub">${desc}</span><span class="go">${cta}</span></button>`
+  const lamp = (name, mode, state) => `<span class="lamp ${mode}">${name} ${state}</span>`
+  const locationName = () => s.space==='team'?s.site:'这台 Mac'
+  function render() {
+    const isTeam = s.space === 'team'
+    const device = s.device[s.space] || 'off'
+    const live = device==='on' && !s.stopped
+    const paired = device!=='off'
+    const isHome = s.page==='home'
+    const host = !s.stopped && s.local
+    const botName = isTeam?'销售助手':'我的助手'
+    const caption = s.page==='start'?'minibot':s.page==='site'?'连接团队':s.page==='model'?'这台 Mac':s.stopped?'minibot':locationName()
+    const lights = '<div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>'
+    const switcher = isHome ? btn('switch','切换空间','txt link') : ''
+    const barRight = isHome ? btn('manage',live?'本机访问已开启':paired?'本机访问已暂停':'本机访问','txt link')+btn('hide','关窗','txt')+btn('quit','退出','txt') : s.page==='hidden'?btn('quit','退出','txt'):s.page==='start'&&s.space?btn('back','返回当前空间','txt link'):'<span class="sub">macOS</span>'
+    $('bar').innerHTML=`<div class="group">${lights}<b class="brandname">${caption}</b>${switcher}</div><div class="tools">${barRight}</div>`
+    const status = host ? '运行中' : '未启动'
+    const deviceLabel = live?'已连接':paired&&!s.stopped?'已暂停':['confirm','prepare'].includes(s.page)&&!paired?'未授权':'未启动'
+    $('status').innerHTML=`<strong>本机进程</strong><div class="lamps">${lamp('Server',host?'on':'',status)}${lamp('工作环境',host?'on':'',status)}${lamp('设备',live?'on':paired&&!s.stopped?'paused':'',deviceLabel)}</div>`
+    let view = ''
+    if (s.page==='start') {
+      const two = choice('local','在这台 Mac 上使用','数据保存在本机，无需部署服务。',bot('a'),s.local?'打开个人空间':'创建个人空间')+
+        choice('team','连接团队','登录团队主机，使用已有的 Bot。',bot('c')+bot('b')+bot('d'),s.team?'打开团队空间':'输入团队地址')
+      view=`<div class="start">${logo}${lead(s.space?'切换空间':'在哪里使用 minibot？',s.space?'切换时暂停本机访问，已启动的个人空间继续运行。':'两个入口都可以用，稍后也能切换。')}<div class="choices">${two}</div></div>`
+    } else if (s.page==='site') {
+      view=center(lead('连接团队主机','在团队原有的网页中登录。')+
+        '<div class="panel"><label class="row"><span>团队地址</span><span class="address"><input class="site-input" id="origin" autocomplete="off" spellcheck="false" type="url" value="https://bot.example.com"></span></label><div class="row"><span>示例账号</span><span>林禾 · 设计团队</span></div></div><p role="alert" id="alert"></p>'+
+        tip('登录不授予任何本机文件权限。Bot 继续在团队主机运行。')+
+        actions(btn('start','返回'),primary('login','模拟登录')))
+    } else if (s.page==='model') {
+      view=center(lead('个人空间已就绪','为「我的助手」选择一个已配置的示例模型。')+
+        info(['本机模型','使用这台 Mac 上的推理服务'],['云端模型','请求将发送给模型提供方'])+
+        tip('你可以在同一个 Bot 的设置里更换模型。')+
+        actions(btn('cloud','使用云端模型'), primary('offline','使用本机模型')))
+    } else if (isHome) {
+      const result = s.result[s.space]
+      const answers = {
+        done:'本月示例回款表里有 3 笔待核对，合计 12,600 元。这次读取授权已经用完。',
+        denied:'没有读取文件。你也可以直接在对话里上传一份副本。'
+      }
+      const reply = answers[result] || (live?'已连接「销售资料」。读取文件前，请核对文件、模型和结果去向。':paired?'本机访问已暂停。恢复连接后，仍需单独批准这次读取。':'这份文件在你的 Mac 上。你可以单独上传，也可以接入它所在的专用目录。')
+      const options = (isTeam?['团队模型','备用模型']:['本机模型','云端模型']).map(m=>`<option ${s.model[s.space]===m?'selected':''}>${m}</option>`).join('')
+      const act = live?btn('review',result?'重新申请读取':'查看读取请求'):primary('manage',paired?'管理本机访问':'选择专用目录')
+      view=`<div class="chat"><div class="row"><div class="group">${bot(isTeam?'c':'a')}<div><div class="strong">${botName}</div><div class="sub">${isTeam?'团队主机执行':'这台 Mac 执行'}</div></div></div><select aria-label="更换 Bot 模型" id="models">${options}</select></div>
+        <div class="bubble out">帮我核对「销售资料」里的本月回款表。</div>
+        <div class="message">${bot(isTeam?'c':'a')}<div class="bubble">${reply}</div></div>${actions(act)}${isTeam&&host?tip('个人空间也在这台 Mac 后台运行。'):''}</div>`
+    }
+    else if (s.page==='prepare') {
+      view=center(lead('选择要开放的目录','模拟选择一个专用目录，按需勾选能力。')+
+        info(['示例目录','<span class="mono">/Users/lin/销售资料</span>'],['接收方',locationName()])+
+        '<label class="check"><input type="checkbox" id="read">允许请求读取单个文件</label>'+
+        tip('配对时会把设备名称、目录路径和能力发给该站点。其他文件操作和命令保持关闭。')+
+        actions(btn('back','取消'),primary('preparePair','继续配对',!s.choice)))
+    } else if (s.page==='confirm') {
+      view=center(lead('确认接入这台 Mac','已核对登录账号。请确认下列信息。')+
+        info(['站点',locationName()],['设备所有者',isTeam?'林禾 · ID 208':'本机用户 · ID 001'],['专用目录','/Users/lin/销售资料'],['能力','只读，默认仅本人可以请求'])+
+        tip('配对后，读取文件仍要审批。内容可能交给所选模型。')+
+        actions(btn('back','取消'),primary('pair','确认配对')))
+    } else if (s.page==='manage') {
+      view=center(lead('本机目录访问',live?'设备已连接，仍须按请求审批。':'已保留绑定，当前不会执行请求。')+
+        info(['站点',locationName()],['目录','/Users/lin/销售资料'],['能力','只读'])+
+        actions(btn('back','返回'),btn('revoke','解除配对'),primary('toggle',live?'暂停访问':'恢复访问')))
+    } else if (s.page==='review') {
+      view=center(lead('允许读取这个文件吗？','仅限本次请求，不会添加持续授权。')+
+        info(['文件','销售资料 / 本月回款表.csv'],['交给',botName+' · '+s.model[s.space]],['工作区',isTeam?'团队主机':'个人空间'])+
+        tip(isTeam?'文件内容将传入团队工作区，可能发送给模型。回复和交付对团队成员可见。':'文件内容将复制到个人工作区，可能发送给所选模型。')+
+        actions(btn('deny','拒绝'),primary('approve','允许这一次')))
+    } else if (s.page==='hidden') {
+      view=center(lead('窗口已关闭','minibot 仍在 macOS 菜单栏运行。')+
+        info(['本机服务',host?'继续运行':'没有开启'],['本机访问',live?'保留当前连接':'没有开放目录'])+
+        actions(btn('quit','完全退出'),primary('back','打开窗口')))
+    } else if (s.page==='quit') {
+      view=center(lead('退出 minibot？','退出会停止本机服务和设备连接。')+
+        info(['本机例行任务',host?'暂停至再次启动':'未开启'],['团队独立任务',s.team?'由团队主机继续执行':'尚未连接团队'])+
+        tip('依赖这台 Mac 的请求可能过期。关闭窗口可以继续在后台运行。')+
+        actions(btn('back','继续运行'),primary('stop','停止并退出')))
+    } else if (s.page==='stopped') {
+      view=center(lead('应用已退出',s.team?'团队主机仍可执行不依赖这台 Mac 的任务。':'本机例行任务已停止，历史保留在个人空间。')+
+        '<div style="text-align:center">'+primary('restart','重新打开 minibot')+'</div>')
+    }
+    $('stage').innerHTML=view
+  }
+  function pause(){
+    if (s.device[s.space]==='on') s.device[s.space]='paused'
+  }
+  function openSpace(id) {
+    s.space=id
+    s[id]=true
+    s.page='home'
+  }
+  document.addEventListener('click',(event)=>{
+    const op = event.target.closest('button')?.dataset.do
+    if (!op) return
+    switch(op) {
+      case 'reset': s=fresh(); break
+      case 'start': s.page='start'; break
+      case 'switch': pause(); s.page='start'; break
+      case 'local':
+        if (s.local) openSpace('local')
+        else {s.local=true; s.space='local'; s.page='model'}
+        break
+      case 'team': if(s.team) openSpace('team'); else s.page='site'; break
+      case 'login': {
+        const raw=$('origin').value.trim()
+        let site
+        try {
+          const url=new URL(raw)
+          if (/^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?\/?$/i.test(raw) && url.protocol==='https:' && url.hostname.includes('.') && !url.username && !url.password) site=url.host
+        } catch {
+          // 这里只演示地址格式错误，不向站点发起连接。
+        }
+        if (!site) {
+          $('alert').textContent='请填写 HTTPS 根地址，例如 https://bot.example.com'
+          $('origin').focus()
+          return
+        }
+        s.site=site
+        openSpace('team')
+        break
+      }
+      case 'cloud':
+      case 'offline': s.model.local=op==='cloud'?'云端模型':'本机模型'; s.page='home'; break
+      case 'back': s.page='home'; break
+      case 'manage': s.choice=false; s.page=s.device[s.space]==='off'?'prepare':'manage'; break
+      case 'preparePair': if (s.choice) s.page='confirm'; break
+      case 'pair': s.device[s.space]='on'; s.page='home'; break
+      case 'toggle': s.device[s.space]=s.device[s.space]==='on'?'paused':'on'; s.page='home'; break
+      case 'revoke': s.device[s.space]='off'; s.page='home'; break
+      case 'review': if (s.device[s.space]==='on') s.page='review'; break
+      case 'approve':
+      case 'deny': s.result[s.space]=op==='approve'?'done':'denied'; s.page='home'; break
+      case 'hide': s.page='hidden'; break
+      case 'quit': s.page='quit'; break
+      case 'stop': pause(); s.page='stopped'; s.stopped=true; break
+      case 'restart': s.page='home'; s.stopped=false; break
+    }
+    render()
+  })
+  document.addEventListener('change',(event)=>{
+    if (event.target.id==='read') {
+      s.choice=event.target.checked
+      document.querySelector('[data-do="preparePair"]').disabled=!s.choice
+    }
+    if (event.target.id==='models') {
+      s.model[s.space]=event.target.value
+      s.result[s.space]=''
+      render()
+    }
+  })
+  render()
+</script>
+</body>
+</html>

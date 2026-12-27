@@ -18,6 +18,7 @@ apps/cli         发布的包，只有命令行入口
 apps/server      HTTP、WebSocket、数据库；只有它连数据库
 apps/runner      工作环境和设备两种常驻进程，分别启动并鉴权
 apps/web         React 页面
+apps/desktop     macOS 单团队客户端，使用团队站点的 Web 和登录会话
 packages/doc       独立文档包，提供格式、编译、增量更新、React 阅读器、SDK 和归档
 packages/protocol  runner ↔ server 的消息、网页 ↔ server 的接口：zod schema 和由它得到的类型
 packages/service   把进程注册成 systemd 服务
@@ -25,6 +26,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 ```
 
 - server、runner、web 都依赖 protocol。
+- desktop 的连接页只加载本包资源，构建时复用 web 的标志。团队窗口直接加载所选站点，按同源 `/api` 和 `/ws` 通信。桌面端不依赖 Server 或 Runner 的可执行入口。
 - protocol 只从 `@minibot/doc/schema` 引入文档格式。server 使用无界面的根入口，web 另用阅读器、SDK 和归档。doc 不依赖 minibot 的协议、页面、身份或持久化。独立接入见[包说明](../packages/doc/README.md)和[架构说明](architecture/11-minibot-doc.md)。
 - server 和 runner 互相不引用（woodpecker 用 depguard 禁止 agent 和 server 互相引用）。
 - web 从 protocol 引用类型和常量；表单校验也用 protocol 里的 schema，和 server 用同一份规则，不在网页里另写一份。网页不校验 server 返回的数据。
@@ -71,6 +73,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
   | server | `#core/*`、`#features/*`、`#testing/*`，以及精确别名 `#app.ts` |
   | runner | `#connection/*`、`#jobs/*`、`#tools/*`、`#features/*`、`#machine/*`、`#cli/*` |
   | web | `#pages/*`、`#views/*`、`#components/*`、`#lib/*`、`#design/*` |
+  | desktop | `#bridge.ts` 指向本地连接页和预加载脚本共用的接口类型 |
   | protocol | `#common/*`、`#runner/*` |
 
   写法示例：`import { presentBot } from "#features/bots/bots.presenter.ts"`，扩展名照常写 `.ts`。

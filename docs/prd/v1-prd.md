@@ -103,6 +103,7 @@
 | 2026-12-27 | 报告和架构图默认交付在线文档。独立报告文件默认用 `.mdoc`，对话和资料库支持只读预览，指定格式仍优先（F-2、F-3、DOC-1、6.1 节）。 |
 | 2026-12-27 | 源码改用协议 4。Server 为 Bot 分配持久工作环境，设备按所有者授权执行单步操作。增加设备配对、记录、例行任务授权与升级清单。工作环境改用 Pi Durable 1.9.1 并限制文件、命令、技能与网络工具。群聊支持成员范围、负责人、引用派发和同事分工。涉及 4.1、4.3 至 4.8、5、6.1 至 6.5 及风险。 |
 | 2026-12-27 | 更换工作环境时复核目标在线状态。任务补报 Bot 记忆时核对原分配和记忆版本（N-6、K-3、6.2、6.5）。 |
+| 2026-12-27 | 增加只连接一个已有团队的 macOS 客户端。使用团队网站登录和聊天，支持断线重试、更换团队、附件及独立构建 DMG（6.1 节）。 |
 
 ## 产品原则
 
@@ -425,10 +426,11 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `@minibot/doc` | 独立 ESM 包，在其他应用使用时运行 `pnpm --filter @minibot/doc pack:local` 生成本地安装包 | Zod、marked、fflate、@noble/hashes，阅读器按需使用 React 19 |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
+| `desktop` | macOS 单团队客户端，加载已选 HTTPS 站点。`pnpm dev:desktop` 运行开发版，`pnpm build:desktop` 独立生成 .app 和 DMG | Electron、Zod、esbuild、@electron/packager、@electron/fuses |
 | `runner` | 工作环境用 Pi Durable 处理模型循环与恢复，按 Bot 和会话管理压缩与日志。设备模式独立启动，不加载 Pi。可用 Node 或 Bun 独立文件 | `@earendil-works/pi-durable`、`chord`、`pi-agent-core`、`pi-ai`、`pi-coding-agent`、`typebox`。版本见 `pnpm-workspace.yaml` |
 | 数据库 | PostgreSQL 16+，只有 server 连接 | — |
 
-仓库结构：**pnpm workspace，源码分成几个包，发布时合成一个**。server 和 runner 各是一个包，互相不引用，只通过 `protocol` 交换消息。发布物仍然只有 `@linghe28322/minibot`：`apps/cli` 在构建时把其余几个包打进去。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。包里的代码按功能分目录，跨目录用 `#` 别名（定义在各包 `package.json` 的 `imports` 里）；server 的每个功能分成 routes、service、repository、presenter、tool 几层。每个目录放什么、分几层、每层写什么、哪些依赖方向由 lint 守着，见 [docs/architecture.md](../architecture.md)。
+仓库使用 **pnpm workspace**。`apps/cli` 将 server、runner 和 web 打入 npm 包 `@linghe28322/minibot`。server 和 runner 互相不引用，只通过 `protocol` 交换消息。`apps/desktop` 单独构建安装包，运行时从团队站点加载网页。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。包里的代码按功能分目录，跨目录用 `#` 别名（定义在各包 `package.json` 的 `imports` 里）；server 的每个功能分成 routes、service、repository、presenter、tool 几层。每个目录放什么、分几层、每层写什么、哪些依赖方向由 lint 守着，见 [docs/architecture.md](../architecture.md)。
 
 ```text
 package.json              根：脚本和全仓库共用的开发工具
@@ -497,6 +499,16 @@ apps/
       machine/            数据目录、环境身份、记忆、工作区和文件隔离
       cli/                记着是哪种启动方式（launch.ts）、被拒绝后的说明（reject.ts）、--install-service（service.ts）
     build.ts              调用 bun build --compile 编译各平台的可执行文件（pnpm build:runner）
+  desktop/                @minibot/desktop（macOS 单团队客户端）
+    src/
+      main.ts             单实例、应用菜单、连接与更换团队
+      welcome.ts          连接窗口、本地资源和 IPC 来源校验
+      bridge.ts preload.ts  仅供连接页使用的接口与预加载脚本
+      shell/              团队地址、错误、重试和取消
+      team.ts profile.ts  站点校验、健康检查、地址和分区标识
+      site.ts policy.ts   团队窗口、浏览器分区、站内预览、导航和下载规则
+    build.ts              构建独立应用目录 dist/app/
+    package-mac.ts        为本机架构生成并校验 dist/mac/ 下的应用和安装包
   web/                    @minibot/web（约定见 apps/web/AGENTS.md）
     index.html  vite.config.ts
     public/providers/     随网页发布的模型提供方品牌 Logo，来源见 docs/provider-logos.md
@@ -575,7 +587,7 @@ tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `
 |---|---|
 | 包管理 | pnpm workspace。每个包只能引用自己声明的依赖 |
 | 开发时运行 TypeScript | Node 直接运行 `.ts`（`node --env-file-if-exists=.env --watch apps/cli/src/cli.ts server`），不用 tsx |
-| 构建 | `vite build` 构建 web，`tsdown` 把其余代码打成 `apps/cli/dist/`；`bun build --compile` 按平台编译 runner 的可执行文件 |
+| 构建 | `vite build` 构建 web，`tsdown` 将 CLI、server 和 runner 打入 `apps/cli/dist/`。`bun build --compile` 按平台编译 runner 的可执行文件。CI 用 `pnpm --filter @minibot/desktop bundle` 构建桌面入口和连接页，Mac 上用 `pnpm build:desktop` 生成安装包 |
 | 格式化 | oxfmt（`docs/` 和 `DESIGN.md` 不参与） |
 | lint | oxlint。`no-restricted-imports` 按目录分段守住依赖方向：跨包用包名，不写 `../`；server 的 routes、tool 不引用 repository，`core/` 不引用 `features/`，`drizzle-orm` 和表定义、`hono`、pi 的包只能在规定的目录里 import；runner 的功能之间不互相引用，只有名单里的文件能起子进程；网页的界面不取数据（每条规则和出处见 [docs/architecture.md](../architecture.md) 第 7 节）。三条自己写的规则检查注释：只用中文、每个文件开头有模块注释、每个导出有 JSDoc；还有一条禁止在图标组件以外写 `<svg>` |
 | 没用到的代码和依赖 | knip |

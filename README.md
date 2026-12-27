@@ -6,6 +6,8 @@ Bot 是团队的成员：每个 Bot 只有一条对话，全团队共用、都�
 
 安装 Server 和 PostgreSQL，配置模型后就可以和「团队助手」对话。每个 Bot 有自己的工作环境。用到另一台设备的文件或命令时，再接入设备。
 
+已有团队的 Mac 用户可以直接使用 [minibot 桌面客户端](docs/deploy.md#macos-团队客户端)。首次填写管理员提供的 HTTPS 地址，登录后使用团队已有的 Bot 和对话。这台 Mac 无需部署 Server、数据库或 Runner。
+
 > **安装前先确定谁能看到结果。** 所有成员共享对话、文件和 Bot。只把可信的人加入团队。
 >
 > - 设备默认仅自己可请求。在设备端限定根目录和操作，所有者在网页上核对路径、命令或写入内容，再决定是否授权。允许带回的文件会进入团队工作环境，内容可能交给模型处理。团队成员能看到回复和交付的成果。
@@ -93,6 +95,7 @@ server 那台机器的环境变量里已经有模型的 key（如 `OPENCODE_API_
 ```mermaid
 flowchart LR
   browser["浏览器（网页）"] -- "HTTP /api/*、WebSocket /ws" --> server
+  mac["macOS 团队客户端"] -- "HTTPS /api/*、WSS /ws" --> server
   subgraph host["server 那台机器"]
     server["server（Node）<br/>接口、网页、例行任务、模型转发"]
     hostRunner["主机 runner<br/>（server 的子进程）"]
@@ -114,6 +117,7 @@ flowchart LR
 
 - **模型转发**：runner 不直接访问模型接口，模型请求经 server 的 `/api/stream` 转发，server 用 [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 和存在 server 上的凭证调用上游。所以模型凭证只在 server 上，其他机器不需要能访问模型接口。pi 支持的 provider 都能用。
 - **web**（`apps/web`）：React 页面，构建后打进发布包，由 server 托管。
+- **desktop**（`apps/desktop`）用 Electron 打开团队 Server 提供的网页。每次更换团队都清除旧站点的登录和缓存，已下载的文件保留。桌面安装包单独构建。
 - **发布物**：一个 npm 格式的安装包 `minibot.tgz`（包名 `@linghe28322/minibot`，放在 GitHub 的发布页上；命令 `minibot`，子命令 `server`、`runner`、`auth`），加上各平台的 runner 可执行文件 `minibot-runner`（Bun 编译，机器上不用装 Node）。
 
 需求和设计细节见 [PRD](docs/prd/v1-prd.md)，界面规范见 [DESIGN.md](DESIGN.md)。
@@ -139,11 +143,15 @@ v1 明确不做的事（官方 Docker 镜像、审批和沙箱、角色权限、
 pnpm install
 pnpm dev:server        # server，读根目录的 .env，端口 3000
 pnpm dev:web           # Vite，/api 和 /ws 代理到 3000
+pnpm dev:desktop       # 在 Mac 上运行单团队客户端，需已有 HTTPS 站点
+pnpm build:desktop     # 在 Mac 上生成 apps/desktop/dist/mac/ 下的 .app 和 .dmg
 pnpm check             # 格式、lint、knip、类型检查
 pnpm test              # node --test，需要数据库的测试会各自建临时库
 ```
 
-仓库是 pnpm workspace：`apps/cli`（发布的包）、`apps/server`、`apps/runner`、`apps/web`、`packages/protocol`（runner 和 server 之间的消息、网页和 server 之间的接口）、`packages/service`（systemd 服务注册）、`packages/lint-rules`。代码放在哪个目录、分几层、怎么写见 [docs/architecture.md](docs/architecture.md)；命令的完整列表、注释和提交规范见 [AGENTS.md](AGENTS.md)。
+桌面端默认使用本机临时签名，适合在构建用的 Mac 上试用。正式分发需要配置 `MINIBOT_MAC_SIGN_IDENTITY` 和 `MINIBOT_MAC_NOTARY_PROFILE`，详见[桌面安装包的签名和公证](docs/deploy.md#macos-团队客户端)。`pnpm build` 仍只构建原有 CLI 和 Web。
+
+仓库是 pnpm workspace：`apps/cli`（发布的包）、`apps/server`、`apps/runner`、`apps/web`、`apps/desktop`、`packages/protocol`（runner 和 server 之间的消息、网页和 server 之间的接口）、`packages/service`（systemd 服务注册）、`packages/lint-rules`。代码放在哪个目录、分几层、怎么写见 [docs/architecture.md](docs/architecture.md)；命令的完整列表、注释和提交规范见 [AGENTS.md](AGENTS.md)。
 
 只看交互设计稿时，运行 `pnpm --filter @minibot/web build --mode design`。将 [静态设计稿](docs/deploy.md#静态设计稿) 发布到网站根目录即可分享，无需启动 server 或 runner。
 
