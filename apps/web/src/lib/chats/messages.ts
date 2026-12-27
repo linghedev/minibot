@@ -96,6 +96,11 @@ export function appendDelta(parts: readonly Part[], index: number, text: string)
 /** 第 `index` 段整段换成 `part`（`part` 事件）；正好是下一段时加在最后。跳过了中间的段落说明漏了事件。 */
 export function replacePart(parts: readonly Part[], index: number, part: Part): PartsChange {
   if (index > parts.length) return { kind: "stale" };
+  // 自动重试前，runner 用空文字撤回未写完的增量。重取后同一位置可能已经是下一次输出。
+  if (part.kind === "text" && !part.text) {
+    if (index !== parts.length - 1 || parts[index]?.kind !== "text") return { kind: "skip" };
+    return { kind: "ok", parts: parts.slice(0, index) };
+  }
   return { kind: "ok", parts: index === parts.length ? [...parts, part] : parts.with(index, part) };
 }
 

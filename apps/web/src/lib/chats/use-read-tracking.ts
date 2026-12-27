@@ -37,7 +37,7 @@ export function useMarkReadWhenSeen(chatId: string, messages: readonly Message[]
   const unread = chats.data?.find((c) => c.id === chatId)?.unread ?? false;
   const last = messages.at(-1);
   // 标记里带上对话 id：同一个组件换了对话时不会把上一个对话的标记当成已经发过。
-  const mark = last && `${chatId}|${readMark(last)}`;
+  const mark = unread && last ? `${chatId}|${readMark(last, messages)}` : undefined;
   const lastId = last?.id;
 
   useEffect(() => {

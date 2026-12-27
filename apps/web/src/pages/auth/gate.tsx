@@ -58,6 +58,6 @@ export function Gate() {
     case "signedOut":
       return <LoginPage />;
     case "signedIn":
-      return <AppShell me={session.data.member} />;
+      return <AppShell key={session.data.member.id} me={session.data.member} />;
   }
 }

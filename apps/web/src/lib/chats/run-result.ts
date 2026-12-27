@@ -2,7 +2,7 @@
  * 对话、例行任务和浏览器通知共用的任务用词。任务的成败以 server 上报的状态为准。
  * 工具可能报错后换个办法做成，不能用失败步数或回复里的关键词猜测任务结果。
  */
-import type { Part, RunStatus } from "@minibot/protocol/api";
+import type { Message, Part, RunStatus } from "@minibot/protocol/api";
 
 /** 只有任务状态的地方用前五种；看到回复里的凭证卡片、成果时可以补充等待和部分完成。 */
 export const RUN_STATUS_TEXT = {
@@ -17,7 +17,7 @@ export const RUN_STATUS_TEXT = {
 
 /**
  * 任务失败时，server 把原因放在回复末尾的提示里。只在失败的任务确实已经交付文件时报告部分完成。
- * 等待填写的凭证只改变成功结束后的提示，不遮住仍能停止的任务、失联、停止或失败。
+ * 等待填写的凭证只改变成功结束后的提示，其他状态按任务本身显示。
  */
 export function runResult(status: RunStatus, parts: readonly Part[]) {
   if (status === "failed") {
@@ -40,4 +40,31 @@ export function runResult(status: RunStatus, parts: readonly Part[]) {
   )
     return { kind: "waiting" } as const;
   return { kind: status };
+}
+
+/** 只有明确失败、停止或未派发的回复才显示错误行。原始原因留在详情里。 */
+export function replyIssue(message: Message) {
+  if (message.author.kind !== "bot") return undefined;
+  const { run, parts } = message;
+  if (run?.status === "cancelled")
+    return { kind: "cancelled", title: RUN_STATUS_TEXT.cancelled, detail: "" } as const;
+  const last = parts.at(-1);
+  const notice = last?.kind === "notice" ? last.text.trim() : "";
+  if (run ? run.status !== "failed" : parts.length !== 1 || !notice) return undefined;
+  const result = run ? runResult(run.status, parts) : undefined;
+  const detail = result?.detail ?? notice;
+  const reason = notice.replace(/^任务失败[：。]/, "").trim();
+  const kind = result?.kind === "partial" ? "partial" : "failed";
+  const title = reasonTitle(reason);
+  return { kind, title: kind === "partial" ? `部分完成 · ${title}` : title, detail } as const;
+}
+
+function reasonTitle(reason: string): string {
+  if (/insufficient[_ -]quota|quota exceeded/i.test(reason)) return "模型额度已用尽";
+  if (/\b(?:429|rate[_ -]?limit(?:ed)?|overloaded|too many requests)\b/i.test(reason))
+    return "模型服务繁忙";
+  if (/\b(?:timeout|timed out|ETIMEDOUT|504)\b/i.test(reason)) return "请求超时";
+  if (/\b(?:invalid[_ -]api[_ -]key|authentication[_ -]error)\b/i.test(reason))
+    return "模型认证失败";
+  return reason.split(/[。\n]/, 1)[0]?.trim() || RUN_STATUS_TEXT.failed;
 }

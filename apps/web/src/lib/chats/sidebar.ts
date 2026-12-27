@@ -1,9 +1,55 @@
-/** 窄屏抽屉和宽屏侧栏共用搜索条件，关闭时清空输入和对话范围。 */
+/**
+ * 侧栏按当前成员和页面区分浏览器偏好。只存对话 id、分组和显示选项，摘要与搜索记录不落盘。
+ * 窄屏抽屉和宽屏侧栏共用外框的这一份状态。
+ */
+import { firstParagraph } from "#lib/notify/notify.ts";
 import { useEffect, useState } from "react";
 import type { Bot, Chat, Machine, MessageSearchPage } from "@minibot/protocol/api";
 
-/** 输入时立即筛选对话名称，停止输入后才查询消息正文。 */
-export function useSidebar() {
+/** 置顶和隐藏只影响展示，取消后可以回到原分组。手动未读独立于 server 的已读进度。 */
+export type Preference = {
+  pinned?: boolean;
+  hidden?: boolean;
+  unread?: boolean;
+  group?: string | undefined;
+};
+
+/** 读本机保存的分组时忽略损坏的条目，不能把任意缓存内容交给 React 渲染。 */
+export function readPreferences(raw: string | null): Map<string, Preference> {
+  const prefs = new Map<string, Preference>();
+  if (!raw) return prefs;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) return prefs;
+    for (const entry of value) {
+      if (!Array.isArray(entry)) continue;
+      const [id, item] = entry;
+      if (typeof id !== "string" || !item || typeof item !== "object") continue;
+      prefs.set(id, {
+        pinned: item.pinned === true,
+        hidden: item.hidden === true,
+        unread: item.unread === true,
+        group:
+          typeof item.group === "string" ? item.group.trim().slice(0, 32) || undefined : undefined,
+      });
+    }
+  } catch {
+    // 内容不再是有效的 JSON 时退回默认分组。
+  }
+  return prefs;
+}
+
+/** 搜索框即时筛名称，停止输入后再查历史。切换成员时外框按成员 id 重建。 */
+export function useSidebar(memberId: string, design = false) {
+  const key = "minibot.sidebar." + (design ? "design." : "") + memberId;
+  const [prefs, setPrefs] = useState(() => {
+    try {
+      return readPreferences(localStorage.getItem(key));
+    } catch {
+      return new Map<string, Preference>();
+    } // 禁用站点存储时仍能在当前页面整理。
+  });
+  const [temporary, setTemporary] = useState(false);
   const [search, setSearch] = useState<{ text: string; scope?: string | undefined }>();
   const [q, setQuery] = useState("");
   const text = search?.text ?? "";
@@ -12,11 +58,28 @@ export function useSidebar() {
     const timer = setTimeout(() => setQuery(trimmed), 260);
     return () => clearTimeout(timer);
   }, [trimmed]);
+  function change(id: string, patch: Preference) {
+    const next = new Map(prefs);
+    const item = { ...prefs.get(id), ...patch };
+    if (item.hidden || item.group || item.pinned || item.unread) next.set(id, item);
+    else next.delete(id);
+    setPrefs(next);
+    try {
+      localStorage.setItem(key, JSON.stringify([...next]));
+      setTemporary(false);
+    } catch {
+      // 存储空间不足或浏览器禁止保存，当前页面内的新偏好继续生效。
+      setTemporary(true);
+    }
+  }
   const clear = () => {
     setSearch(undefined);
     setQuery("");
   };
   return {
+    prefs,
+    change,
+    temporary,
     searching: search !== undefined,
     openSearch: (scope?: string) => setSearch({ text, scope }),
     text,
@@ -36,30 +99,47 @@ export type SidebarSearch = {
   load?: () => void;
 };
 
-/** 搜索命中的是对话编号，打开 Bot 页面还要用对应的 Bot 编号。 */
+/** 状态在前。提示已经包含当前状态时只显示一次，保留能区分对话的正文。 */
+export function sidebarSummary(status: string, preview?: string) {
+  const line = firstParagraph([{ kind: "text", text: preview ?? "" }])
+    .replaceAll("**", "")
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1");
+  if (line && line.startsWith(status)) return line;
+  return [status, line].filter(Boolean).join(" · ") || "还没有消息";
+}
+
+/** 同一条对话在普通、置顶、分组和搜索列表共用的显示内容。 */
 export type SidebarItem = {
   id: string;
   name: string;
   bot?: Bot;
   machine?: Machine | undefined;
   lastAt?: number | undefined;
+  preview?: string | undefined;
+  waiting?: boolean | undefined;
   unread: boolean;
+  pref: Preference;
 };
 
-/** 合并 Bot 和群聊供搜索和列表共用。同名对话通过编号区分。 */
+/** 先按最近说话时间排列，再按分组展示。已删的对话不会因为偏好中还有它而出现。 */
 export function sidebarItems(
   bots: readonly Bot[],
   chats: readonly Chat[],
   machines: readonly Machine[],
+  prefs: ReadonlyMap<string, Preference>,
 ): SidebarItem[] {
   const devices = new Map(machines.map((m) => [m.id, m]));
   const byChat = new Map(chats.map((chat) => [chat.id, chat]));
   const fields = (id: string) => {
     const chat = byChat.get(id);
+    const pref = prefs.get(id) ?? {};
     return {
       id,
-      unread: chat?.unread ?? false,
+      pref,
+      unread: Boolean(chat?.unread || pref.unread),
       lastAt: chat?.lastMessageAt,
+      preview: chat?.preview,
+      waiting: chat?.waiting,
     };
   };
   return [
@@ -70,5 +150,25 @@ export function sidebarItems(
       machine: bot.machineId ? devices.get(bot.machineId) : undefined,
     })),
     ...chats.flatMap((c) => (c.kind === "group" ? [{ ...fields(c.id), name: c.name }] : [])),
-  ];
+  ].toSorted((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
+}
+
+/** 隐藏优先于置顶，置顶优先于分组。不同来源的名称分开，用户可以建一个也叫「群聊」的组。 */
+export function sidebarSections(items: readonly SidebarItem[]) {
+  const pinned: SidebarItem[] = [],
+    hidden: SidebarItem[] = [],
+    bots: SidebarItem[] = [],
+    groups: SidebarItem[] = [];
+  const custom = new Map<string, SidebarItem[]>();
+  for (const item of items) {
+    const { pref } = item;
+    if (pref.hidden) hidden.push(item);
+    else if (pref.pinned) pinned.push(item);
+    else if (pref.group) {
+      const list = custom.get(pref.group) ?? [];
+      list.push(item);
+      custom.set(pref.group, list);
+    } else (item.bot ? bots : groups).push(item);
+  }
+  return { pinned, hidden, bots, groups, custom };
 }

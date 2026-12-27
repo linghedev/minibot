@@ -14,7 +14,9 @@ import {
 import { EmptyState } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
+import type { Send } from "#lib/chats/draft.ts";
 import type { Uploader } from "#lib/chats/attachments.ts";
+
 import { useChatState } from "#components/chat/session.tsx";
 import { zh } from "#lib/text/spacing.ts";
 
@@ -25,7 +27,6 @@ const SUGGESTIONS = ["你能帮我做什么？", "帮我拟一份周会议程", 
  * @param props.messages 已经取到的消息，按时间从早到晚
  * @param props.older 还有更早的消息时怎么取；不给时不分页
  * @param props.onSend 发一条消息。返回 Promise 时等它的结果，失败的原因显示在输入框上面，写的内容不清空
- * @param props.onStop 停止一次任务；要是稳定的函数（见 `Conversation`）
  * @param props.onFillSecret 保存凭证卡片里填的值；要是稳定的函数（见 `Conversation`）
  * @param props.upload 上传一个附件，见 `Composer`
  */
@@ -38,7 +39,6 @@ export function BotChatView({
   dir,
   now,
   onSend,
-  onStop,
   onFillSecret,
   upload,
 }: {
@@ -49,8 +49,7 @@ export function BotChatView({
   older?: OlderMessages;
   dir: ConversationDirectory;
   now: number;
-  onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
-  onStop: (runId: string) => Promise<unknown> | void;
+  onSend: Send;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
   upload: Uploader;
 }) {
@@ -61,6 +60,7 @@ export function BotChatView({
       <Composer
         dir={dir}
         botId={bot.id}
+        running={new Set(running ? [bot.id] : [])}
         placeholder={running ? zh`${bot.name}还在做，可以接着补充` : zh`跟${bot.name}说点什么`}
         draft={state.draft}
         onSend={onSend}
@@ -100,7 +100,6 @@ export function BotChatView({
           variant="bot"
           dir={dir}
           now={now}
-          onStop={onStop}
           onFillSecret={onFillSecret}
         />
       )}

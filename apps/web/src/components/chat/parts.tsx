@@ -5,12 +5,13 @@
 import type { ReactNode } from "react";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
-import { RUN_STATUS_TEXT, runResult } from "#lib/chats/run-result.ts";
-import { workDuration } from "#lib/chats/work-log.ts";
+import { RetryAction } from "./message-actions.tsx";
+import type { ConversationDirectory } from "./conversation.tsx";
+import { WorkSteps } from "./work-log.tsx";
+import { RUN_STATUS_TEXT, runResult, type replyIssue } from "#lib/chats/run-result.ts";
+import { type ToolPart, workDuration } from "#lib/chats/work-log.ts";
 import { useExpanded } from "./session.tsx";
-import { Button } from "#components/ui/button.tsx";
-import type { Part, Run } from "@minibot/protocol/api";
-import { useAction } from "#lib/use-action.ts";
+import { retryMode, type Message, type Part, type Run } from "@minibot/protocol/api";
 import { useNow } from "#lib/use-now.ts";
 import { cn } from "#lib/utils.ts";
 
@@ -63,78 +64,50 @@ export function EventLine({
 /**
  * 回复末尾保留执行状态和需要成员处理的结果。正常完成只在正文上方显示耗时。
  * @param props.showDuration 正文上方没有工作时间时，耗时跟在状态后面。
- * @param props.onStop 返回 Promise 时等待完成再启用按钮，失败原因写在旁边。最终状态从 `/ws` 获取。
  */
 export function RunLine({
   botId,
   run,
   parts = [],
   showDuration = true,
-  onStop,
 }: {
   botId: string;
   run: Run;
   parts?: readonly Part[];
   showDuration?: boolean;
-  onStop?: () => Promise<unknown> | void;
 }) {
-  const now = useNow(showDuration && (run.status === "running" || run.status === "lost"));
-  const { open, toggle } = useExpanded(`result:${run.id}`);
-  const stop = useAction(() => onStop?.());
-  const { kind, detail } = runResult(run.status, parts);
-  if (kind === "succeeded") return null;
+  const now = useNow(
+    (showDuration || run.retryAt !== undefined) &&
+      (run.status === "running" || run.status === "lost"),
+  );
+  if (run.status === "running" && run.retryAt !== undefined) {
+    const seconds = Math.ceil((run.retryAt - now) / 1000);
+    return (
+      <span className="px-1 text-label-md text-muted-foreground tabular-nums">
+        {seconds > 0 ? `${seconds} 秒后自动重试` : "正在重试…"}
+      </span>
+    );
+  }
+  const { kind } = runResult(run.status, parts);
+  if (kind === "succeeded" || kind === "failed" || kind === "partial" || kind === "cancelled")
+    return null;
   const took = showDuration && workDuration(run, now);
   const label = RUN_STATUS_TEXT[kind] + (took ? ` · ${took}` : "");
   if (run.status === "running")
     return (
-      <div className="flex flex-wrap items-center gap-2 px-1 text-label-md text-muted-foreground">
+      <div className="flex items-center gap-2 px-1 text-label-md text-muted-foreground">
         <BotAvatar id={botId} size={22} mood="working" />
         <span>{label}</span>
-        {onStop && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={stop.pending}
-            onClick={() => void stop.run()}
-          >
-            {stop.pending ? "正在停止" : "停止"}
-          </Button>
-        )}
-        {stop.error && (
-          <span role="alert" className="text-label-sm text-destructive">
-            没停下来：{stop.error}
-          </span>
-        )}
       </div>
     );
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-1 px-1 text-label-sm">
-      <div
-        className={cn(
-          "flex flex-wrap items-center gap-x-2 gap-y-1",
-          kind === "failed"
-            ? "text-destructive"
-            : kind === "lost" || kind === "waiting" || kind === "partial"
-              ? "text-attention"
-              : "text-muted-foreground",
-        )}
-      >
-        <BotAvatar id={botId} size={20} mood={kind === "failed" ? "sad" : "idle"} />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-attention">
+        <BotAvatar id={botId} size={20} mood="idle" />
         <span>
           {label}
           {kind === "lost" && "（机器断线，重连后更新结果）"}
         </span>
-        {detail && (
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={toggle}
-            className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground"
-          >
-            {open ? "收起" : kind === "partial" ? "查看详情" : "查看原因"}
-            <Icon name={open ? "chevron-down" : "chevron-right"} />
-          </button>
-        )}
         {kind === "waiting" && (
           <button
             type="button"
@@ -151,10 +124,80 @@ export function RunLine({
           </button>
         )}
       </div>
-      {open && detail && (
-        <p className="max-h-64 overflow-auto pl-7 text-body-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-          {detail}
-        </p>
+    </div>
+  );
+}
+
+/** 点击原因展开原始报错和工作记录。可能产生写入的任务只提供核对记录的入口。 */
+export function FailureLine({
+  message,
+  issue,
+  steps,
+  dir,
+}: {
+  message: Message;
+  issue: NonNullable<ReturnType<typeof replyIssue>>;
+  steps: readonly ToolPart[];
+  dir?: ConversationDirectory;
+}) {
+  const { open, toggle } = useExpanded(`result:${message.run?.id ?? message.id}`);
+  const mode = dir && retryMode(message, dir.meId);
+  const duration =
+    message.run && message.run.endedAt !== undefined
+      ? workDuration(message.run, message.run.endedAt)
+      : undefined;
+  const repeated = issue.detail.replace(/。$/, "") === issue.title;
+  const expandable = Boolean((issue.detail && !repeated) || duration || steps.length);
+  const review = mode === "review" && steps.length > 0;
+  return (
+    <div className="flex min-w-0 max-w-full flex-col gap-1 px-1 text-label-md">
+      <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-3">
+        <button
+          type="button"
+          className="flex min-h-7 min-w-0 max-w-full items-center gap-2 text-left text-muted-foreground enabled:cursor-pointer enabled:hover:text-foreground"
+          disabled={!expandable}
+          aria-expanded={expandable ? open : undefined}
+          onClick={toggle}
+        >
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              issue.kind === "partial"
+                ? "bg-attention"
+                : issue.kind === "cancelled"
+                  ? "bg-muted-foreground"
+                  : "bg-destructive",
+            )}
+          />
+          <span
+            className={cn(
+              "max-w-sm",
+              !expandable || (open && repeated) ? "wrap-anywhere" : "truncate",
+            )}
+          >
+            {issue.title}
+          </span>
+          {expandable && (
+            <Icon className="shrink-0" name={open ? "chevron-down" : "chevron-right"} />
+          )}
+          {review && (
+            <span className="shrink-0 font-medium text-foreground">
+              {open ? "收起记录" : "查看记录"}
+            </span>
+          )}
+        </button>
+        {mode === "retry" && dir && <RetryAction message={message} dir={dir} />}
+      </div>
+      {open && (
+        <div className="flex min-w-0 flex-col gap-1 pl-3.5 text-body-sm text-muted-foreground">
+          {issue.detail && !repeated && (
+            <p className="max-h-64 overflow-auto wrap-anywhere whitespace-pre-wrap">
+              {issue.detail}
+            </p>
+          )}
+          {duration && <span className="text-label-sm">用时 {duration}</span>}
+          {steps.length > 0 && <WorkSteps messageId={message.id} steps={steps} />}
+        </div>
       )}
     </div>
   );

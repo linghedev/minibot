@@ -10,13 +10,13 @@
  *
  * 未读（D3）的三处改法（`read`、新消息、任务结束）在 `lib/chats/reads.ts`。
  */
+import { messageText } from "@minibot/protocol/api";
 import type {
   Bot,
   ChangedResource,
   Chat,
   Machine,
   Message,
-  Run,
   ServerEvent,
 } from "@minibot/protocol/api";
 import { accountQueries } from "#lib/account/queries.ts";
@@ -171,7 +171,13 @@ function onMessage(cache: EventCache, message: Message) {
   cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) =>
     chats?.map((c) =>
       c.id === message.chatId && (c.lastMessageAt ?? 0) < message.createdAt
-        ? { ...c, lastMessageAt: message.createdAt }
+        ? {
+            ...c,
+            lastMessageAt: message.createdAt,
+            preview:
+              message.run?.status === "running" ? "正在处理" : messageText(message).slice(0, 100),
+            waiting: message.parts.some((p) => p.kind === "secret" && p.state === "waiting"),
+          }
         : c,
     ),
   );
@@ -183,9 +189,15 @@ function onMessage(cache: EventCache, message: Message) {
     );
 }
 
-function setRun(m: Message, run: Run): Message {
+function setRun(m: Message, { run, retry }: Extract<ServerEvent, { type: "run" }>): Message {
   const old = m.run;
-  return old?.status === run.status && old.endedAt === run.endedAt ? m : { ...m, run };
+  // 翻页后会重放事件。只有还停留在上一次任务的缓存需要清掉旧正文，保留已经收到的新输出。
+  if (retry)
+    return (old?.id ?? null) === retry.previousRunId ? { ...m, run, parts: retry.parts } : m;
+  if (old && old.id !== run.id) return m;
+  return old?.status === run.status && old.endedAt === run.endedAt && old.retryAt === run.retryAt
+    ? m
+    : { ...m, run };
 }
 
 /** 发布报告已经冻结，只有归档、恢复、删除和停用组件时需要重新核对。 */
@@ -230,8 +242,10 @@ export function applyEvent(cache: EventCache, event: ServerEvent): void {
         );
       else cache.invalidateQueries({ queryKey: botQueries.list().queryKey });
       cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
+      if (event.retry || event.run.endedAt !== undefined)
+        cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
       markRunEnded(cache, event);
-      patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event.run));
+      patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
       return;
     case "login":
       // 接入成功后可选的模型变了；默认模型由用户接着选，设置也可能被 server 改过。
@@ -247,6 +261,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent): void {
       patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
       return;
     case "part":
+      if (event.part.kind === "secret" && event.part.state !== "waiting")
+        cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
       patchParts(cache, event, (m) => replacePart(m.parts, event.index, event.part));
       return;
     case "read":

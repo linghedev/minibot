@@ -21,8 +21,10 @@ import {
   useState,
 } from "react";
 import { findMentions, skillCommand } from "@minibot/protocol/api";
+import { Link } from "react-router";
 import { ChatCovered } from "./chat-pane.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
+import { usePaths } from "#lib/paths.ts";
 import { createPortal } from "react-dom";
 import { AttachmentChip, DropOverlay } from "./attachments.tsx";
 import { MachinePicker } from "#components/bots/machine-picker.tsx";
@@ -36,7 +38,7 @@ import {
   pasteName,
   type Uploader,
 } from "#lib/chats/attachments.ts";
-import { createDraft, type Draft } from "#lib/chats/draft.ts";
+import { createDraft, type Draft, type Send } from "#lib/chats/draft.ts";
 import {
   activeMention,
   applyMention,
@@ -64,6 +66,7 @@ export function Composer({
   draft: shared,
   dir,
   botId,
+  running,
   onSend,
   upload,
   initial = [],
@@ -71,18 +74,17 @@ export function Composer({
   placeholder: string;
   candidates?: readonly MentionCandidate[];
   draft?: Draft;
+  onSend: Send;
   dir?: ConversationDirectory;
   botId?: string;
-  onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
+  running?: ReadonlySet<string>;
   upload: Uploader;
   initial?: readonly PendingAttachment[];
 }) {
   const [draft] = useState(() => shared ?? createDraft(initial));
   useEffect(() => (shared ? undefined : draft.dispose), [draft, shared]);
-  const { value, attached, notices, pending, error } = useSyncExternalStore(
-    draft.subscribe,
-    draft.snapshot,
-  );
+  const { value, attached, notices, pending, error, reference, action, review } =
+    useSyncExternalStore(draft.subscribe, draft.snapshot);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -91,8 +93,9 @@ export function Composer({
   // Esc 关闭本次补全，继续输入时重新显示。
   const [dismissedAt, setDismissedAt] = useState(-1);
   const area = useRef<HTMLTextAreaElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
   const listId = useId();
-
+  const paths = usePaths();
   const covered = useContext(ChatCovered);
   useEffect(() => {
     if (covered || !draft.takeFocus()) return;
@@ -167,15 +170,20 @@ export function Composer({
   const blocked = targets.flatMap((id) => {
     const bot = dir?.bots.get(id);
     if (!dir || !bot) return [];
-    if (!bot.machineId || dir.offline.has(id)) return [bot];
+    if (!bot.machineId || dir.offline.has(id)) return [{ bot, machine: true }];
+    if (dir.unavailable.has(id) && !running?.has(id)) return [{ bot, machine: false }];
     return [];
   });
-  // 群聊里普通消息可以只说给成员听，技能命令需要明确交给一个 Bot。
+  // 群聊里普通消息可以只说给成员听，快捷指令需要明确交给一个 Bot。
   const requested = !botId && !targets.length ? skillCommand(text, candidates) : undefined;
   const needsBot =
-    requested &&
-    dir?.pi &&
-    skillChoices(dir.skills ?? [], dir.pi, []).some((s) => s.name === requested);
+    dir &&
+    !botId &&
+    !targets.length &&
+    (action ||
+      (requested &&
+        dir.pi &&
+        skillChoices(dir.skills ?? [], dir.pi, []).some((s) => s.name === requested)));
   const ready = !needsBot && !blocked.length && canSend(text, attached);
   // 写了字才说明哪里不行（如超过 20000 个字符）；什么都没写时不报「请填写消息」，只是不能发送。
   const problem = text ? messageProblem(text, attached) : undefined;
@@ -236,7 +244,8 @@ export function Composer({
       setDismissedAt(active!.start);
     } else if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void send();
+      if (review) confirm.current?.focus();
+      else void send();
     }
   };
 
@@ -244,12 +253,24 @@ export function Composer({
     <div className="relative">
       {blocked.length > 0 && !open && (
         <div role="status" className="mb-2 flex max-h-32 flex-col gap-1 overflow-auto">
-          {blocked.map((bot) => (
+          {blocked.map(({ bot, machine }) => (
             <div
               key={bot.id}
               className="flex flex-wrap items-center justify-center gap-x-2 px-2 text-label-md text-muted-foreground"
             >
-              <MachinePicker bot={bot} location="composer" draft={draft} />
+              {machine ? (
+                <MachinePicker bot={bot} location="composer" draft={draft} />
+              ) : (
+                <>
+                  <span className="truncate">{bot.name} · 模型不可用</span>
+                  <Button variant="outline" size="sm" asChild>
+                    <Link to={paths.botSettings(bot.id, "model")}>选择模型</Link>
+                  </Button>
+                  <Button variant="ghost" size="sm" asChild>
+                    <Link to={paths.setting("models")}>接入模型</Link>
+                  </Button>
+                </>
+              )}
             </div>
           ))}
         </div>
@@ -261,7 +282,7 @@ export function Composer({
       )}
       {error && !open && (
         <p role="alert" className="px-5 pb-2 text-label-sm text-destructive">
-          没发出去：{error}
+          发送未确认。请先核对对话，避免重复发送。{error}
         </p>
       )}
       {open && (
@@ -314,6 +335,43 @@ export function Composer({
         </ul>
       )}
       <div className="flex flex-col gap-1.5 rounded-composer border border-input bg-card p-1.75 shadow-composer focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+        {action && (
+          <div className="flex flex-wrap items-center gap-x-2 px-3 text-label-sm text-muted-foreground">
+            <span className="font-medium text-foreground">{action}</span>
+            {draft.hasSaved() && <span>原草稿已保留</span>}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto"
+              disabled={pending}
+              onClick={draft.cancelAction}
+            >
+              {draft.hasSaved() ? "恢复草稿" : "取消"}
+            </Button>
+            {review && (
+              <span className="w-full text-attention">
+                发送将发起新请求，请先核对已执行的操作。
+                {reference?.hasAttachments && "原附件需重新添加。"}
+              </span>
+            )}
+          </div>
+        )}
+        {reference && (
+          <div className="mx-2 flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-label-md text-muted-foreground">
+            <span className="shrink-0 font-medium">引用</span>
+            <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" title={reference.text}>
+              {reference.text}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="取消引用"
+              onClick={() => draft.quote()}
+            >
+              <Icon name="close" />
+            </Button>
+          </div>
+        )}
         {attached.length > 0 && (
           <ul aria-label="待发送的附件" className="flex flex-wrap gap-1.5 px-1 pt-0.5">
             {attached.map((item) => (
@@ -375,13 +433,14 @@ export function Composer({
             className="field-sizing-content max-h-42 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-body-sm outline-none placeholder:text-faint-foreground pointer-coarse:max-h-52 pointer-coarse:min-h-10 pointer-coarse:py-2 pointer-coarse:text-body-lg"
           />
           <Button
+            ref={confirm}
             variant="send"
-            size="composer"
-            aria-label="发送"
+            size={review ? "default" : "composer"}
+            aria-label={review ? "确认发送" : "发送"}
             disabled={!ready || pending}
             onClick={() => void send()}
           >
-            <Icon name="send" />
+            {review ? "确认发送" : <Icon name="send" />}
           </Button>
         </div>
       </div>

@@ -1,12 +1,13 @@
 /**
- * 登录成员的对话列表。名称和历史消息支持跨对话搜索，也可从行菜单限定到一条对话。
- * 窄屏抽屉和宽屏侧栏共用搜索条件和结果。只有宽屏可以收起成一列 Bot 头像。
+ * 登录成员的对话列表。置顶、自定义分组、Bot 和群聊按最近活动展示。搜索可跨对话，也可从行菜单限定到一条对话。
+ * 宽屏收起后只显示 Bot 头像，窄屏抽屉和宽屏共用同一份搜索结果与显示偏好。
  */
-import { RUN_STATUS_TEXT } from "#lib/chats/run-result.ts";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import {
+  sidebarSummary,
   sidebarItems,
+  sidebarSections,
   type SidebarItem,
   type SidebarSearch,
   type useSidebar,
@@ -96,14 +97,23 @@ export function Sidebar({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
-  const items = sidebarItems(bots ?? [], chats ?? [], machines ?? []);
+  const [folded, setFolded] = useState(new Set<string>());
+  const [reveal, setReveal] = useState(false);
+  const items = sidebarItems(bots ?? [], chats ?? [], machines ?? [], side.prefs);
   const byId = new Map(items.map((item) => [item.id, item]));
-  const direct = items.filter((item) => item.bot);
-  const groups = items.filter((item) => !item.bot);
+  const { pinned, hidden, custom, bots: direct, groups } = sidebarSections(items);
+  const names = [...new Set(items.flatMap((item) => (item.pref.group ? [item.pref.group] : [])))];
   const needle = side.text.trim().toLowerCase();
   const scope = side.scope && byId.get(side.scope);
-  const matches =
-    !scope && needle ? items.filter((item) => item.name.toLowerCase().includes(needle)) : [];
+  const matches = scope
+    ? []
+    : items.filter((item) =>
+        [item.name, item.pref.group].some((value) => value?.toLowerCase().includes(needle)),
+      );
+  function visit(item: SidebarItem) {
+    if (item.pref.unread) side.change(item.id, { unread: false });
+    side.clear();
+  }
   function closeSearch() {
     side.clear();
     requestAnimationFrame(() => searchButton.current?.focus());
@@ -130,12 +140,20 @@ export function Sidebar({
     { to: paths.settings, label: "设置", icon: "settings" },
   ];
   const renderRow = (item: SidebarItem) => {
-    const { bot, machine, name, id, lastAt, unread } = item;
+    const { bot, machine, name, id, lastAt, unread, preview, waiting } = item;
     const look = botLook(machine, bot?.running ?? false);
     const working = bot?.running && machine?.online;
-    const status = machine
-      ? `${machine.name} · ${!machine.online ? "离线" : working ? RUN_STATUS_TEXT.running : "在线"}`
-      : "没有机器";
+    const status =
+      bot && !machine
+        ? "没有机器"
+        : machine && !machine.online
+          ? "机器离线"
+          : working
+            ? "正在处理"
+            : waiting
+              ? "等待你的回复"
+              : "";
+    const summary = sidebarSummary(status, preview);
     const to = bot ? paths.bot(bot.id) : paths.chat(id);
     const avatar = bot ? (
       <BotAvatar id={bot.id} size={36} mood={look.mood} presence={look.presence} />
@@ -149,9 +167,9 @@ export function Sidebar({
             key={id}
             to={to}
             aria-label={name}
-            title={name + "\n" + status}
+            title={name + "\n" + summary}
             className={`${iconRow} relative h-13.5`}
-            onClick={side.clear}
+            onClick={() => visit(item)}
           >
             {avatar}
             {unread && (
@@ -164,48 +182,65 @@ export function Sidebar({
       );
     return (
       <div key={id} className="relative rounded-lg" data-action-owner>
-        <NavLink
-          to={to}
-          className={cn(row, bot ? "h-13.5" : "h-10 pr-10 text-body-sm")}
-          onClick={side.clear}
-        >
+        <NavLink to={to} className={`${row} h-13.5`} onClick={() => visit(item)}>
           {avatar}
-          {bot ? (
-            <span className="flex min-w-0 flex-1 flex-col gap-px">
-              <span className="flex items-baseline gap-1.5 max-md:pr-8">
-                <span className="min-w-0 flex-1 truncate text-title">{name}</span>
-                {lastAt !== undefined && (
-                  <span
-                    className={cn(
-                      "shrink-0 text-label-sm",
-                      unread ? "text-foreground" : "text-faint-foreground",
-                    )}
-                  >
-                    {formatTime(lastAt, now)}
-                  </span>
-                )}
-                {unread && <UnreadDot />}
-              </span>
-              <span className="flex items-center gap-1.5 pr-7 text-label-md text-muted-foreground">
-                {working && <WorkingDots className={botTextColor(bot)} />}
-                <span className="truncate">{status}</span>
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="flex items-baseline gap-1.5 max-md:pr-8">
+              <span className="min-w-0 flex-1 truncate text-title">{name}</span>
+              {lastAt !== undefined && (
+                <span
+                  className={cn(
+                    "shrink-0 text-label-sm",
+                    unread ? "text-foreground" : "text-faint-foreground",
+                  )}
+                >
+                  {formatTime(lastAt, now)}
+                </span>
+              )}
+              {unread && <UnreadDot />}
+            </span>
+            <span className="flex items-center gap-1.5 pr-7 text-label-md text-muted-foreground">
+              {working && <WorkingDots className={botTextColor(bot)} />}
+              <span className={cn("truncate", waiting && !working && "text-attention")}>
+                {summary}
               </span>
             </span>
-          ) : (
-            <>
-              <span className="min-w-0 flex-1 truncate">{name}</span>
-              {unread && <UnreadDot />}
-            </>
-          )}
+          </span>
         </NavLink>
         <SidebarMenu
           item={item}
+          side={side}
+          groups={names}
           onSearch={() => {
             side.openSearch(item.id);
             setTimeout(() => input.current?.focus(), 0);
           }}
         />
       </div>
+    );
+  };
+  const renderSection = (name: string, list: SidebarItem[]) => {
+    const closed = folded.has(name);
+    return (
+      <section key={name}>
+        {!collapsed && (
+          <button
+            type="button"
+            aria-expanded={!closed}
+            className="flex h-9 w-full cursor-pointer items-center gap-1 rounded-md px-2 text-label-md text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              const next = new Set(folded);
+              if (closed) next.delete(name);
+              else next.add(name);
+              setFolded(next);
+            }}
+          >
+            <Icon name={closed ? "chevron-right" : "chevron-down"} />
+            <span className="truncate">{name}</span>
+          </button>
+        )}
+        {(collapsed || !closed) && list.map(renderRow)}
+      </section>
     );
   };
   return (
@@ -295,6 +330,7 @@ export function Sidebar({
           )}
         </div>
       )}
+      {side.temporary && !collapsed && <Hint>浏览器无法保存，整理结果仅本次有效。</Hint>}
       {error && (
         <div className="flex items-center gap-2 px-2 text-label-sm text-destructive">
           {!collapsed && <span className="min-w-0 flex-1">{error}</span>}
@@ -330,7 +366,7 @@ export function Sidebar({
                           : paths.chatMessage(hit.chatId, hit.id)
                       }
                       className="block rounded-lg px-2.5 py-2 hover:bg-accent"
-                      onClick={side.clear}
+                      onClick={() => visit(item)}
                     >
                       <span className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate text-label-md font-medium">
@@ -383,6 +419,13 @@ export function Sidebar({
           </>
         ) : (
           <>
+            {pinned.length > 0 && (
+              <section>
+                {!collapsed && <Hint>置顶</Hint>}
+                {pinned.map(renderRow)}
+              </section>
+            )}
+            {[...custom].map(([name, list]) => renderSection(name, list))}
             {!collapsed && <GroupTitle>Bot</GroupTitle>}
             {!collapsed && bots?.length === 0 && (
               <Button variant="ghost" size="sm" onClick={onNewBot}>
@@ -391,16 +434,30 @@ export function Sidebar({
             )}
             {direct.map(renderRow)}
             {!collapsed && <GroupTitle>群聊</GroupTitle>}
-            {!collapsed && chats && !groups.length && (
+            {!collapsed && chats && !chats.some((c) => c.kind === "group") && (
               <Button variant="ghost" size="sm" onClick={onNewChat}>
                 新建第一个群聊
               </Button>
             )}
             {!collapsed && groups.map(renderRow)}
+            {!collapsed && hidden.length > 0 && (
+              <section>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={reveal}
+                  onClick={() => setReveal(!reveal)}
+                >
+                  <Icon name={reveal ? "chevron-down" : "chevron-right"} />
+                  已隐藏 · {hidden.length}
+                </Button>
+                {reveal && hidden.map(renderRow)}
+              </section>
+            )}
           </>
         )}
       </div>
-      <div className="mt-auto flex flex-col gap-0.5 pt-4">
+      <div className="mt-auto flex flex-col gap-0.5 pt-2">
         {footer.map((link) => (
           <NavLink
             key={link.to}

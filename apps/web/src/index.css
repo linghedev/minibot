@@ -262,6 +262,10 @@
     opacity: 0;
     pointer-events: none;
   }
+  [data-floating] {
+    position: absolute;
+    bottom: 0;
+  }
 }
 
 @media (pointer: coarse), (width < 48rem) {

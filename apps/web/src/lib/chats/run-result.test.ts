@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Part } from "@minibot/protocol/api";
-import { runResult } from "./run-result.ts";
+import type { Message, Part } from "@minibot/protocol/api";
+import { replyIssue, runResult } from "./run-result.ts";
 
 const error: Part = { kind: "tool", id: "1", tool: "bash", state: "error", target: "cat a.txt" };
 const secret: Part = {
@@ -18,6 +18,30 @@ const output: Part = {
   toolCallId: "t",
   file: { id: "f", name: "计划.md", size: 12, mime: "text/markdown" },
 };
+
+test("失败行直接显示原因，详情保留原始错误，额度耗尽与繁忙分开", () => {
+  const reply: Message = {
+    id: "m",
+    chatId: "c",
+    createdAt: 1,
+    author: { kind: "bot", id: "b" },
+    parts: [{ kind: "notice", text: "机器离线，未执行。最后在线：昨天。" }],
+  };
+  assert.equal(replyIssue(reply)?.title, "机器离线，未执行");
+  reply.run = { id: "r", status: "failed", startedAt: 1 };
+  for (const [raw, title] of [
+    ["429 Too Many Requests", "模型服务繁忙"],
+    ["429 insufficient_quota", "模型额度已用尽"],
+    ["ETIMEDOUT", "请求超时"],
+    ["磁盘满了。剩余 0 字节。", "磁盘满了"],
+  ] as const) {
+    reply.parts = [{ kind: "notice", text: "任务失败：" + raw }];
+    assert.deepEqual(replyIssue(reply), { kind: "failed", title, detail: raw });
+  }
+  assert.equal(replyIssue({ ...reply, parts: [output, notice] })?.title, "部分完成 · 机器断开");
+  assert.equal(replyIssue({ ...reply, author: { kind: "member", id: "u" } }), undefined);
+  assert.equal(replyIssue({ ...reply, run: { ...reply.run, status: "succeeded" } }), undefined);
+});
 
 test("中间工具出错不改变成功结果，也不根据回复措辞推断状态", () => {
   assert.equal(

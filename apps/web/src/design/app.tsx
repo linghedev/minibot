@@ -8,6 +8,8 @@ import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
+import { onlinePi } from "#lib/skills/skills.ts";
+import { unavailableModels } from "#lib/chats/availability.ts";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import { NewBotDialog, NewChatDialog } from "#components/bots/create-dialogs.tsx";
@@ -52,7 +54,6 @@ import { EntryCard, LoginView, SetupView } from "#views/auth/onboarding.tsx";
 import { ResetPasswordView } from "#views/auth/reset-password.tsx";
 import { SettingsView } from "#views/settings/settings.tsx";
 import { commonTimezones } from "#lib/text/timezones.ts";
-import { onlinePi } from "#lib/skills/skills.ts";
 import { DESIGN_SKILLS } from "./skills.ts";
 
 const BASE = "/design";
@@ -90,6 +91,9 @@ function useDir(): ConversationDirectory {
   return useMemo(
     () => ({
       meId: s.meId,
+      onRetry: actions.retry,
+      providers: s.providers,
+      defaultModel: s.defaultModel,
       bots: new Map(s.bots.map((b) => [b.id, b])),
       members: new Map(s.members.map((m) => [m.id, m])),
       offline: new Set(
@@ -97,11 +101,12 @@ function useDir(): ConversationDirectory {
           .filter((b) => b.machineId && !s.machines.find((m) => m.id === b.machineId)?.online)
           .map((b) => b.id),
       ),
+      unavailable: unavailableModels(s.bots, s.providers, s.defaultModel),
       skills: DESIGN_SKILLS.list,
       pi: onlinePi(s.machines),
       connections: CONNECTION_IDS,
     }),
-    [s.meId, s.bots, s.members, s.machines],
+    [s.meId, s.bots, s.members, s.machines, s.providers, s.defaultModel],
   );
 }
 
@@ -217,8 +222,7 @@ function DesignBot({ tab }: { tab: BotTab }) {
           messages={messages}
           dir={dir}
           now={now}
-          onSend={(text) => actions.send(bot.chatId, text)}
-          onStop={actions.stop}
+          onSend={(text, _files, replyTo) => actions.send(bot.chatId, text, replyTo)}
           onFillSecret={designFillSecret}
           upload={designUpload}
         />
@@ -294,8 +298,7 @@ function DesignChat() {
       dir={dir}
       now={now}
       candidates={candidates}
-      onSend={(text) => actions.send(chat.id, text)}
-      onStop={actions.stop}
+      onSend={(text, _files, replyTo) => actions.send(chat.id, text, replyTo)}
       onFillSecret={designFillSecret}
       upload={designUpload}
       menu={{

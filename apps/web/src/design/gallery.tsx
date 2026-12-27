@@ -11,7 +11,7 @@ import {
   botLook,
   MemberAvatar,
 } from "#components/graphics/bot-avatar.tsx";
-import { Bubble, EventLine, RunLine } from "#components/chat/parts.tsx";
+import { Bubble, EventLine, FailureLine, RunLine } from "#components/chat/parts.tsx";
 import { WorkLog } from "#components/chat/work-log.tsx";
 import { CopyField } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -172,7 +172,7 @@ export function Gallery() {
     {
       to: paths.bot("bot-backup-23"),
       title: "Bot 页 · 正在处理",
-      note: "打开时它正在执行，可以点「停止」或插话",
+      note: "处理过程中可以发消息补充要求",
     },
     { to: paths.bot("bot-fin-30"), title: "Bot 页 · 空对话", note: "空状态和推荐的问题" },
     { to: paths.bot("bot-web-10"), title: "Bot 页 · 机器离线", note: "离线时的回复和提示（C-7）" },
@@ -474,12 +474,18 @@ export function Gallery() {
               botId={SAMPLES[1]!}
               run={{ id: "r1", status: "running", startedAt: started }}
               showDuration={false}
-              onStop={() => {}}
             />
-            <RunLine
-              botId={SAMPLES[1]!}
-              run={{ id: "r3", status: "failed", startedAt: started, endedAt: started + 64_000 }}
-              parts={[{ kind: "notice", text: "任务失败：连接中断。" }]}
+            <FailureLine
+              message={{
+                id: "m3",
+                chatId: "gallery",
+                author: { kind: "bot", id: SAMPLES[1]! },
+                createdAt: started,
+                run: { id: "r3", status: "failed", startedAt: started, endedAt: started + 64_000 },
+                parts: [{ kind: "notice", text: "任务失败：连接中断。" }],
+              }}
+              issue={{ kind: "failed", title: "连接中断", detail: "连接中断。" }}
+              steps={[]}
             />
             <EventLine icon="clock">团队助手的例行任务「进度提醒」· 今天 09:00</EventLine>
             <EventLine>已创建例行任务「进度提醒」</EventLine>

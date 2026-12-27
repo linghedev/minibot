@@ -94,7 +94,7 @@ export function AppShell({ me }: { me: Member }) {
   const machines = useQuery(machineQueries.list());
   const updateBot = useUpdateBot();
   const chats = useQuery(chatQueries.list());
-  const side = useSidebar();
+  const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
   const logout = useLogout();

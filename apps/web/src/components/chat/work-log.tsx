@@ -68,16 +68,27 @@ export function WorkLog({
       ) : (
         <span className="flex min-h-10 items-center px-1 tabular-nums">{label}</span>
       )}
-      {open && steps.length > 0 && (
-        <ul className="flex min-w-0 flex-col pb-2 pl-1 text-foreground">
-          {steps.map((step) => (
-            <li key={step.id} className="min-w-0">
-              <WorkStep part={step} choiceKey={`step:${messageId}:${step.id}`} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {open && steps.length > 0 && <WorkSteps steps={steps} messageId={messageId} />}
     </div>
+  );
+}
+
+/** 正常回复和失败详情共用同一份步骤列表及展开记录。 */
+export function WorkSteps({
+  steps,
+  messageId,
+}: {
+  steps: readonly ToolPart[];
+  messageId?: string | undefined;
+}) {
+  return (
+    <ul className="flex min-w-0 flex-col pb-2 pl-1 text-foreground">
+      {steps.map((step) => (
+        <li key={step.id} className="min-w-0">
+          <WorkStep part={step} choiceKey={`step:${messageId}:${step.id}`} />
+        </li>
+      ))}
+    </ul>
   );
 }
 

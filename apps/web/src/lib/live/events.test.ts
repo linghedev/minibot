@@ -153,6 +153,7 @@ test("run：任务结束时不直接去掉标记，而是重新取 Bot 列表", 
   assert.deepEqual(c.invalidated, [
     k(botQueries.list().queryKey),
     k(machineQueries.list().queryKey),
+    k(chatQueries.list().queryKey),
   ]);
 });
 
@@ -223,6 +224,7 @@ test("message：加进取过的对话，去重，更新对话的时间，回复�
     c.get<Chat[]>(chatQueries.list().queryKey)!.map((x) => x.lastMessageAt),
     [10, 5],
   );
+  assert.equal(c.get<Chat[]>(chatQueries.list().queryKey)![0]?.preview, "正在处理");
   assert.deepEqual(
     c.get<Bot[]>(botQueries.list().queryKey)!.map((b) => b.running),
     [true, false],
@@ -300,6 +302,46 @@ test("part.delta 和 part：漏了事件（跳段、消息不在手里）时重�
     k(chatQueries.messages("c").queryKey),
   ]);
   assert.deepEqual(flattenMessages(c.get(chatQueries.messages("c").queryKey))[0]!.parts, []);
+});
+
+test("run：重试原地换掉失败正文，翻页重放不会清空新进度或回退到旧任务", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const old = reply("m1", 1, [{ kind: "notice", text: "任务失败。" }]);
+  const c = fakeCache({ [k(key)]: loaded(old, said("m2", 3)) });
+  const at = { chatId: "c", messageId: old.id, botId: "a" };
+  const started: ServerEvent = {
+    type: "run",
+    ...at,
+    run: { id: "r2", status: "running", startedAt: 5 },
+    retry: {
+      previousRunId: old.run!.id,
+      parts: [{ kind: "tool", id: "t", tool: "read", state: "ok", target: "a" }],
+    },
+  };
+  applyEvent(c.cache, started);
+  applyEvent(c.cache, { type: "part.delta", ...at, index: 1, text: "新的内容" });
+  applyEvent(c.cache, started);
+  applyEvent(c.cache, { type: "run", ...at, run: { ...old.run!, status: "failed", endedAt: 4 } });
+  const messages = flattenMessages(c.get(key));
+  assert.deepEqual(
+    messages.map((m) => m.id),
+    ["m1", "m2"],
+  );
+  assert.deepEqual(messages[0], {
+    ...old,
+    run: started.run,
+    parts: [...started.retry!.parts, { kind: "text", text: "新的内容" }],
+  });
+});
+
+test("run：任务仍在执行时也同步自动重试的倒计时", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const m = reply("m1", 1);
+  const c = fakeCache({ [k(key)]: loaded(m) });
+  for (const run of [{ ...m.run!, retryAt: 9000 }, m.run!]) {
+    applyEvent(c.cache, { type: "run", chatId: "c", messageId: m.id, botId: "a", run });
+    assert.deepEqual(flattenMessages(c.get(key))[0]!.run, run);
+  }
 });
 
 test("run：更新那条回复的任务状态", () => {

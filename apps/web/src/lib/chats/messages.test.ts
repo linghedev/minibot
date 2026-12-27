@@ -116,6 +116,15 @@ test("replacePart：已有的整段换掉，下一段加在最后，跳段要重
   assert.deepEqual(replacePart([], 1, done), { kind: "stale" });
 });
 
+test("自动重试撤回半段文字，下一次输出复用原下标", () => {
+  const empty = { kind: "text", text: "" } as const;
+  assert.deepEqual(replacePart([{ kind: "text", text: "半段" }], 0, empty), {
+    kind: "ok",
+    parts: [],
+  });
+  assert.deepEqual(replacePart([], 0, empty), { kind: "skip" });
+});
+
 const d = (messageId: string, index: number, text: string) =>
   ({ type: "part.delta", chatId: "c", messageId, index, text }) satisfies ServerEvent;
 

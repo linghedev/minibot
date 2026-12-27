@@ -1,10 +1,9 @@
 /**
- * 对话的取法和改法（PRD C-1 ～ C-5）：对话列表、新建和删除群聊，以及对话里的消息——分页取、发送、停止任务；
- * 标记已读（D3）。
+ * 对话的取法和改法（PRD C-1 ～ C-4、D3）：对话列表、新建和删除群聊、消息分页、发送和标记已读。
  * 消息缓存的结构见 `messages.ts`；执行中的回复由 `/ws` 的事件往缓存里追加（`lib/live/events.ts`）。
  * 未读状态本身在对话列表里，`read` 事件怎么改缓存在 `reads.ts`。
  */
-import type { SendMessageBody } from "@minibot/protocol/api";
+import type { RetryMessageBody, SendMessageBody } from "@minibot/protocol/api";
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -87,10 +86,24 @@ export function useSendMessage(chatId: string) {
   });
 }
 
-/** 停止一次任务。任务的新状态和被打断的工具调用从 `/ws` 来，这里不改缓存。 */
-export function useStopRun() {
+/** 重试只更新原回复。正常由 run 事件切换任务，响应先到或错过事件时再取一次。 */
+export function useRetryMessage(chatId: string) {
+  const client = useQueryClient();
   return useMutation({
-    mutationFn: (runId: string) => api("POST /api/runs/:id/stop", { params: { id: runId } }),
+    mutationFn: ({ id, body }: { id: string; body: RetryMessageBody }) =>
+      api("POST /api/messages/:id/retry", { params: { id }, body }),
+    onSettled: (_, _error, { id, body }) => {
+      const queryKey = chatQueries.messages(chatId).queryKey;
+      const data = client.getQueryData(queryKey);
+      if (
+        data?.pages.some((page) =>
+          page.messages.some(
+            (message) => message.id === id && (message.run?.id ?? null) === body.runId,
+          ),
+        )
+      )
+        return client.invalidateQueries({ queryKey });
+    },
   });
 }
 

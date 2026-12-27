@@ -65,7 +65,6 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
       now={now}
       candidates={c.candidates}
       onSend={c.onSend}
-      onStop={c.onStop}
       onFillSecret={c.onFillSecret}
       upload={c.upload}
       menu={menu}

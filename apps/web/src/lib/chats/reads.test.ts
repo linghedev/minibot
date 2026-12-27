@@ -115,3 +115,11 @@ test("该不该标记已读：未读、在底部、页面可见、这个位置�
   assert.equal(readMark(message({ run: run("succeeded") })), "m1:done");
   assert.equal(readMark(message({})), "m1:done");
 });
+
+test("重试最后一条或更早的回复，完成后都能重新标记已读", () => {
+  const last = message({ id: "last", createdAt: 300 });
+  const failed = message({ run: { ...run("failed"), endedAt: 400 } });
+  const retried = message({ run: { ...run("succeeded"), id: "retry", endedAt: 500 } });
+  assert.notEqual(readMark(failed), readMark(retried));
+  assert.notEqual(readMark(last, [failed, last]), readMark(last, [retried, last]));
+});

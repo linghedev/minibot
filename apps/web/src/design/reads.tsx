@@ -38,8 +38,8 @@ export function DesignReads() {
   const s = useDesign();
   const now = useNow(false);
   const me = s.members.find((m) => m.id === s.meId)!;
-  const standard = useDesignSidebar();
-  const marked = useDesignSidebar();
+  const standard = useDesignSidebar(".read");
+  const marked = useDesignSidebar(".unread");
   const bots = s.bots.map((bot) => ({
     ...bot,
     running: bot.id === "bot-backup-23" || bot.running,

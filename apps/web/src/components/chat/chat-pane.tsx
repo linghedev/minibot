@@ -15,7 +15,7 @@ import { EventLine } from "./parts.tsx";
 import { ExpandedProvider } from "./session.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { MESSAGE_PARAM, messageAnchor } from "#lib/paths.ts";
-import { reportAtBottom } from "#lib/chats/at-bottom.ts";
+import { reportAtBottom, useAtBottom } from "#lib/chats/at-bottom.ts";
 import type { ChatState, ReadingPosition } from "#lib/chats/session.ts";
 
 /** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
@@ -83,6 +83,7 @@ export function ChatPane({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const covered = useContext(ChatCovered);
+  const atBottom = useAtBottom(state.id);
   const [params] = useSearchParams();
   const { hash } = useLocation();
   const navigate = useNavigate();
@@ -183,7 +184,22 @@ export function ChatPane({
         </div>
       </div>
       <div className="px-4 pb-4">
-        <div className="mx-auto max-w-content">{footer}</div>
+        <div className="mx-auto max-w-content">
+          {!atBottom && !covered && !focusId && state.position && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mb-1.5 ml-auto flex"
+              onClick={() => {
+                const el = scroller.current;
+                if (el) el.scrollTop = el.scrollHeight;
+              }}
+            >
+              回到最新
+            </Button>
+          )}
+          {footer}
+        </div>
       </div>
     </div>
   );

@@ -48,7 +48,6 @@ function BotConversation({ bot, machine }: { bot: Bot; machine: Machine | undefi
       dir={c.dir}
       now={now}
       onSend={c.onSend}
-      onStop={c.onStop}
       onFillSecret={c.onFillSecret}
       upload={c.upload}
     />

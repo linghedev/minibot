@@ -1,11 +1,11 @@
-/** 设计稿用内存里的正文模拟消息搜索。 */
+/** 设计稿用内存里的正文模拟消息搜索，演示页的侧栏偏好和主页面分开。 */
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { useDesign } from "./store.ts";
 
-/** 每个示例单独保存搜索条件。 */
-export function useDesignSidebar() {
+/** 多个侧栏示例在同一页时各传一个不同的后缀。 */
+export function useDesignSidebar(suffix = "") {
   const s = useDesign();
-  const side = useSidebar();
+  const side = useSidebar(s.meId + suffix, true);
   const matches = side.q
     ? s.messages.toReversed().flatMap((message) => {
         if (side.scope && message.chatId !== side.scope) return [];

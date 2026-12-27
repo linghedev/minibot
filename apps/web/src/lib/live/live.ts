@@ -59,6 +59,13 @@ function eventSink(client: QueryClient) {
       if (state?.fetchStatus === "fetching") {
         const replayDeltas = Boolean(state.fetchMeta?.fetchMore);
         const entry = held.get(chatId) ?? { events: [], replayDeltas };
+        // 翻页取回的回复可能已经是新任务，不能把上一次的失败提示重放到新正文里。
+        if (event.type === "run" && event.retry)
+          entry.events = entry.events.filter(
+            (prior) =>
+              (prior.type !== "part" && prior.type !== "part.delta") ||
+              prior.messageId !== event.messageId,
+          );
         if (event.type !== "part.delta" || entry.replayDeltas) entry.events.push(event);
         held.set(chatId, entry);
       }

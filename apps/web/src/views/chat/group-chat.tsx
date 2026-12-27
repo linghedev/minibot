@@ -12,6 +12,7 @@ import {
   lastOwnId,
 } from "#components/chat/conversation.tsx";
 import type { Chat, Message } from "@minibot/protocol/api";
+import type { Send } from "#lib/chats/draft.ts";
 import type { Uploader } from "#lib/chats/attachments.ts";
 import { useChatState } from "#components/chat/session.tsx";
 import { type ChatMenu, ChatTitleMenu } from "./chat-menu.tsx";
@@ -65,7 +66,6 @@ export function GroupChatHeader({
  * @param props.messages 已经取到的消息，按时间从早到晚。顶栏的 Bot 头像从这些消息里算，只取了最新一页时可能不全
  * @param props.older 还有更早的消息时怎么取；不给时不分页
  * @param props.onSend 发一条消息；里面 @ 到的 Bot 由调用方唤醒。返回 Promise 时等它的结果，失败的原因显示在输入框上面
- * @param props.onStop 停止一次任务；要是稳定的函数（见 `Conversation`）
  * @param props.onFillSecret 保存凭证卡片里填的值；要是稳定的函数（见 `Conversation`）
  * @param props.upload 上传一个附件，见 `Composer`
  * @param props.menu 顶栏的群聊菜单，见 `GroupChatHeader`
@@ -78,7 +78,6 @@ export function GroupChatView({
   now,
   candidates,
   onSend,
-  onStop,
   onFillSecret,
   upload,
   menu,
@@ -89,8 +88,7 @@ export function GroupChatView({
   dir: ConversationDirectory;
   now: number;
   candidates: readonly MentionCandidate[];
-  onSend: (text: string, attachments: string[]) => Promise<unknown> | void;
-  onStop: (runId: string) => Promise<unknown> | void;
+  onSend: Send;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
   upload: Uploader;
   menu?: ChatMenu;
@@ -124,6 +122,15 @@ export function GroupChatView({
             placeholder="@ 一个 Bot 让它来做"
             candidates={candidates}
             dir={dir}
+            running={
+              new Set(
+                messages.flatMap((m) =>
+                  m.author.kind === "bot" && !m.fireId && m.run?.status === "running"
+                    ? [m.author.id]
+                    : [],
+                ),
+              )
+            }
             draft={state.draft}
             onSend={onSend}
             upload={upload}
@@ -140,7 +147,6 @@ export function GroupChatView({
             variant="group"
             dir={dir}
             now={now}
-            onStop={onStop}
             onFillSecret={onFillSecret}
           />
         )}

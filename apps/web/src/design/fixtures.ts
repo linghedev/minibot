@@ -2,6 +2,7 @@
  * 设计稿的假数据：一个六台机器、六个 Bot 的小团队，包括通用助手和有指定职责的 Bot。
  * 时间都相对于打开页面的时刻生成，所以「今天」「昨天」总是对的。
  */
+import { messageReference } from "@minibot/protocol/api";
 import type {
   Bot,
   Chat,
@@ -339,6 +340,7 @@ export function seed(): DesignState {
   };
 
   const daily = routines[0]!.instruction;
+  const followUp = said("c-bot-host-35", "wang", today(9, 30), "帮我起草一份读书会通知。");
   const messages: Message[] = [
     // 默认 Bot 直接用成员提供的材料整理纪要。
     said(
@@ -366,6 +368,19 @@ export function seed(): DesignState {
         "下周六 **14:00**，我们一起读《乡土中国》。这次从「差序格局」聊起，欢迎带一个身边的例子来分享，没读完也可以来。\n\n还剩 8 个名额，想参加的同事请在周五中午前填好报名表。",
       ),
     ]),
+
+    followUp,
+    {
+      ...replied(
+        "c-bot-host-35",
+        "bot-host-35",
+        today(9, 30, 1),
+        5,
+        [{ kind: "notice", text: "任务失败：模型响应超时。等待 5 秒后连接已关闭。" }],
+        "failed",
+      ),
+      reference: messageReference(followUp),
+    },
 
     // 指定负责文件服务器的 Bot 可以使用本地工具排查问题
     said("c-bot-fs-26", "wang", today(10, 2), "磁盘为什么满了"),

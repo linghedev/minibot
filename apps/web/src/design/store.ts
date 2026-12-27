@@ -1,17 +1,24 @@
 /**
  * 设计稿的假后端：数据放在内存里，操作直接改它，并模拟 server 和 runner 的行为——
- * Bot 收到消息后一步步执行命令、流式输出文字；停止、插话、机器离线、例行任务、在网页里接入模型。
+ * Bot 收到消息后一步步执行命令、流式输出文字；插话、机器离线、例行任务、在网页里接入模型。
  * 页面通过 `useDesign()` 读数据、调 `actions` 改数据，刷新页面后恢复成 `fixtures.ts` 的初始数据。
  * 接口里由 server 算好的字段（Bot 是否在执行、机器上的任务数和最近一次任务、对话最后一条消息的时间），
  * 这里在每次改动后按消息重新算一遍（`derive`）。
  * 正式页面不用它：那边的数据来自 server。
  */
+import {
+  messageReference,
+  messageText,
+  findMentions,
+  retryMode,
+  type RetryMessageBody,
+} from "@minibot/protocol/api";
 import type { Thinking } from "@minibot/protocol";
 import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "./fixtures.ts";
 import { withMachineFixtures } from "./machine-fixtures.ts";
 import { formatTime } from "#lib/text/format.ts";
-import { parseInline } from "#lib/text/markdown.ts";
+
 import type {
   AuthMethod,
   Author,
@@ -38,9 +45,9 @@ function derive(s: State): State {
   const runningBots = new Set<string>();
   const runningOn = new Map<string, number>();
   const lastRun = new Map<string, { status: RunStatus; at: number }>();
-  const lastMessageAt = new Map<string, number>();
+  const last = new Map<string, Message>();
   for (const m of s.messages) {
-    lastMessageAt.set(m.chatId, m.createdAt);
+    last.set(m.chatId, m);
     if (m.author.kind !== "bot" || !m.run) continue;
     const machineId = machineOf.get(m.author.id);
     if (!machineId) continue;
@@ -57,7 +64,18 @@ function derive(s: State): State {
       running: runningOn.get(m.id) ?? 0,
       lastRun: lastRun.get(m.id),
     })),
-    chats: s.chats.map((c) => ({ ...c, lastMessageAt: lastMessageAt.get(c.id) })),
+    chats: s.chats.map((c) => {
+      const message = last.get(c.id);
+      return {
+        ...c,
+        lastMessageAt: message?.createdAt,
+        preview:
+          message?.run?.status === "running"
+            ? "正在处理"
+            : message && messageText(message).slice(0, 100),
+        waiting: message?.parts.some((p) => p.kind === "secret" && p.state === "waiting"),
+      };
+    }),
   };
 }
 
@@ -232,6 +250,7 @@ function wake(
   text: string,
   fire?: { id: string; fresh: boolean },
   onDone?: (status: RunStatus) => void,
+  request?: Message,
 ) {
   const bot = state.bots.find((b) => b.id === botId);
   const machine = state.machines.find((m) => m.id === bot?.machineId);
@@ -249,6 +268,7 @@ function wake(
     id: newId("m"),
     chatId,
     fireId: fire?.id,
+    ...(request && { reference: messageReference(request) }),
     author: { kind: "bot", id: botId },
     createdAt: Date.now(),
     parts: [],
@@ -271,21 +291,22 @@ function wake(
 function targets(chatId: string, text: string) {
   const chat = state.chats.find((c) => c.id === chatId);
   if (chat?.kind === "bot") return [chat.botId];
-  const names = parseInline(text).flatMap((p) => (p.kind === "mention" ? [p.name] : []));
-  const ids = state.bots.filter((b) => names.includes(b.name)).map((b) => b.id);
-  return [...new Set(ids)];
+  return findMentions(text, state.bots);
 }
 
-function post(chatId: string, author: Author, text: string, fireId?: string) {
+function post(chatId: string, author: Author, text: string, fireId?: string, replyTo?: string) {
+  const original = replyTo && state.messages.find((m) => m.id === replyTo && m.chatId === chatId);
   const message: Message = {
     id: newId("m"),
     chatId,
     fireId,
     author,
+    ...(original && { reference: messageReference(original) }),
     createdAt: Date.now(),
     parts: [{ kind: "text", text }],
   };
   set((s) => ({ messages: [...s.messages, message] }));
+  return message;
 }
 
 // 打开设计稿时「备份助手」正在执行，几秒后接着把话说完。
@@ -346,25 +367,38 @@ const keyPart = () => Math.random().toString(36).slice(2, 6).toUpperCase().padEn
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
-  send(chatId: string, text: string) {
-    post(chatId, { kind: "member", id: state.meId }, text);
-    for (const botId of targets(chatId, text)) wake(botId, chatId, text);
+  send(chatId: string, text: string, replyTo?: string) {
+    const request = post(chatId, { kind: "member", id: state.meId }, text, undefined, replyTo);
+    for (const botId of targets(chatId, text))
+      wake(botId, chatId, text, undefined, undefined, request);
   },
-  stop(runId: string) {
-    stopped.add(runId);
-    set((s) => ({
-      messages: s.messages.map((m) =>
-        m.run?.id === runId
-          ? {
-              ...m,
-              run: { ...m.run, status: "cancelled", endedAt: Date.now() },
-              parts: m.parts.map((p) =>
-                p.kind === "tool" && p.state === "running" ? { ...p, state: "error" } : p,
-              ),
-            }
-          : m,
-      ),
+  async retry({ id, body }: { id: string; body: RetryMessageBody }) {
+    await sleep(400);
+    const reply = state.messages.find((m) => m.id === id);
+    if (
+      !reply ||
+      reply.author.kind !== "bot" ||
+      (reply.run?.id ?? null) !== body.runId ||
+      retryMode(reply, state.meId) !== "retry"
+    )
+      throw new Error("这条回复不能重试");
+    const original = state.messages.find((m) => m.id === reply.reference?.id);
+    if (!original) throw new Error("找不到原请求");
+    const runId = newId("run");
+    patchMessage(id, (m) => ({
+      ...m,
+      run: { id: runId, status: "running", startedAt: Date.now() },
+      parts: m.parts.filter((p) => p.kind === "tool"),
     }));
+    const text = messageText(original);
+    const steps = text.includes("读书会通知")
+      ? [
+          {
+            say: "下周我们将举办读书会，欢迎大家带一本喜欢的书来，和同事们聊聊最打动你的段落。时间和地点周五公布。",
+          },
+        ]
+      : scriptFor(text, reply.author.id, reply.chatId);
+    void play(id, runId, steps);
   },
   createBot(draft: {
     machineId: string | undefined;

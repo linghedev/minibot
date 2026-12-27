@@ -93,9 +93,17 @@ export function shouldMarkRead(sight: ReadSight): boolean {
 }
 
 /**
- * 最后一条消息的标记：消息的 id 加上它的任务是否已经结束。同一条回复在执行中读过、做完之后要再读一次。
+ * 原地重试不会改变最后一条消息的编号。排在它之前的回复也可能刚重试完，按最近结束的任务区分两次已读。
  */
-export function readMark(message: Message): string {
+export function readMark(message: Message, messages: readonly Message[] = [message]): string {
   const running = message.run?.status === "running" || message.run?.status === "lost";
-  return `${message.id}:${running ? "running" : "done"}`;
+  let latest = message.createdAt;
+  let task = "";
+  for (const { run } of messages) {
+    if (run?.endedAt !== undefined && run.endedAt >= latest) {
+      latest = run.endedAt;
+      task = ":" + run.id;
+    }
+  }
+  return `${message.id}:${running ? "running" : "done"}${task}`;
 }

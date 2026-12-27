@@ -1,6 +1,6 @@
 /**
  * 对话页（Bot 页的「对话」标签和群聊页）共用的取数据：一个对话的消息（分页）、排对话要查的名字，
- * 以及交给 view 的操作：发送、停止、填凭证、上传附件。
+ * 以及交给 view 的操作：发送、填凭证、上传附件。
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -10,12 +10,14 @@ import type { MentionCandidate } from "#components/chat/composer.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
+import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
-import { chatQueries, useSendMessage, useStopRun } from "#lib/chats/queries.ts";
+import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { errorText } from "#lib/errors.ts";
 import { uploadFile } from "#lib/files/queries.ts";
+import { settingsQueries } from "#lib/settings/queries.ts";
 import { onlinePi } from "#lib/skills/skills.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
@@ -23,7 +25,7 @@ import { machineQueries } from "#lib/machines/queries.ts";
 /**
  * 一个对话要显示的全部东西。
  * @returns `messages` 是已经取到的消息，从早到晚；`loading`、`error` 是第一页和成员列表的状态，两样都有了才能排对话
- *   （否则成员的名字会先显示成「已离开的成员」）；`onSend`、`onStop`、`onFillSecret` 是稳定的函数，失败时抛 `ApiFailure`；
+ *   （否则成员的名字会先显示成「已离开的成员」）；`onSend`、`onFillSecret` 是稳定的函数，失败时抛 `ApiFailure`；
  *   `upload` 交给输入框上传附件
  */
 export function useConversation(chatId: string) {
@@ -32,14 +34,20 @@ export function useConversation(chatId: string) {
   const bots = useQuery(botQueries.list());
   const machines = useQuery(machineQueries.list());
   const skills = useQuery(skillQueries.list());
+  const settings = useQuery(settingsQueries.settings());
+  const providers = useQuery(settingsQueries.providers());
   const session = useQuery(accountQueries.session());
   const send = useSendMessage(chatId);
-  const stop = useStopRun();
+  const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
   const onSend = useCallback(
-    (text: string, attachments: string[]) =>
-      sendBody({ text, ...(attachments.length > 0 && { attachments }) }),
+    (text: string, attachments: string[], replyTo?: string) =>
+      sendBody({
+        text,
+        ...(replyTo && { replyTo }),
+        ...(attachments.length > 0 && { attachments }),
+      }),
     [sendBody],
   );
 
@@ -56,6 +64,9 @@ export function useConversation(chatId: string) {
     const online = new Set(machines.data?.filter((m) => m.online).map((m) => m.id));
     return {
       meId,
+      onRetry,
+      providers: providers.data ?? [],
+      defaultModel: settings.data?.defaultModel,
       skills: skills.data,
       pi: onlinePi(machines.data),
       bots: new Map(bots.data?.map((b) => [b.id, b])),
@@ -64,9 +75,23 @@ export function useConversation(chatId: string) {
       offline: new Set(
         bots.data?.filter((b) => b.machineId && !online.has(b.machineId)).map((b) => b.id),
       ),
+      unavailable:
+        settings.data && providers.data
+          ? unavailableModels(bots.data ?? [], providers.data, settings.data.defaultModel)
+          : new Set<string>(),
       connections: connections.data && new Set(connections.data.map((c) => c.id)),
     };
-  }, [meId, bots.data, members.data, machines.data, skills.data, connections.data]);
+  }, [
+    meId,
+    onRetry,
+    bots.data,
+    members.data,
+    skills.data,
+    machines.data,
+    connections.data,
+    providers.data,
+    settings.data,
+  ]);
 
   const candidates = useMemo<MentionCandidate[]>(
     () =>
@@ -104,7 +129,6 @@ export function useConversation(chatId: string) {
     dir,
     candidates,
     onSend,
-    onStop: stop.mutateAsync,
     onFillSecret: fill.mutateAsync,
     upload: uploadFile,
   };

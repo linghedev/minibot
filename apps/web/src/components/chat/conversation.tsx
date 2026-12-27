@@ -7,25 +7,39 @@
  * - 当前成员自己的话靠右，其他人和 Bot 靠左。Bot 自己的对话里，Bot 的话不带头像和名字。
  *
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
- * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop`、`onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
+ * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { MessageAttachments } from "./attachments.tsx";
 import { renderPart } from "./part-kinds.tsx";
-import { EventLine, RunLine } from "./parts.tsx";
+import { EventLine, FailureLine, RunLine } from "./parts.tsx";
 import type { SecretFill } from "./secret-card.tsx";
+import { MessageActions, QuotedMessage } from "./message-actions.tsx";
 import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
-import type { Author, Bot, Member, Message, PiCatalog, Skill } from "@minibot/protocol/api";
+import type {
+  Author,
+  Bot,
+  Member,
+  Message,
+  PiCatalog,
+  Provider,
+  RetryMessageBody,
+  Skill,
+} from "@minibot/protocol/api";
 import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { splitWork } from "#lib/chats/work-log.ts";
+import { replyIssue } from "#lib/chats/run-result.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  providers: readonly Provider[];
+  defaultModel: string | undefined;
+  onRetry: (request: { id: string; body: RetryMessageBody }) => Promise<unknown> | void;
   /** / 选择器只需要成员技能清单和在线机器公布的资源，不读技能正文。 */
   skills?: readonly Skill[] | undefined;
   pi?: ReadonlyMap<string, PiCatalog>;
@@ -33,6 +47,8 @@ export type ConversationDirectory = {
   members: ReadonlyMap<string, Member>;
   /** 所在机器离线的 Bot，它们的头像显示成离线的样子。 */
   offline: ReadonlySet<string>;
+  /** 设置和模型目录加载完后确认无法发起新任务的 Bot。 */
+  unavailable: ReadonlySet<string>;
   /** 现有连接的 id。不再需要的凭证卡片据此说明是连接被删了、还是只是不再引用这条凭证；还没取到时不给。 */
   connections?: ReadonlySet<string> | undefined;
 };
@@ -86,31 +102,41 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
 
 const MessageBody = memo(function MessageBody({
   message,
+  group,
   self,
   mentions,
   dir,
-  onStop,
   onFillSecret,
 }: {
   message: Message;
+  group: boolean;
   self: boolean;
   mentions: ReadonlySet<string>;
   dir: ConversationDirectory;
-  onStop: (runId: string) => Promise<unknown> | void;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
   const out: ReactNode[] = [];
+  if (message.author.kind === "member" && message.reference)
+    out.push(
+      <QuotedMessage
+        key="quote"
+        reference={message.reference}
+        dir={dir}
+        group={group}
+        chatId={message.chatId}
+      />,
+    );
   // 附件在文字气泡上面；只发了附件时那段文字是空的，不画气泡。
   if (message.attachments?.length)
     out.push(<MessageAttachments key="attachments" files={message.attachments} self={self} />);
   const run = message.run;
   const { steps, body } = splitWork(message.parts);
-  const showWork = steps.length > 0 || run?.status === "succeeded";
+  const issue = replyIssue(message);
+  const showWork = !issue && (steps.length > 0 || run?.status === "succeeded");
   if (showWork) out.push(<WorkLog key="work" messageId={message.id} run={run} steps={steps} />);
   for (const { part, index } of body) {
-    // 末尾的失败原因由任务行展开。未派发任务的提示仍在原位显示。
-    if (run?.status === "failed" && index === message.parts.length - 1 && part.kind === "notice")
-      continue;
+    // 失败和未派发的原因只在状态行显示一次。
+    if (issue && index === message.parts.length - 1 && part.kind === "notice") continue;
     if (message.attachments?.length && part.kind === "text" && !part.text) continue;
     out.push(
       renderPart(part, index, {
@@ -122,26 +148,38 @@ const MessageBody = memo(function MessageBody({
       }),
     );
   }
-  if (run && message.author.kind === "bot") {
+  let result: ReactNode;
+  if (issue) {
+    result = (
+      <FailureLine
+        key={run?.id ?? message.id}
+        message={message}
+        issue={issue}
+        steps={steps}
+        dir={dir}
+      />
+    );
+  } else if (run && message.author.kind === "bot") {
     const botId = message.author.id;
-    out.push(
-      <RunLine
-        key="run"
-        botId={botId}
-        run={run}
-        showDuration={!showWork}
-        parts={message.parts}
-        onStop={() => onStop(run.id)}
-      />,
+    result = (
+      <RunLine key="run" botId={botId} run={run} showDuration={!showWork} parts={message.parts} />
     );
   }
   return (
     <div
       id={messageAnchor(message.id)}
       data-message
-      className={cn("flex w-full min-w-0 flex-col gap-1", self ? "items-end" : "items-start")}
+      data-action-owner
+      className={cn(
+        "relative flex w-full min-w-0 flex-col gap-1",
+        self ? "items-end" : "items-start",
+      )}
     >
       {out}
+      <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+        {result}
+        <MessageActions message={message} dir={dir} group={group} self={self} />
+      </div>
     </div>
   );
 });
@@ -153,7 +191,6 @@ export function lastOwnId(messages: readonly Message[], meId: string): string | 
 
 /**
  * 对话的消息列表。`variant` 为 `bot` 时是某个 Bot 自己的对话，为 `group` 时是群聊。
- * @param onStop 点了「停止」，参数是任务 id；任何成员都可以点（PRD C-5）。返回 Promise 时，等待期间按钮不可点，失败的原因写在旁边
  * @param onFillSecret 在凭证卡片里填了值、点了「保存」；任何成员都可以填。返回 Promise 时，失败的原因写在卡片里
  */
 export function Conversation({
@@ -161,14 +198,12 @@ export function Conversation({
   variant,
   dir,
   now,
-  onStop,
   onFillSecret,
 }: {
   messages: readonly Message[];
   variant: "bot" | "group";
   dir: ConversationDirectory;
   now: number;
-  onStop: (runId: string) => Promise<unknown> | void;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
   const mentions = useMemo(
@@ -194,10 +229,10 @@ export function Conversation({
           <MessageBody
             key={m.id}
             message={m}
+            group={variant === "group"}
             self={self}
             mentions={mentions}
             dir={dir}
-            onStop={onStop}
             onFillSecret={onFillSecret}
           />
         ));
