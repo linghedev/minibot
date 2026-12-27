@@ -171,6 +171,7 @@ function MemberFields({
  * @param props.section 当前分组。模型提供方和通用页都可以直接添加提供方。
  */
 export function SettingsView({
+  im,
   section,
   models,
   team,
@@ -187,6 +188,7 @@ export function SettingsView({
   onRemove,
 }: {
   section: SettingsSection;
+  im?: React.ReactNode;
   models: Loaded<ModelSettings>;
   team: Loaded<TeamSettings>;
   members: Loaded<readonly Member[]>;
@@ -252,6 +254,7 @@ export function SettingsView({
       {section === "account" && (
         <>
           <AccountCard me={me} onLogout={onLogout} />
+          {im}
           <PasswordCard onChange={onChangePassword} />
         </>
       )}
