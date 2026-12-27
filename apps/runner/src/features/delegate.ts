@@ -12,6 +12,7 @@ export const delegateFeature: Feature = {
     return [
       {
         name: "delegate_task",
+        policy: { execution: "parallel", replay: "safe", visibility: "public" },
         description:
           "请另一位 Bot 在当前对话中完成一项独立工作并返回结果。需要同事参与时才派发，单纯提及名字不用调用。对方只能看到你给的任务，用自己的模型、技能、记忆和连接执行。把必要背景和验收要求写清楚，不转发凭证。可以同轮请多位同事并行工作，每位同事只分派一次。等结果返回后核对、汇总，注明失败或未确认的部分。",
         parameters: {

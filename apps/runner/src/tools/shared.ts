@@ -5,9 +5,20 @@
  * 这里不依赖 pi：每个工具是名称、说明、参数的 JSON Schema 和一个执行函数，由 `jobs/pi.ts` 包装成 pi 的工具。
  * 执行函数成功时返回给模型的文字，失败时抛错（错误信息就是给模型看的内容）。参数已经由 pi 按 Schema 校验过。
  */
+import type { ToolVisibility } from "@minibot/protocol";
 
 /** 工具结果里除了文字还带图片时用它（连接工具可能返回图片）。`data` 是 base64。 */
 type ToolOutput = { text: string; images?: { mime: string; data: string }[] };
+
+/**
+ * 声明一轮中的执行顺序、异常退出后的重放和共享记录的可见性。
+ * `safe` 只用于可安全重复或用同一调用编号领取原结果的操作。`verify` 在核实能力接入前按 `never` 处理。
+ */
+export type ToolPolicy = {
+  execution: "parallel" | "sequential";
+  replay: "safe" | "never" | "verify";
+  visibility: ToolVisibility;
+};
 
 /**
  * 一个工具的定义。`execute` 的参数已按 `parameters` 校验过；返回文字，或者文字加图片。
@@ -17,6 +28,8 @@ export type ToolDef = {
   name: string;
   description: string;
   parameters: object;
+  /** 未声明时允许并行、不会重放，内置工具的可见性以协议约定为准。 */
+  policy?: ToolPolicy;
   execute(
     params: Record<string, unknown>,
     signal?: AbortSignal,

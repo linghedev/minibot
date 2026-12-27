@@ -12,16 +12,25 @@ import {
   ftruncateSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { doneSchema, eventMessageSchema, JOB_RECOVERY_TTL_MS } from "@minibot/protocol";
+import {
+  doneSchema,
+  eventMessageSchema,
+  JOB_RECOVERY_TTL_MS,
+  toolVisibility,
+} from "@minibot/protocol";
 import type { Done, EventMessage, Job } from "@minibot/protocol";
 import { isSafeId } from "#machine/home.ts";
+import { recoverToolEvents } from "./durable-events.ts";
 
 const logPath = (dir: string) => join(dir, "outbox.jsonl");
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -101,7 +110,9 @@ function load(dir: string, jobId: string, now: number): SavedJob | undefined {
       messages: [],
       lastWrittenAt: stat.mtimeMs,
     };
-    for (const row of rows) {
+    const project = recoverToolEvents(toolVisibility);
+    let migrated = false;
+    for (const [index, row] of rows.entries()) {
       const raw = JSON.parse(row) as { done?: unknown; memorySynced?: unknown } | null;
       const done = raw?.done !== undefined ? doneSchema.parse(raw.done) : undefined;
       const msg = done ?? eventMessageSchema.parse(raw);
@@ -111,9 +122,31 @@ function load(dir: string, jobId: string, now: number): SavedJob | undefined {
         saved.done = done;
         if (typeof raw?.memorySynced === "string") saved.memorySynced = raw.memorySynced;
       }
+      if (msg.type === "event") {
+        const projected = project(msg.event);
+        if (JSON.stringify(projected) !== JSON.stringify(msg.event)) {
+          msg.event = projected;
+          rows[index] = JSON.stringify({
+            type: msg.type,
+            jobId: msg.jobId,
+            seq: msg.seq,
+            event: msg.event,
+          });
+          migrated = true;
+        }
+      }
       saved.messages.push(msg);
     }
-    if (end < content.length) ftruncateSync(fd, end);
+    if (migrated) {
+      const temporary = mkdtempSync(join(dir, ".outbox-"));
+      try {
+        const next = logPath(temporary);
+        writeFileSync(next, [header, ...rows, ""].join("\n"), { mode: 0o600 });
+        renameSync(next, logPath(dir));
+      } finally {
+        rmSync(temporary, { recursive: true, force: true });
+      }
+    } else if (end < content.length) ftruncateSync(fd, end);
     return saved;
   } finally {
     closeSync(fd);

@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { type ToolDef, truncate } from "./shared.ts";
-import { indexedPages, publicWebUrl } from "./web-gateway.ts";
+import { indexedPages } from "./web-gateway.ts";
+import { publicWebUrl } from "#runtime/public-network.ts";
 
 const resultType = "web-search-results";
 const maxBatch = 3;

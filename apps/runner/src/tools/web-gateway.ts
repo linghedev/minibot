@@ -5,49 +5,13 @@ import dns from "node:dns";
 import { addAbortListener } from "node:events";
 import type { IncomingMessage } from "node:http";
 import https from "node:https";
-import { BlockList, isIP } from "node:net";
-import os from "node:os";
 import { checkServerIdentity, rootCertificates } from "node:tls";
+
+import { publicAddress, publicWebUrl } from "#runtime/public-network.ts";
 
 const exaTool = "web_search_advanced_exa";
 const gatewayHost = "mcp.exa.ai";
 const responseBytes = 256 * 1024;
-const ipv4Reserved = new BlockList();
-for (const [prefix, bits] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 3],
-] as const)
-  ipv4Reserved.addSubnet(prefix, bits);
-
-const ipv6Public = new BlockList();
-ipv6Public.addSubnet("2000::", 3, "ipv6");
-const ipv6Reserved = new BlockList();
-for (const [prefix, bits] of [
-  ["2001::", 23],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["3fff::", 20],
-] as const)
-  ipv6Reserved.addSubnet(prefix, bits, "ipv6");
-
-function isPublicAddress(address: string, family: number): boolean {
-  if (address.includes("%") || isIP(address) !== family) return false;
-  if (family === 4) return !ipv4Reserved.check(address);
-  return family === 6 && ipv6Public.check(address, "ipv6") && !ipv6Reserved.check(address, "ipv6");
-}
-
 async function resolveGateway(signal: AbortSignal): Promise<string> {
   const addresses = await new Promise<dns.LookupAddress[]>((resolve, reject) => {
     signal.throwIfAborted();
@@ -58,22 +22,8 @@ async function resolveGateway(signal: AbortSignal): Promise<string> {
       else resolve(answers);
     });
   });
-  // 校验同一次解析返回的全部地址，连接时直接使用这批地址。
-  const local = new BlockList();
-  for (const entries of Object.values(os.networkInterfaces())) {
-    for (const entry of entries ?? []) {
-      local.addAddress(entry.address, entry.family === "IPv4" ? "ipv4" : "ipv6");
-    }
-  }
-  const target = addresses.find(({ family }) => family === 4) ?? addresses[0];
-  if (
-    !target ||
-    addresses.some(
-      ({ address, family }) =>
-        !isPublicAddress(address, family) || local.check(address, family === 4 ? "ipv4" : "ipv6"),
-    )
-  )
-    throw new Error("网页网关必须使用公网地址");
+  const target = publicAddress(addresses);
+  if (!target) throw new Error("网页网关必须使用公网地址");
   return target.address;
 }
 
@@ -169,30 +119,6 @@ async function responseResults(response: IncomingMessage): Promise<unknown[]> {
   } finally {
     response.destroy();
   }
-}
-
-/** 只识别标准端口的 HTTPS 域名网址，去掉片段后用于比较。这里不会解析网址的 DNS。 */
-export function publicWebUrl(value: unknown): URL | undefined {
-  if (
-    typeof value !== "string" ||
-    value.length > 2048 ||
-    !/^https:\/\/[^/@?#]+(?:[/?#]|$)/i.test(value) ||
-    /[\s\\]/.test(value)
-  )
-    return;
-  const url = URL.parse(value);
-  if (
-    !url ||
-    url.username ||
-    url.password ||
-    url.port ||
-    url.hostname.length > 253 ||
-    !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z][a-z\d-]{1,62}$/.test(url.hostname) ||
-    /\.(?:alt|arpa|example|internal|invalid|lan|local|localhost|onion|test)$/.test(url.hostname)
-  )
-    return;
-  url.hash = "";
-  return url;
 }
 
 /** 查询公开索引。仅返回来源、标题和限长正文，失败时由工具统一转换为可展示的错误。 */

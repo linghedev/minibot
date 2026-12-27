@@ -172,6 +172,11 @@
       }
     },
     {
+      "files": ["apps/runner/src/**", "apps/server/src/**"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": { "minibot/runner-layers": "error" }
+    },
+    {
       "files": ["apps/runner/src/**"],
       "rules": {
         "no-restricted-imports": [
@@ -180,11 +185,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
+                "message": "Runner 只允许 tools/bash.ts、device/process.ts 和 runtime/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               },
               {
                 "name": "child_process",
-                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
+                "message": "Runner 只允许 tools/bash.ts、device/process.ts 和 runtime/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               }
             ],
             "patterns": [
@@ -218,11 +223,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
+                "message": "Runner 只允许 tools/bash.ts、device/process.ts 和 runtime/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               },
               {
                 "name": "child_process",
-                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
+                "message": "Runner 只允许 tools/bash.ts、device/process.ts 和 runtime/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               }
             ],
             "patterns": [
@@ -256,11 +261,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
+                "message": "Runner 只允许 tools/bash.ts、device/process.ts 和 runtime/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               },
               {
                 "name": "child_process",
-                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
+                "message": "Runner 只允许 tools/bash.ts、device/process.ts 和 runtime/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               }
             ],
             "patterns": [
@@ -282,6 +287,7 @@
       "files": [
         "apps/runner/src/tools/bash.ts",
         "apps/runner/src/device/process.ts",
+        "apps/runner/src/runtime/process.ts",
         "apps/runner/src/jobs/pi-restart.test.ts"
       ],
       "rules": {

@@ -1,7 +1,8 @@
 /**
- * 本仓库自己的 oxlint 规则，检查 AGENTS.md「注释」一节里能自动检查的三条，以及图标只能写在一处。
+ * 本仓库自己的 oxlint 规则，检查注释、图标和跨模块的依赖方向。
  * 由根目录 .oxlintrc.json 的 jsPlugins 加载；oxlint 的 JS 插件接口和 ESLint 的相同。
  */
+import { posix } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 type Rule = Parameters<RuleTester["run"]>[1];
@@ -83,6 +84,65 @@ export const noRawSvg: Rule = {
   },
 };
 
+// 允许同一个能力使用自己的内部文件。跨能力时只认该能力的公开入口。
+function runnerImportError(file: string, source: string) {
+  const target = source.startsWith(".")
+    ? posix.join(posix.dirname(file), source)
+    : source.startsWith("#")
+      ? posix.normalize(source.slice(1))
+      : source;
+  const [layer, owner] = file.split("/");
+  if (layer === "runtime" && !target.startsWith("runtime/") && !target.startsWith("node:"))
+    return "runtime 只依赖自身和 Node 内置模块，具体能力通过参数使用运行时。";
+  if (layer === "capabilities" && /^(?:features|jobs|connection|device|cli)\//.test(target))
+    return "能力不依赖任务、工具入口、设备身份、连接或命令行。由调用方注入它所需的接口。";
+  if (
+    (layer === "features" || layer === "jobs") &&
+    /^runtime\/(?:local-mcp|process)\.ts$/.test(target)
+  )
+    return "工具和任务经能力接口调用本地引擎。";
+  const [, capability, internal] = /^capabilities\/([^/]+)\/(.+)$/.exec(target) ?? [];
+  if (capability && (layer !== "capabilities" || owner !== capability) && internal !== "index.ts")
+    return "访问其他能力只使用 #capabilities/<能力>/index.ts 的公开接口。";
+}
+
+/** 同时检查导入、转出和字面量动态导入。判断跨能力引用时需要比较引用双方的目录。 */
+export const runnerLayers: Rule = {
+  create(context) {
+    const match = /(?:^|\/)apps\/(server|runner)\/src\/(.+)$/.exec(
+      context.filename.replaceAll("\\", "/"),
+    );
+    if (!match) return {};
+    const [, app, file] = match;
+    const sibling = app === "runner" ? "@minibot/server" : "@minibot/runner";
+    function check(node: Parameters<typeof context.sourceCode.getText>[0], source: string) {
+      if (!node) return;
+      const message =
+        source === sibling || source.startsWith(sibling + "/")
+          ? "Server 和 Runner 只通过 @minibot/protocol 通信。"
+          : app === "runner"
+            ? runnerImportError(file!, source)
+            : undefined;
+      if (message) context.report({ node, message });
+    }
+    return {
+      ImportDeclaration(node) {
+        check(node.source, node.source.value);
+      },
+      ExportAllDeclaration(node) {
+        check(node.source, node.source.value);
+      },
+      ExportNamedDeclaration(node) {
+        if (node.source) check(node.source, node.source.value);
+      },
+      ImportExpression(node) {
+        if (node.source.type === "Literal" && typeof node.source.value === "string")
+          check(node.source, node.source.value);
+      },
+    };
+  },
+};
+
 /** oxlint 插件对象。规则在 .oxlintrc.json 里写成 `minibot/<规则名>`。 */
 export default {
   meta: { name: "minibot" },
@@ -91,5 +151,6 @@ export default {
     "module-comment": moduleComment,
     "export-jsdoc": exportJsdoc,
     "no-raw-svg": noRawSvg,
+    "runner-layers": runnerLayers,
   },
 };

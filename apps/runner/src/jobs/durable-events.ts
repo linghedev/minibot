@@ -2,9 +2,84 @@
  * 把检查点里的完整回复和工具事件补给 server。进程可能在写好 Durable 记录、写发件箱、收到确认三者之间退出。
  * 发件箱会按原序号补发已有事件，这里只发它还没见过的部分。流式增量在生成期间直接发，不参与历史重放。
  */
-import type { JobEvent } from "@minibot/protocol";
+import {
+  isBuiltinTool,
+  MCP_TOOL_PREFIX,
+  toolSummaryArgs,
+  type JobEvent,
+  type ToolVisibility,
+} from "@minibot/protocol";
+import type { toolPolicies } from "#tools/policy.ts";
+import { truncate } from "#tools/shared.ts";
 
-/** 重放与正常生成共用一个出口。返回的函数只接收已提交的事件，重试和增量另行发送。 */
+// 网页上的工具结果最多显示 4 KB，当前模型使用的结果不受这个限制。
+const UI_OUTPUT_LIMIT = 4096;
+
+/** 生成共享的工具事件。私有步骤仍保留调用编号，让 Server 可以关联授权。 */
+export function toolEvents(policies: ReturnType<typeof toolPolicies>) {
+  return {
+    start(id: string, name: string, args: unknown): JobEvent {
+      const extension =
+        !isBuiltinTool(name) && !policies.has(name) && !name.startsWith(MCP_TOOL_PREFIX);
+      const { visibility } = policies.get(name);
+      const shared = visibility === "summary" ? toolSummaryArgs(name, args) : args;
+      return {
+        kind: "tool_start",
+        id,
+        name: extension ? `pi__${name}` : name,
+        ...(!extension && visibility !== "private" && shared !== undefined && { args: shared }),
+      };
+    },
+    end(id: string, name: string, ok: boolean, output: () => string): JobEvent {
+      return {
+        kind: "tool_end",
+        id,
+        ok,
+        output:
+          policies.get(name).visibility === "public" ? truncate(output(), UI_OUTPUT_LIMIT) : "",
+      };
+    },
+  };
+}
+
+/** 按协议字段重建旧事件。未知结束事件没有可核对的起始记录，因此丢弃其输出。 */
+export function recoverToolEvents(visibility: (name: string) => ToolVisibility) {
+  const calls = new Map<string, { name: string; visibility: ToolVisibility }>();
+  return (event: JobEvent): JobEvent => {
+    if (event.kind === "tool_start") {
+      const { id, name, args } = event;
+      const previous = calls.get(id);
+      const conflict = previous && (previous.name !== name || previous.visibility === "private");
+      const allowed = conflict ? "private" : visibility(name);
+      const shared = allowed === "summary" ? toolSummaryArgs(name, args) : args;
+      calls.set(id, { name, visibility: allowed });
+      return {
+        kind: "tool_start",
+        id,
+        name,
+        ...(allowed !== "private" && shared !== undefined && { args: shared }),
+      };
+    }
+    if (event.kind === "tool_end") {
+      const { id, ok, output } = event;
+      const allowed = calls.get(id)?.visibility;
+      calls.delete(id);
+      return { kind: "tool_end", id, ok, output: allowed === "public" ? output : "" };
+    }
+    return event;
+  };
+}
+
+function sameCommit(previous: JobEvent, event: JobEvent): boolean {
+  if (previous.kind === "text" && event.kind === "text") return previous.text === event.text;
+  if (previous.kind === "tool_start" && event.kind === "tool_start")
+    return previous.id === event.id && previous.name === event.name;
+  if (previous.kind === "tool_end" && event.kind === "tool_end")
+    return previous.id === event.id && previous.ok === event.ok;
+  return false;
+}
+
+/** 重放与正常生成共用一个出口。恢复尚未核对完整的发件箱前，不能再次执行任务。 */
 export function committedEvents(
   prior: readonly JobEvent[] | undefined,
   send: (event: JobEvent) => void,
@@ -19,18 +94,18 @@ export function committedEvents(
     ) ?? [];
   if (prior?.at(-1)?.kind === "delta") send({ kind: "text", text: "" });
   let replayed = 0;
-  return (event: JobEvent) => {
-    const previous = pending[replayed];
-    if (
-      previous &&
-      previous.kind === event.kind &&
-      (previous.kind === "text" && event.kind === "text"
-        ? previous.text === event.text
-        : "id" in previous && "id" in event && previous.id === event.id)
-    ) {
-      replayed++;
-      return;
-    }
-    send(event);
+  return {
+    verifyRecovery() {
+      if (replayed !== pending.length) throw new Error("任务检查点与发件箱不一致，任务已停止");
+    },
+    send(event: JobEvent) {
+      const previous = pending[replayed];
+      if (previous && sameCommit(previous, event)) {
+        replayed++;
+        return;
+      }
+      if (previous) throw new Error("任务检查点与发件箱不一致，任务已停止");
+      send(event);
+    },
   };
 }

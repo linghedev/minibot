@@ -83,6 +83,7 @@ export const deviceFeature: Feature = {
     return [
       {
         name: "device",
+        policy: { execution: "sequential", replay: "safe", visibility: "private" },
         parameters,
         description:
           "只在成员确实需要操作另一台设备时使用。list 查看当前可请求的设备。一次只请求一步，disk 只取磁盘容量，read 读取指定文件，create 新建，update 改写，delete 删除，command 仅接受本机允许的程序。不得自行选择同名目标或用工作环境代替。拒绝或离线时继续独立步骤。结果未知时停止该步，禁止自动重做。",
