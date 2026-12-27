@@ -1,5 +1,5 @@
 /**
- * 消息和任务的接口（PRD C-1 ～ C-5），挂在 `/api` 下：`GET /chats/:id/messages` 分页取消息，`POST /chats/:id/messages` 发一条消息，
+ * 消息和任务的接口（PRD C-1 ～ C-5），挂在 `/api` 下：`GET /chats/search` 搜索正文，`GET /chats/:id/messages` 分页取消息，`POST /chats/:id/messages` 发一条消息，
  * `POST /runs/:id/stop` 停止一次任务。查询参数和请求体用 `@minibot/protocol/api` 里的 schema 校验；
  * 取消息在 `messages.service.ts`，发消息、唤醒 Bot、停止任务在 `runs.service.ts`。
  *
@@ -10,6 +10,7 @@ import {
   type Message,
   type MessagePage,
   messagesQuerySchema,
+  searchMessagesQuerySchema,
   type Ok,
   sendMessageBodySchema,
 } from "@minibot/protocol/api";
@@ -20,9 +21,12 @@ import { type ApiEnv, currentMember } from "#core/http/env.ts";
 import type { MessagesService } from "./messages.service.ts";
 import type { RunsService } from "./runs.service.ts";
 
-/** 消息和任务的三个接口。 */
+/** 消息搜索、分页、发送和停止任务。 */
 export function createMessagesRoutes(messages: MessagesService, runs: RunsService) {
   return new Hono<ApiEnv>()
+    .get("/chats/search", async (c) =>
+      c.json(await messages.search(parseQuery(c, searchMessagesQuerySchema))),
+    )
     .get("/chats/:id/messages", async (c) => {
       const query = parseQuery(c, messagesQuerySchema);
       return c.json((await messages.page(c.req.param("id"), query)) satisfies MessagePage);

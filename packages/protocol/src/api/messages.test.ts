@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { z } from "zod";
-import { messagesQuerySchema, sendMessageBodySchema } from "./messages.ts";
+import {
+  messagesQuerySchema,
+  searchMessagesQuerySchema,
+  sendMessageBodySchema,
+} from "./messages.ts";
 
 // 解析出的值，或者第一条原因（server 只报第一条）。
 function parse(schema: z.ZodType, body: unknown): unknown {
@@ -53,4 +57,9 @@ test("取消息的查询参数：limit 是 1 到 200 的整数，解析成数字
   });
   for (const limit of ["0", "201", "abc", "1.5", "", "1000", "-1"])
     assert.equal(parse(messagesQuerySchema, { limit }), "limit 要是 1 到 200 之间的整数", limit);
+});
+
+test("搜索正文时去掉前后空格，关键词最多 100 个字符", () => {
+  assert.equal(searchMessagesQuerySchema.safeParse({ q: "a".repeat(101) }).success, false);
+  assert.deepEqual(parse(searchMessagesQuerySchema, { q: "  80%_  " }), { q: "80%_" });
 });

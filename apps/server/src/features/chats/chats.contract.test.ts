@@ -10,6 +10,7 @@ import type {
   Chat,
   Message,
   MessagePage,
+  MessageSearchPage,
   ServerEvent,
   SessionState,
 } from "@minibot/protocol/api";
@@ -63,6 +64,43 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     await until(async () => (await web.get<Bot[]>("/api/bots")).body.length === 1);
     [hostBot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
     group = (await web.post<Chat>("/api/chats", { name: "值班" })).body;
+  });
+
+  test("搜索正文时百分号和下划线按字面匹配，可以限定对话", async () => {
+    const path = `/api/chats/${group.id}/messages`;
+    const first = (await web.post<Message>(path, { text: "整理 75%_AB" })).body;
+    await web.post<Message>(path, { text: "整理 75xAB" });
+    assert.equal((await web.get("/api/chats/search?q=%20")).status, 400);
+    const found = await web.get<MessageSearchPage>("/api/chats/search?q=75%25_ab");
+    assert.deepEqual(
+      found.body.items.map((m) => m.id),
+      [first.id],
+    );
+    assert.deepEqual(
+      (await web.get<MessageSearchPage>(`/api/chats/search?q=75&chatId=${hostBot.chatId}`)).body
+        .items,
+      [],
+    );
+  });
+
+  test("搜索按时间翻页，一条消息只能命中一次", async () => {
+    const path = `/api/chats/${group.id}/messages`;
+    const ids: string[] = [];
+    for (let i = 0; i < 21; i++) {
+      const res = await web.post<Message>(path, { text: "查找会议记录 " + i + " 查找会议记录" });
+      ids.push(res.body.id);
+    }
+    const url = "/api/chats/search?q=" + encodeURIComponent("查找会议记录");
+    const first = (await web.get<MessageSearchPage>(url)).body;
+    assert.equal(first.hasMore, true);
+    assert.equal(first.items.length, 20);
+    const second = (await web.get<MessageSearchPage>(url + "&before=" + first.items.at(-1)!.id))
+      .body;
+    assert.equal(second.hasMore, false);
+    assert.deepEqual(
+      [...first.items, ...second.items].map((m) => m.id),
+      ids.toReversed(),
+    );
   });
 
   test("没有可用的模型：替 Bot 回一条只有说明的消息，原文逐字，不下发任务", async () => {

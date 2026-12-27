@@ -30,7 +30,14 @@ import type { Chat, ChatImpact, CreateChatBody, MarkReadBody, ReadState } from "
 import type { Connection, FillSecretBody } from "./connections.ts";
 import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
-import type { Message, MessagePage, MessagesQuery, SendMessageBody } from "./messages.ts";
+import type {
+  Message,
+  MessagePage,
+  MessagesQuery,
+  MessageSearchPage,
+  SearchMessagesQuery,
+  SendMessageBody,
+} from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
@@ -126,6 +133,8 @@ export type Api = {
    * Bot 自己的对话不能删（它跟着 Bot 走），409；没有这个对话时 404。成功后发 `changed: chats`，有例行任务被删时还有 `changed: routines`。
    */
   "DELETE /api/chats/:id": { response: Ok };
+  /** 全团队或单个对话中的消息正文搜索。 */
+  "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
   /** 分页取一个对话里的消息。 */
   "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
   /**

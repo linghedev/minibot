@@ -5,7 +5,15 @@
  * - 取消息（`page`）：执行中的回复以内存里的为准（`live-runs.ts`）。
  * 写库在 `messages.repository.ts`，转成接口类型在 `messages.presenter.ts`，附件经 `features/files/` 的附件这一层。
  */
-import type { Author, Message, MessagePage, MessagesQuery, Part } from "@minibot/protocol/api";
+import type {
+  Author,
+  Message,
+  MessagePage,
+  MessagesQuery,
+  Part,
+  SearchMessagesQuery,
+  MessageSearchPage,
+} from "@minibot/protocol/api";
 import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
@@ -19,6 +27,7 @@ import {
   type MessageRow,
   messageInChat,
   messagesByIds,
+  searchMessageRows,
   type NewMessage,
 } from "./messages.repository.ts";
 
@@ -123,6 +132,16 @@ export function createMessagesService(deps: {
       const message = presentMessage(row, { attachments: attached });
       events.publish({ type: "message", message });
       return { row, message };
+    },
+
+    /** 全部成员共享对话。命中结果每页 20 条，只给出正文片段。 */
+    async search(query: SearchMessagesQuery): Promise<MessageSearchPage> {
+      const limit = 20;
+      const rows = await searchMessageRows(db, query, limit + 1);
+      return {
+        items: rows.slice(0, limit).map((row) => ({ ...row, createdAt: row.createdAt.getTime() })),
+        hasMore: rows.length > limit,
+      };
     },
 
     /**

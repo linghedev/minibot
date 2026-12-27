@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { ATTACHMENTS_MAX } from "#common/files.ts";
 import type { JobStatus } from "#common/job-status.ts";
-import { limitParam } from "./fields.ts";
+import { limitParam, textField } from "./fields.ts";
 import type { FileRef } from "./files.ts";
 import type { Owner } from "./skills.ts";
 
@@ -187,6 +187,25 @@ export type Message = {
   attachments?: FileRef[];
   /** Bot 的回复才有：这条回复对应的那次任务。机器离线时的回复没有任务，只有一段 `notice`。 */
   run?: Run | undefined;
+};
+
+const messageKey = (label: string) =>
+  textField(label, { max: 100 }).refine((id) => !id.includes("\0"), label + "包含无效字符");
+
+/** 按正文检索已保存的消息，默认检索全部对话，指定 chatId 时只查该对话。 */
+export const searchMessagesQuerySchema = z.object({
+  q: textField("搜索内容", { max: 100 }).refine((q) => !q.includes("\0"), "搜索内容包含无效字符"),
+  chatId: messageKey("对话编号").optional(),
+  before: messageKey("消息编号").optional(),
+});
+
+/** 向前翻页使用上一页最后一条命中的消息 id。 */
+export type SearchMessagesQuery = z.infer<typeof searchMessagesQuerySchema>;
+
+/** 一页搜索结果，从新到旧，只返回命中片段和定位所需的字段。 */
+export type MessageSearchPage = {
+  items: { id: string; chatId: string; text: string; createdAt: number }[];
+  hasMore: boolean;
 };
 
 /**

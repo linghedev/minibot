@@ -6,7 +6,7 @@
  * 消息的先后按 `(created_at, id)` 排，在 SQL 里比较，不把时间取到 JS 里：数据库的时间精确到微秒，`Date` 只到毫秒，
  * 取出来再比会把同一毫秒里的消息排错。
  */
-import type { Part } from "@minibot/protocol/api";
+import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
 import { messages, runs } from "#core/db/schema/index.ts";
@@ -94,6 +94,40 @@ export async function latestMessages(
     .leftJoin(runs, eq(runs.id, messages.runId))
     .where(and(eq(messages.channelId, chatId), before ? position("<", before) : undefined))
     .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(limit);
+}
+
+/**
+ * 只在正文里按字面找，不把工具参数、输出、凭证卡片带进搜索结果。每条消息最多取一个片段，分页沿用消息的时间和 id。
+ */
+export function searchMessageRows(db: Executor, query: SearchMessagesQuery, limit: number) {
+  const needle = sql`lower(${query.q})`;
+  const hit = sql<string>`(
+    select substr(p->>'text', greatest(1, strpos(lower(p->>'text'), ${needle}) - 24), 144)
+    from jsonb_array_elements(${messages.parts}) p
+    where p->>'kind' = 'text' and strpos(lower(p->>'text'), ${needle}) > 0
+    limit 1
+  )`;
+  const matches = db
+    .select({
+      id: messages.id,
+      chatId: messages.channelId,
+      createdAt: messages.createdAt,
+      text: hit.as("excerpt"),
+    })
+    .from(messages)
+    .where(
+      and(
+        query.chatId ? eq(messages.channelId, query.chatId) : undefined,
+        query.before ? position("<", query.before) : undefined,
+      ),
+    )
+    .as("matches");
+  return db
+    .select()
+    .from(matches)
+    .where(sql`${matches.text} is not null`)
+    .orderBy(desc(matches.createdAt), desc(matches.id))
     .limit(limit);
 }
 
