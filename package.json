@@ -14,6 +14,8 @@
     "test": "node --env-file-if-exists=.env --test \"{apps,packages}/*/src/**/*.test.ts\"",
     "eval:prompt": "node --env-file-if-exists=.env --test apps/server/src/testing/prompt-eval.ts",
     "build": "pnpm --filter @minibot/web build && pnpm --filter @linghe28322/minibot build",
+    "build:computer": "node apps/computer-use/macos/build.mjs",
+    "test:computer": "node apps/computer-use/macos/build.mjs --test",
     "build:runner": "pnpm --filter @minibot/runner build",
     "build:desktop": "pnpm --filter @minibot/desktop build",
     "icons": "pnpm --filter @minibot/web icons"

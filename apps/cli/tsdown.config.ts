@@ -1,3 +1,4 @@
+import { loadComputerRelease } from "@minibot/runner/computer-release";
 import { loadFiles } from "@minibot/runner/skill-files";
 import { defineConfig } from "tsdown";
 
@@ -5,7 +6,10 @@ import { defineConfig } from "tsdown";
 export default defineConfig({
   entry: "src/cli.ts",
   dts: false,
-  define: { MINIBOT_BUNDLED_SKILL: JSON.stringify(loadFiles()) },
+  define: {
+    MINIBOT_BUNDLED_SKILL: JSON.stringify(loadFiles()),
+    MINIBOT_BUNDLED_COMPUTER: JSON.stringify(loadComputerRelease()),
+  },
   copy: [
     { from: "../web/dist", rename: "web" },
     { from: "../server/drizzle", rename: "drizzle" },

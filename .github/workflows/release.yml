@@ -5,7 +5,8 @@
 # 「这个仓库的 release.yml 可以发布这个包」，所以这个文件不能改名），把仓库变量 NPM_PUBLISH 设成 true，
 # 之后的发版就会同时发布到 npm，不用令牌。
 #
-# 手动运行（workflow_dispatch）是演练：除了真正发布到 npm 和建 GitHub 发布以外的步骤都会跑。
+# 手动运行（workflow_dispatch）只演练基础发布，不使用 Apple 凭证。
+# 配置 MINIBOT_MACOS_TEAM_ID 后，推送标签还须通过原生组件签名和公证。
 name: release
 
 on:
@@ -20,8 +21,69 @@ jobs:
   verify:
     uses: ./.github/workflows/ci.yml
 
-  publish:
+  computer:
     needs: verify
+    if: github.event_name == 'push' && vars.MINIBOT_MACOS_TEAM_ID != ''
+    environment: computer-release
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: 核对标签
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./apps/runner/package.json').version")"
+      - name: 用临时钥匙串签名并提交公证
+        env:
+          MINIBOT_MACOS_SIGN_IDENTITY: ${{ vars.MINIBOT_MACOS_SIGN_IDENTITY }}
+          MINIBOT_MACOS_TEAM_ID: ${{ vars.MINIBOT_MACOS_TEAM_ID }}
+          MINIBOT_MACOS_NOTARY_PROFILE: minibot-release
+          CERTIFICATE: ${{ secrets.MINIBOT_MACOS_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MINIBOT_MACOS_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.MINIBOT_MACOS_NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.MINIBOT_MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MINIBOT_MACOS_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXXXX")
+          export MINIBOT_MACOS_SIGN_KEYCHAIN="$work/signing.keychain-db"
+          cleanup() {
+            security delete-keychain "$MINIBOT_MACOS_SIGN_KEYCHAIN" || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$MINIBOT_MACOS_SIGN_KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$MINIBOT_MACOS_SIGN_KEYCHAIN"
+          security unlock-keychain -p "$password" "$MINIBOT_MACOS_SIGN_KEYCHAIN"
+          printf '%s' "${CERTIFICATE:?}" | base64 --decode > "$work/signing.p12"
+          security import "$work/signing.p12" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign -k "$MINIBOT_MACOS_SIGN_KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$MINIBOT_MACOS_SIGN_KEYCHAIN" > /dev/null
+          printf '%s' "${NOTARY_KEY:?}" | base64 --decode > "$work/notary.p8"
+          xcrun notarytool store-credentials "$MINIBOT_MACOS_NOTARY_PROFILE" --keychain "$MINIBOT_MACOS_SIGN_KEYCHAIN" \
+            --key "$work/notary.p8" --key-id "${NOTARY_KEY_ID:?}" --issuer "${NOTARY_ISSUER:?}"
+          unset CERTIFICATE CERTIFICATE_PASSWORD NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER password
+          rm "$work/signing.p12" "$work/notary.p8"
+          umask 022
+          node apps/computer-use/macos/build.mjs --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: computer-release
+          if-no-files-found: error
+          path: |
+            apps/computer-use/macos/dist/minibot-computer-use-darwin-arm64.zip
+            apps/computer-use/macos/dist/computer-release.json
+
+  publish:
+    needs: [verify, computer]
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (needs.computer.result == 'success' ||
+      (needs.computer.result == 'skipped' && (github.event_name != 'push' || vars.MINIBOT_MACOS_TEAM_ID == '')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -55,6 +117,28 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/download-artifact@v8
+        if: needs.computer.result == 'success'
+        with:
+          name: computer-release
+          path: apps/runner/dist
+      - name: 在打包前核对原生组件来源、版本、签名团队与归档
+        if: needs.computer.result == 'success'
+        env:
+          TEAM_ID: ${{ vars.MINIBOT_MACOS_TEAM_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          import { loadComputerRelease } from "./apps/runner/src/cli/computer-release.ts";
+          const manifest = loadComputerRelease();
+          const zip = readFileSync("apps/runner/dist/minibot-computer-use-darwin-arm64.zip");
+          if (!manifest?.teamId || manifest.teamId !== process.env.TEAM_ID ||
+              manifest.repository !== process.env.GITHUB_REPOSITORY ||
+              manifest.sha256 !== createHash("sha256").update(zip).digest("hex")) {
+            throw new Error("电脑组件与发布清单不匹配");
+          }
+          JS
       - run: pnpm build
       - run: pnpm build:runner
 
@@ -71,7 +155,9 @@ jobs:
         run: |
           version=$(node -p "require('./apps/cli/package.json').version")
           npm install -g --prefix "$RUNNER_TEMP/prefix" "$RUNNER_TEMP"/pack/*.tgz
+          test "$("$RUNNER_TEMP/prefix/bin/minibot" --version)" = "$version"
           test "$("$RUNNER_TEMP/prefix/bin/minibot" runner --version)" = "$version"
+          "$RUNNER_TEMP/prefix/bin/minibot" runner components --help | grep -F "components doctor <office|computer>"
 
       - name: 发布到 npm（演练）
         if: env.DRY_RUN == 'true'
@@ -90,4 +176,8 @@ jobs:
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --title "minibot ${GITHUB_REF_NAME#v}" --generate-notes
           cp "$RUNNER_TEMP"/pack/*.tgz "$RUNNER_TEMP/minibot.tgz"
-          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/minibot.tgz" apps/runner/dist/minibot-runner-* --clobber
+          assets=("$RUNNER_TEMP/minibot.tgz" apps/runner/dist/minibot-runner-*)
+          if [ "${{ needs.computer.result }}" = success ]; then
+            assets+=(apps/runner/dist/minibot-computer-use-darwin-arm64.zip)
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
