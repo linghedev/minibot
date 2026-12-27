@@ -92,6 +92,8 @@ export const jobSchema = looseObject({
   model: jobModelSchema,
   /** 仅明确来源的父任务可以请求设备。服务端仍按每次调用重新鉴权。 */
   devices: z.boolean().optional(),
+  /** 派发时本人有在线且已启用电脑操作的设备。只控制工具展示，不能代替单步审批。 */
+  computer: z.boolean().optional(),
   thinking: thinkingSchema.optional(),
   teamMemory: z.string(),
   botMemory: z.string(),

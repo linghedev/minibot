@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { ATTACHMENTS_MAX } from "#common/files.ts";
 import type { JobStatus } from "#common/job-status.ts";
+import type { BuiltinTool } from "#common/tool-metadata.ts";
 import { limitParam, modelRef, textField } from "./fields.ts";
 import type { FileRef } from "./files.ts";
 import type { Owner } from "./skills.ts";
@@ -25,28 +26,8 @@ export type Run = {
   endedAt?: number | undefined;
 };
 
-/**
- * Bot 的内置工具（PRD N-5、R-1，0.2 的 D2、D4、D5、D6）。`bash`、`read`、`write`、`edit` 和联网工具在 runner 上执行；
- * 其余的由 server 执行（runner 发 `call`），`deliver` 的文件经 HTTP 上传。
- */
-export type BuiltinTool =
-  | "bash"
-  | "read"
-  | "write"
-  | "edit"
-  | "web_search"
-  | "fetch_content"
-  | "get_search_content"
-  | "source_check"
-  | "device"
-  | "delegate_task"
-  | "routine"
-  | "doc"
-  | "deliver"
-  | "skill"
-  | "mcp"
-  | "im"
-  | "team_memory";
+/** 对话里可出现的内置工具名，与 Runner、Server 共用。 */
+export type { BuiltinTool } from "#common/tool-metadata.ts";
 
 /**
  * 工具调用里的工具名：内置工具、机器上的 Pi 扩展（`pi__` 前缀）或某条连接（MCP）提供的工具。连接工具的名字由 server 按 `mcpToolName` 的规则生成
@@ -73,9 +54,10 @@ export type Part =
        * 显示在工具名后面的那段：bash 是命令；read、write、edit、deliver 是文件路径；routine 是例行任务的名称；
        * skill、mcp 是动作和技能或连接的名称（如 `install log-check`），读内置参考文件时是 `reference` 和文件路径；team_memory 是动作；
        * 联网工具是搜索词、网址、结果编号或要核查的说法；MCP 工具是参数的 JSON，连接信息看 `mcp`。这两类最多 2000 个字符。
+       * `office` 是允许共享的固定动作名；`browser`、`computer` 和 `device` 是空字符串。
        */
       target: string;
-      /** 共享的设备步骤只带操作编号和状态，不带审批详情。 */
+      /** `device` 和 `computer` 共用的审批编号与状态。审批详情只由有权查看的成员另行获取。 */
       device?: { id: string; status: import("./devices.ts").DeviceStatus };
       /** 分派成功后才有。由 server 根据实际承接方和同一对话里新建的回复填写。 */
       delegation?: { botId: string; name: string; task: string; messageId: string };
@@ -86,6 +68,7 @@ export type Part =
       mcp?: { connectionId: string; connection: string; tool: string };
       /** `running` 是还没有结果；任务被停止时，还在 `running` 的工具调用改成 `error`。 */
       state: "running" | "ok" | "error";
+      /** 只有允许公开内容的工具才带输出。 */
       output?: string;
       /** 输出超过 4 KB 被截断了（PRD C-3）。 */
       truncated?: boolean;

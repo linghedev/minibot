@@ -14,10 +14,10 @@ const version = z.number().int().positive();
 const resource = z.string().min(1).max(200);
 const capabilities = z
   .array(deviceCapabilitySchema)
-  .max(6)
+  .max(deviceCapabilitySchema.options.length)
   .refine((list) => new Set(list).size === list.length);
 
-/** 我的设备带管理权限，其他成员只能看到已共享设备的公开信息。 */
+/** 我的设备带管理权限和本机允许的应用。共享只让团队看到设备的公开信息。 */
 export type Device = {
   id: string;
   name: string;
@@ -30,6 +30,7 @@ export type Device = {
     version: number;
     capabilities: DeviceCapability[];
     enabled: DeviceCapability[];
+    computerApps?: string[] | undefined;
   };
 };
 
@@ -44,7 +45,7 @@ export const updateDeviceSchema = z.strictObject({
   enabled: capabilities,
 });
 
-/** 待确认请求。目标由设备核对，成员、工作环境和模型取自发起任务。仅所有者可见。 */
+/** 仅所有者可见的请求。target 是设备核对的路径或窗口名，成员、工作环境和模型取自发起任务。 */
 export type DeviceRequest = {
   id: string;
   version: string;

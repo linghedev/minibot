@@ -8,7 +8,7 @@ import { piCatalogSchema } from "#common/pi.ts";
 import { count, filled, looseObject } from "#common/fields.ts";
 
 /** 协议版本。消息格式有不兼容的改动时加一，server 会拒绝版本不同的 runner。 */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** 任务离线恢复和已结束任务回执的最长保留时间，单位为毫秒。 */
 export const JOB_RECOVERY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
