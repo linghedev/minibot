@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minibot · 运行架构</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --paper: light-dark(#fff, #11171f);
+    --ink: light-dark(#1d2737, #eef2f8);
+    --secondary: light-dark(#505d70, #becad9);
+    --line: light-dark(#d6d8db, #374553);
+    --link: light-dark(#2056c5, #88adff);
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; color: var(--ink); background: var(--paper); font: 15px/1.5 system-ui, sans-serif }
+  main { max-width: 900px; margin: auto; padding: 18px 16px }
+  header, nav, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px }
+  header, footer { justify-content: space-between }
+  h1 { font-size: 21px; margin: 0; letter-spacing: -.4px }
+  a { color: var(--link); text-underline-offset: .25em }
+  nav { margin-top: 12px; border-bottom: 1px solid var(--line) }
+  nav a { color: var(--secondary); text-decoration: none; padding: 10px 1px; border-bottom: 2px solid transparent }
+  nav a[aria-current] { color: var(--ink); border-bottom-color: var(--link); font-weight: 600 }
+  figure { margin: 8px 0 0 }
+  .sheet { overflow-x: auto; overscroll-behavior-x: contain }
+  .sheet img { display: block; width: 100% }
+  .display { display: none; align-items: center; gap: 8px; flex-wrap: wrap }
+  .display label { cursor: pointer; padding-block: 6px }
+  .display span { color: var(--secondary); font-size: 13px }
+  @media (max-width: 739px) {
+    .display { display: flex }
+    .display:has(input:checked) + .sheet img { min-width: 860px }
+    .display:has(input:not(:checked)) span { display: none }
+  }
+  figcaption { padding: 8px 0 16px; color: var(--secondary) }
+  footer { border-top: 1px solid var(--line); padding: 12px 0; font-size: 14px }
+  @media (max-width: 560px) {
+    nav { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 12px }
+    nav a { font-size: 14px }
+    h1 { font-size: 18px }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>minibot · 运行架构</h1><a id="language" lang="en" href="#en/overview">English</a></header>
+  <nav aria-label="架构图">
+    <a href="#zh/overview" aria-current="page">系统总览</a>
+    <a href="#zh/chat">群聊与模型</a>
+    <a href="#zh/device">设备授权</a>
+    <a href="#zh/recovery">数据与恢复</a>
+  </nav>
+  <figure>
+    <div class="display">
+      <label><input id="zoom" type="checkbox" aria-controls="diagram"> <bdi id="zoom-label">放大看细节</bdi></label>
+      <span id="pan-hint">左右滑动查看全图</span>
+    </div>
+    <div class="sheet" id="diagram" tabindex="0" role="region" aria-label="系统总览"><img src="runtime/overview.svg" alt="minibot 系统总览"></div>
+    <figcaption aria-live="polite">团队 Server 负责派单，工作环境运行 Bot，个人设备按授权执行操作。</figcaption>
+  </figure>
+  <footer>
+    <a id="original" href="runtime/overview.svg">单独打开 SVG</a>
+    <a id="guide" href="runtime.md">阅读架构说明</a>
+  </footer>
+</main>
+<script>
+  // 同一视图在两种语言下共用地址中的图名，离线打开时直接读取随文档保存的 SVG。
+  const views = [
+    ["overview", "系统总览", "Overview",
+      "团队 Server 负责派单，工作环境运行 Bot，个人设备按授权执行操作。",
+      "The server routes work. Workspace Runners run bots. Paired devices carry out approved actions."],
+    ["chat", "群聊与模型", "Chat and models",
+      "同时点名两个 Bot 时，各自使用自己的模型和上下文。模型凭证留在 Server。",
+      "Each mentioned bot uses its own model and context. Model credentials stay on the server."],
+    ["device", "设备授权", "Device access",
+      "以读取一份文件为例。设备所有者核对目标后，工作环境收到获准的副本。",
+      "In this example, the owner approves a specific file read and the workspace receives a copy."],
+    ["recovery", "数据与恢复", "Data and recovery",
+      "工作区和检查点在原环境。Server 重启后，之前未结束的任务不会自动重跑。",
+      "Work files and checkpoints stay on the original host. A server restart does not replay interrupted jobs."]
+  ];
+  function showView() {
+    const [language, key] = location.hash.slice(1).split("/");
+    const en = language === "en";
+    const view = views.find(v => v[0] === key) || views[0];
+    const name = en ? "en" : "zh";
+    const title = en ? "minibot · Runtime architecture" : "minibot · 运行架构";
+    const index = en ? 2 : 1;
+    const asset = "runtime/" + view[0] + (en ? ".en" : "") + ".svg";
+    document.documentElement.lang = en ? "en" : "zh-CN";
+    document.title = title + " · " + view[index];
+    document.querySelector("h1").textContent = title;
+    const toggle = document.getElementById("language");
+    toggle.lang = en ? "zh-CN" : "en";
+    toggle.href = (en ? "#zh/" : "#en/") + view[0];
+    toggle.textContent = en ? "简体中文" : "English";
+    document.querySelector("nav").setAttribute("aria-label", en ? "Architecture diagrams" : "架构图");
+    document.querySelectorAll("nav a").forEach((a, i) => {
+      a.href = "#" + name + "/" + views[i][0];
+      a.textContent = views[i][index];
+      if (views[i] === view) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    const image = document.querySelector("img");
+    image.alt = view[index];
+    image.src = asset;
+    const sheet = document.getElementById("diagram");
+    sheet.setAttribute("aria-label", view[index]);
+    sheet.scrollLeft = 0;
+    document.getElementById("zoom-label").textContent = en ? "Zoom in" : "放大看细节";
+    document.getElementById("pan-hint").textContent = en ? "Scroll sideways to see the full diagram" : "左右滑动查看全图";
+    document.querySelector("figcaption").textContent = view[index + 2];
+    const original = document.getElementById("original");
+    original.textContent = en ? "Open SVG" : "单独打开 SVG";
+    original.href = asset;
+    const guide = document.getElementById("guide");
+    guide.textContent = en ? "Read the architecture guide" : "阅读架构说明";
+    guide.href = en ? "runtime.en.md" : "runtime.md";
+  }
+  window.addEventListener("hashchange", showView);
+  showView();
+</script>
+</body>
+</html>

@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="630" viewBox="0 0 860 630" xml:lang="zh-CN" role="img" aria-labelledby="title desc" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">从个人设备读取一个文件</title>
+  <desc id="desc">Server 确认身份、设备预检、所有者审批，再导入获准的文件副本。</desc>
+  <style>
+    svg { --fg:#1d2737; --bg:#ffffff; --blue:#2056c5; --teal:#067866; --gold:#a44e05; --plum:#7c40c4; --sub:#5a616d; --hair:#d6d8db; --line:#858a93; --face:#eff0f1; --teal62:#65aba0; --teal14:#dcecea; --teal33:#add2cd; --teal40:#9bc9c2; --blue62:#7596db; --blue14:#e0e7f7; --blue33:#b5c7ec; --blue40:#a6bbe8; --gold62:#c79164; --gold33:#e1c5ad; --gold14:#f2e6dc; --gold40:#dbb89b; --blue7:#eff3fb; --gold7:#f9f3ee; --teal7:#eef6f4 }
+    @media (prefers-color-scheme: dark) { svg { --fg:#eef2f8; --bg:#11171f; --blue:#88adff; --teal:#57d3be; --gold:#ffbc76; --plum:#c99efa; --sub:#b2b7bd; --hair:#393e46; --line:#888d94; --face:#20262e; --teal62:#3c8c82; --teal14:#1b3135; --teal33:#285553; --teal40:#2d625f; --blue62:#5b74aa; --blue14:#222c3e; --blue33:#384969; --blue40:#415379; --gold62:#a57d55; --gold33:#604d3c; --gold14:#322e2b; --gold40:#705942; --blue7:#19222f; --gold7:#222325; --teal7:#16242a } }
+    text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif }
+    .code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace }
+    .object { fill: var(--bg); stroke: var(--line); stroke-width: 1.05 }
+  </style>
+  <rect width="100%" height="100%" rx="14" fill="var(--bg)"/>
+  <g transform="translate(20 16)">
+    <g transform="translate(54.68 3.48) scale(0.78)">
+    <g class="object">
+    <g transform="translate(0 20) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--teal62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--teal62)" fill="var(--teal14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--teal62)" fill="var(--teal33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--teal)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--teal)" stroke="var(--teal)"/>
+    </g>
+    <path d="M13 7L24 2 76 15V48L66 54 13 40Z" stroke="var(--teal62)" fill="var(--teal14)" stroke-width="1" />
+    <path d="M13 7L66 20 76 15M66 20V54" stroke="var(--teal62)" fill="none" stroke-width="1" />
+    <g transform="translate(13 7) scale(1)">
+    <g transform="skewY(14)">
+    <rect x="0" y="0" width="53" height="34" rx="2" fill="var(--bg)" stroke="var(--teal)" stroke-width="1"/>
+    <path d="M1 7H52" stroke="var(--teal33)" fill="none" stroke-width="1" />
+    <path d="M7 14l6 5-6 5M17 24h12" stroke="var(--teal)" fill="none" stroke-width="1.6" />
+    <path d="M40 13h7M39 18h8M35 23h12" stroke="var(--teal62)" fill="none" stroke-width="1" />
+    </g>
+    </g>
+    </g>
+    </g>
+    <text x="89" y="79" font-size="14" font-weight="620" fill="var(--teal)" text-anchor="middle">工作环境 Runner</text>
+    <path d="M89 95V587" stroke="var(--teal40)" fill="none" stroke-width="1.05" stroke-dasharray="2.5 4"/>
+    <g transform="translate(268.68 3.48) scale(0.78)">
+    <g class="object">
+    <g transform="translate(0 18) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 4) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 -10) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <path d="M23 10l16-7 25 7-16 7Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M34 9l13 4m-6-7 13 4" stroke="var(--blue)" fill="none" stroke-width="1" />
+    </g>
+    </g>
+    <text x="303" y="79" font-size="14" font-weight="620" fill="var(--blue)" text-anchor="middle">团队 Server</text>
+    <path d="M303 95V587" stroke="var(--blue40)" fill="none" stroke-width="1.05" stroke-dasharray="2.5 4"/>
+    <g transform="translate(482.68 3.48) scale(0.78)">
+    <g class="object">
+    <path d="M6 45L32 33 82 44V49L57 64 6 51Z" stroke="var(--gold62)" fill="var(--gold33)" stroke-width="1" />
+    <path d="M6 45L32 32 82 44 57 59Z" stroke="var(--gold62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M16 44L34 35 72 44 56 54Z" stroke="var(--gold33)" fill="var(--gold14)" stroke-width="1" />
+    <path d="M26 43l32 8M32 40l30 7" stroke="var(--gold62)" fill="none" stroke-width="1" />
+    <g transform="translate(27 4) scale(1)">
+    <g transform="skewY(14)">
+    <rect x="0" y="0" width="55" height="34" rx="3" fill="var(--bg)" stroke="var(--gold62)" stroke-width="1"/>
+    <path d="M1 6H54" stroke="var(--gold33)" fill="none" stroke-width="1" />
+    <path d="M27 10l8 3v6q0 6-8 10-8-4-8-10v-6Z" stroke="var(--gold62)" fill="var(--gold14)" stroke-width="1" />
+    <path d="M23 19l3 3 5-6" stroke="var(--gold)" fill="none" stroke-width="1.5" />
+    </g>
+    </g>
+    </g>
+    </g>
+    <text x="517" y="79" font-size="14" font-weight="620" fill="var(--gold)" text-anchor="middle">设备 Runner</text>
+    <path d="M517 95V587" stroke="var(--gold40)" fill="none" stroke-width="1.05" stroke-dasharray="2.5 4"/>
+    <g transform="translate(696.68 3.48) scale(0.78)">
+    <g class="object">
+    <path d="M11 51Q12 35 38 31Q66 31 75 46V52Q44 70 11 51Z" stroke="var(--gold62)" fill="var(--gold14)" stroke-width="1" />
+    <circle cx="43" cy="22" r="14" fill="var(--bg)" stroke="var(--gold62)"/>
+    <circle cx="64" cy="46" r="12" fill="var(--bg)" stroke="var(--gold)"/>
+    <path d="M58 46l4 4 8-9" stroke="var(--gold)" fill="none" stroke-width="1.8" />
+    </g>
+    </g>
+    <text x="731" y="79" font-size="14" font-weight="620" fill="var(--gold)" text-anchor="middle">设备所有者</text>
+    <path d="M731 95V587" stroke="var(--gold40)" fill="none" stroke-width="1.05" stroke-dasharray="2.5 4"/>
+    <path d="M92 125L300 125" stroke="var(--teal)" fill="none" stroke-width="1.2" />
+    <g transform="translate(300 125) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--teal)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="89" cy="125" r="2.25" fill="var(--teal)" stroke="var(--teal)"/>
+    <rect x="134" y="95" width="124" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="196" y="111" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">请求读取指定文件</text>
+    <rect x="2" y="142" width="816" height="37" rx="8" fill="var(--blue7)" stroke="none" stroke-width="1"/>
+    <text x="15" y="165" font-size="13" font-weight="620" fill="var(--blue)" text-anchor="start">核对</text>
+    <text x="110" y="165" font-size="13.5" font-weight="480" fill="var(--fg)" text-anchor="start">Server 核对发起人、Bot、任务来源、设备策略和操作编号。</text>
+    <path d="M306 215L514 215" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(514 215) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="303" cy="215" r="2.25" fill="var(--blue)" stroke="var(--blue)"/>
+    <rect x="318.03" y="185" width="183.92" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="410" y="201" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">预检 · device.prepare</text>
+    <path d="M514 261L306 261" stroke="var(--blue)" fill="none" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <g transform="translate(306 261) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="517" cy="261" r="2.25" fill="var(--blue)" stroke="var(--blue)"/>
+    <rect x="355" y="231" width="110" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="410" y="247" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">返回目标与指纹</text>
+    <path d="M306 307L728 307" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(728 307) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="303" cy="307" r="2.25" fill="var(--blue)" stroke="var(--blue)"/>
+    <rect x="420" y="277" width="194" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="517" y="293" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">请所有者核对路径和操作范围</text>
+    <path d="M728 353L306 353" stroke="var(--blue)" fill="none" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <g transform="translate(306 353) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="731" cy="353" r="2.25" fill="var(--blue)" stroke="var(--blue)"/>
+    <rect x="469" y="323" width="96" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="517" y="339" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">批准本次读取</text>
+    <rect x="2" y="370" width="816" height="37" rx="8" fill="var(--gold7)" stroke="none" stroke-width="1"/>
+    <text x="15" y="393" font-size="13" font-weight="620" fill="var(--gold)" text-anchor="start">授权</text>
+    <text x="110" y="393" font-size="13.5" font-weight="480" fill="var(--fg)" text-anchor="start">这里展示一次性审批。已有匹配的读取授权时无需重复批准，例行任务须预授权。</text>
+    <path d="M306 443L514 443" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(514 443) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="303" cy="443" r="2.25" fill="var(--blue)" stroke="var(--blue)"/>
+    <rect x="304.03" y="413" width="211.92" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="410" y="429" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">确认执行 · device.execute</text>
+    <path d="M514 489L306 489" stroke="var(--blue)" fill="none" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <g transform="translate(306 489) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="517" cy="489" r="2.25" fill="var(--blue)" stroke="var(--blue)"/>
+    <rect x="355" y="459" width="110" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="410" y="475" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">复核后临时上传</text>
+    <path d="M300 535L92 535" stroke="var(--teal)" fill="none" stroke-width="1.2" stroke-dasharray="4 4"/>
+    <g transform="translate(92 535) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--teal)" fill="none" stroke-width="1.38" />
+    </g>
+    <circle cx="303" cy="535" r="2.25" fill="var(--teal)" stroke="var(--teal)"/>
+    <rect x="134" y="505" width="124" height="21" rx="3" fill="var(--bg)" stroke="none" stroke-width="1"/>
+    <text x="196" y="521" font-size="14" font-weight="490" fill="var(--fg)" text-anchor="middle">领取并导入工作区</text>
+    <rect x="2" y="552" width="816" height="37" rx="8" fill="var(--teal7)" stroke="none" stroke-width="1"/>
+    <text x="15" y="575" font-size="13" font-weight="620" fill="var(--teal)" text-anchor="start">回传</text>
+    <text x="110" y="575" font-size="13.5" font-weight="480" fill="var(--fg)" text-anchor="start">Server 只做临时中转。操作结果未知时查询回执，不自动重复执行。</text>
+  </g>
+</svg>

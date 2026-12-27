@@ -1,5 +1,18 @@
 # 架构图
 
+**当前运行架构** · [简体中文](runtime.md) · [English](runtime.en.md) · [本地交互版](runtime.html)
+
+| 想了解什么 | 中文图 | English |
+|---|---|---|
+| 客户端、Server 和两类 Runner 如何连接 | [系统总览](runtime/overview.svg) | [Overview](runtime/overview.en.svg) |
+| 在群里点名两个 Bot 后，谁调用模型 | [群聊与模型](runtime/chat.svg) | [Chat and models](runtime/chat.en.svg) |
+| 从个人电脑读取文件时，谁批准、谁拿到副本 | [设备授权](runtime/device.svg) | [Device access](runtime/device.en.svg) |
+| 工作文件、记忆和检查点存在哪里 | [数据与恢复](runtime/recovery.svg) | [Data and recovery](runtime/recovery.en.svg) |
+
+GitHub 上可直接查看 SVG。克隆仓库后打开 `runtime.html`，可离线切换四张图和两种语言。
+
+## 模块设计与历史方案
+
 用浏览器直接打开 HTML 即可查看。09 至 17 支持浅色和深色，部分早期图依赖 T3 主题变量。
 
 macOS 当前实现见 [16 的单团队客户端方案](16-macos-desktop.md)。12 和 13 保留早期的多引擎设计，当前沿用团队 Server 和 Pi 管理模型。
@@ -16,7 +29,7 @@ macOS 当前实现见 [16 的单团队客户端方案](16-macos-desktop.md)。12
 | [16-macos-desktop.md](16-macos-desktop.md) | macOS 首版只连接已有团队，复用站点登录、会话和 Bot 页面。[早期双模式原型](16-macos-desktop.html)保留供以后评估本机能力 | 单团队客户端已实现 |
 | [09-current-arch.html](09-current-arch.html) | 按 2026-12-23 的代码画：网页、server、runner 和外部服务之间怎么通信，各个包和 server 内部的依赖方向。自带浅色和深色，不依赖 T3 主题变量 | 通信和包依赖 |
 | [08-v1-summary.html](08-v1-summary.html) | 一页总览：系统结构、已定的设计、按里程碑拆开的开发 todo、还没定的问题 | 早期方案，仅供参考 |
-| [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 极简方案：每台机器一个 runner、多个 Bot，runner 内嵌 pi，配套 [PRD](../prd/v1-prd.md) | v1 最初的方案，和现在的代码有出入，以 09、10 为准 |
+| [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 最初的方案，每台机器一个 Runner、多个 Bot，Runner 内嵌 Pi，配套 [PRD](../prd/v1-prd.md) | 历史方案，现状见[运行架构](runtime.md) |
 | [05-v1-ui.html](05-v1-ui.html) | v1 界面示意（以 Bot 为核心）：Bot 页的对话、例行任务、设置，群聊，机器页 | 早期方案，仅供参考 |
 | [06-v1-flows.html](06-v1-flows.html) | v1 流程：一次任务、例行任务的定时触发与 webhook 触发、靠操作日志回滚 | 早期方案，仅供参考 |
 | [07-v1-data-deploy.html](07-v1-data-deploy.html) | v1 部署拓扑与数据放在哪（server 的 9 张表、机器本地目录） | 早期方案，仅供参考 |

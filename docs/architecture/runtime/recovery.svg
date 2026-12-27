@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="651" viewBox="0 0 860 651" xml:lang="zh-CN" role="img" aria-labelledby="title desc" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">数据归属与中断恢复</title>
+  <desc id="desc">团队记录和主本在 Server，工作文件和检查点在工作环境，设备保留身份与回执。</desc>
+  <style>
+    svg { --fg:#1d2737; --bg:#ffffff; --blue:#2056c5; --teal:#067866; --gold:#a44e05; --plum:#7c40c4; --sub:#5a616d; --hair:#d6d8db; --line:#858a93; --face:#eff0f1; --blue5:#f4f7fc; --blue40:#a6bbe8; --blue62:#7596db; --blue14:#e0e7f7; --teal5:#f3f8f7; --teal40:#9bc9c2; --teal62:#65aba0; --teal14:#dcecea; --teal33:#add2cd; --gold5:#faf6f3; --gold40:#dbb89b; --gold62:#c79164; --gold33:#e1c5ad; --gold14:#f2e6dc }
+    @media (prefers-color-scheme: dark) { svg { --fg:#eef2f8; --bg:#11171f; --blue:#88adff; --teal:#57d3be; --gold:#ffbc76; --plum:#c99efa; --sub:#b2b7bd; --hair:#393e46; --line:#888d94; --face:#20262e; --blue5:#171f2a; --blue40:#415379; --blue62:#5b74aa; --blue14:#222c3e; --teal5:#152027; --teal40:#2d625f; --teal62:#3c8c82; --teal14:#1b3135; --teal33:#285553; --gold5:#1d1f23; --gold40:#705942; --gold62:#a57d55; --gold33:#604d3c; --gold14:#322e2b } }
+    text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif }
+    .code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace }
+    .object { fill: var(--bg); stroke: var(--line); stroke-width: 1.05 }
+  </style>
+  <rect width="100%" height="100%" rx="14" fill="var(--bg)"/>
+  <g transform="translate(20 16)">
+    <rect x="1" y="4" width="818" height="119" rx="13" fill="var(--blue5)" stroke="var(--blue40)" stroke-width="1"/>
+    <g transform="translate(14.56 37.66) scale(0.76)">
+    <g class="object">
+    <g transform="translate(0 43) scale(1)">
+    <path d="M15 0C15-13 73-13 73 0V12C73 26 15 26 15 12Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M15 0C15 14 73 14 73 0C73-14 15-14 15 0Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M23 12l8 2" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="61" cy="13" r="1.3" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 28) scale(1)">
+    <path d="M15 0C15-13 73-13 73 0V12C73 26 15 26 15 12Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M15 0C15 14 73 14 73 0C73-14 15-14 15 0Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M23 12l8 2" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="61" cy="13" r="1.3" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 13) scale(1)">
+    <path d="M15 0C15-13 73-13 73 0V12C73 26 15 26 15 12Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M15 0C15 14 73 14 73 0C73-14 15-14 15 0Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M23 12l8 2" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="61" cy="13" r="1.3" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    </g>
+    </g>
+    <text x="90" y="61.5" font-size="15" font-weight="620" fill="var(--blue)" text-anchor="start">团队 Server</text>
+    <text x="90" y="81.5" font-size="12.4" font-weight="450" fill="var(--sub)" text-anchor="start">集中管理数据与凭证</text>
+    <path d="M256 22L256 105" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <text x="273" y="41" font-size="12.5" font-weight="500" fill="var(--blue)" text-anchor="start" class="code">PostgreSQL</text>
+    <text x="416" y="41" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">消息、任务、文档、记忆主本和授权记录</text>
+    <text x="273" y="68" font-size="12.5" font-weight="500" fill="var(--blue)" text-anchor="start" class="code">files/</text>
+    <text x="416" y="68" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">团队附件和交付文件</text>
+    <text x="273" y="95" font-size="12.5" font-weight="500" fill="var(--blue)" text-anchor="start" class="code">pi/  ·  im/</text>
+    <text x="416" y="95" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">模型配置、模型凭证与聊天平台配置</text>
+    <rect x="1" y="135" width="818" height="146" rx="13" fill="var(--teal5)" stroke="var(--teal40)" stroke-width="1"/>
+    <g transform="translate(14.56 182.16) scale(0.76)">
+    <g class="object">
+    <g transform="translate(0 20) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--teal62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--teal62)" fill="var(--teal14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--teal62)" fill="var(--teal33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--teal)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--teal)" stroke="var(--teal)"/>
+    </g>
+    <path d="M13 7L24 2 76 15V48L66 54 13 40Z" stroke="var(--teal62)" fill="var(--teal14)" stroke-width="1" />
+    <path d="M13 7L66 20 76 15M66 20V54" stroke="var(--teal62)" fill="none" stroke-width="1" />
+    <g transform="translate(13 7) scale(1)">
+    <g transform="skewY(14)">
+    <rect x="0" y="0" width="53" height="34" rx="2" fill="var(--bg)" stroke="var(--teal)" stroke-width="1"/>
+    <path d="M1 7H52" stroke="var(--teal33)" fill="none" stroke-width="1" />
+    <path d="M7 14l6 5-6 5M17 24h12" stroke="var(--teal)" fill="none" stroke-width="1.6" />
+    <path d="M40 13h7M39 18h8M35 23h12" stroke="var(--teal62)" fill="none" stroke-width="1" />
+    </g>
+    </g>
+    </g>
+    </g>
+    <text x="90" y="206" font-size="15" font-weight="620" fill="var(--teal)" text-anchor="start">工作环境 Runner</text>
+    <text x="90" y="226" font-size="12.4" font-weight="450" fill="var(--sub)" text-anchor="start">每个 Bot 有独立目录</text>
+    <path d="M256 153L256 263" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <text x="273" y="172" font-size="12.5" font-weight="500" fill="var(--teal)" text-anchor="start" class="code">workspace/</text>
+    <text x="416" y="172" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">持久工作文件和获准导入的副本</text>
+    <text x="273" y="199" font-size="12.5" font-weight="500" fill="var(--teal)" text-anchor="start" class="code">sessions/</text>
+    <text x="416" y="199" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">按会话保存的日志与压缩摘要</text>
+    <text x="273" y="226" font-size="12.5" font-weight="500" fill="var(--teal)" text-anchor="start" class="code">memory.md</text>
+    <text x="416" y="226" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">当前 Bot 的记忆副本</text>
+    <text x="273" y="253" font-size="12.5" font-weight="500" fill="var(--teal)" text-anchor="start" class="code">job-recovery/</text>
+    <text x="416" y="253" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">按任务保存检查点与待确认事件</text>
+    <rect x="1" y="293" width="818" height="92" rx="13" fill="var(--gold5)" stroke="var(--gold40)" stroke-width="1"/>
+    <g transform="translate(14.56 313.16) scale(0.76)">
+    <g class="object">
+    <path d="M6 45L32 33 82 44V49L57 64 6 51Z" stroke="var(--gold62)" fill="var(--gold33)" stroke-width="1" />
+    <path d="M6 45L32 32 82 44 57 59Z" stroke="var(--gold62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M16 44L34 35 72 44 56 54Z" stroke="var(--gold33)" fill="var(--gold14)" stroke-width="1" />
+    <path d="M26 43l32 8M32 40l30 7" stroke="var(--gold62)" fill="none" stroke-width="1" />
+    <g transform="translate(27 4) scale(1)">
+    <g transform="skewY(14)">
+    <rect x="0" y="0" width="55" height="34" rx="3" fill="var(--bg)" stroke="var(--gold62)" stroke-width="1"/>
+    <path d="M1 6H54" stroke="var(--gold33)" fill="none" stroke-width="1" />
+    <path d="M27 10l8 3v6q0 6-8 10-8-4-8-10v-6Z" stroke="var(--gold62)" fill="var(--gold14)" stroke-width="1" />
+    <path d="M23 19l3 3 5-6" stroke="var(--gold)" fill="none" stroke-width="1.5" />
+    </g>
+    </g>
+    </g>
+    </g>
+    <text x="90" y="337" font-size="15" font-weight="620" fill="var(--gold)" text-anchor="start">设备 Runner</text>
+    <text x="90" y="357" font-size="12.4" font-weight="450" fill="var(--sub)" text-anchor="start">由设备所有者管理</text>
+    <path d="M256 311L256 367" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <text x="273" y="330" font-size="12.5" font-weight="500" fill="var(--gold)" text-anchor="start" class="code">设备目录</text>
+    <text x="416" y="330" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">设备身份、本机策略与操作回执</text>
+    <text x="273" y="357" font-size="12.5" font-weight="500" fill="var(--gold)" text-anchor="start" class="code">授权根目录</text>
+    <text x="416" y="357" font-size="13.5" font-weight="465" fill="var(--fg)" text-anchor="start">原始文件，按批准范围访问</text>
+    <text x="5" y="420" font-size="17" font-weight="630" fill="var(--fg)" text-anchor="start">中断后能否继续？</text>
+    <text x="6" y="471" font-size="14" font-weight="610" fill="var(--teal)" text-anchor="start">Runner 异常退出</text>
+    <path d="M128 466L155 466" stroke="var(--teal)" fill="none" stroke-width="1.2" />
+    <g transform="translate(155 466) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--teal)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="170" y="460" font-size="13.4" font-weight="450" fill="var(--fg)" text-anchor="start">Server 仍在运行原任务，原工作环境带凭证和检查点重连。</text>
+    <text x="170" y="480" font-size="13" font-weight="450" fill="var(--sub)" text-anchor="start">从检查点续接，补发未确认事件。</text>
+    <path d="M6 497L814 497" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <text x="6" y="529" font-size="14" font-weight="610" fill="var(--blue)" text-anchor="start">Server 重启</text>
+    <path d="M128 524L155 524" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(155 524) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="170" y="518" font-size="13.4" font-weight="450" fill="var(--fg)" text-anchor="start">内存中的任务状态和令牌失效。</text>
+    <text x="170" y="538" font-size="13" font-weight="450" fill="var(--sub)" text-anchor="start">之前运行的任务标为失败，不自动补跑。</text>
+    <path d="M6 555L814 555" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <text x="6" y="587" font-size="14" font-weight="610" fill="var(--gold)" text-anchor="start">旧记忆补报</text>
+    <path d="M128 582L155 582" stroke="var(--gold)" fill="none" stroke-width="1.2" />
+    <g transform="translate(155 582) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--gold)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="170" y="576" font-size="13.4" font-weight="450" fill="var(--fg)" text-anchor="start">只接受原工作环境且记忆版本未变的补报。</text>
+    <text x="170" y="596" font-size="13" font-weight="450" fill="var(--sub)" text-anchor="start">即使切回原来的工作环境，旧任务也不能覆盖新记忆。</text>
+  </g>
+</svg>

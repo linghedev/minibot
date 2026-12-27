@@ -1,0 +1,308 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="668" viewBox="0 0 860 668" xml:lang="en" role="img" aria-labelledby="title desc" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">minibot runtime architecture</title>
+  <desc id="desc">The server routes chats, model calls and approvals. Workspace Runners execute jobs and device Runners handle approved actions.</desc>
+  <style>
+    svg { --fg:#1d2737; --bg:#ffffff; --blue:#2056c5; --teal:#067866; --gold:#a44e05; --plum:#7c40c4; --sub:#5a616d; --hair:#d6d8db; --line:#858a93; --face:#eff0f1; --blue62:#7596db; --blue14:#e0e7f7; --blue33:#b5c7ec; --blue5:#f4f7fc; --blue40:#a6bbe8; --plum62:#ae89da; --plum33:#d4c0ec; --plum14:#ede4f7; --teal5:#f3f8f7; --teal40:#9bc9c2; --gold5:#faf6f3; --gold40:#dbb89b; --teal62:#65aba0; --teal14:#dcecea; --teal33:#add2cd; --gold62:#c79164; --gold33:#e1c5ad; --gold14:#f2e6dc }
+    @media (prefers-color-scheme: dark) { svg { --fg:#eef2f8; --bg:#11171f; --blue:#88adff; --teal:#57d3be; --gold:#ffbc76; --plum:#c99efa; --sub:#b2b7bd; --hair:#393e46; --line:#888d94; --face:#20262e; --blue62:#5b74aa; --blue14:#222c3e; --blue33:#384969; --blue5:#171f2a; --blue40:#415379; --plum62:#836ba7; --plum33:#4e4467; --plum14:#2b2a3e; --teal5:#152027; --teal40:#2d625f; --gold5:#1d1f23; --gold40:#705942; --teal62:#3c8c82; --teal14:#1b3135; --teal33:#285553; --gold62:#a57d55; --gold33:#604d3c; --gold14:#322e2b } }
+    text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif }
+    .code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace }
+    .object { fill: var(--bg); stroke: var(--line); stroke-width: 1.05 }
+  </style>
+  <rect width="100%" height="100%" rx="14" fill="var(--bg)"/>
+  <g transform="translate(20 16)">
+    <g transform="translate(12.51 5.71) scale(0.92)">
+    <g class="object">
+    <path d="M15 14L30 6 81 19 66 29Z" stroke="var(--blue62)" fill="var(--face)" stroke-width="1" />
+    <path d="M66 29L81 19V51L66 61Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M15 14L66 29V61L15 46Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <g transform="translate(4 10) scale(1)">
+    <g transform="skewY(14)">
+    <rect x="0" y="0" width="60" height="42" rx="4" fill="var(--bg)" stroke="var(--blue)" stroke-width="1.15"/>
+    <path d="M.5 9H59M16 9V41" stroke="var(--blue33)" fill="none" stroke-width="1" />
+    <circle cx="6" cy="4.5" r="1" fill="var(--blue)" stroke="var(--blue)"/>
+    <circle cx="10" cy="4.5" r="1" fill="var(--blue)" stroke="var(--blue)"/>
+    <rect x="4" y="14" width="8" height="3" rx="1" fill="var(--blue14)" stroke="none" stroke-width="1"/>
+    <path d="M5 22h6M5 27h4" stroke="var(--blue62)" fill="none" stroke-width="1" />
+    <rect x="23" y="14" width="20" height="4" rx="2" fill="var(--blue33)" stroke="none" stroke-width="1"/>
+    <path d="M24 23h26M24 27h18" stroke="var(--blue62)" fill="none" stroke-width="1" />
+    <rect x="22" y="32" width="32" height="5" rx="2" fill="var(--blue14)" stroke="none" stroke-width="1"/>
+    </g>
+    </g>
+    </g>
+    </g>
+    <text x="107" y="33" font-size="17" font-weight="630" fill="var(--fg)" text-anchor="start">Browser and macOS app</text>
+    <text x="107" y="56" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Electron loads the team web app</text>
+    <g transform="translate(405.28 7.07) scale(0.88)">
+    <g class="object">
+    <path d="M4 24L30 8 58 16 31 33Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M4 24L31 33V51L4 42Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M31 33L58 16V34L31 51Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M12 24L30 14 49 19M10 33l11 4" stroke="var(--blue)" fill="none" stroke-width="1" />
+    <path d="M48 42L66 48Q74 51 78 43L82 35M73 38L82 35 85 44" stroke="var(--blue)" fill="none" stroke-width="1.6" />
+    <circle cx="48" cy="42" r="3" fill="var(--bg)" stroke="var(--blue)"/>
+    </g>
+    </g>
+    <text x="498" y="33" font-size="17" font-weight="630" fill="var(--fg)" text-anchor="start">Messaging apps and webhooks</text>
+    <text x="498" y="56" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Channel messages and routine triggers</text>
+    <path d="M53 75L53 110" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(53 110) rotate(90)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(53 75) rotate(270)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="67" y="97" font-size="13" font-weight="500" fill="var(--blue)" text-anchor="start" class="code">/api/*  ·  /ws</text>
+    <path d="M444 73L444 110" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(444 110) rotate(90)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(444 73) rotate(270)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="458" y="97" font-size="13" font-weight="500" fill="var(--blue)" text-anchor="start" class="code">IM gateway  ·  /hook/:token</text>
+    <rect x="1" y="118" width="480" height="238" rx="13" fill="var(--blue5)" stroke="var(--blue40)" stroke-width="1"/>
+    <g transform="translate(15.04 129.44) scale(0.84)">
+    <g class="object">
+    <g transform="translate(0 18) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 4) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 -10) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <path d="M23 10l16-7 25 7-16 7Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M34 9l13 4m-6-7 13 4" stroke="var(--blue)" fill="none" stroke-width="1" />
+    </g>
+    </g>
+    <text x="102" y="151" font-size="20" font-weight="650" fill="var(--blue)" text-anchor="start">minibot Server</text>
+    <text x="102" y="173" font-size="13" font-weight="500" fill="var(--sub)" text-anchor="start" class="code">Node.js  ·  Hono</text>
+    <text x="463" y="151" font-size="13" font-weight="520" fill="var(--sub)" text-anchor="end">Team server</text>
+    <path d="M18 192L464 192" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <path d="M241 209L241 302" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <g transform="translate(18 209) scale(1)">
+    <g fill="none" stroke="var(--blue)" stroke-width="1">
+    <rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/>
+    <path d="M8.5 3.5v9M8.5 8h5"/>
+    </g>
+    </g>
+    <text x="40" y="222" font-size="15" font-weight="620" fill="var(--fg)" text-anchor="start">Chat and routing</text>
+    <text x="20" y="242" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Channels, groups, delegation</text>
+    <g transform="translate(258 209) scale(1)">
+    <g fill="none" stroke="var(--blue)" stroke-width="1">
+    <circle cx="8" cy="8" r="5.5"/>
+    <path d="M8 5v3l2 1.5"/>
+    </g>
+    </g>
+    <text x="280" y="222" font-size="15" font-weight="620" fill="var(--fg)" text-anchor="start">Routines</text>
+    <text x="260" y="242" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Schedules, manual runs, hooks</text>
+    <g transform="translate(18 262) scale(1)">
+    <g fill="none" stroke="var(--blue)" stroke-width="1">
+    <path d="M6.5 4.5h-1a3.5 3.5 0 0 0 0 7h1M9.5 4.5h1a3.5 3.5 0 0 1 0 7h-1M5.5 8h5"/>
+    </g>
+    </g>
+    <text x="40" y="275" font-size="15" font-weight="620" fill="var(--fg)" text-anchor="start">Runner Hub</text>
+    <text x="20" y="295" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Jobs, events, task tokens</text>
+    <g transform="translate(258 262) scale(1)">
+    <g fill="none" stroke="var(--blue)" stroke-width="1">
+    <path d="M3 8.5 6.5 12 13 5"/>
+    </g>
+    </g>
+    <text x="280" y="275" font-size="15" font-weight="620" fill="var(--fg)" text-anchor="start">Device access</text>
+    <text x="260" y="295" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Pairing, approval, receipts</text>
+    <path d="M18 315L464 315" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <text x="20" y="341" font-size="14" font-weight="550" fill="var(--blue)" text-anchor="start">Model proxy   ·   MCP   ·   Shared docs   ·   Skills and memory</text>
+    <path d="M490 145L526 145" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(526 145) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(490 145) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(531.84 123.24) scale(0.64)">
+    <g class="object">
+    <g transform="translate(0 43) scale(1)">
+    <path d="M15 0C15-13 73-13 73 0V12C73 26 15 26 15 12Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M15 0C15 14 73 14 73 0C73-14 15-14 15 0Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M23 12l8 2" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="61" cy="13" r="1.3" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 28) scale(1)">
+    <path d="M15 0C15-13 73-13 73 0V12C73 26 15 26 15 12Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M15 0C15 14 73 14 73 0C73-14 15-14 15 0Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M23 12l8 2" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="61" cy="13" r="1.3" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    <g transform="translate(0 13) scale(1)">
+    <path d="M15 0C15-13 73-13 73 0V12C73 26 15 26 15 12Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M15 0C15 14 73 14 73 0C73-14 15-14 15 0Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M23 12l8 2" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    <circle cx="61" cy="13" r="1.3" fill="var(--blue)" stroke="var(--blue)"/>
+    </g>
+    </g>
+    </g>
+    <text x="598" y="142" font-size="15" font-weight="610" fill="var(--fg)" text-anchor="start">PostgreSQL 16+</text>
+    <text x="598" y="163" font-size="13.2" font-weight="450" fill="var(--sub)" text-anchor="start">Messages, jobs, memory, grants</text>
+    <path d="M490 206L526 206" stroke="var(--blue)" fill="none" stroke-width="1.2" />
+    <g transform="translate(526 206) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(490 206) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--blue)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(531.84 184.24) scale(0.64)">
+    <g class="object">
+    <path d="M12 46V12L30 6 40 13 68 5V45L22 60Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M19 49V18L61 8 69 14V50Z" stroke="var(--blue62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M25 22L57 14M25 27L52 20" stroke="var(--blue62)" fill="none" stroke-width="1" />
+    <path d="M11 48L24 61 76 46 63 33Z" stroke="var(--blue62)" fill="var(--blue33)" stroke-width="1" />
+    <path d="M24 61L14 29 70 16 79 47Z" stroke="var(--blue62)" fill="var(--blue14)" stroke-width="1" />
+    <path d="M25 35l13-3M26 40l7-2" stroke="var(--blue)" fill="none" stroke-width="1.5" />
+    </g>
+    </g>
+    <text x="598" y="203" font-size="15" font-weight="610" fill="var(--fg)" text-anchor="start">Server files</text>
+    <text x="598" y="224" font-size="13.2" font-weight="450" fill="var(--sub)" text-anchor="start">Model credentials and files</text>
+    <path d="M490 267L526 267" stroke="var(--plum)" fill="none" stroke-width="1.2" />
+    <g transform="translate(526 267) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--plum)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(490 267) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--plum)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(531.84 245.24) scale(0.64)">
+    <g class="object">
+    <path d="M9 34L42 13 79 28 79 38 46 59 9 44Z" stroke="var(--plum62)" fill="var(--plum33)" stroke-width="1" />
+    <path d="M9 34L42 13 79 28 46 49Z" stroke="var(--plum62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M46 49V59M20 34L42 20 67 29 46 42Z" stroke="var(--plum62)" fill="var(--plum14)" stroke-width="1" />
+    <path d="M19 32L10 28 4 30M26 27L13 22M32 22L23 18M60 44L68 47M67 39L77 43M74 34L85 38M28 46L20 52M36 49L28 56M44 52L37 59M53 16L61 10M62 19L70 13M70 22L79 16" stroke="var(--plum62)" fill="none" stroke-width="1" />
+    <path d="M33 32L44 25 54 30 43 37Z" stroke="var(--plum)" fill="var(--bg)" stroke-width="1" />
+    <path d="M33 32L54 30M44 25l-1 12" stroke="var(--plum)" fill="none" stroke-width="1" />
+    <circle cx="33" cy="32" r="2" fill="var(--bg)" stroke="var(--plum)"/>
+    <circle cx="44" cy="25" r="2" fill="var(--bg)" stroke="var(--plum)"/>
+    <circle cx="54" cy="30" r="2" fill="var(--bg)" stroke="var(--plum)"/>
+    <circle cx="43" cy="37" r="2" fill="var(--bg)" stroke="var(--plum)"/>
+    </g>
+    </g>
+    <text x="598" y="264" font-size="15" font-weight="610" fill="var(--fg)" text-anchor="start">Model providers</text>
+    <text x="598" y="285" font-size="13.2" font-weight="450" fill="var(--sub)" text-anchor="start">Server supplies the credentials</text>
+    <path d="M490 328L526 328" stroke="var(--plum)" fill="none" stroke-width="1.2" />
+    <g transform="translate(526 328) rotate(0)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--plum)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(490 328) rotate(180)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--plum)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(531.84 306.24) scale(0.64)">
+    <g class="object">
+    <path d="M4 47Q10 54 19 46L28 39M58 26L70 16Q74 13 83 16" stroke="var(--plum62)" fill="none" stroke-width="2.3" />
+    <path d="M15 36L32 23 49 30 49 41 32 53 15 46Z" stroke="var(--plum62)" fill="var(--plum14)" stroke-width="1" />
+    <path d="M15 36L32 43 49 30M32 43V53" stroke="var(--plum62)" fill="none" stroke-width="1" />
+    <path d="M39 24L55 11 71 18V28L55 40 55 30Z" stroke="var(--plum62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M39 24L55 30V40L39 34ZM55 30L71 18V28L55 40Z" stroke="var(--plum62)" fill="var(--plum33)" stroke-width="1" />
+    <path d="M44 31l-9 6M50 34l-9 6" stroke="var(--plum)" fill="none" stroke-width="1.7" />
+    </g>
+    </g>
+    <text x="598" y="325" font-size="15" font-weight="610" fill="var(--fg)" text-anchor="start">MCP services</text>
+    <text x="598" y="346" font-size="13.2" font-weight="450" fill="var(--sub)" text-anchor="start">HTTPS tools called by the server</text>
+    <path d="M53 364L53 408" stroke="var(--teal)" fill="none" stroke-width="1.2" />
+    <g transform="translate(53 408) rotate(90)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--teal)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(53 364) rotate(270)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--teal)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="67" y="381" font-size="13" font-weight="500" fill="var(--teal)" text-anchor="start" class="code">/ws/runner</text>
+    <text x="67" y="400" font-size="12.8" font-weight="450" fill="var(--sub)" text-anchor="start">Jobs and progress</text>
+    <path d="M253 364L253 408" stroke="var(--teal)" fill="none" stroke-width="1.2" />
+    <g transform="translate(253 408) rotate(90)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--teal)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(253 364) rotate(270)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--teal)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="267" y="381" font-size="13" font-weight="500" fill="var(--teal)" text-anchor="start" class="code">/api/stream</text>
+    <text x="267" y="400" font-size="12.8" font-weight="450" fill="var(--sub)" text-anchor="start">Model requests</text>
+    <path d="M444 364V376Q444 386 454 386H537Q547 386 547 396V408" stroke="var(--gold)" fill="none" stroke-width="1.2" />
+    <g transform="translate(444 364) rotate(-90)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--gold)" fill="none" stroke-width="1.38" />
+    </g>
+    <g transform="translate(547 408) rotate(90)">
+    <path d="M-5.4 -3.7L0 0 -5.4 3.7" stroke="var(--gold)" fill="none" stroke-width="1.38" />
+    </g>
+    <text x="560" y="381" font-size="13" font-weight="500" fill="var(--gold)" text-anchor="start" class="code">/ws/device</text>
+    <text x="560" y="400" font-size="12.8" font-weight="450" fill="var(--sub)" text-anchor="start">Actions and receipts</text>
+    <rect x="1" y="416" width="463" height="213" rx="13" fill="var(--teal5)" stroke="var(--teal40)" stroke-width="1"/>
+    <rect x="481" y="416" width="338" height="213" rx="13" fill="var(--gold5)" stroke="var(--gold40)" stroke-width="1"/>
+    <g transform="translate(16.79 426.8) scale(0.8)">
+    <g class="object">
+    <g transform="translate(0 20) scale(1)">
+    <path d="M9 21L38 8 79 20 50 34Z" stroke="var(--teal62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M9 21L50 34V45L9 32Z" stroke="var(--teal62)" fill="var(--teal14)" stroke-width="1" />
+    <path d="M50 34L79 20V31L50 45Z" stroke="var(--teal62)" fill="var(--teal33)" stroke-width="1" />
+    <path d="M15 28l11 3M30 32l3 1" stroke="var(--teal)" fill="none" stroke-width="1.5" />
+    <circle cx="43" cy="37" r="1.5" fill="var(--teal)" stroke="var(--teal)"/>
+    </g>
+    <path d="M13 7L24 2 76 15V48L66 54 13 40Z" stroke="var(--teal62)" fill="var(--teal14)" stroke-width="1" />
+    <path d="M13 7L66 20 76 15M66 20V54" stroke="var(--teal62)" fill="none" stroke-width="1" />
+    <g transform="translate(13 7) scale(1)">
+    <g transform="skewY(14)">
+    <rect x="0" y="0" width="53" height="34" rx="2" fill="var(--bg)" stroke="var(--teal)" stroke-width="1"/>
+    <path d="M1 7H52" stroke="var(--teal33)" fill="none" stroke-width="1" />
+    <path d="M7 14l6 5-6 5M17 24h12" stroke="var(--teal)" fill="none" stroke-width="1.6" />
+    <path d="M40 13h7M39 18h8M35 23h12" stroke="var(--teal62)" fill="none" stroke-width="1" />
+    </g>
+    </g>
+    </g>
+    </g>
+    <text x="102" y="448" font-size="18" font-weight="650" fill="var(--teal)" text-anchor="start">Workspace Runner</text>
+    <text x="102" y="470" font-size="13.4" font-weight="450" fill="var(--sub)" text-anchor="start">Starts with the server or runs on a separate host</text>
+    <g transform="translate(492.88 429.18) scale(0.73)">
+    <g class="object">
+    <path d="M6 45L32 33 82 44V49L57 64 6 51Z" stroke="var(--gold62)" fill="var(--gold33)" stroke-width="1" />
+    <path d="M6 45L32 32 82 44 57 59Z" stroke="var(--gold62)" fill="var(--bg)" stroke-width="1" />
+    <path d="M16 44L34 35 72 44 56 54Z" stroke="var(--gold33)" fill="var(--gold14)" stroke-width="1" />
+    <path d="M26 43l32 8M32 40l30 7" stroke="var(--gold62)" fill="none" stroke-width="1" />
+    <g transform="translate(27 4) scale(1)">
+    <g transform="skewY(14)">
+    <rect x="0" y="0" width="55" height="34" rx="3" fill="var(--bg)" stroke="var(--gold62)" stroke-width="1"/>
+    <path d="M1 6H54" stroke="var(--gold33)" fill="none" stroke-width="1" />
+    <path d="M27 10l8 3v6q0 6-8 10-8-4-8-10v-6Z" stroke="var(--gold62)" fill="var(--gold14)" stroke-width="1" />
+    <path d="M23 19l3 3 5-6" stroke="var(--gold)" fill="none" stroke-width="1.5" />
+    </g>
+    </g>
+    </g>
+    </g>
+    <text x="570" y="448" font-size="18" font-weight="650" fill="var(--gold)" text-anchor="start">Device Runner</text>
+    <text x="570" y="470" font-size="13.4" font-weight="450" fill="var(--sub)" text-anchor="start">A separately paired computer</text>
+    <path d="M19 490L445 490" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <path d="M500 490L800 490" stroke="var(--hair)" fill="none" stroke-width="1" />
+    <text x="20" y="515" font-size="13.8" font-weight="610" fill="var(--fg)" text-anchor="start">Pi Durable</text>
+    <text x="140" y="515" font-size="13.6" font-weight="450" fill="var(--sub)" text-anchor="start">A separate agent loop for each job</text>
+    <text x="20" y="539" font-size="13.8" font-weight="610" fill="var(--fg)" text-anchor="start">Bot data</text>
+    <text x="140" y="539" font-size="13.6" font-weight="450" fill="var(--sub)" text-anchor="start">Workspace, sessions and local memory</text>
+    <text x="20" y="563" font-size="13.8" font-weight="610" fill="var(--fg)" text-anchor="start">Recovery</text>
+    <text x="140" y="563" font-size="13.6" font-weight="450" fill="var(--sub)" text-anchor="start">Checkpoints and unacknowledged events</text>
+    <text x="20" y="587" font-size="13.8" font-weight="610" fill="var(--fg)" text-anchor="start">Web tools</text>
+    <text x="140" y="587" font-size="13.6" font-weight="450" fill="var(--sub)" text-anchor="start">Search and retrieve web pages</text>
+    <text x="20" y="611" font-size="13.8" font-weight="610" fill="var(--fg)" text-anchor="start">Optional tools</text>
+    <text x="140" y="611" font-size="13.6" font-weight="450" fill="var(--sub)" text-anchor="start">Browser Use  ·  Office</text>
+    <text x="500" y="515" font-size="14.5" font-weight="620" fill="var(--fg)" text-anchor="start">Only approved actions</text>
+    <text x="500" y="539" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Owner approval or a scoped grant</text>
+    <text x="500" y="563" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Rechecks paths, commands and apps</text>
+    <text x="500" y="587" font-size="13.5" font-weight="450" fill="var(--sub)" text-anchor="start">Mac app actions need local approval</text>
+    <text x="500" y="611" font-size="13.5" font-weight="550" fill="var(--gold)" text-anchor="start">No full chat history or model keys</text>
+  </g>
+</svg>

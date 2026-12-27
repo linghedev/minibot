@@ -1,5 +1,9 @@
 # 代码结构与写法
 
+要了解一次请求从哪里进入、在哪里执行、数据存在哪里，请先看[运行架构](architecture/runtime.md) · [English](architecture/runtime.en.md)。
+
+![minibot 的客户端、Server、工作环境、设备及外部依赖](architecture/runtime/overview.svg)
+
 这份文件规定代码放在哪个目录、分几层、每层写什么，以及所有包通用的写法。仓库现在有哪些文件、各管什么，见 [PRD 6.1 节](prd/v1-prd.md)；工具查不出来的、反复出现的错误，见 [AGENTS.md](../AGENTS.md)。
 
 规定来自 2026-12 对一批高 star 开源仓库的研究：
