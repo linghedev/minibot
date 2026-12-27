@@ -16,7 +16,7 @@
 ```text
 apps/cli         发布的包，只有命令行入口
 apps/server      HTTP、WebSocket、数据库；只有它连数据库
-apps/runner      每台机器上的常驻进程
+apps/runner      工作环境和设备两种常驻进程，分别启动并鉴权
 apps/web         React 页面
 packages/doc       独立文档包，提供格式、编译、增量更新、React 阅读器、SDK 和归档
 packages/protocol  runner ↔ server 的消息、网页 ↔ server 的接口：zod schema 和由它得到的类型
@@ -198,7 +198,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 - `core/` 不 import `features/`。
 - 功能之间可以调用别的功能的 service 和 presenter，比如 bots 用 chats 的 service 替 Bot 发一条消息、用 `presentMessage`。不能调用别的功能的 repository：repository 可以查任何表，但只能被本功能的 service 调用。
 - 跨功能的写入要和本功能的写入在同一个事务里时，别的功能的 service 提供收 `tx` 的函数：只写库、不发事件，调用方在事务提交之后再发。
-  比如 Bot 换机器时改 `bots` 表和插那条消息在一个事务里：bots 的 service 开事务，自己的 `updateBot(tx, …)` 和 chats 的 `messages.write(tx, …)` 都收这个 `tx`，提交后再 `messages.publish(message)`。
+  比如 Bot 更换工作环境时改 `bots` 表和插那条消息在一个事务里：bots 的 service 开事务，自己的 `updateBot(tx, …)` 和 chats 的 `messages.write(tx, …)` 都收这个 `tx`，提交后再 `messages.publish(message)`。
 - 功能之间 import 的只有别的功能的类型、presenter 和纯函数模块（如 machines 用 chats 的 `shownStatus`、routines 用 settings 的 `parseTimezone`）。
   别的功能的 service 实例由 `app.ts` 交进来；只用到它一两个动作时只交函数，比如 bots 的 `exclusive: runs.exclusive`。
 
@@ -281,7 +281,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
   - 挂好全部路由的 HTTP 应用 `http`。
 
   它只建对象，不开始后台的工作，也不监听端口。依赖的先后写在 `app.ts` 开头。
-- `main.ts` 读配置（环境变量、数据库里的加入密钥）后调用 `assemble`，再收拾上次没结束的任务、排定时、去连 MCP 服务、开始定期清文件、监听端口、挂 `/ws`、拉起主机 runner。
+- `main.ts` 读配置后调用 `assemble`，关闭上次中断的任务和设备操作，排定时、连接 MCP、清理文件。启动 HTTP 和三个独立的 WebSocket 通道，再拉起主机工作环境。主机与额外工作环境分别登记，旧团队加入密钥没有登记权限。
   测试的 `testDeps` 调用同一个 `assemble`，只换 `AppConfig` 里的几项。
 - `createApi(deps)` 建 `/api/*` 和 `/hook/:token`：先按 cookie 认登录会话，再按顺序挂各资源的路由，出错交给 `handleError`。
   每个功能的 routes 只收自己的 service，如 `createBotsRoutes(deps.bots)`。
@@ -293,9 +293,10 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 | 功能 | routes | tool | service | repository | presenter | 不碰数据库的模块 |
 |---|---|---|---|---|---|---|
 | `account/` | session、invites、members、password | — | account | account | account | passwords（密码哈希和随机串） |
-| `bots/` | bots | — | bots、host-bot | bots | bots | — |
-| `chats/` | chats、messages、reads | — | chats、messages、reads、runs、dispatch、history、streaming、finish | chats、messages、reads、runs、history | chats、messages、runs | prompt（提示词的拼法）、live-runs（执行中的任务和写库队列） |
-| `machines/` | machines | — | machines、machine-auth、persist | machines | machines | host-runner（主机 runner 的参数和环境变量） |
+| `bots/` | bots | — | bots、host-bot、workspace | bots | bots | — |
+| `chats/` | chats、messages、reads | — | chats、messages、reads、runs、dispatch、delegation、history、streaming、finish | chats、messages、reads、runs、history | chats、messages、runs | prompt（提示词的拼法）、live-runs（执行中的任务和写库队列） |
+| `machines/` | machines | — | machines、machine-auth、persist | machines | machines | host-runner（主机工作环境的参数和环境变量） |
+| `devices/` | devices | — | identity、operations、access、grants、transfer | identity、operations | operations | 配对与策略、按次决定、回执和短期中转 |
 | `files/` | files、deliverables、uploads | — | files、deliverables、attachments | files、deliverables | files、deliverables | mime（按内容判断类型）、file-name（附件文件名的清洗） |
 | `skills/` | skills | skill | skills | skills | skills | rules（按 Agent Skills 规范校验、解析上传的请求体） |
 | `connections/` | connections | mcp、mcp-tool | connections、pool（进程里和 MCP 服务的连接） | connections | connections | mcp-client（MCP 客户端）、rules（名称和设置的检查、`${secret:…}` 的展开） |
@@ -311,7 +312,9 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 
 ```text
 apps/runner/src/
-├── main.ts          进程入口：解析参数、读机器凭证、建好连接和任务、开始连接；收到终止信号时先停掉执行中的任务
+├── main.ts          入口，按角色加载工作环境或设备代码
+├── workspace-main.ts 工作环境参数、凭证、Pi 资源和连接，负责正常退出
+├── device/          独立设备进程，握手、本机文件访问、命令与回执
 ├── bin.ts           可执行文件 minibot-runner 的入口
 ├── connection/      和 server 的连接
 │   ├── connection.ts  握手、断线重连、收到 welcome 后补发发件箱、按种类分派 server 发来的消息
@@ -319,33 +322,37 @@ apps/runner/src/
 ├── jobs/            一次任务
 │   ├── job-state.ts   并发任务的状态和各自的发件箱，状态怎么变写在文件开头
 │   ├── jobs.ts        处理 job、steer、abort、ack：准备、交给 pi 执行、报回 done
-│   ├── pi.ts          和 pi 打交道的代码只在这里
+│   ├── pi.ts          Pi Durable 循环、模型转发、重试、工具和压缩，唯一的 Pi SDK 接入点
+│   ├── recovery.ts    按站点和原身份保存待确认事件与可恢复任务
+│   ├── durable-events.ts  协调检查点与发件箱，防止补发时重复展示步骤
 │   ├── sessions.ts    会话文件和上下文压缩
 │   └── prompt.ts      把内置技能正文和本次任务的资料拼在一起；prompt.snapshot.txt 是测试样例
 ├── skills/          files.ts 读 Markdown，builtin.ts 提供内置技能和压缩提示词
-├── tools/           四个基本工具，一个工具一个文件
+├── tools/           文件、命令、隔离进程和公开网页索引查询
 │   ├── bash.ts  read.ts  write.ts  edit.ts
 │   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
 │   └── tools.ts       登记处
 ├── features/        每条功能的工具和开始前的准备，一条功能一个文件；features.ts 是登记处
-│                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts
+│                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts  doc.ts  delegate.ts  device.ts
 ├── machine/         本机的数据：home.ts（数据目录、机器凭证）、
-│                    memory.ts（Bot 记忆在机器上的那份，和 server 上主本的同步）
+│                    memory.ts（Bot 记忆同步）、workspace.ts（工作区、授权资源与安全导入）
 └── cli/             launch.ts（两种启动方式）、reject.ts（被拒绝后的说明）、service.ts（--install-service）
 ```
 
-- 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。`connection/` 和 `jobs/` 互相不 import：`main.ts` 先建连接，把它的 `send` 和 `calls.request` 交给 `createJobs`，再把建好的任务交给 `connect`。
+- 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。`connection/` 和 `jobs/` 互相不 import：`workspace-main.ts` 先建连接，把它的 `send` 和 `calls.request` 交给 `createJobs`，再把建好的任务交给 `connect`。
 - 并发任务的状态集中写在 `jobs/job-state.ts`（n8n 的 `task-state.ts`）：一个任务从收到 `job` 到收到 `ack` 经过哪几步、发件箱怎么编号和补发，写在这个文件的开头。
 - 一个工具一个文件，导出参数 schema、说明文字和执行函数（合在一个 `ToolDef` 里），再在一处登记（pi 的 `core/tools/`）。
 - `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有单独的工具，由 `jobs/jobs.ts` 在任务开始和结束时直接调用。
-- 起子进程只在名单里的文件（coder 的 `noExecInAgent`）：现在只有 `tools/bash.ts`。
-- 版本号由 `main.ts` 从本包的 `package.json` 读：`import pkg from "#package.json" with { type: "json" }`。`#package.json` 是 `package.json` 的 `imports` 里目录别名以外唯一的一项，Node、tsc、tsdown 和 Bun 都认，这样不用写 `../package.json`。
+- 正式代码中只有 `tools/bash.ts` 和 `device/process.ts` 能启动受限子进程。`jobs/pi-restart.test.ts` 为进程重启测试单独放行。
+- 文件、交付、技能打包、文档、命令及附件要遵循同一工作区范围。不可用时禁用需要本地隔离的工具。设备只接收指定操作，执行前复核本机策略与实际目标，无法确认结果时查询回执，禁止自动重做。
+- Server 在派发和每次设备操作时校验当前来源、工作环境、模型和接收对话。成员、例行任务和分派分别处理。共享消息只存可公开的设备状态，审批详情按所有者查询。文件内容使用独立的受限上传和任务下载接口。
+- 版本号由 `workspace-main.ts` 从本包的 `package.json` 读：`import pkg from "#package.json" with { type: "json" }`。`#package.json` 是 `package.json` 的 `imports` 里目录别名以外唯一的一项，Node、tsc、tsdown 和 Bun 都认，这样不用写 `../package.json`。
 
 ### 提示词
 
 每次任务由 `jobs/prompt.ts` 依次放入内置技能正文、运行环境、成员安装的技能清单，最后放入职责说明、团队记忆和 Bot 记忆的原文。通用规则由 runner 自动加载。模型主动取用成员技能时，仍按归属和名称调用 `skill` 的 `use`。
 
-`jobs/pi.ts` 用 Pi 的包管理器解析本机启用的资源。每个任务的 `DefaultResourceLoader` 加载这些扩展和技能，以及内置的 `find-skills` 和 `grill-me`。server 只从成员刚发的正文里识别技能命令，通过 `job` 或 `steer` 传名称。成员技能按任务令牌下载，只注册到当前会话。runner 把命令放在完整消息前面，由 Pi 展开正文，保留引用、附件说明和群聊背景。
+`jobs/pi.ts` 用 `Harness.open` 运行 Pi Durable。默认重试只在这层启用。任务仅加载内置工具和受信资源，不自动发现本机扩展、包和上下文。内置 `find-skills`、`grill-me`、`minibot-doc` 与当前任务授权的成员技能按需使用。Server 只从新正文识别技能命令，通过 `job` 或 `steer` 传递名称。工作环境按任务令牌下载成员技能，只注册到当前会话。
 
 - **通用规则写进 `apps/runner/skills/minibot/SKILL.md`**。职责由成员指定，内置技能只写通用的任务处理、回复、指令来源、凭证保护和各项功能的使用时机。修改后重启源码运行的 runner，发布时重新构建。
 - **详细做法放进同目录的 `references/`**。添加参考文件时，在 `SKILL.md` 写明什么时候读，在 `src/skills/files.ts` 登记。模型用 `skill` 的 `reference` 动作传入完整相对路径，例如 `references/memory.md`。runner 只查内置文件表，不访问成员技能目录或 server。
@@ -433,7 +440,7 @@ packages/protocol/src/
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
 - 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`api/` 里的文件只引用同目录的文件和 `common/`，所以没有 `#api/*` 别名。
-- 握手时带协议版本号，版本不一致就明确拒绝（现有做法，woodpecker、pi-env 也是这样）。
+- 当前协议 4。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
 
 ### 什么写成 schema
 
@@ -446,9 +453,10 @@ packages/protocol/src/
     |---|---|---|
     | `account.ts` | `accountBodySchema`、`loginBodySchema`、`changePasswordBodySchema`、`resetPasswordBodySchema` | 建第一个账号和接受邀请、登录、改密码、用重置链接设新密码 |
     | `bots.ts` | `createBotBodySchema`、`updateBotBodySchema`（头像字段是 `botAvatarSchema`） | 新建、编辑 Bot |
-    | `chats.ts` | `createChatBodySchema`、`markReadBodySchema` | 建群聊、标记已读 |
+    | `chats.ts` | `createChatBodySchema`、`updateChatBodySchema`、`markReadBodySchema` | 建群聊、标记已读 |
     | `messages.ts` | `sendMessageBodySchema`、`messagesQuerySchema`（查询参数） | 发消息、分页取消息 |
-    | `machines.ts` | `renameMachineBodySchema` | 机器改名 |
+    | `machines.ts` | `renameMachineBodySchema` | 旧工作环境改名 |
+    | `devices.ts` | `updateDeviceSchema`、`deviceDecisionSchema`、`deviceGrantSchema` | 设备策略、审批和限定授权 |
     | `routines.ts` | `updateRoutineBodySchema` | 启用停用例行任务 |
     | `connections.ts` | `fillSecretBodySchema` | 在凭证卡片上填凭证 |
     | `settings.ts` | `updateSettingsBodySchema` | 改默认模型和默认时区 |
@@ -505,7 +513,7 @@ packages/protocol/src/
 | server | 正式代码里，pi 的包只能在 `core/llm/**` 里 import；只引类型的也算 | 原有约定 |
 | runner | pi 的包只能在 `jobs/pi.ts` 里 import | 原有约定 |
 | runner | `features/` 里的功能之间不互相 import | 原有约定 |
-| runner | 只有名单里的文件能 import `node:child_process`：`tools/bash.ts` | coder 的 `noExecInAgent` |
+| runner | 只有受限进程入口和进程重启测试能 import `node:child_process` | coder 的 `noExecInAgent` |
 | web | `views/`、`components/` 不能 import 取数据的代码：`lib/api.ts`、`lib/query-client.ts`、各领域的 `queries.ts`、`lib/live/`、`@tanstack/react-query`、会发请求的三个 hook，以及 `pages/` | 保证设计稿能跑 |
 | web | `lib/` 不能 import `components/`、`views/`、`pages/` | bulletproof-react 的单向依赖 |
 | web | 正式代码（`pages/`、`lib/`、`views/`、`components/`）不能 import `design/` | 原有约定 |
@@ -514,7 +522,7 @@ packages/protocol/src/
 能用 oxlint 自带的 `no-restricted-imports` 按文件分组（`overrides`）实现的就用它，做不到的写进 `packages/lint-rules`（注释的三条和 `<svg>` 那条）。
 
 - `overrides` 里的同名规则会整个替换前面的配置，后面的段落盖过前面的。所以一个文件落在几段里时，最后那一段要把它该有的限制全部写上，包括全局那条「跨包引用请用包名」。
-- runner 分四段：`apps/runner/src/**` 全部文件；`features/` 里的功能（`excludeFiles` 去掉登记处 `features.ts` 和测试）多一条不互相引用；`jobs/pi.ts` 去掉 pi 那条；起子进程的名单（`tools/bash.ts`）去掉 `node:child_process` 那条。
+- runner 分四段：`apps/runner/src/**` 全部文件；`features/` 里的功能（`excludeFiles` 去掉登记处 `features.ts` 和测试）多一条不互相引用；`jobs/pi.ts` 去掉 pi 那条；起子进程的名单（`tools/bash.ts`、`device/process.ts`、`jobs/pi-restart.test.ts`）去掉 `node:child_process` 那条。
 - 「功能之间不互相引用」写成 `["./**", "!./features.ts", "#features/**", "!#features/features.ts"]`：`!` 开头的是例外。测试不在这一段里：功能的测试要引用被测的那个文件（如 `mcp.test.ts` 引用 `./mcp.ts`），这个写法分不出引用的是自己还是别的功能。
 - 包名的写法用 `**`，例如 `@earendil-works/**`：`@earendil-works/*` 拦不住 `@earendil-works/pi-ai/oauth` 这样的深层导入。
 - web 分四段：`apps/web/src/**` 全部文件；`pages/` 多一条不引用 `design/`；`lib/` 再多一条不引用界面；`views/`、`components/` 多一条不取数据。
