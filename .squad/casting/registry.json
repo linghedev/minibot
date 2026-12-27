@@ -1,0 +1,54 @@
+{
+  "schema": "squad-agent-provenance/v1",
+  "schema_version": 1,
+  "revision": 6,
+  "generated_at": "2026-12-27T02:27:22.099Z",
+  "agents": {
+    "astra": {
+      "display_name": "Astra",
+      "persistent_name": "Astra",
+      "role": "Lead / Architect",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-27T02:27:21.150Z",
+      "updated_at": "2026-12-27T02:27:21.150Z"
+    },
+    "dispatch": {
+      "display_name": "Dispatch",
+      "persistent_name": "Dispatch",
+      "role": "Backend Developer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-27T02:27:21.393Z",
+      "updated_at": "2026-12-27T02:27:21.393Z"
+    },
+    "composer": {
+      "display_name": "Composer",
+      "persistent_name": "Composer",
+      "role": "Frontend Developer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-27T02:27:21.638Z",
+      "updated_at": "2026-12-27T02:27:21.638Z"
+    },
+    "channels": {
+      "display_name": "Channels",
+      "persistent_name": "Channels",
+      "role": "UI/UX Designer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-27T02:27:21.863Z",
+      "updated_at": "2026-12-27T02:27:21.863Z"
+    },
+    "recovery": {
+      "display_name": "Recovery",
+      "persistent_name": "Recovery",
+      "role": "DevOps Engineer",
+      "universe": "cli-cast",
+      "status": "active",
+      "created_at": "2026-12-27T02:27:22.099Z",
+      "updated_at": "2026-12-27T02:27:22.099Z"
+    }
+  },
+  "transaction_id": "4bd1e063-e86f-472d-8d33-3766f0210a57"
+}

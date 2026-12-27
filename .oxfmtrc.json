@@ -6,6 +6,7 @@
     "pnpm-lock.yaml",
     "apps/server/drizzle",
     ".agents/skills",
+    ".squad/casting",
     ".claude"
   ]
 }
