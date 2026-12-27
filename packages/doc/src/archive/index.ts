@@ -5,14 +5,13 @@
 import { strToU8, zipSync } from "fflate";
 import { z } from "zod";
 import { loadSnapshot } from "#authoring/compile";
-import { keySchema, type DocSnapshot } from "#schema/index";
+import { DOC_ARCHIVE_MAX_BYTES, keySchema, type DocSnapshot } from "#schema/index";
 import { randomKey } from "#model/id";
 import { portableDoc } from "#model/portable";
 
 /** 从完整快照导出可在普通 Markdown 阅读器打开的正文。 */
 export { markdownDoc } from "./markdown.ts";
 
-const maxBytes = 16 * 1024 * 1024;
 const maxFiles = 256;
 const checksum = z.string().regex(/^[a-f0-9]{64}$/);
 const archiveSchema = z.strictObject({
@@ -50,13 +49,13 @@ export async function packDoc(snapshot: DocSnapshot) {
   });
   if (Object.keys(files).length > maxFiles) throw new Error("文档归档条目过多");
   const bytes = zipSync(files, { level: 0 });
-  if (bytes.length > maxBytes) throw new Error("文档归档超过 16 MB");
+  if (bytes.length > DOC_ARCHIVE_MAX_BYTES) throw new Error("文档归档超过 16 MB");
   return bytes;
 }
 
 const bad = () => new Error("文档归档的条目或路径无效");
 function entries(bytes: Uint8Array) {
-  if (bytes.length < 22 || bytes.length > maxBytes) throw bad();
+  if (bytes.length < 22 || bytes.length > DOC_ARCHIVE_MAX_BYTES) throw bad();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (offset: number) => view.getUint16(offset, true),
     u32 = (offset: number) => view.getUint32(offset, true);

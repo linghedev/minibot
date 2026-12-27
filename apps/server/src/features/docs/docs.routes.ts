@@ -16,7 +16,7 @@ import {
   shareSchema,
   visitorSchema,
 } from "@minibot/protocol/api";
-import { tableQuerySchema } from "@minibot/doc/schema";
+import { DOC_ARCHIVE_MAX_BYTES, tableQuerySchema } from "@minibot/doc/schema";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { parseBody, parseQuery } from "#core/http/body.ts";
@@ -30,7 +30,7 @@ export function createDocsRoutes(docs: DocsService) {
     .post(
       "/docs/import",
       bodyLimit({
-        maxSize: 16 * 1024 * 1024,
+        maxSize: DOC_ARCHIVE_MAX_BYTES,
         onError: (c) => c.json({ error: "导入文档超过 16 MB" }, 413),
       }),
       async (c) =>

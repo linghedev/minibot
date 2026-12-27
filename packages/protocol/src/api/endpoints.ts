@@ -223,7 +223,8 @@ export type Api = DocApi & {
 export type RawApi = {
   /**
    * 下载或预览一个文件（成果或附件）。响应体是文件内容，`Content-Type` 是 `FileRef.mime`（文本类加 `; charset=utf-8`）。
-   * 不带 `inline` 时是下载（`Content-Disposition: attachment`，文件名是 `FileRef.name`）；`inline=1` 时是预览（`inline`）。
+   * 不带 `inline` 时是下载（`Content-Disposition: attachment`，文件名是 `FileRef.name`）。`inline=1` 请求预览。
+   * 文字预览按纯文本返回，.mdoc 和不能预览的文件仍返回原始附件。
    * 没有这个文件（从没有过、成果被删了、消息被删了）时 404。
    */
   "GET /api/files/:id": { query: { inline?: "1" } };

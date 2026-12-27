@@ -10,6 +10,14 @@ import { parseBlocks } from "#lib/text/markdown.ts";
 /** 回复里的一份成果。 */
 export type DeliverablePart = Extract<Part, { kind: "deliverable" }>;
 
+/** 文档导出与普通文件交付共用卡片，文档的其他操作仍显示在工作记录里。 */
+export function isFileDelivery(part: Extract<Part, { kind: "tool" }>) {
+  return (
+    part.state === "ok" &&
+    (part.tool === "deliver" || (part.tool === "doc" && /^export(?: |$)/.test(part.target)))
+  );
+}
+
 /**
  * 正文里显示成图片的文件：各段文字里单独一行、地址指向 server 上文件的图片。
  * @returns 文件 id
@@ -37,11 +45,7 @@ export function placeDeliverables(parts: readonly Part[]): {
   byCall: ReadonlyMap<string, DeliverablePart[]>;
   placed: ReadonlySet<string>;
 } {
-  const ok = new Set(
-    parts.flatMap((p) =>
-      p.kind === "tool" && p.tool === "deliver" && p.state === "ok" ? [p.id] : [],
-    ),
-  );
+  const ok = new Set(parts.flatMap((p) => (p.kind === "tool" && isFileDelivery(p) ? [p.id] : [])));
   const inline = inlineImageFiles(parts);
   const byCall = new Map<string, DeliverablePart[]>();
   const placed = new Set<string>();

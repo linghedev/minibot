@@ -25,7 +25,7 @@ const parameters = {
   required: ["op"],
 };
 
-async function collect(input: Record<string, unknown>) {
+async function collect(input: Record<string, unknown>, toolCallId?: string) {
   const { op, docId, path } = input;
   const extraKeys = Object.keys(input).filter(
     (key) => !["op", "docId", "path", "args"].includes(key),
@@ -51,6 +51,7 @@ async function collect(input: Record<string, unknown>) {
   const result = docArgsSchema.safeParse({
     ...(extra as object),
     op,
+    ...(op === "export" && { toolCallId }),
     ...(docId !== undefined && { docId }),
   });
   if (!result.success)
@@ -70,10 +71,10 @@ export const docFeature: Feature = {
     {
       name: "doc",
       description:
-        "创建和局部维护 Minibot Doc 在线交互文档、架构图、看板与团队数据。按需读 references/doc.md。deliver 交付在线卡片，publish 固定报告，receipt 回写业务回执。普通文件用 deliver 工具。",
+        "报告、架构图、看板默认用 Minibot Doc，先读 references/doc.md。create 后用 deliver 发在线卡片，patch 局部更新，publish 固定版本。只要报告文件用 export（传 document 或 docId，默认 .mdoc）。receipt 回写业务回执。",
       parameters,
-      execute: async (input, signal) =>
-        (await ctx.call("doc", await collect(input), signal)).content,
+      execute: async (input, signal, toolCallId) =>
+        (await ctx.call("doc", await collect(input, toolCallId), signal)).content,
     },
   ],
 };

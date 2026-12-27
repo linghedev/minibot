@@ -11,9 +11,10 @@ export const ATTACHMENTS_MAX = 10;
 
 /**
  * 成果和附件的预览方式：`text` 按纯文本显示，`markdown` 渲染成 Markdown，`image` 显示成图片，
- * `html` 在允许脚本、但和网页不同源的沙箱 iframe 里渲染，`pdf` 打开浏览器默认的 PDF 查看方式；不能预览的没有这个字段。
+ * `html` 在允许脚本、但和网页不同源的沙箱 iframe 里渲染，`pdf` 打开浏览器默认的 PDF 查看方式。
+ * `mdoc` 须先校验归档再用只读文档视图显示。不能预览的没有这个字段。
  */
-export type FilePreview = "text" | "markdown" | "image" | "html" | "pdf";
+export type FilePreview = "text" | "markdown" | "image" | "html" | "pdf" | "mdoc";
 
 // server 上文件的 id 是 UUID，只认这些字符，地址里就没有要转义的字符。
 const IMAGE_SRC = /^\/api\/files\/([A-Za-z0-9-]+)(?:\?inline=1)?$/;

@@ -2,7 +2,7 @@
  * 文档导入导出只使用本地文件。Markdown 固定为可读文本，HTML 包含离线阅读器，归档可导入其他宿主。
  */
 import type { DocSnapshot } from "@minibot/doc";
-import { portableDoc } from "@minibot/doc";
+import { DOC_ARCHIVE_MAX_BYTES } from "@minibot/doc";
 
 const contentTypes = {
   html: "text/html;charset=utf-8",
@@ -32,8 +32,8 @@ export async function downloadDoc(snapshot: DocSnapshot, format: DocFormat) {
 }
 
 /** 导入前先在浏览器中检查大小和归档完整性，服务端仍会独立做文档校验。 */
-export async function importSnapshot(file: File) {
-  if (file.size > 16 * 1024 * 1024) throw new Error("归档超过 16 MB");
+export async function importSnapshot(file: Blob) {
+  if (file.size > DOC_ARCHIVE_MAX_BYTES) throw new Error("归档超过 16 MB");
   const { unpackDoc } = await import("@minibot/doc/archive");
-  return portableDoc(await unpackDoc(new Uint8Array(await file.arrayBuffer())));
+  return unpackDoc(new Uint8Array(await file.arrayBuffer()), "offline");
 }

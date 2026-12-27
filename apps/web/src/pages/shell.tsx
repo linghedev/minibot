@@ -24,6 +24,7 @@ import { fileQueries, uploadFile } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { useNotifications } from "#lib/notify/use-notifications.ts";
 import { useNow } from "#lib/use-now.ts";
+import { ArchiveReader } from "#views/docs/reader.tsx";
 import { NewBot } from "./new-bot.tsx";
 
 // 预览里按文字显示的文件，内容向 server 取，取过的不再取（见 `fileQueries.text`）。
@@ -39,7 +40,20 @@ function ServerFileText({ file }: { file: FileRef }) {
   );
 }
 
-const renderServerFileText = (file: FileRef) => <ServerFileText file={file} />;
+function ServerArchive({ file }: { file: FileRef }) {
+  const archive = useQuery(fileQueries.archive(file.id));
+  if (archive.data) return <ArchiveReader key={file.id} snapshot={archive.data} />;
+  return (
+    <FileTextView
+      file={file}
+      error={archive.isError ? errorText(archive.error) : undefined}
+      onRetry={() => void archive.refetch()}
+    />
+  );
+}
+
+const renderServerFile = (file: FileRef) =>
+  file.preview === "mdoc" ? <ServerArchive file={file} /> : <ServerFileText file={file} />;
 
 const DEFAULT_ICON = "/logo.svg";
 
@@ -131,7 +145,7 @@ export function AppShell({ me }: { me: Member }) {
   );
   return (
     <BotLooksProvider value={looks}>
-      <FileTextProvider value={renderServerFileText}>
+      <FileTextProvider value={renderServerFile}>
         <Shell
           sidebar={sidebar}
           notice={

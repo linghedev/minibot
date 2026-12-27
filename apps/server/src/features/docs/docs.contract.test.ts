@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomUUID } from "node:crypto";
-import { quotation } from "@minibot/doc/examples";
+import { quotation, visualReport } from "@minibot/doc/examples";
+import { unpackDoc } from "@minibot/doc/archive";
 import type { Receipt } from "@minibot/doc";
 import type { Bot, DocPage, DocSummary, DocUpdates, MessagePage } from "@minibot/protocol/api";
 import { testDeps } from "#testing/app.ts";
@@ -25,7 +26,7 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
     const web = testClient(deps.http),
       visitor = testClient(deps.http);
     const runner = await joinRunner(deps.hub);
-    await web.post("/api/setup", {
+    const setup = await web.post("/api/setup", {
       name: "成员",
       email: "me@example.com",
       password: "testsecret1",
@@ -49,7 +50,40 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
       assert.equal(result().ok, true, result().error);
       return JSON.parse(result().content);
     }
+    const cookie = setup.setCookie.map((line) => line.split(";")[0]).join("; ");
+    const download = (id: string) =>
+      deps.http.request("/api/files/" + id + "?inline=1", { headers: { cookie } });
+    const preview = await call<Record<string, unknown>>({ op: "check", document: visualReport });
+    assert.equal(preview.valid, true);
+    assert.equal(preview.saved, false);
+    assert.ok(!("docId" in preview) && !("seq" in preview));
+    const output = await call<{ posted: boolean; fileId: string; name: string }>({
+      op: "export",
+      document: visualReport,
+      toolCallId: "weekly",
+    });
+    assert.equal(output.posted, true);
+    assert.equal(output.name, visualReport.title + ".mdoc");
+    const archive = await download(output.fileId);
+    assert.equal(archive.status, 200);
+    assert.equal(archive.headers.get("content-type"), "application/zip");
+    assert.match(archive.headers.get("content-disposition")!, /^attachment/);
+    const copy = await unpackDoc(new Uint8Array(await archive.arrayBuffer()));
+    assert.equal(copy.title, visualReport.title);
+    assert.equal(copy.nodes.pipeline!.type, "FlowGraph");
+    assert.equal(Object.keys(copy.datasets.checks!.rows).length, 20);
+    assert.ok(Object.values(copy.actions).every((action) => action.disabled));
+    assert.deepEqual(await call({ op: "search", q: visualReport.title }), []);
     const { docId } = await call<{ docId: string }>({ op: "create", document: quotation });
+    const markdown = await call<{ fileId: string; name: string }>({
+      op: "export",
+      docId,
+      format: "md",
+      fileName: "report.md",
+      toolCallId: "plain",
+    });
+    assert.equal(markdown.name, "report.md");
+    assert.ok((await (await download(markdown.fileId)).text()).includes(quotation.title));
     const url = "/api/docs/" + docId;
     assert.equal((await visitor.get(url)).status, 401);
     assert.equal((await visitor.post(url + "/request", {})).status, 401);
@@ -65,6 +99,15 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
     const chat = async () =>
       (await web.get<MessagePage>(`/api/chats/${editor.chatId}/messages`)).body.messages;
     const reply = (await chat()).at(-1)!;
+    assert.deepEqual(
+      reply.parts
+        .filter((p) => p.kind === "deliverable")
+        .map((p) => [p.toolCallId, p.file.preview]),
+      [
+        ["weekly", "mdoc"],
+        ["plain", "markdown"],
+      ],
+    );
     assert.deepEqual(
       reply.parts.filter((p) => p.kind === "doc").map((p) => p.seq),
       [undefined, 1],
@@ -215,5 +258,15 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
       runner.receive({ type: "done", jobId: completed, seq: 1, status: "succeeded" });
     await deps.runs.settled();
     assert.equal((await deps.docs.open(target.docId)).receipts[0]!.message, "已复核");
+
+    const imported = await web.post<{ id: string }>("/api/docs/import", { snapshot: copy });
+    assert.equal(imported.status, 200);
+    assert.notEqual(imported.body.id, copy.docId);
+    const reopened = (await web.get<DocPage>("/api/docs/" + imported.body.id)).body;
+    assert.equal(reopened.info.maintainer, null);
+    assert.ok(reopened.info.deliveredAt);
+    assert.equal(reopened.snapshot.nodes.pipeline!.type, "FlowGraph");
+    assert.equal(reopened.snapshot.actions.verify!.disabled, true);
+    assert.equal(reopened.receipts.length, 0);
   });
 });

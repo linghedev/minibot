@@ -3,6 +3,7 @@
  * 人类通过授权控件参与业务，在管理入口处理交接、回收站、分享和离线副本。
  */
 import { loadSnapshot, portableDoc, progressPatch, type DocSnapshot } from "@minibot/doc";
+import { markdownDoc, packDoc } from "@minibot/doc/archive";
 import type { DocArgs } from "@minibot/protocol";
 import type { Api, ApiBody, Member, Part, WriteScope } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
@@ -10,10 +11,11 @@ import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { Hub } from "#core/hub/hub.ts";
 import type { RunsService } from "#features/chats/runs.service.ts";
+import type { DeliverablesService } from "#features/files/deliverables.service.ts";
 import { actionRepo } from "./actions.repository.ts";
 import { createActionsService } from "./actions.service.ts";
 import { createAssetsService } from "./assets.service.ts";
-import { createChangesService } from "./changes.service.ts";
+import { createChangesService, prepareDraft } from "./changes.service.ts";
 import { createSharesService } from "./shares.service.ts";
 import { createReadsService } from "./reads.service.ts";
 import { docRepo, type Author } from "./docs.repository.ts";
@@ -31,11 +33,13 @@ export function createDocsService({
   events,
   runs,
   hub,
+  deliverFile,
 }: {
   db: Db;
   events: Events;
   runs: RunsService;
   hub: Hub;
+  deliverFile: DeliverablesService["deliver"];
 }) {
   const actions = createActionsService(db, events, runs);
   const changes = createChangesService(db, events, actions);
@@ -154,6 +158,53 @@ export function createDocsService({
     };
   }
 
+  async function exportFile(
+    botId: string,
+    args: Extract<DocArgs, { op: "export" }>,
+    jobId?: string,
+  ) {
+    const job = hub.running().find((item) => item.id === jobId && item.botId === botId);
+    if (!job) throw new AppError("invalid", "请在当前任务里交付文件");
+    const snapshot = await db.transaction(
+      async (tx) => {
+        if (args.document) return prepareDraft(tx, args.document, "offline");
+        const doc = await docRepo.get(tx, args.docId!);
+        active(doc);
+        canWrite(doc.access, botId);
+        return docRepo.snapshot(tx, doc);
+      },
+      { isolationLevel: "repeatable read" },
+    );
+    const format = args.format ?? (/\.md$/i.test(args.fileName ?? "") ? "md" : "mdoc");
+    const stem = (args.fileName ?? snapshot.title).replace(/\.(mdoc|md)$/i, "").trim() || "报告";
+    const name = stem.replace(/[\\/:*?"<>|\p{Cs}]/gu, "_") + "." + format;
+    // 打包在事务提交后进行。交付沿用普通文件的配额、任务检查和卡片，文件内容不经过模型。
+    const body =
+      format === "md"
+        ? Buffer.from(validate(() => markdownDoc(snapshot)))
+        : await packDoc(snapshot).catch((error: unknown) => {
+            throw new AppError(
+              "invalid",
+              error instanceof Error ? error.message.slice(0, 3000) : "无法导出文档",
+            );
+          });
+    const file = await deliverFile(job, {
+      fileName: encodeURIComponent(name),
+      toolCallId: args.toolCallId,
+      note: undefined,
+      size: body.byteLength,
+      body,
+    });
+    return {
+      posted: true,
+      fileId: file.fileId,
+      name: file.name,
+      format,
+      size: file.size,
+      message: "已交付文件卡片，无需再次发送。文件 ID 不能用来读取在线文档。",
+    };
+  }
+
   async function execute(botId: string, args: DocArgs, jobId?: string): Promise<unknown> {
     const author = await docRepo.author(db, botId);
     if (!author) throw new AppError("not-found", "当前 Bot 已不存在");
@@ -161,7 +212,7 @@ export function createDocsService({
       case "create":
         return changes.create(author, args.document, args.idempotencyKey);
       case "check":
-        return changes.create(author, args.document, undefined, true);
+        return changes.check(args.document);
       case "search":
         return (await docRepo.search(db, args, false)).map(presentDoc);
       case "datasets":
@@ -188,6 +239,8 @@ export function createDocsService({
       case "deliver":
       case "publish":
         return deliver(author, args, jobId);
+      case "export":
+        return exportFile(botId, args, jobId);
       case "maintainer":
       case "trash":
       case "restore":
@@ -252,7 +305,6 @@ export function createDocsService({
         { botId: "member-" + member.id, botName: member.name },
         doc,
         undefined,
-        false,
         true,
       );
       return { id: result.docId };

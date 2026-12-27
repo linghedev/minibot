@@ -7,6 +7,7 @@ import {
   applyDelta,
   compileDoc,
   diffDocs,
+  DOC_ARCHIVE_MAX_BYTES,
   isRowOp,
   loadSnapshot,
   manifestOf,
@@ -25,7 +26,7 @@ import { docRepo, type DocumentRecord, type Author } from "./docs.repository.ts"
 import { historyRepo } from "./history.repository.ts";
 import { undoDelta, publishedDelta, checkDefinitions } from "./versions.ts";
 import { dataRepo, type Binding } from "./data.repository.ts";
-import { describe, patchReceipt } from "./docs.presenter.ts";
+import { describe, describeDraft, patchReceipt } from "./docs.presenter.ts";
 import {
   active,
   bound,
@@ -83,6 +84,22 @@ export async function sharedSources(db: Executor, ids: string[]) {
   if (Object.keys(result).length !== ids.length)
     throw new AppError("not-found", "找不到共享数据集");
   return result;
+}
+
+/** 在事务内固定共享数据的内容。导出独立文件时只编译，不登记新文档或触发规则。 */
+export async function prepareDraft(tx: Executor, input: DocInput | DocSnapshot, docId: string) {
+  const ids = Object.values(input.datasets ?? {}).flatMap((v) => (v.source ? [v.source] : []));
+  const sources = await sharedSources(tx, ids);
+  const doc =
+    "source" in input
+      ? validate(() => compileDoc(input, docId, sources))
+      : validate(() => loadSnapshot({ ...input, docId, seq: 1 }));
+  for (const node of Object.values(doc.nodes)) node.version = 1;
+  for (const [name, data] of Object.entries(doc.datasets)) {
+    if (data.source) doc.datasets[name] = sources[data.source]!;
+    else for (const item of Object.values(data.rows)) item.version = 1;
+  }
+  return doc;
 }
 
 async function makePlan(
@@ -209,31 +226,26 @@ export function createChangesService(db: Db, events: Events, hooks: ChangeHooks)
       }
     }
   }
+  async function check(input: DocInput) {
+    return db.transaction(async (tx) => {
+      const draft = await prepareDraft(tx, input, randomUUID());
+      bound(draft);
+      return { valid: true, saved: false, ...describeDraft(draft) };
+    });
+  }
   async function create(
     author: Author,
     input: DocInput | DocSnapshot,
     key?: string,
-    check = false,
     delivered = false,
   ) {
     const creationKey = key ? digest([author.botId, key]) : null;
     const creationHash = key ? digest(input) : null;
     const result = await db.transaction(async (tx) => {
       const docId = randomUUID();
-      const ids = Object.values(input.datasets ?? {}).flatMap((v) => (v.source ? [v.source] : []));
-      const sources = await sharedSources(tx, ids);
-      const doc =
-        "source" in input
-          ? validate(() => compileDoc(input, docId, sources))
-          : validate(() => loadSnapshot({ ...input, docId, seq: 1 }));
-      for (const node of Object.values(doc.nodes)) node.version = 1;
-      for (const [name, data] of Object.entries(doc.datasets)) {
-        if (data.source) doc.datasets[name] = sources[data.source]!;
-        else for (const item of Object.values(data.rows)) item.version = 1;
-      }
+      const doc = await prepareDraft(tx, input, docId);
       // 资料库导入与 .mdoc 的体积上限一致，在线工具仍按单次写入限制处理。
-      bound(doc, delivered ? 16 * 1024 * 1024 : undefined);
-      if (check) return { info: describe(doc), created: false };
+      bound(doc, delivered ? DOC_ARCHIVE_MAX_BYTES : undefined);
       const row = await docRepo.insert(tx, {
         ...author,
         id: docId,
@@ -336,7 +348,7 @@ export function createChangesService(db: Db, events: Events, hooks: ChangeHooks)
     await notify(changes, args.op === "restoreVersion");
     return result;
   }
-  return { create, write };
+  return { check, create, write };
 }
 
 /** 只有持有旧文档版本的迁移预览才能应用到该文档。 */

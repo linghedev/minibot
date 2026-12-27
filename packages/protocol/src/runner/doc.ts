@@ -125,6 +125,15 @@ export const docArgsSchema = z
       docId,
       summary: textSchema.trim().max(1000).optional(),
     }),
+    z.strictObject({
+      op: z.literal("export"),
+      docId: docId.optional(),
+      document: docInputSchema.optional(),
+      format: z.enum(["mdoc", "md"]).optional(),
+      fileName: textSchema.trim().min(1).max(240).optional(),
+      // 由 runner 填写，文件卡片要和发起导出的那次工具调用对应。
+      toolCallId: z.string().trim().min(1).max(200),
+    }),
     z.strictObject({ op: z.literal("maintainer"), docId, botId: keySchema }),
     z.strictObject({ op: z.literal("trash"), docId }),
     z.strictObject({ op: z.literal("restore"), docId }),
@@ -215,6 +224,11 @@ export const docArgsSchema = z
   ])
   .superRefine((args, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
+    if (args.op === "export") {
+      if (!!args.docId === !!args.document) fail("导出时请提供 docId 或 document，二选一");
+      const ext = args.fileName?.match(/\.(mdoc|md)$/i)?.[1]?.toLowerCase();
+      if (args.format && ext && args.format !== ext) fail("导出格式和文件名的扩展名不一致");
+    }
     if (
       args.op === "read" ||
       args.op === "undo" ||

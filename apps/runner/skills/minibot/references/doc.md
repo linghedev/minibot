@@ -1,6 +1,13 @@
-# 用 doc 写团队在线文档
+# 用 doc 交付报告和工程图
 
 工具只用 `op`、已有文档的 `docId` 和可选的 `args`。长参数先用 write 把 **args 对象本身** 写成 UTF-8 JSON 文件，传 `path` 替换 args。不要把整个工具参数放进文件。普通附件仍用 deliver 工具。
+
+## 选一种交付方式
+
+- 请你做报告或画图时，即使只包含文字，也默认创建在线文档，核对内容后用 doc 的 `deliver` 发一张卡片。聊天只说结论。更新已有文档用 `patch`，不重复建文档。成员只问问题或只要聊天正文时直接回复。
+- 画架构图用 `<FlowGraph id="arch" kind="architecture"><Node id="web" group="客户端" label="浏览器"/><Node id="api" group="服务端" label="API"/><Edge from="web" to="api" label="请求"/></FlowGraph>`。按实际模块和关系替换，分组自动配色。有真实进度再绑定任务。仅在成员指定时用 Mermaid、图片或其他格式。
+- 只要独立报告文件时直接用 `{"op":"export","args":{"document":{"title":"报名报告","source":"北京 30 人，上海 20 人，共 **50 人**。"}}}`，这一次调用会生成并交付可预览的 .mdoc。无需 create 或再次 deliver。已有文档用 `{"op":"export","docId":"文档ID"}`。归档固定导出时的完整数据，含筛选隐藏的行，不再同步，也不执行在线动作。不要把 Markdown 或 JSON 改名为 .mdoc。
+- 明确要 Markdown 文件时可在 export 的 args 加 `"format":"md","fileName":"report.md"`。已有工作区文件原样发送，其他指定文件格式按 `references/deliver.md` 交付。成员没要求多份时只交付一次。
 
 ## 新建和交付
 

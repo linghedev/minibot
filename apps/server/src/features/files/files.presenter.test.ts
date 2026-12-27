@@ -14,3 +14,10 @@ test("filePreview 按存下的类型和大小决定怎么打开；HTML 可预览
   assert.equal(filePreview("text/plain", 2 * 1024 * 1024), undefined);
   assert.equal(filePreview("application/gzip", 10), undefined);
 });
+
+test("只对大小合规且内容是 ZIP 的 .mdoc 尝试文档预览", () => {
+  assert.equal(filePreview("application/zip", 16 * 1024 * 1024, "周报.MDOC"), "mdoc");
+  assert.equal(filePreview("application/zip", 16 * 1024 * 1024 + 1, "周报.mdoc"), undefined);
+  assert.equal(filePreview("application/zip", 1, "归档.zip"), undefined);
+  assert.equal(filePreview("text/plain", 1, "文字.mdoc"), "text");
+});

@@ -106,6 +106,17 @@ export function Reader({
   );
 }
 
+/** 文件中的快照只保留本地交互，不接入业务动作、代码组件或在线更新。 */
+export function ArchiveReader({ snapshot }: { snapshot: DocSnapshot }) {
+  return (
+    <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pt-8 pb-24 md:px-10">
+      <h1 className="text-headline-lg wrap-anywhere">{snapshot.title}</h1>
+      {snapshot.summary && <p className="text-body-md text-muted-foreground">{snapshot.summary}</p>}
+      <Reader snapshot={snapshot} receipts={[]} disabled={[]} external />
+    </div>
+  );
+}
+
 /** 日常阅读保留分享主按钮，独立的历史视图从更多菜单进入。 */
 function HistoryMenu({
   open,

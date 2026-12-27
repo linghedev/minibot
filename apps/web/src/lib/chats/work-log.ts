@@ -7,6 +7,7 @@ import { connectionEventText, hidesToolLine, toolArgs } from "#lib/connections/c
 import { routineEventText } from "#lib/routines/routines.ts";
 import { skillEventText } from "#lib/skills/skills.ts";
 import { formatDuration } from "#lib/text/format.ts";
+import { isFileDelivery } from "./deliverables.ts";
 
 /** 一次工具调用。 */
 export type ToolPart = Extract<Part, { kind: "tool" }>;
@@ -19,8 +20,7 @@ export type ToolPart = Extract<Part, { kind: "tool" }>;
 function isWorkStep(part: Part, parts: readonly Part[]): part is ToolPart {
   if (part.kind !== "tool" || hidesToolLine(part)) return false;
   if (
-    part.tool === "deliver" &&
-    part.state === "ok" &&
+    isFileDelivery(part) &&
     parts.some((p) => p.kind === "deliverable" && p.toolCallId === part.id)
   )
     return false;

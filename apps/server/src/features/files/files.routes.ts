@@ -43,7 +43,9 @@ export function createFilesRoutes(files: FilesService) {
       .get("/files/usage", async (c) => c.json((await files.usage()) satisfies FileUsage))
       .get("/files/:id", async (c) => {
         const { file, stream } = await files.download(c.req.param("id"));
-        const inline = c.req.query("inline") === "1" && file.preview !== undefined;
+        // .mdoc 预览由阅读器取回原始归档后校验，始终按二进制附件返回。
+        const inline =
+          c.req.query("inline") === "1" && file.preview !== undefined && file.preview !== "mdoc";
         const type = inline
           ? file.preview === "image"
             ? file.mime

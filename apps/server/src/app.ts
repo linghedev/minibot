@@ -228,7 +228,8 @@ export function assemble(config: AppConfig): App {
     reads,
     jobContext: (input) => jobContext({ skills, connections, attachments }, input),
   });
-  const docs = createDocsService({ db, events, runs, hub });
+  const deliverables = createDeliverablesService({ db, hub, events, files });
+  const docs = createDocsService({ db, events, runs, hub, deliverFile: deliverables.deliver });
   const skills = createSkillsService({ db, events });
   const pool = createPool({ db, events });
   const connections = createConnectionsService({
@@ -265,7 +266,6 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     removeRoutine: (id) => routines.remove(id),
   });
-  const deliverables = createDeliverablesService({ db, hub, events, files });
   const bots = createBotsService({
     db,
     hub,

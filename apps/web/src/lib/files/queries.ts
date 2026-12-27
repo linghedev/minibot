@@ -13,19 +13,20 @@ import {
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
 import type { Uploader } from "#lib/chats/attachments.ts";
+import { importSnapshot } from "#lib/docs/exports.ts";
 import { ApiFailure } from "#lib/errors.ts";
 import { fileUrl } from "./files.ts";
 
 const PAGE_SIZE = 50;
 
 /**
- * 读一个可以按文字预览的文件（`FileRef.preview` 是 `text` 或 `markdown`）。server 只给 1 MB 以内的文件这种预览。
+ * 只在打开预览时读取文件。文档归档必须按字节读取，不能先解码成文字。
  * 和 `lib/api.ts` 的 `api()` 一样，失败时抛带中文原因的错误。
  */
-async function fetchFileText(id: string): Promise<string> {
+async function fetchPreview(id: string, signal: AbortSignal): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(fileUrl(id, true));
+    res = await fetch(fileUrl(id, true), { signal });
   } catch (error) {
     throw new Error("连不上 server，检查网络后重试", { cause: error });
   }
@@ -37,7 +38,7 @@ async function fetchFileText(id: string): Promise<string> {
         : `读取失败（${res.status}）`;
     throw new Error(reason);
   }
-  return res.text();
+  return res;
 }
 
 /**
@@ -69,8 +70,25 @@ export const fileQueries = {
   text: (fileId: string) =>
     queryOptions({
       queryKey: ["files", fileId, "text"] as const,
-      queryFn: () => fetchFileText(fileId),
+      queryFn: async ({ signal }) => (await fetchPreview(fileId, signal)).text(),
       staleTime: Infinity,
+    }),
+  /** 只在浏览器里校验归档，不导入资料库。关掉预览后释放完整数据。 */
+  archive: (fileId: string) =>
+    queryOptions({
+      queryKey: ["files", fileId, "mdoc"] as const,
+      queryFn: async ({ signal }) => {
+        const res = await fetchPreview(fileId, signal);
+        const file = await res.blob();
+        try {
+          return await importSnapshot(file);
+        } catch (cause) {
+          throw new Error("无法读取 .mdoc 文件，请确认文件完整", { cause });
+        }
+      },
+      staleTime: Infinity,
+      gcTime: 0,
+      retry: false,
     }),
 };
 

@@ -44,15 +44,18 @@ export function patchReceipt(docId: string, seq: number, delta: Delta) {
   };
 }
 
-/** 创建和预检返回基本规模和可发现的动作，完整结构由大纲工具提供。 */
-export function describe(doc: DocSnapshot) {
+/** 预检不分配在线标识。避免把只在编译时用过的 ID 当成可交付的草稿。 */
+export function describeDraft(doc: DocSnapshot) {
   return {
-    docId: doc.docId,
-    seq: doc.seq,
     title: doc.title,
     nodes: Object.keys(doc.nodes).length,
     datasets: Object.keys(doc.datasets),
     components: Object.keys(doc.components),
     actions: Object.keys(doc.actions),
   };
+}
+
+/** 已保存的文档带上可供读取和交付的 ID 与版本。 */
+export function describe(doc: DocSnapshot) {
+  return { docId: doc.docId, seq: doc.seq, ...describeDraft(doc) };
 }

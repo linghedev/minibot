@@ -47,6 +47,42 @@ test("每次任务的工具：四个基本工具在前，之后是各功能登�
   assert.deepEqual(await prepare(ctx), { text: "", images: [] });
 });
 
+test("文档导出只选一份来源，卡片绑定本次调用，不接受模型指定其他调用", async () => {
+  const sent: unknown[] = [];
+  const doc = jobTools({
+    job,
+    serverUrl: "http://s",
+    call: async (_name, args) => {
+      sent.push(args);
+      return { content: "已交付" };
+    },
+  }).find((tool) => tool.name === "doc")!;
+  const op = "export";
+  const document = { title: "周报", source: "已确认" };
+  await doc.execute({ op, docId: "report", args: { toolCallId: "伪造" } }, undefined, "first");
+  await doc.execute(
+    { op, args: { document, format: "md", fileName: "report.md" } },
+    undefined,
+    "next",
+  );
+  assert.deepEqual(sent[0], { op, docId: "report", toolCallId: "first" });
+  assert.equal((sent[1] as { toolCallId: string }).toolCallId, "next");
+  await assert.rejects(doc.execute({ op }, undefined, "none"), /二选一/);
+  await assert.rejects(
+    doc.execute({ op, docId: "report", args: { document } }, undefined, "both"),
+    /二选一/,
+  );
+  await assert.rejects(
+    doc.execute(
+      { op, docId: "report", args: { format: "md", fileName: "report.mdoc" } },
+      undefined,
+      "bad",
+    ),
+    /不一致/,
+  );
+  assert.equal(sent.length, 2);
+});
+
 test("文档工具读取技能样例和本地参数文件，提前拦住不完整操作、超大文件和冲突 ID", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "minibot-doc-tool-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

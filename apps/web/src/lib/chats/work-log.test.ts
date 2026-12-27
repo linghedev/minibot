@@ -38,6 +38,23 @@ test("同一次任务只有一组步骤，穿插的正文保留原下标和顺�
   ]);
 });
 
+test("导出文档有对应文件卡片时不再额外显示一次，未交付时仍能核对步骤", () => {
+  const done = tool("a", { tool: "doc", target: "export report" });
+  const missing = tool("b", { tool: "doc", target: "export" });
+  const file: Part = {
+    kind: "deliverable",
+    toolCallId: "a",
+    deliverableId: "d",
+    file: { id: "f", name: "周报.mdoc", size: 200, mime: "application/zip", preview: "mdoc" },
+  };
+  const { steps, body } = splitWork([done, missing, file]);
+  assert.deepEqual(steps, [missing]);
+  assert.deepEqual(
+    body.map(({ index }) => index),
+    [0, 2],
+  );
+});
+
 test("显示成事件行或成果卡片的工具调用不进工作记录", () => {
   const parts: Part[] = [
     tool("a"),

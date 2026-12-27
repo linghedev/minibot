@@ -12,6 +12,9 @@ import {
   versionSchema,
 } from "./values.ts";
 
+/** .mdoc 归档的完整字节上限。超过上限时宿主无需下载或解包预览。 */
+export const DOC_ARCHIVE_MAX_BYTES = 16 * 1024 * 1024;
+
 /** 写作时可以使用的基础组件。 */
 export const primitives = [
   "Section",
