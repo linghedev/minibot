@@ -51,7 +51,7 @@ export function WorkLog({
   const label = duration ? `工作了 ${duration}` : "执行步骤";
   const failed = open ? steps.filter((step) => step.state === "error").length : 0;
   return (
-    <div className="mb-1.5 flex min-w-0 flex-col self-stretch border-b border-border/60 text-body-sm text-muted-foreground">
+    <div className="mb-1 flex min-w-0 flex-col self-stretch border-b border-border/60 text-body-sm text-muted-foreground">
       {steps.length ? (
         <button
           type="button"

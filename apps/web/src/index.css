@@ -19,35 +19,42 @@
 
 :root {
   --background: #fcfcfc;
-  --foreground: #111111;
+  --foreground: #1c1c1c;
   --card: #ffffff;
-  --card-foreground: #111111;
+  --card-foreground: var(--foreground);
   --popover: #ffffff;
-  --popover-foreground: #111111;
-  --primary: #111111;
+  --popover-foreground: var(--foreground);
+  --primary: var(--foreground);
   --primary-foreground: #ffffff;
-  --secondary: #f2f2f2;
-  --secondary-foreground: #111111;
-  --muted: #f2f2f2;
-  --muted-foreground: #666666;
-  --faint-foreground: #8a8a8a;
-  --accent: rgba(17, 17, 17, 0.06);
-  --accent-foreground: #111111;
-  --destructive: #c62828;
-  --destructive-container: rgba(229, 72, 77, 0.12);
-  --border: #e3e3e3;
-  --input: #e3e3e3;
-  --ring: #1d58d8;
-  --sidebar: #f7f7f7;
-  --sidebar-foreground: #111111;
-  --brand: #1d58d8;
-  --brand-container: rgba(21, 116, 255, 0.12);
-  --brand-on-primary: #8db4ff;
-  --success: #0a7a47;
-  --success-container: rgba(13, 187, 110, 0.14);
-  --attention: #8f5f00;
-  --attention-container: rgba(240, 160, 0, 0.18);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --muted: #f1f1f1;
+  --muted-foreground: rgba(28, 28, 28, 0.68);
+  --faint-foreground: rgba(28, 28, 28, 0.56);
+  --accent: rgba(28, 28, 28, 0.05);
+  --selected: rgba(28, 28, 28, 0.08);
+  --accent-foreground: var(--foreground);
+  --destructive: #c10007;
+  --destructive-container: rgba(251, 44, 54, 0.08);
+  --border: rgba(28, 28, 28, 0.12);
+  --input: rgba(28, 28, 28, 0.2);
+  --ring: var(--brand);
+  --sidebar: #f5f5f5;
+  --sidebar-foreground: var(--foreground);
+  --brand: #1b4ed8;
+  --brand-container: rgba(27, 78, 216, 0.08);
+  --brand-on-primary: #9bc0ff;
+  --success: #00734f;
+  --success-container: rgba(0, 188, 125, 0.1);
+  --attention: #a44400;
+  --attention-container: rgba(254, 154, 0, 0.1);
   --popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
+  --composer-shadow: 0 2px 8px -1px rgba(28, 28, 28, 0.06), 0 1px 2px rgba(28, 28, 28, 0.04);
+  --bubble: rgba(28, 28, 28, 0.06);
+  --bubble-sheen: rgba(255, 255, 255, 0.16);
+  --outgoing: var(--primary);
+  --on-outgoing: var(--primary-foreground);
+  --regular-weight: 400;
   /* 头像色和在线圆点两种模式下相同：颜色就是这个 Bot 的身份。 */
   --online: #0dbb6e;
   --bot-1: #4fb8a8;
@@ -59,37 +66,61 @@
   --radius: 10px;
 
   @variant dark {
-    --background: #0d0d0d;
+    --background: #121212;
     --foreground: #f5f5f5;
-    --card: #171717;
-    --card-foreground: #f5f5f5;
-    --popover: #171717;
-    --popover-foreground: #f5f5f5;
-    --primary: #f5f5f5;
-    --primary-foreground: #111111;
-    --secondary: #1f1f1f;
-    --secondary-foreground: #f5f5f5;
-    --muted: #1f1f1f;
-    --muted-foreground: #a3a3a3;
-    --faint-foreground: #757575;
-    --accent: rgba(255, 255, 255, 0.07);
-    --accent-foreground: #f5f5f5;
-    --destructive: #ff8583;
-    --destructive-container: rgba(255, 133, 131, 0.16);
-    --border: #2a2a2a;
-    --input: #2a2a2a;
-    --ring: #7aa7ff;
-    --sidebar: #141414;
-    --sidebar-foreground: #f5f5f5;
-    --brand: #7aa7ff;
-    --brand-container: rgba(122, 167, 255, 0.18);
-    --brand-on-primary: #1d58d8;
-    --success: #3ddc97;
-    --success-container: rgba(61, 220, 151, 0.16);
-    --attention: #f0b849;
-    --attention-container: rgba(240, 184, 73, 0.16);
+    --card: #1f1f1f;
+    --popover: #1f1f1f;
+    --primary-foreground: #161616;
+    --muted: #262626;
+    --muted-foreground: rgba(245, 245, 245, 0.68);
+    --faint-foreground: rgba(245, 245, 245, 0.56);
+    --accent: rgba(245, 245, 245, 0.06);
+    --selected: rgba(245, 245, 245, 0.1);
+    --bubble: rgba(245, 245, 245, 0.04);
+    --bubble-sheen: rgba(255, 255, 255, 0.03);
+    --destructive: #ff9694;
+    --destructive-container: rgba(255, 133, 131, 0.12);
+    --border: rgba(245, 245, 245, 0.12);
+    --input: rgba(245, 245, 245, 0.2);
+    --sidebar: #0e0e0e;
+    --brand: #86c9fa;
+    --brand-container: rgba(112, 185, 238, 0.12);
+    --brand-on-primary: #1744af;
+    --success: #55dbaf;
+    --success-container: rgba(85, 219, 175, 0.12);
+    --attention: #ffca72;
+    --attention-container: rgba(255, 202, 114, 0.12);
     --popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    --composer-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.32);
   }
+}
+
+:root[data-platform="mac"] {
+  --regular-weight: 420;
+}
+
+/* 单聊用头像的同色系深色承载白字。群聊没有固定的 Bot，沿用中性配色。 */
+[data-bot-color] {
+  --on-outgoing: #fff;
+  --brand-on-primary: #fff;
+}
+[data-bot-color="1"] {
+  --outgoing: #137465;
+}
+[data-bot-color="2"] {
+  --outgoing: #7247c8;
+}
+[data-bot-color="3"] {
+  --outgoing: #b12369;
+}
+[data-bot-color="4"] {
+  --outgoing: #1061c2;
+}
+[data-bot-color="5"] {
+  --outgoing: #187139;
+}
+[data-bot-color="6"] {
+  --outgoing: #b34808;
 }
 
 @theme inline {
@@ -99,6 +130,10 @@
   --color-white: #ffffff;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-bubble: var(--bubble);
+  --color-outgoing: var(--outgoing);
+  --color-on-outgoing: var(--on-outgoing);
+  --color-selected: var(--selected);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
@@ -134,44 +169,49 @@
   --color-bot-5: var(--bot-5);
   --color-bot-6: var(--bot-6);
 
-  --font-sans:
-    system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC",
-    sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei",
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
     monospace;
+  --font-weight-normal: var(--regular-weight);
 
   /* 字号 token：text-body-md 这样的类同时带上行高和字重。 */
-  --text-display: 28px;
-  --text-display--line-height: 1.25;
+  --text-display: 26px;
+  --text-display--line-height: 32px;
+  --text-display--letter-spacing: -0.015em;
   --text-display--font-weight: 600;
   --text-headline-lg: 22px;
-  --text-headline-lg--line-height: 1.3;
+  --text-headline-lg--line-height: 28px;
+  --text-headline-lg--letter-spacing: -0.012em;
   --text-headline-lg--font-weight: 600;
   --text-headline-md: 17px;
-  --text-headline-md--line-height: 1.4;
+  --text-headline-md--line-height: 24px;
+  --text-headline-md--letter-spacing: -0.008em;
   --text-headline-md--font-weight: 600;
+  --text-headline-sm: 15px;
+  --text-headline-sm--line-height: 22px;
+  --text-headline-sm--font-weight: 600;
   --text-body-lg: 16px;
-  --text-body-lg--line-height: 1.6;
+  --text-body-lg--line-height: 24px;
   --text-body-md: 15px;
-  --text-body-md--line-height: 1.6;
+  --text-body-md--line-height: 22px;
   --text-body-sm: 14px;
-  --text-body-sm--line-height: 1.55;
-  --text-title: 15px;
-  --text-title--line-height: 1.35;
+  --text-body-sm--line-height: 20px;
+  --text-title: 14px;
+  --text-title--line-height: 20px;
   --text-title--font-weight: 500;
   --text-label-lg: 14px;
-  --text-label-lg--line-height: 1.4;
+  --text-label-lg--line-height: 20px;
   --text-label-lg--font-weight: 500;
   --text-label-md: 13px;
-  --text-label-md--line-height: 1.4;
-  --text-label-md--font-weight: 400;
+  --text-label-md--line-height: 18px;
+  --text-label-md--font-weight: var(--regular-weight);
   --text-label-sm: 12px;
-  --text-label-sm--line-height: 1.4;
+  --text-label-sm--line-height: 16px;
   --text-mono-md: 13px;
-  --text-mono-md--line-height: 1.55;
+  --text-mono-md--line-height: 18px;
   --text-mono-sm: 12px;
-  --text-mono-sm--line-height: 1.5;
+  --text-mono-sm--line-height: 16px;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -179,14 +219,17 @@
   --radius-xl: 16px;
   --radius-2xl: 20px;
   --radius-3xl: 24px;
+  --radius-bubble: 19px;
+  --radius-composer: 22px;
 
-  /* 只给浮在页面上的东西用：弹窗、下拉菜单。 */
   --shadow-popover: var(--popover-shadow);
+  --shadow-composer: var(--composer-shadow);
 
   /* w-sidebar、w-sidebar-collapsed、max-w-content、max-w-page */
   --spacing-sidebar: 280px;
   --spacing-sidebar-collapsed: 72px;
-  --container-content: 860px;
+  --container-content: 768px;
+  --container-bubble: min(80%, 560px, calc(100% - 82px));
   --container-page: 1120px;
 
   --default-transition-duration: 100ms;
@@ -197,7 +240,10 @@
     @apply border-border;
   }
   body {
-    @apply bg-background font-sans text-body-md text-foreground;
+    @apply bg-background font-sans text-body-sm font-normal text-foreground antialiased;
+    font-feature-settings:
+      "case" 1,
+      "calt" 1;
   }
   /* 键盘焦点环，任何可聚焦的元素都不能去掉它。 */
   :focus-visible {
@@ -224,6 +270,34 @@
   [data-slot="dropdown-menu-item"] {
     min-height: 40px;
     min-width: 40px;
+  }
+}
+
+@layer components {
+  /* 只连接同一发言组里紧邻的气泡，图片、工作时间和文件卡片都会隔开它们。 */
+  [data-bubble] {
+    --join-top: var(--radius-bubble);
+    --join-bottom: var(--radius-bubble);
+    border-radius: var(--radius-bubble);
+    background-image: linear-gradient(var(--bubble-sheen), transparent);
+    box-shadow: inset 0 0 0 0.5px var(--accent);
+  }
+  [data-bubble] + [data-bubble],
+  [data-message]:has(> [data-bubble]:last-child) + [data-message] > [data-bubble]:first-child {
+    --join-top: var(--radius-sm);
+  }
+  [data-bubble]:has(+ [data-bubble]),
+  [data-message]:has(+ [data-message] > [data-bubble]:first-child) > [data-bubble]:last-child {
+    --join-bottom: var(--radius-sm);
+  }
+  [data-bubble="reply"] {
+    border-start-start-radius: var(--join-top);
+    border-end-start-radius: var(--join-bottom);
+  }
+  [data-bubble="self"] {
+    border-start-end-radius: var(--join-top);
+    border-end-end-radius: var(--join-bottom);
+    background-image: linear-gradient(rgba(255, 255, 255, 0.06), transparent);
   }
 }
 

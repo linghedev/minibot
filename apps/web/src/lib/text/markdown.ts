@@ -10,7 +10,7 @@
 
 /** 一个块。对话里每个块显示成一个气泡。 */
 export type Block =
-  | { kind: "heading"; text: string }
+  | { kind: "heading"; level: number; text: string }
   | { kind: "paragraph"; text: string }
   | { kind: "list"; ordered: boolean; start?: number; items: ListItem[] }
   | { kind: "code"; text: string }
@@ -27,6 +27,7 @@ export type Inline =
   | { kind: "code"; text: string }
   | { kind: "mention"; name: string };
 
+const HEADING = /^(#{1,6})\s+/;
 const LIST_ITEM = /^\s*(?:[-*]|(\d+)\.)\s+(.*)$/;
 // 地址里不能有空白和括号：带标题的写法（`![a](b "t")`）和地址里有括号的，都按文字处理。
 const IMAGE_LINE = /^\s*!\[([^\]\n]*)\]\(\s*([^()\s]+)\s*\)\s*$/;
@@ -99,6 +100,7 @@ export function parseBlocks(source: string): Block[] {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
+    const heading = HEADING.exec(line);
     if (!line.trim()) {
       i++;
     } else if (line.startsWith("```")) {
@@ -106,8 +108,12 @@ export function parseBlocks(source: string): Block[] {
       for (i++; i < lines.length && !lines[i]!.startsWith("```"); i++) body.push(lines[i]!);
       i++; // 跳过结尾的 ```；没有结尾时一直读到最后（流式输出写到一半时就是这样）
       blocks.push({ kind: "code", text: body.join("\n") });
-    } else if (/^#{1,6}\s/.test(line)) {
-      blocks.push({ kind: "heading", text: line.replace(/^#+\s*/, "") });
+    } else if (heading) {
+      blocks.push({
+        kind: "heading",
+        level: heading[1]!.length,
+        text: line.slice(heading[0].length),
+      });
       i++;
     } else if (line.trimStart().startsWith("|") && TABLE_RULE.test(lines[i + 1] ?? "")) {
       const head = cells(line);
@@ -129,6 +135,7 @@ export function parseBlocks(source: string): Block[] {
         ;
         i < lines.length &&
         lines[i]!.trim() &&
+        !HEADING.test(lines[i]!) &&
         !LIST_ITEM.test(lines[i]!) &&
         !IMAGE_LINE.test(lines[i]!) &&
         !lines[i]!.startsWith("```");

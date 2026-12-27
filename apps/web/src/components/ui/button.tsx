@@ -14,6 +14,8 @@ const buttonVariants = cva(
       variant: {
         // 墨色实底，一个区域只放一个。
         default: "bg-primary text-primary-foreground hover:bg-primary/85 disabled:bg-muted",
+        send: "bg-outgoing text-on-outgoing hover:bg-outgoing/90 disabled:bg-selected",
+        attach: "bg-accent text-muted-foreground hover:bg-selected hover:text-foreground",
         outline: "border bg-card text-foreground hover:bg-accent",
         "outline-muted": "border bg-muted text-foreground hover:bg-accent",
         ghost: "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -27,6 +29,7 @@ const buttonVariants = cva(
         sm: "h-7 px-3 text-label-md font-medium",
         icon: "size-9",
         "icon-sm": "size-7",
+        composer: "size-7 pointer-coarse:size-10",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

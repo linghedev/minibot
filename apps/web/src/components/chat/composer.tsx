@@ -313,7 +313,7 @@ export function Composer({
           ))}
         </ul>
       )}
-      <div className="flex flex-col gap-1.5 rounded-3xl border bg-card px-2 py-1.75 focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+      <div className="flex flex-col gap-1.5 rounded-composer border border-input bg-card p-1.75 shadow-composer focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
         {attached.length > 0 && (
           <ul aria-label="待发送的附件" className="flex flex-wrap gap-1.5 px-1 pt-0.5">
             {attached.map((item) => (
@@ -326,10 +326,10 @@ export function Composer({
             ))}
           </ul>
         )}
-        <div className="flex items-end gap-1">
+        <div className="flex items-end gap-2">
           <Button
-            size="icon"
-            variant="ghost"
+            size="composer"
+            variant="attach"
             aria-label="附上文件"
             onClick={() => picker.current?.click()}
           >
@@ -372,10 +372,11 @@ export function Composer({
             }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
-            className="field-sizing-content max-h-48 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-body-lg outline-none placeholder:text-faint-foreground"
+            className="field-sizing-content max-h-42 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-body-sm outline-none placeholder:text-faint-foreground pointer-coarse:max-h-52 pointer-coarse:min-h-10 pointer-coarse:py-2 pointer-coarse:text-body-lg"
           />
           <Button
-            size="icon"
+            variant="send"
+            size="composer"
             aria-label="发送"
             disabled={!ready || pending}
             onClick={() => void send()}

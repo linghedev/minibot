@@ -15,7 +15,7 @@ import { useNow } from "#lib/use-now.ts";
 import { cn } from "#lib/utils.ts";
 
 /**
- * 气泡。`self` 是当前成员自己说的话：墨色、靠右；否则是灰色、靠左。
+ * 气泡。`self` 是当前成员自己说的话，靠右，单聊时跟随 Bot 的头像色。
  * 代码块和表格放进气泡时用 `wide`，可以撑满整行。
  */
 export function Bubble({
@@ -31,10 +31,11 @@ export function Bubble({
 }) {
   return (
     <div
+      data-bubble={self ? "self" : "reply"}
       className={cn(
-        "min-w-0 rounded-2xl px-4 py-2 text-body-md break-words",
-        self ? "max-w-[76%] self-end bg-primary text-primary-foreground" : "bg-muted",
-        !self && (wide ? "w-full" : "max-w-[86%]"),
+        "min-w-0 px-3.5 py-2 text-body-md wrap-anywhere",
+        self ? "self-end bg-outgoing text-on-outgoing" : "bg-bubble text-foreground",
+        wide ? "w-full" : "max-w-bubble",
         muted && "text-muted-foreground",
       )}
     >

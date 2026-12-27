@@ -4,7 +4,7 @@
  * - 同一作者、相隔不到 5 分钟的消息排成一组，只在组的开头写一次名字；例行任务的一次触发总是另起一组。
  * - 相隔超过 15 分钟时插一行居中的时间；同一次例行任务触发的消息之间不插。
  * - 例行任务触发的消息前插一行「xx 的例行任务「名称」」，指令算作这个 Bot 说的话。
- * - 当前成员自己的话靠右、墨色；其他人和 Bot 靠左、灰色。Bot 自己的对话里，Bot 的话不带头像和名字。
+ * - 当前成员自己的话靠右，其他人和 Bot 靠左。Bot 自己的对话里，Bot 的话不带头像和名字。
  *
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onStop`、`onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
@@ -139,7 +139,7 @@ const MessageBody = memo(function MessageBody({
     <div
       id={messageAnchor(message.id)}
       data-message
-      className={cn("flex w-full min-w-0 flex-col gap-1.5", self ? "items-end" : "items-start")}
+      className={cn("flex w-full min-w-0 flex-col gap-1", self ? "items-end" : "items-start")}
     >
       {out}
     </div>
@@ -180,7 +180,7 @@ export function Conversation({
     [dir.bots, dir.members],
   );
   return (
-    <div role="log" aria-label="消息" className="flex flex-col gap-5">
+    <div role="log" aria-label="消息" className="flex flex-col gap-4">
       {arrange(messages, dir, now).map((item) => {
         if (item.kind === "event")
           return (
@@ -203,7 +203,7 @@ export function Conversation({
         ));
         if (self)
           return (
-            <div key={item.key} className="flex flex-col items-end gap-1.5">
+            <div key={item.key} className="flex flex-col items-end gap-1">
               {body}
             </div>
           );
@@ -211,7 +211,7 @@ export function Conversation({
         const member = a.kind === "member" ? dir.members.get(a.id) : undefined;
         if (variant === "bot" && botId)
           return (
-            <div key={item.key} className="flex flex-col items-start gap-1.5">
+            <div key={item.key} className="flex flex-col items-start gap-1">
               {body}
             </div>
           );
@@ -222,7 +222,7 @@ export function Conversation({
             ) : (
               <MemberAvatar name={member?.name ?? "?"} />
             )}
-            <div className="flex min-w-0 flex-col items-start gap-1.5">
+            <div className="flex min-w-0 flex-col items-start gap-1">
               <div className="flex h-7 items-center gap-2 px-1 text-label-sm text-muted-foreground">
                 {botId
                   ? (dir.bots.get(botId)?.name ?? "已删除的 Bot")

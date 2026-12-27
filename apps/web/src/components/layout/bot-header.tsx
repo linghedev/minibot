@@ -7,7 +7,7 @@ import { Link, NavLink, useNavigate } from "react-router";
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { ChatCovered } from "#components/chat/chat-pane.tsx";
 import { MachinePicker } from "#components/bots/machine-picker.tsx";
-import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
+import { BotAvatar, useBotLook } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import {
@@ -51,6 +51,7 @@ export function BotFrame({
   children: ReactNode;
 }) {
   const paths = usePaths();
+  const look = useBotLook(bot.id, bot.avatar);
   const navigate = useNavigate();
   const open = active !== "chat";
   const inline = useSyncExternalStore(subscribe, () => wide.matches);
@@ -118,31 +119,32 @@ export function BotFrame({
 
   return (
     <div className="flex h-full">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="@container flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4 md:px-5">
-          <div className="flex min-w-0 flex-1 items-center gap-2 @lg:gap-3">
-            <h1 className="min-w-0 max-w-full">
-              <Link
-                ref={trigger}
-                to={open ? back : paths.botDetails(bot.id)}
-                aria-expanded={open}
-                aria-controls={open ? panelId : undefined}
-                title={open ? "收起 Bot 详情" : "查看 Bot 详情"}
-                className="-mx-2 flex min-w-0 items-center gap-3 rounded-md px-2 py-1 hover:bg-accent"
-              >
-                <BotAvatar id={bot.id} size={28} mood={botLook(machine, bot.running).mood} />
-                <span className="truncate text-title">{bot.name}</span>
-              </Link>
-            </h1>
-            {machine?.online && (
-              <div className="flex min-w-0 max-w-1/2 items-center">
-                <MachinePicker bot={bot} location="header" />
-              </div>
-            )}
-          </div>
+      <div data-bot-color={look.color} className="@container flex min-w-0 flex-1 flex-col">
+        <header className="flex h-15 shrink-0 items-center justify-between gap-2 px-3 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <h1 className="min-w-0 max-w-60 @3xl:col-start-2 @3xl:row-start-1">
+            <Link
+              ref={trigger}
+              to={open ? back : paths.botDetails(bot.id)}
+              aria-expanded={open}
+              aria-controls={open ? panelId : undefined}
+              title={open ? "收起 Bot 详情" : "查看 Bot 详情"}
+              className="flex min-w-0 items-center gap-2 rounded-full bg-card py-2 pr-3.5 pl-2 ring-1 ring-border hover:bg-muted"
+            >
+              <BotAvatar id={bot.id} size={24} mood={botLook(machine, bot.running).mood} />
+              <span className="truncate text-title">{bot.name}</span>
+            </Link>
+          </h1>
+          {machine?.online && (
+            <div className="flex min-w-0 max-w-1/2 items-center @3xl:col-start-1 @3xl:row-start-1 @3xl:max-w-full">
+              <MachinePicker bot={bot} location="header" />
+            </div>
+          )}
           {(!open || !inline) && (
             <>
-              <nav aria-label="Bot 操作" className={`@max-lg:hidden ${pills}`}>
+              <nav
+                aria-label="Bot 操作"
+                className={`ml-auto @max-lg:hidden @3xl:col-start-3 @3xl:row-start-1 ${pills}`}
+              >
                 {links.map(({ label, to }) => (
                   <NavLink key={to} to={to} className={tab}>
                     {label}
@@ -152,7 +154,7 @@ export function BotFrame({
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
-                    className="@lg:hidden"
+                    className="ml-auto @lg:hidden"
                     variant="outline-muted"
                     size="icon"
                     aria-label="Bot 操作"

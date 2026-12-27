@@ -20,7 +20,7 @@ import { zh } from "#lib/text/spacing.ts";
 import type { Part } from "@minibot/protocol/api";
 
 /**
- * 画一段时要知道的：是不是当前成员自己说的话（靠右、墨色），要高亮的 `@名称`，按 id 查成员和 Bot 的名称、连接还在不在（`dir`），
+ * 画一段时要知道的：是不是当前成员自己说的话（靠右），要高亮的 `@名称`，按 id 查成员和 Bot 的名称、连接还在不在（`dir`），
  * 这条消息的全部段落（成果卡片要和交付它的那次 `deliver` 调用对上，正文里的图片要找到交付它的成果，见 `lib/chats/deliverables.ts`），
  * 以及凭证卡片保存时调用的 `onFillSecret`。
  */

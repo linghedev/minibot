@@ -32,12 +32,11 @@ import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 
-const row =
-  "flex items-center gap-3 rounded-lg px-2.5 hover:bg-accent aria-[current=page]:bg-accent";
+const rowStyle = "flex items-center rounded-lg hover:bg-accent aria-[current=page]:bg-selected";
+const row = `${rowStyle} gap-2.5 px-2`;
 
 // 收起后每一行只有图标，居中，宽度跟着侧栏。
-const iconRow =
-  "flex items-center justify-center rounded-lg hover:bg-accent aria-[current=page]:bg-accent";
+const iconRow = `${rowStyle} justify-center`;
 
 function Round({ children }: { children: ReactNode }) {
   return (
@@ -139,7 +138,7 @@ export function Sidebar({
       : "没有机器";
     const to = bot ? paths.bot(bot.id) : paths.chat(id);
     const avatar = bot ? (
-      <BotAvatar id={bot.id} mood={look.mood} presence={look.presence} />
+      <BotAvatar id={bot.id} size={36} mood={look.mood} presence={look.presence} />
     ) : (
       <Round>#</Round>
     );
@@ -151,7 +150,7 @@ export function Sidebar({
             to={to}
             aria-label={name}
             title={name + "\n" + status}
-            className={`${iconRow} relative h-15`}
+            className={`${iconRow} relative h-13.5`}
             onClick={side.clear}
           >
             {avatar}
@@ -164,26 +163,22 @@ export function Sidebar({
         )
       );
     return (
-      <div
-        key={id}
-        className="relative rounded-lg hover:bg-accent has-[[aria-current=page]]:bg-accent"
-        data-action-owner
-      >
+      <div key={id} className="relative rounded-lg" data-action-owner>
         <NavLink
           to={to}
-          className={cn(row, bot ? "h-15" : "h-10 pr-10 text-body-sm")}
+          className={cn(row, bot ? "h-13.5" : "h-10 pr-10 text-body-sm")}
           onClick={side.clear}
         >
           {avatar}
           {bot ? (
-            <span className="min-w-0 flex-1">
-              <span className="flex items-baseline gap-2 max-md:pr-8">
+            <span className="flex min-w-0 flex-1 flex-col gap-px">
+              <span className="flex items-baseline gap-1.5 max-md:pr-8">
                 <span className="min-w-0 flex-1 truncate text-title">{name}</span>
                 {lastAt !== undefined && (
                   <span
                     className={cn(
                       "shrink-0 text-label-sm",
-                      unread ? "text-foreground" : "text-muted-foreground",
+                      unread ? "text-foreground" : "text-faint-foreground",
                     )}
                   >
                     {formatTime(lastAt, now)}
@@ -216,7 +211,7 @@ export function Sidebar({
   return (
     <nav
       aria-label="侧栏"
-      className="flex h-full w-full flex-col gap-0.5 overflow-y-auto bg-sidebar p-2.5"
+      className="flex h-full w-full flex-col gap-1 overflow-y-auto bg-sidebar p-3"
     >
       {collapsed ? (
         <div className="flex flex-col items-center gap-1 pt-1.5 pb-1">
@@ -308,7 +303,7 @@ export function Sidebar({
           </Button>
         </div>
       )}
-      <div className="min-h-24 flex-1 space-y-0.5 overflow-y-auto overscroll-contain">
+      <div className="min-h-24 flex-1 space-y-1 overflow-y-auto overscroll-contain">
         {!collapsed && (scope || needle) ? (
           <>
             {!scope && matches.length > 0 && (

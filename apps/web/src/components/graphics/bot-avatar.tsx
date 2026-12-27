@@ -61,8 +61,8 @@ const BotLooks = createContext<ReadonlyMap<string, BotAvatarLook>>(new Map());
  */
 export const BotLooksProvider = BotLooks.Provider;
 
-// 表里没有（登录前、没选过头像的 Bot）就按 id 算。
-function useLook(id: string, avatar: BotAvatarLook | undefined): BotAvatarLook {
+/** 头像和单聊配色共用。显式选择优先，其次用当前团队的头像，没选过时按 id 算。 */
+export function useBotLook(id: string, avatar?: BotAvatarLook): BotAvatarLook {
   const looks = useContext(BotLooks);
   return avatar ?? looks.get(id) ?? botLook(id);
 }
@@ -232,7 +232,7 @@ export function BotAvatar({
   ringClassName?: string;
   className?: string;
 }) {
-  const look = useLook(id, avatar);
+  const look = useBotLook(id, avatar);
   const { eyeY, parts } = BOT_BODIES[look.shape];
   const gaze = useGaze(size >= 28);
   // 负的延迟让每个头像从各自的进度开始眨眼，一排头像不会同时眨。

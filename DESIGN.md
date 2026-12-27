@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: minibot
-description: 面向小团队的通用 Bot 平台。照着 GrokBot 做的聊天界面（近白底、彩色的 Bot 头像、灰色与墨色的气泡、胶囊形的输入框），Bot 执行的命令用 Codex 那样的灰色等宽小行夹在气泡之间。
+description: 面向小团队的通用 Bot 平台。使用系统字体、彩色 Bot 头像和胶囊形输入框，单聊的发送按钮和本人气泡跟随头像配色。
 colors:
   # Bot 头像身体的 6 个颜色，两种模式下相同；眼睛固定是白色
   bot-1: "#4fb8a8"
@@ -10,110 +10,134 @@ colors:
   bot-4: "#3b82f6"
   bot-5: "#4cc272"
   bot-6: "#f0752e"
+  # 与头像序号对应的单聊气泡和发送按钮底色，搭配白字
+  outgoing-1: "#137465"
+  outgoing-2: "#7247c8"
+  outgoing-3: "#b12369"
+  outgoing-4: "#1061c2"
+  outgoing-5: "#187139"
+  outgoing-6: "#b34808"
   online: "#0dbb6e"
   light:
-    primary: "#111111"
+    primary: "#1c1c1c"
     on-primary: "#ffffff"
     background: "#fcfcfc"
-    sidebar: "#f7f7f7"
+    sidebar: "#f5f5f5"
     surface: "#ffffff"
-    surface-muted: "#f2f2f2"
-    hover: "rgba(17, 17, 17, 0.06)"
-    on-surface: "#111111"
-    on-surface-muted: "#666666"
-    on-surface-faint: "#8a8a8a"
-    outline: "#e3e3e3"
-    accent: "#1d58d8"
-    accent-container: "rgba(21, 116, 255, 0.12)"
-    accent-on-primary: "#8db4ff"
-    success: "#0a7a47"
-    success-container: "rgba(13, 187, 110, 0.14)"
-    attention: "#8f5f00"
-    attention-container: "rgba(240, 160, 0, 0.18)"
-    error: "#c62828"
-    error-container: "rgba(229, 72, 77, 0.12)"
+    surface-muted: "#f1f1f1"
+    hover: "rgba(28, 28, 28, 0.05)"
+    selected: "rgba(28, 28, 28, 0.08)"
+    bubble: "rgba(28, 28, 28, 0.06)"
+    bubble-sheen: "rgba(255, 255, 255, 0.16)"
+    on-surface: "#1c1c1c"
+    on-surface-muted: "rgba(28, 28, 28, 0.68)"
+    on-surface-faint: "rgba(28, 28, 28, 0.56)"
+    outline: "rgba(28, 28, 28, 0.12)"
+    input-outline: "rgba(28, 28, 28, 0.2)"
+    accent: "#1b4ed8"
+    accent-container: "rgba(27, 78, 216, 0.08)"
+    accent-on-primary: "#9bc0ff"
+    success: "#00734f"
+    success-container: "rgba(0, 188, 125, 0.1)"
+    attention: "#a44400"
+    attention-container: "rgba(254, 154, 0, 0.1)"
+    error: "#c10007"
+    error-container: "rgba(251, 44, 54, 0.08)"
   dark:
     primary: "#f5f5f5"
-    on-primary: "#111111"
-    background: "#0d0d0d"
-    sidebar: "#141414"
-    surface: "#171717"
-    surface-muted: "#1f1f1f"
-    hover: "rgba(255, 255, 255, 0.07)"
+    on-primary: "#161616"
+    background: "#121212"
+    sidebar: "#0e0e0e"
+    surface: "#1f1f1f"
+    surface-muted: "#262626"
+    hover: "rgba(245, 245, 245, 0.06)"
+    selected: "rgba(245, 245, 245, 0.1)"
+    bubble: "rgba(245, 245, 245, 0.04)"
+    bubble-sheen: "rgba(255, 255, 255, 0.03)"
     on-surface: "#f5f5f5"
-    on-surface-muted: "#a3a3a3"
-    on-surface-faint: "#757575"
-    outline: "#2a2a2a"
-    accent: "#7aa7ff"
-    accent-container: "rgba(122, 167, 255, 0.18)"
-    accent-on-primary: "#1d58d8"
-    success: "#3ddc97"
-    success-container: "rgba(61, 220, 151, 0.16)"
-    attention: "#f0b849"
-    attention-container: "rgba(240, 184, 73, 0.16)"
-    error: "#ff8583"
-    error-container: "rgba(255, 133, 131, 0.16)"
+    on-surface-muted: "rgba(245, 245, 245, 0.68)"
+    on-surface-faint: "rgba(245, 245, 245, 0.56)"
+    outline: "rgba(245, 245, 245, 0.12)"
+    input-outline: "rgba(245, 245, 245, 0.2)"
+    accent: "#86c9fa"
+    accent-container: "rgba(112, 185, 238, 0.12)"
+    accent-on-primary: "#1744af"
+    success: "#55dbaf"
+    success-container: "rgba(85, 219, 175, 0.12)"
+    attention: "#ffca72"
+    attention-container: "rgba(255, 202, 114, 0.12)"
+    error: "#ff9694"
+    error-container: "rgba(255, 133, 131, 0.12)"
 typography:
+  # macOS 下所有常规字重从 400 调到 420，500 和 600 保持原值
   display:
-    fontFamily: &sans 'system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
-    fontSize: 28px
+    fontFamily: &sans '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+    fontSize: 26px
     fontWeight: 600
-    lineHeight: 1.25
+    lineHeight: 32px
+    letterSpacing: -0.015em
   headline-lg:
     fontFamily: *sans
     fontSize: 22px
     fontWeight: 600
-    lineHeight: 1.3
+    lineHeight: 28px
+    letterSpacing: -0.012em
   headline-md:
     fontFamily: *sans
     fontSize: 17px
     fontWeight: 600
-    lineHeight: 1.4
+    lineHeight: 24px
+    letterSpacing: -0.008em
+  headline-sm:
+    fontFamily: *sans
+    fontSize: 15px
+    fontWeight: 600
+    lineHeight: 22px
   body-lg:
     fontFamily: *sans
     fontSize: 16px
     fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 24px
   body-md:
     fontFamily: *sans
     fontSize: 15px
     fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 22px
   body-sm:
     fontFamily: *sans
     fontSize: 14px
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 20px
   title:
     fontFamily: *sans
-    fontSize: 15px
+    fontSize: 14px
     fontWeight: 500
-    lineHeight: 1.35
+    lineHeight: 20px
   label-lg:
     fontFamily: *sans
     fontSize: 14px
     fontWeight: 500
-    lineHeight: 1.4
+    lineHeight: 20px
   label-md:
     fontFamily: *sans
     fontSize: 13px
     fontWeight: 400
-    lineHeight: 1.4
+    lineHeight: 18px
   label-sm:
     fontFamily: *sans
     fontSize: 12px
     fontWeight: 400
-    lineHeight: 1.4
+    lineHeight: 16px
   mono-md:
-    fontFamily: &mono 'ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace'
+    fontFamily: &mono 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace'
     fontSize: 13px
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 18px
   mono-sm:
     fontFamily: *mono
     fontSize: 12px
     fontWeight: 400
-    lineHeight: 1.5
+    lineHeight: 16px
 rounded:
   sm: 6px
   md: 10px
@@ -121,6 +145,8 @@ rounded:
   xl: 16px
   2xl: 20px
   3xl: 24px
+  bubble: 19px
+  composer: 22px
   full: 9999px
 spacing:
   xs: 4px
@@ -129,13 +155,14 @@ spacing:
   lg: 16px
   xl: 24px
   2xl: 32px
-  bubble-gap: 6px
-  turn-gap: 20px
+  bubble-gap: 4px
+  turn-gap: 16px
   gutter: 24px
   gutter-mobile: 16px
   sidebar-width: 280px
   sidebar-collapsed-width: 72px
-  content-max: 860px
+  content-max: 768px
+  bubble-max: 560px
   page-max: 1120px
 motion:
   state-change:
@@ -196,13 +223,13 @@ components:
     textColor: "{colors.light.on-surface}"
     typography: "{typography.title}"
     rounded: "{rounded.lg}"
-    height: 60px
-    padding: 0 10px
+    height: 54px
+    padding: 0 8px
   sidebar-row-selected:
-    backgroundColor: "{colors.light.hover}"
+    backgroundColor: "{colors.light.selected}"
   avatar-bot:
     backgroundColor: "{colors.bot-1}"
-    size: 40px
+    size: 36px
   avatar-member:
     backgroundColor: "{colors.light.surface-muted}"
     textColor: "{colors.light.on-surface-muted}"
@@ -251,17 +278,18 @@ components:
     height: 28px
     padding: 0 12px
   bubble-bot:
-    backgroundColor: "{colors.light.surface-muted}"
+    backgroundColor: "{colors.light.bubble}"
     textColor: "{colors.light.on-surface}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.2xl}"
-    padding: 9px 16px
+    rounded: "{rounded.bubble}"
+    padding: 8px 14px
+  # 群聊的默认值，单聊按头像序号使用 outgoing-1 到 outgoing-6
   bubble-self:
     backgroundColor: "{colors.light.primary}"
     textColor: "{colors.light.on-primary}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.2xl}"
-    padding: 9px 16px
+    rounded: "{rounded.bubble}"
+    padding: 8px 14px
   tool-line:
     backgroundColor: "{colors.light.background}"
     textColor: "{colors.light.on-surface-muted}"
@@ -279,11 +307,12 @@ components:
     padding: 10px 14px
   composer:
     backgroundColor: "{colors.light.surface}"
+    borderColor: "{colors.light.input-outline}"
     textColor: "{colors.light.on-surface}"
-    typography: "{typography.body-lg}"
-    rounded: "{rounded.3xl}"
-    height: 52px
-    padding: 7px 8px
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.composer}"
+    height: 44px
+    padding: 7px
   card:
     backgroundColor: "{colors.light.surface}"
     textColor: "{colors.light.on-surface}"
@@ -291,6 +320,7 @@ components:
     padding: 16px
   input:
     backgroundColor: "{colors.light.surface}"
+    borderColor: "{colors.light.input-outline}"
     textColor: "{colors.light.on-surface}"
     typography: "{typography.body-sm}"
     rounded: "{rounded.md}"
@@ -349,26 +379,26 @@ minibot 是面向小团队的通用 Bot 平台。成员从侧栏选择 Bot，像
 
 四条原则：
 
-1. **它是聊天软件，不是控制台。** 近白的底，一列彩色的 Bot 头像，灰色和墨色的气泡，一个胶囊形的输入框。除此以外的东西越少越好。
-2. **颜色只做两件事。** 一是认出这是哪个 Bot（头像）；二是说明状态（绿、蓝、琥珀、红的小标签）。其余全是黑、白和不带色偏的灰。
+1. **优先显示对话。** 侧栏用彩色头像区分 Bot，消息区用左右位置区分说话人。输入框留在底部。
+2. **颜色标明身份和状态。** 彩色头像区分 Bot，绿、蓝、琥珀、红色标签说明状态。正文、侧栏和卡片使用同一组灰阶。
 3. **说的话在气泡里，做的事在气泡之间。** Bot 的结论是气泡；它连续执行的命令在气泡之间收成一句灰色的摘要，点开才看到每一步；它交付的文件是气泡之间的一张文件卡片。
 4. **看得见，但只在对话里改。** Bot 知道什么、会什么（记忆、技能、连接）在网页上只读，集中在「看板」里；这些地方不放新建、修改、删除的按钮，也不另写一句「只能看」：没有按钮就说明了（PRD 原则 5）。
 
-聊天界面的主体参考 GrokBot，工具调用的显示方式参考 Codex。
+中文排版、对话布局和灰阶配色参考 Grok Bot 的 macOS 客户端。工具调用的显示方式参考 Codex。
 
 | 来源 | 取了什么 | 没取什么 |
 |---|---|---|
-| GrokBot（界面的主体） | 近白的底和略深的侧栏；侧栏是 Bot 列表，每行一个 40px 的彩色头像、名称、一行灰字，头像上有在线圆点；头像是带两只眼睛的彩色小身体，神态随它在做的事变化；Bot 的话是靠左的灰色气泡，我的话是靠右的墨色气泡，连续的气泡紧挨着；居中的灰色时间和事件行；执行中是三个用 Bot 自己颜色的跳动圆点；胶囊形的输入框和墨色的圆形发送按钮；胶囊按钮；带浅色底的状态标签；白底细描边的卡片；例行任务前面的时钟图标 | 头像的具体形状和斜着的眼睛（用自己的六种身体和竖着的眼睛）、专有字体、置顶的大头像宫格、搜索框、语音按钮、行内代码用的红字 |
+| Grok Bot（界面的主体） | 系统字体与字重、灰阶、侧栏、彩色头像、分组气泡、居中的时间行和胶囊形输入框 | 专有字体、头像原画、语音按钮 |
 | Codex（机器做了什么） | 点回复上方的工作时间展开执行步骤，再点某一步查看命令和输出。命令和输出使用等宽字体 | 右侧的差异面板、增删行数 |
 
 ## Colors
 
-浅色和深色各一套，token 同名，按 `prefers-color-scheme` 跟随系统，设置里可以手动切换。组件 token 里写的是浅色值，深色模式换成 `colors.dark` 下的同名 token。灰阶不带色偏（R、G、B 相等）。
+浅色和深色各一套，token 同名，按 `prefers-color-scheme` 跟随系统，设置里可以手动切换。组件 token 里写的是浅色值，深色模式换成 `colors.dark` 下的同名 token。两种模式都使用中性灰，次要文字和边框由半透明颜色叠在各自的底色上。
 
-- **底色四层。** `background` 是主区域，近白；`sidebar` 是侧栏，比主区域深一点；`surface` 是放在页面上的白色东西（输入框、卡片、弹窗、展开的工具调用），靠 1px 的 `outline` 和页面区分；`surface-muted` 是灰色的块（Bot 的气泡、命令输出、可复制的内容、标签页的底槽、成员头像）。
-- **文字三级。** `on-surface` 正文；`on-surface-muted` 次要信息、时间、工具调用、侧栏第二行；`on-surface-faint` 只用于占位符、禁用态和展开箭头。
-- **墨色 `primary`** 用在两个地方：每个区域里最主要的那一个按钮，和我自己发的气泡。深色模式下它变成近白。
-- **蓝色 `accent`**：`@提及`、链接、键盘焦点、「正在处理」和「正在连接」的标签、侧栏的未读标记（`unread-dot`）。墨色气泡里的 `@提及` 用 `accent-on-primary`。
+- **底色四层。** 页面用 `background`，侧栏用 `sidebar`。输入框、卡片和弹窗用 `surface`。Bot 气泡使用半透明的 `bubble`。命令输出、可复制的内容、标签页的底槽和成员头像用 `surface-muted`。
+- **文字分级。** 标题、导航、控件和收到的消息用 `on-surface`。工具调用、时间分隔和侧栏第二行用 `on-surface-muted`。侧栏时间、占位符、禁用态和展开箭头用 `on-surface-faint`。
+- **发送颜色。** 单聊按 Bot 头像色编号取 `outgoing-1` 到 `outgoing-6`，用于自己的气泡和发送按钮，文字和图标用白色。群聊用 `primary` 和 `on-primary`，与其他主按钮一致。
+- **蓝色 `accent`**：`@提及`、链接、键盘焦点、「正在处理」和「正在连接」的标签、侧栏的未读标记（`unread-dot`）。自己发出的气泡里，提及加下划线。群聊用 `accent-on-primary`，单聊用白色。
 - **状态色**都成对出现，字用本色，底用同名的 `-container`：
 
 | token | 标签上的词 |
@@ -386,23 +416,24 @@ minibot 是面向小团队的通用 Bot 平台。成员从侧栏选择 Bot，像
 
 ## Typography
 
-只用系统字体，不加载网络字体：server 可能装在连不上外网的办公室里，中文也没有合适的可嵌入字体。
+中文界面使用系统字体，等宽文本优先用系统等宽字体。启用灰度抗锯齿、`case` 和 `calt`。页面不加载网络字体。
 
-- **字号**：最小 12px。气泡里的字 15px，列表、表格、表单 14px，输入框 16px（避免 iOS 聚焦时放大页面）。
-- **字重**只有三个：400 正文，500 名称和按钮，600 标题和成员头像上的字。
-- **字距**一律为 0。中文不加负字距，也不用全大写加宽字距的小标题；分组标题和表单标签就是 `label-md` 加 `on-surface-muted`。
-- **行高**：中文正文 1.6，标题 1.25 ~ 1.4。
+- **字号**最小 12px。气泡正文用 15px，侧栏名称和桌面输入框用 14px，侧栏摘要用 13px，时间用 12px。触屏输入框用 16px，避免 iOS 聚焦时放大页面。
+- **字重**按平台和用途区分。macOS 的常规字重为 420，其他平台为 400。名称、按钮用 500，标题、Markdown 表头和加粗文字用 600。字体缺少相应字重时由系统匹配。
+- **字距**默认不调整。17px、22px 和 26px 标题分别使用 -0.008em、-0.012em 和 -0.015em。
+- **行高**按文字用途确定。气泡正文 22px，名称和桌面输入框 20px，侧栏摘要 18px，时间 16px。
 - **等宽** `mono-md` / `mono-sm`：命令、文件路径、webhook 链接、加入密钥、cron 表达式、模型名、token 用量、技能名、连接名、凭证名（`GITHUB_TOKEN`）、MCP 工具名。文件卡片上的文件名不用等宽（它是给人看的名字）。表格里的数字列加 `font-variant-numeric: tabular-nums`。
 
 | token | 用在 |
 |---|---|
-| `display` | 首次访问和登录页的标题、设备码，全站只在这几处出现 |
-| `headline-lg` | 页面标题（机器、看板、设置） |
-| `headline-md` | 弹窗标题 |
+| `display` | 首次访问、登录页和设计稿首页的标题，设备码 |
+| `headline-lg` | 页面标题（机器、看板、设置）、Markdown 一级标题 |
+| `headline-md` | 弹窗标题、Markdown 二级标题 |
+| `headline-sm` | Markdown 三级标题。四至六级使用正文字号和 600 字重 |
 | `title` | 侧栏里的 Bot 名、对话顶栏的名称、卡片标题 |
-| `body-lg` | 输入框里的文字 |
-| `body-md` | 气泡里的文字；记忆、`SKILL.md`、Markdown 预览的正文 |
-| `body-sm` | 表格、表单、例行任务的指令 |
+| `body-lg` | 触屏设备输入框里的文字 |
+| `body-md` | 气泡、记忆、`SKILL.md` 和 Markdown 预览的正文 |
+| `body-sm` | 工作时间、桌面输入框、列表、表单、例行任务的指令 |
 | `label-lg` | 按钮 |
 | `label-md` | 侧栏第二行、分组标题、表头、表单标签、标签页 |
 | `label-sm` | 时间、事件行、任务结束后的那一行、状态标签、群聊里气泡上方的名字 |
@@ -412,11 +443,11 @@ minibot 是面向小团队的通用 Bot 平台。成员从侧栏选择 Bot，像
 间距以 4px 为基数，只用 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32。
 
 - **整体**：左边固定 `sidebar-width` 的侧栏（`sidebar` 底色），右边是主区域（`background`），中间一条 1px 的 `outline`。
-- **侧栏**顶部的产品名、搜索、新建和收起按钮排在同一行。搜索和新建各用一个带细边框的圆形按钮，直径 36px，触屏上为 40px，间隔 8px。点「+」选择「新建 Bot」或「新建群聊」。下面依次是 Bot 列表（每行 60px：40px 头像、名称、第二行「所在的机器 · 状态」或「没有机器」）；「群聊」分组（每行 40px）；底部是「机器 / 看板 / 设置」和当前成员（每行 40px，图标放在一个 30px、不带描边的白色圆里；图标依次是 `machine`、`board`、`settings`）。行内左右 10px，行与行之间 2px。当前成员那一行的右边是一个文字按钮「退出登录」（`button-ghost`）。宽屏下最右侧是「收起侧栏」按钮（`menu` 图标）。
-- **收起的侧栏**（只在宽屏）：宽 `sidebar-collapsed-width`，从上到下是 32px 的 logo、「展开侧栏」按钮、同样的「+」菜单、每个 Bot 一行（60px，只有 40px 头像和在线圆点，有未读时头像右上角加 `unread-dot`）、底部「机器 / 看板 / 设置」的图标和当前成员的头像。群聊、分组标题、空列表的提示和「退出登录」都不显示。名称写在悬停提示里（Bot 的第二行是「所在的机器 · 状态」）。收没收起记在这个浏览器里；窄屏的抽屉总是展开的。
-- **对话页**：顶栏高 56px，下面一条 1px 的线。左边是 28px 头像和名称。点头像或名称开关详情。面板收起时右边用和面板顶栏一样的分段控件直接打开详情、例行任务、成果或设置。群聊的顶栏左边是 `#`、群聊名，右边是群里出现过的 Bot 的头像。Bot 的对话和群聊都是一条按时间排列的消息流，没有线程，没有会话列表，也没有「新话题」按钮。
+- **侧栏**顶部的产品名、搜索、新建和收起按钮排在同一行。搜索和新建各用一个带细边框的圆形按钮，直径 36px，触屏上为 40px，间隔 8px。点「+」选择「新建 Bot」或「新建群聊」。下面依次是 Bot 列表（每行 54px，36px 头像、名称、第二行「所在的机器 · 状态」或「没有机器」）；「群聊」分组（每行 40px）；底部是「机器 / 看板 / 设置」和当前成员（每行 40px，图标放在一个 30px、不带描边的白色圆里；图标依次是 `machine`、`board`、`settings`）。行内左右 8px，头像与文字间隔 10px，名称和摘要间隔 1px，行与行之间 4px。当前成员那一行的右边是一个文字按钮「退出登录」（`button-ghost`）。宽屏下最右侧是「收起侧栏」按钮（`menu` 图标）。
+- **收起的侧栏**（只在宽屏）：宽 `sidebar-collapsed-width`，从上到下是 32px 的 logo、「展开侧栏」按钮、同样的「+」菜单、每个 Bot 一行（54px，只有 36px 头像和在线圆点，有未读时头像右上角加 `unread-dot`）、底部「机器 / 看板 / 设置」的图标和当前成员的头像。群聊、分组标题、空列表的提示和「退出登录」都不显示。名称写在悬停提示里（Bot 的第二行是「所在的机器 · 状态」）。收没收起记在这个浏览器里；窄屏的抽屉总是展开的。
+- **对话页**：单聊顶栏高 60px，24px 头像和名称放在同一个胶囊中。宽屏时名称居中，在线机器显示在左侧。空间较小时名称靠左，机器紧随其后，右侧操作折叠到菜单里。点头像或名称开关详情。面板收起时右边用和面板顶栏一样的分段控件直接打开详情、例行任务、成果或设置。群聊的顶栏左边是 `#`、群聊名，右边是群里出现过的 Bot 的头像。Bot 的对话和群聊都是一条按时间排列的消息流，没有线程，没有会话列表，也没有「新话题」按钮。
 - **Bot 详情面板**默认收起。窗口宽度达到 72rem 时在对话右侧占 400px，左边一条 1px 的 `outline`，与对话分别滚动。更窄时从右侧打开抽屉，宽度不超过窗口，抽屉遮住对话时保留未读。顶栏高 56px，右侧是关闭按钮，Esc 先关闭最上层弹窗。面板内容四周留 16px。
-- **消息区**：内容居中，最宽 `content-max`。同一方连续发的气泡之间 `bubble-gap`（6px），换一方说话时 `turn-gap`（20px）。Bot 的气泡最宽 86%，我的气泡最宽 76%。输入框固定在底部，离底边 16px。
+- **消息区**和底部输入框居中，最宽 `content-max`，左右至少留 16px。消息区再向内收 8px。普通气泡上限取所在行宽度的 80%、560px 和行宽减 82px 中的最小值。表格和代码块可占整行。同组消息间隔 4px，组间隔 16px。输入框离底边 16px。
 - **机器、看板、设置**：内容居中，最宽 `page-max`，左右留 `gutter`。看板的标题下面是四段的分段控件，然后是这个标签的内容。
 - **表格**行高 48px，单元格左右 12px。**卡片**内边距 16px，卡片之间 12px。
 - **窄屏（小于 768px）**：侧栏收成抽屉；表格每行变成一张卡片；左右留 `gutter-mobile`；可点的东西高度不小于 40px。
@@ -426,9 +457,9 @@ minibot 是面向小团队的通用 Bot 平台。成员从侧栏选择 Bot，像
 平的。层次靠底色差一级和 1px 的 `outline`。
 
 - 侧栏和主区域：底色不同，加一条 1px 的线。
-- 卡片、输入框、展开的工具调用：`surface` 加 1px `outline`，没有阴影。
-- 悬停和选中：盖一层 `hover`。
-- 只有浮在页面上面的东西有阴影：弹窗和下拉菜单（`@` 的 Bot 列表、模型选择）。阴影只有一种，浅色 `0 12px 32px rgba(0, 0, 0, 0.10)`，深色 `0 12px 32px rgba(0, 0, 0, 0.5)`，同时保留 1px `outline`。弹窗背后压一层 `rgba(0, 0, 0, 0.4)` 的遮罩。
+- 卡片和展开的工具调用使用 `surface` 加 1px `outline`。输入框使用稍深的 `input-outline`。
+- 悬停时使用 `hover`，侧栏选中项使用 `selected`。
+- 对话输入框使用轻微阴影。浅色为 `0 2px 8px -1px rgba(28,28,28,0.06), 0 1px 2px rgba(28,28,28,0.04)`，深色为 `0 2px 8px -1px rgba(0,0,0,0.32)`。弹窗和下拉菜单保留 1px `outline`，阴影浅色为 `0 12px 32px rgba(0,0,0,0.1)`，深色为 `0 12px 32px rgba(0,0,0,0.5)`。弹窗背后有 `rgba(0,0,0,0.4)` 遮罩。
 - 键盘焦点：2px `accent` 色的环，离元素 2px。任何可聚焦的元素都不能去掉它。
 
 ## Shapes
@@ -437,9 +468,10 @@ minibot 是面向小团队的通用 Bot 平台。成员从侧栏选择 Bot，像
 
 | token | 值 | 用在 |
 |---|---|---|
-| `full` | 9999px | 所有按钮、输入框、状态标签、分段控件、成员头像、侧栏里的图标圆 |
+| `full` | 9999px | 所有按钮、状态标签、分段控件、成员头像、侧栏里的图标圆 |
 | `3xl` | 24px | 弹窗 |
-| `2xl` | 20px | 气泡 |
+| `composer` | 22px | 对话输入框 |
+| `bubble` | 19px | 消息气泡，相邻内角用 6px |
 | `xl` | 16px | 卡片（例行任务、表格、设置分组、凭证卡片） |
 | `lg` | 12px | 侧栏的行、展开的工具调用、文件卡片 |
 | `md` | 10px | 输入控件、可复制的内容、代码块、输入框里待发送的附件 |
@@ -542,9 +574,9 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 
 组件用到时再从 shadcn/ui 拷入，按这里的 token 改样式，不另起一套。
 
-**按钮。** 四种，高 34px，行内的小按钮高 28px，全部是胶囊形。`button-primary` 墨色实底，一个区域只放一个（输入框的「发送」、表单的「保存」、弹窗的主操作）；`button-secondary` 是 `surface` 加 1px `outline`，其余操作默认用它，包括「停止」；`button-ghost` 没有边框，悬停时盖 `hover`，用在行内；`button-danger` 是 `error` 色的字，只用于删除和移除，点了之后弹窗确认，弹窗里的确认按钮用 `button-danger-confirm`。`icon-button` 是 36px 的圆，必须有 `aria-label`。禁用态一律是 `on-surface-faint` 的字，不可点。
+**按钮。** 四种，高 34px，行内的小按钮高 28px，全部是胶囊形。`button-primary` 墨色实底，一个区域只放一个（表单的「保存」、弹窗的主操作）；`button-secondary` 是 `surface` 加 1px `outline`，其余操作默认用它，包括「停止」；`button-ghost` 没有边框，悬停时盖 `hover`，用在行内；`button-danger` 是 `error` 色的字，只用于删除和移除，点了之后弹窗确认，弹窗里的确认按钮用 `button-danger-confirm`。`icon-button` 是 36px 的圆，必须有 `aria-label`。禁用态一律是 `on-surface-faint` 的字，不可点。
 
-**侧栏的行（`sidebar-row`）。** 选中和悬停都是盖一层 `hover`。Bot 那一行：40px 头像，右下角一个 `status-dot`（外圈 2px `sidebar` 色的描边），在线是 `online`，离线是 `on-surface-faint`；右边第一行是名称（`title`）和最近一条消息的时间（`label-sm`、`on-surface-muted`，靠右），第二行是「所在的机器 · 状态」（`label-md`、`on-surface-muted`）。这个 Bot 正在执行任务时，第二行最前面加三个用它自己颜色的小圆点，状态写「正在处理」。
+**侧栏的行（`sidebar-row`）。** 悬停时使用 `hover`，选中后用 `selected`。Bot 那一行使用 36px 头像，右下角一个 `status-dot`（外圈 2px `sidebar` 色的描边），在线是 `online`，离线是 `on-surface-faint`；右边第一行是名称（`title`）和最近一条消息的时间（`label-sm`、`on-surface-muted`，靠右），第二行是「所在的机器 · 状态」（`label-md`、`on-surface-muted`）。这个 Bot 正在执行任务时，第二行最前面加三个用它自己颜色的小圆点，状态写「正在处理」。
 
 - **搜索**。点放大镜，顶行切换为搜索框和「取消」，光标自动移入搜索框。输入关键词可查对话名称和历史消息，点对话行的「…」可限定搜索范围。点结果定位并短暂标出原消息。选择结果、点「取消」或在输入框按 Esc 退出搜索。
 
@@ -559,7 +591,7 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 - **神态**表示它此刻在做什么：空闲时偶尔眨眼；执行中身体轻轻上下晃、眼睛左右看；任务完成时眷成两道弯线并跳一下，两颊泛红；失败时眼角下垂；离线时闭眼、变灰，右上角冒出 z（28px 以上才画 z）。
 - **在线圆点**只在侧栏和组件页画，描边用头像所在处的底色。
 - **成员**是圆形，`surface-muted` 底加名字的第一个字。
-- **尺寸**：侧栏 40px，群聊里气泡旁边 28px，顶栏 28px，任务的状态行 20 ~ 22px，表格和行内 20px，空状态和登录页 56 ~ 72px。头像对读屏软件隐藏，名称总是写在旁边。
+- **尺寸**：侧栏 36px，群聊里气泡旁边 28px，单聊顶栏 24px，任务的状态行 20 ~ 22px，表格和行内 20px，空状态和登录页 56 ~ 72px。头像对读屏软件隐藏，名称总是写在旁边。
 
 **状态标签（`status-chip`）。** 一个 6px 圆点加一个词，高 22px，500 字重。默认是灰的；带状态时换成上面表里的那一对颜色，「正在处理」的圆点换成三个跳动的小点。状态永远是「颜色加词」，不能只有颜色。用在表格、卡片和 Bot 的设置页里；对话里不用它（见下面的「任务结果」）。
 
@@ -570,11 +602,11 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 - Bot 详情面板顶栏显示「详情 / 例行任务 / 成果 / 设置」。分别对应 Bot 对话地址下的 `/details`、`/routines`、`/deliverables`、`/settings`，浏览器前进和后退会切换面板，对话和输入框留在原位。
 - 看板标题下面：「记忆 / 技能 / 连接 / 成果」。窄屏下可以横向滚动，不换行。
 
-**气泡（`bubble-bot` 与 `bubble-self`）。** Bot 说的话是靠左的 `surface-muted` 气泡；当前登录的成员说的话是靠右的 `primary` 气泡。一次回复里的每个段落是一个单独的气泡，表格和代码块各占一个气泡，宽度可以撑到 100%。气泡里的 Markdown 照常渲染；行内代码是等宽字加一层 `hover` 的底。单独一行、指向 server 上文件的图片不放在气泡里（见下面的「正文里的图片」）。机器离线时的回复，气泡里的字用 `on-surface-muted`。
+**气泡（`bubble-bot` 与 `bubble-self`）。** 收到的消息靠左，用 `bubble` 底和 `on-surface` 字。发出的消息靠右，按发送颜色规则取色。左右内边距 14px，上下 8px。气泡内侧用 0.5px 的 `hover` 描边，顶部向下渐隐，收到的消息用 `bubble-sheen`，发出的消息用 6% 白色。同一组紧邻的气泡在靠发言人一侧将相接的角缩至 6px。遇到工作时间、文件或图片就断开。一次回复里的每个段落是一个单独的气泡，表格和代码块各占一个气泡，宽度可以撑到 100%。气泡里的 Markdown 保留标题层级。行内代码用等宽字，背景取当前文字颜色的 5% 不透明度，表格行间分隔线取 10%。单独一行、指向 server 上文件的图片不放在气泡里（见下面的「正文里的图片」）。机器离线时的回复，气泡里的字用 `on-surface-muted`。
 
 **在 Bot 自己的对话里**，气泡旁边不放头像和名字，因为顶栏已经写了是谁。别的成员在这里说的话靠左，按下面群聊的样式带上圆形头像和名字。
 
-**在群聊里**，每个发言的人是一组：左边 28px 头像，右边先是一行 `label-sm` 的名字（成员的名字后面带时间），下面是这一组的气泡和工具调用。Bot 和别的成员都在左边，靠头像的形状区分；我自己的仍然是右边的墨色气泡，不带头像。
+**在群聊里**，每个发言的人是一组：左边 28px 头像，右边先是一行 `label-sm` 的名字（成员的名字后面带时间），下面是这一组的气泡和工具调用。Bot 和别的成员都在左边，靠头像的形状区分；我自己的仍然是右边的中性色气泡，不带头像。
 
 **居中的事件行。** `label-sm`、`on-surface-muted`，居中，前面可以带一个 13px 的图标。用在这几处：时间分隔（「今天 10:02」「昨天 22:14」）；例行任务触发（时钟图标加「file-server 的例行任务「每日巡检」· 今天 09:00」，webhook 触发的换成链接图标）；Bot 建好、改了或删了例行任务（「已创建例行任务「每日巡检」」「已修改例行任务「每日巡检」」「已删除例行任务「每日巡检」」）；Bot 装好、改了归属或删了技能（`skill` 图标：「已安装技能「pg-slow-query」（团队共享）」「已更新技能「pg-slow-query」（db-01 自己的）」「已把技能「pg-slow-query」改成团队共享」「已删除技能「pg-slow-query」」）；Bot 加了、改了、停用、启用或删了连接（`plug` 图标：「已添加连接「github」（file-server 自己的）」「已修改连接「github」」「已停用连接「github」」「已启用连接「github」」「已删除连接「github」」）；Bot 改了团队记忆（`memory` 图标：「已更新团队记忆」）；成员给 Bot 换了机器（`machine` 图标：「小王把它换到了 backup-01」「小王取消了它的机器」）。Bot 只是查看（`routine`、`skill`、`mcp` 的 `list`，`team_memory` 的 `read`）、取用技能（`skill use`）、重连连接时不显示事件行，按普通的工具调用显示；调用失败时也按普通的工具调用显示。例行任务触发时，它带来的指令紧跟在事件行下面，作为这个 Bot 的一个气泡；这一次触发的回复（群聊里可能来自几个 Bot）都接在它下面，到下一条事件行或成员的消息为止，中间不插时间分隔。
 
@@ -598,9 +630,9 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 
 **任务结果。** 正常完成后，回复上方保留最终耗时，末尾去掉头像和完成提示。停止、失联、等待凭证和失败时保留末尾的状态和相关操作。如果上方没有工作时间，耗时跟在状态之后，如「已停止 · 12 秒」。失联用 `attention` 并说明重连后更新结果。还有待填的凭证卡片时，成功的任务显示「等待你的回复」，点「填写凭证」聚焦卡片。失败用 `error` 写「执行失败」，点「查看原因」展开系统提示。失败前已经交付文件时用 `attention` 写「部分完成」，点「查看详情」显示已交付的数量和失败原因。
 
-**提及（`mention`）。** `@名称` 是 `accent` 色、500 字重，没有底色；在墨色气泡里用 `accent-on-primary`。
+**提及（`mention`）。** 默认用 `accent` 色、500 字重，没有底色。自己发出的气泡里按配色规则调整。
 
-**输入框（`composer`）。** 一个胶囊：`surface` 底、1px `outline`、最小高 52px，聚焦时描边换成 `accent`。最左边是一个 36px 的附件按钮（`attach` 图标，没有底色和描边，`on-surface-muted`，悬停盖 `hover`，`aria-label` 是「附上文件」），中间是文字，右边是一个 36px 的墨色圆形发送按钮（向上的箭头）。文字超过一行时自动增高（最多 8 行），发送按钮留在右下角；圆角固定 24px（`3xl`），单行时和胶囊形几乎没有差别，变高时不用跟着换。回车发送，Shift + 回车换行。文字超过 20000 个字符时，发送按钮是禁用态，胶囊下面用 `error` 色的 `label-sm` 写「消息不能超过 20000 个字符」。占位文字说明当前会发生什么：Bot 的对话里是「跟会议助手说点什么」，Bot 正在执行时是「会议助手还在做，可以接着补充」，群聊里是「@ 一个 Bot 让它来做」。输入 `@` 弹出 Bot 列表（头像、名称、所在的机器、是否在线；没有机器的写「没有机器」），离线的、没有机器的照常可选。
+**输入框（`composer`）。** 使用 `surface` 底、1px `input-outline` 和 22px 圆角。聚焦时描边换成 `accent`。桌面单行高 44px，左边是附件按钮（`attach`，读屏名称「附上文件」），右边是圆形发送按钮。两个按钮直径均为 28px，与文字间隔 8px。触屏时按钮扩大到 40px。文字最多显示 8 行，超出后滚动。回车发送，Shift + 回车换行。文字超过 20000 个字符时，发送按钮是禁用态，胶囊下面用 `error` 色的 `label-sm` 写「消息不能超过 20000 个字符」。占位文字说明当前会发生什么：Bot 的对话里是「跟会议助手说点什么」，Bot 正在执行时是「会议助手还在做，可以接着补充」，群聊里是「@ 一个 Bot 让它来做」。输入 `@` 弹出 Bot 列表（头像、名称、所在的机器、是否在线；没有机器的写「没有机器」），离线的、没有机器的照常可选。
 
 在输入框开头或群聊的 Bot 提及后输入 `/`，在输入框上方显示技能列表。每项显示名称、来源和说明，可按名称或说明搜索。用上下键移动，回车、Tab 或点击填入命令，Esc 收起。选择后光标停在命令后的空格处，保留已有参数。提及多个 Bot 时只显示它们都能用的技能。
 
@@ -617,7 +649,7 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 
 **可复制的内容（`copy-field`）。** 加机器的命令、webhook 链接、加入密钥：等宽文字放在 `surface-muted` 底里，右边一个「复制」按钮，点了之后按钮上的字变成「已复制」，2 秒后变回。webhook 链接默认显示完整地址，可以横向滚动，不截断。全站不用 toast，操作结果都在原地反馈。邀请链接下面用 `label-sm` 写明失效时间和「只能注册一个账号，离开这一页后不能再查看」，旁边一个「再生成一条」。给同事生成的重置密码链接显示在成员那一行下面，同样注明失效时间和「只显示这一次」。
 
-**表单控件（`input`）。** 高 40px，`surface` 底、1px `outline`、10px 圆角；标签在上方（`label-md`、`on-surface-muted`），说明文字在下方（`label-sm`）；聚焦时描边换成 `accent`，出错时描边和说明文字换成 `error`。多行文本（职责说明）用同样的样式。不可更改的字段直接显示成文字，不放一个禁用的输入框。选项很多的下拉（默认时区有四百多项）用可以输入筛选的选择框：上面是筛选框，下面分「常用」和「全部」两组，常用的是团队当前的、浏览器所在的、`Asia/Shanghai` 和 `UTC`。选模型用同样的选择框，按 provider 分组，可按 provider 名称或模型名筛选；只列已接入的 provider 的模型，Bot 选模型时最前面多一项「默认（xxx）」。
+**表单控件（`input`）。** 高 40px，`surface` 底、1px `input-outline`、10px 圆角；标签在上方（`label-md`、`on-surface-muted`），说明文字在下方（`label-sm`）；聚焦时描边换成 `accent`，出错时描边和说明文字换成 `error`。多行文本（职责说明）用同样的样式。不可更改的字段直接显示成文字，不放一个禁用的输入框。选项很多的下拉（默认时区有四百多项）用可以输入筛选的选择框：上面是筛选框，下面分「常用」和「全部」两组，常用的是团队当前的、浏览器所在的、`Asia/Shanghai` 和 `UTC`。选模型用同样的选择框，按 provider 分组，可按 provider 名称或模型名筛选；只列已接入的 provider 的模型，Bot 选模型时最前面多一项「默认（xxx）」。
 
 设置页的「模型」：已接入的 provider 单独列出，默认模型所在的 provider 行带「默认模型」小标签；「接入其他 provider」点开后才显示可接入的列表和筛选框；只能在 server 上配置的 provider 收在列表最后，点开才显示，按名称筛选时直接显示匹配的。
 
@@ -695,9 +727,9 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 - 要：两种模式都检查一遍；文字对比度不低于 4.5:1。
 - 要：每个可聚焦元素都有焦点环，每个图标按钮都有 `aria-label`，流式输出的区域加 `aria-live="polite"`。
 - 不要：带色偏的灰（米色、暖白、蓝灰）。
-- 不要：把 Bot 头像色用在头像和「正在处理」的圆点以外的地方。
-- 不要：渐变、毛玻璃、发光；阴影只给弹窗和下拉菜单。
-- 不要：小于 12px 的字、负字距、全大写小标题。
+- 单聊气泡和发送按钮使用与头像同色系的深色，头像原色只用于头像和工作中的圆点。
+- 只在消息气泡上加渐隐高光。阴影用于对话输入框、弹窗和下拉菜单。
+- 字号至少 12px。正文不压缩字距，分组标题不用全大写。
 - 不要：把命令输出塞进灰色气泡里；它在气泡之间，是白底描边的块。
 - 不要：在例行任务页放新建或编辑的入口（PRD R-1、P-4）。
 - 不要：在看板、Bot 详情里放编辑记忆、技能、连接的入口，或者导出、启用停用的按钮（PRD 原则 5）；凭证只在对话里的凭证卡片上填。
@@ -716,10 +748,13 @@ Bot 的头像是六种彩色身体之一加两只眼睛（见 Components 的「�
 | `--card`、`--popover` / `--card-foreground`、`--popover-foreground` | `surface` / `on-surface` |
 | `--primary` / `--primary-foreground` | `primary` / `on-primary` |
 | `--secondary`、`--muted` / `--secondary-foreground` | `surface-muted` / `on-surface` |
+| `--bubble` / `--bubble-sheen` | `bubble` / `bubble-sheen` |
+| `--selected` | `selected` |
+| `--outgoing` / `--on-outgoing` | 单聊用对应的 `outgoing-1` 到 `outgoing-6` 和白色，群聊用 `primary` 和 `on-primary` |
 | `--muted-foreground` | `on-surface-muted` |
 | `--accent` / `--accent-foreground` | `hover` / `on-surface`（shadcn 的 accent 是悬停底色，不是这里的蓝） |
 | `--destructive` | `error` |
-| `--border`、`--input` | `outline` |
+| `--border` / `--input` | `outline` / `input-outline` |
 | `--ring` | `accent` |
 | `--sidebar` / `--sidebar-foreground` | `sidebar` / `on-surface` |
 | `--radius` | `rounded.md`（10px） |
@@ -747,7 +782,7 @@ shadcn 里没有的另加：`--brand`（这里的蓝 `accent`）、`--brand-cont
 
 ## Sources
 
-GrokBot 的部分是照截图做的，颜色是从截图的像素上取的，不是官方公布的值，也没有读过它的样式表（x.ai 和 grok.com 从这台机器连不上）。用到的截图：
+中文界面的字体、字重和尺寸参考本机 Grok Bot 1.15.1 的样式及 macOS 窗口实测值。以下公开截图也用于参考布局和头像设计。
 
 - 产品页上的两张应用示意图（侧栏、气泡、「Needs your OK」卡片、输入框）：主区域 `#fcfcfc`，Bot 的气泡 `#f4f4f3`，选中的行 `#efefee`，分隔线 `#e0e0df`，头像的六个颜色。
 - flaviocopes.com《A deep dive into Grok Bot》里的实机截图（2026 年 8 月至 9 月的 macOS 应用）：侧栏 `#f7f7f7`，气泡 `#eeeeee`，「Done」标签是绿字加浅绿底，开关的蓝 `#1574ff`，居中的事件行「Created routine」，右侧的例行任务面板。
@@ -755,4 +790,4 @@ GrokBot 的部分是照截图做的，颜色是从截图的像素上取的，不
 
 Codex 的部分没有可以核对的出处，是凭对这个产品的印象写的（工具调用是灰色小行、任务结束后有一行耗时）。
 
-本规范自己定的：`surface-muted` 取了两种截图之间的 `#f2f2f2`；所有文字用的颜色（`on-surface-muted`、`accent`、`success`、`attention`、`error`）都比截图里的深，为了达到 4.5:1；深色模式除了「近黑、深灰、白按钮」以外的具体数值；Bot 头像的六种身体、竖着的眼睛和五种神态（GrokBot 只公开说过头像的动作会随空闲、工作、等待、完成而变）；整套中文字号与行高。
+minibot 保留自己的六种头像和五种神态。单聊气泡采用同色系深色，让白字与底色的对比度达到 4.5:1。

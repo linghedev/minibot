@@ -82,6 +82,56 @@ const LOGIN_STEPS: { label: string; step: LoginStep }[] = [
   },
 ];
 
+const COLORS = ["青色", "紫色", "粉色", "蓝色", "绿色", "橙色"];
+
+function ReadingSample() {
+  const paths = usePaths();
+  const [color, setColor] = useState(botLook("bot-host-35").color);
+  return (
+    <section
+      className="grid items-center gap-6 rounded-xl border bg-card p-5 lg:grid-cols-[2fr_3fr] lg:p-6"
+      aria-label="排版与配色"
+    >
+      <div className="space-y-3">
+        <h2 className="text-headline-md">单聊配色</h2>
+        <div role="group" aria-label="预览头像配色" className="flex flex-wrap gap-2">
+          {SAMPLES.map((id, index) => {
+            const look = botLook(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-label={COLORS[index]}
+                aria-pressed={color === look.color}
+                className="inline-flex size-10 cursor-pointer items-center justify-center rounded-lg hover:bg-accent aria-pressed:bg-selected aria-pressed:ring-1 aria-pressed:ring-input"
+                onClick={() => setColor(look.color)}
+              >
+                <BotAvatar id={id} size={28} />
+              </button>
+            );
+          })}
+        </div>
+        <Link
+          className="inline-flex items-center gap-1 text-label-lg text-brand hover:underline"
+          to={paths.bot("bot-host-35")}
+        >
+          打开团队助手
+          <Icon name="chevron-right" />
+        </Link>
+      </div>
+      <div data-bot-color={color} className="flex min-w-0 flex-col gap-4">
+        <Bubble self>周六的读书会还能报名吗？</Bubble>
+        <div className="flex flex-col items-start gap-1">
+          <Bubble>
+            <InlineText text="还剩 **8 个名额**，周五中午前填好报名表就行。" />
+          </Bubble>
+          <Bubble>周六 14:00 见，我们一起聊《乡土中国》。</Bubble>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Section({
   title,
   description,
@@ -112,7 +162,7 @@ export function Gallery() {
     {
       to: paths.bot("bot-host-35"),
       title: "Bot 页 · 对话",
-      note: "整理周会纪要和待办，直接给出结果",
+      note: "周会待办、报名人数和读书会通知",
     },
     {
       to: paths.bot("bot-fs-26"),
@@ -186,17 +236,18 @@ export function Gallery() {
   ];
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-page flex-col gap-10 px-4 py-8 md:px-6">
-        <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="mx-auto flex max-w-page flex-col gap-8 px-4 py-8 md:px-6">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
-            <h1 className="text-headline-lg">minibot 设计稿</h1>
+            <h1 className="text-display">minibot 设计稿</h1>
             <p className="text-body-sm text-muted-foreground">
-              和正式版用同一套页面组件，数据是假的，刷新页面后恢复。在对话里发消息，Bot
-              会模拟执行；在设置里接入模型会模拟登录流程。
+              使用模拟数据，可以试发消息和切换外观。刷新后对话恢复原样。
             </p>
           </div>
           <ThemePicker />
         </header>
+
+        <ReadingSample />
 
         <Section title="页面">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

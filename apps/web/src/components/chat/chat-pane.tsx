@@ -157,9 +157,9 @@ export function ChatPane({
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [overflow-anchor:none]"
       >
-        <div className="relative mx-auto max-w-content px-4 pt-6 pb-4 md:px-6">
+        <div className="relative mx-auto max-w-content px-2 py-4">
           {older?.hasMore && (
             <div className="flex flex-col items-center gap-2 pb-5">
               {older.error && <EventLine>更早的消息没取到：{older.error}</EventLine>}
@@ -182,7 +182,9 @@ export function ChatPane({
           <ExpandedProvider value={state.expanded}>{children}</ExpandedProvider>
         </div>
       </div>
-      <div className="mx-auto w-full max-w-content px-4 pb-4 md:px-6">{footer}</div>
+      <div className="px-4 pb-4">
+        <div className="mx-auto max-w-content">{footer}</div>
+      </div>
     </div>
   );
 }

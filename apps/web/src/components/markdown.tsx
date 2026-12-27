@@ -9,7 +9,7 @@ import { FileImage } from "#components/files/file-image.tsx";
 import { type Block, type ListItem, parseBlocks, parseInline } from "#lib/text/markdown.ts";
 import { cn } from "#lib/utils.ts";
 
-/** 一行文字里的加粗、行内代码和 @提及。`onPrimary` 表示放在墨色气泡里，提及换成浅一点的蓝。 */
+/** 一行文字里的加粗、行内代码和 @提及。`onPrimary` 表示在自己发出的气泡里，提及额外加下划线。 */
 export function InlineText({
   text,
   mentions,
@@ -30,7 +30,7 @@ export function InlineText({
       );
     if (piece.kind === "code")
       return (
-        <code key={i} className="rounded-sm bg-accent px-1 py-0.5 font-mono text-mono-md">
+        <code key={i} className="rounded-sm bg-current/5 px-1 py-0.5 font-mono text-mono-md">
           {piece.text}
         </code>
       );
@@ -38,7 +38,10 @@ export function InlineText({
       return (
         <span
           key={i}
-          className={cn("font-medium", onPrimary ? "text-brand-on-primary" : "text-brand")}
+          className={cn(
+            "font-medium",
+            onPrimary ? "text-brand-on-primary underline underline-offset-2" : "text-brand",
+          )}
         >
           @{piece.name}
         </span>
@@ -69,6 +72,9 @@ function SubList({
   );
 }
 
+const headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
+const headingSizes = ["text-headline-lg", "text-headline-md", "text-headline-sm"];
+
 /** 显示一个块。 */
 export function MarkdownBlock({
   block,
@@ -83,10 +89,16 @@ export function MarkdownBlock({
     <InlineText text={text} mentions={mentions} onPrimary={onPrimary} />
   );
   switch (block.kind) {
-    case "heading":
-      return <p className="font-semibold">{inline(block.text)}</p>;
+    case "heading": {
+      const Heading = headingTags[block.level - 1]!;
+      return (
+        <Heading className={headingSizes[block.level - 1] ?? "text-body-md font-semibold"}>
+          {inline(block.text)}
+        </Heading>
+      );
+    }
     case "paragraph":
-      return <p className="whitespace-pre-wrap">{inline(block.text)}</p>;
+      return <p className="text-pretty whitespace-pre-wrap">{inline(block.text)}</p>;
     case "list": {
       const List = block.ordered ? "ol" : "ul";
       return (
@@ -105,18 +117,18 @@ export function MarkdownBlock({
     }
     case "code":
       return (
-        <pre className="overflow-x-auto rounded-md border bg-card px-3 py-2 font-mono text-mono-sm">
+        <pre className="overflow-x-auto rounded-md border bg-card px-3 py-2 font-mono text-mono-md text-card-foreground">
           {block.text}
         </pre>
       );
     case "table":
       return (
         <div className="overflow-x-auto">
-          <table className="w-full text-body-sm">
+          <table className="w-full text-body-md">
             <thead>
               <tr>
                 {block.head.map((cell, i) => (
-                  <th key={i} className="px-2 py-1 text-left font-medium text-muted-foreground">
+                  <th key={i} className="px-2 py-1.5 text-left font-semibold first:pl-0 last:pr-0">
                     {inline(cell)}
                   </th>
                 ))}
@@ -124,9 +136,9 @@ export function MarkdownBlock({
             </thead>
             <tbody>
               {block.rows.map((row, r) => (
-                <tr key={r} className="border-t">
+                <tr key={r} className="border-t border-current/10">
                   {row.map((cell, c) => (
-                    <td key={c} className="px-2 py-1 tabular-nums">
+                    <td key={c} className="px-2 py-1.5 tabular-nums first:pl-0 last:pr-0">
                       {inline(cell)}
                     </td>
                   ))}

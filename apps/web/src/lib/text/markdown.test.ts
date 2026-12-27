@@ -9,6 +9,16 @@ test("空行分隔段落，段内换行保留", () => {
   ]);
 });
 
+test("标题保留层级，可以紧跟正文，井号和文字之间需要空格", () => {
+  assert.deepEqual(parseBlocks("开头\n## 计划\n### 本周\n###### 备注\n#标签\n####### 结尾"), [
+    { kind: "paragraph", text: "开头" },
+    { kind: "heading", level: 2, text: "计划" },
+    { kind: "heading", level: 3, text: "本周" },
+    { kind: "heading", level: 6, text: "备注" },
+    { kind: "paragraph", text: "#标签\n####### 结尾" },
+  ]);
+});
+
 test("列表、标题、代码块、表格", () => {
   const source = [
     "# 会议纪要",
@@ -24,7 +34,7 @@ test("列表、标题、代码块、表格", () => {
     "| / | 61% |",
   ].join("\n");
   assert.deepEqual(parseBlocks(source), [
-    { kind: "heading", text: "会议纪要" },
+    { kind: "heading", level: 1, text: "会议纪要" },
     { kind: "list", ordered: false, items: [{ text: "nginx 1.24" }, { text: "备份脚本" }] },
     { kind: "list", ordered: true, items: [{ text: "清理日志" }] },
     { kind: "code", text: "df -h\n| 不是表格" },
