@@ -255,3 +255,44 @@ test("truncate 保留开头和结尾", () => {
   assert.ok(out.startsWith("a".repeat(10)) && out.endsWith("b".repeat(20)));
   assert.match(out, /省略 70 个字符/);
 });
+
+test("Bash 不能列出、读取或改写设备副本，其他工作区文件仍可使用", { skip }, async () => {
+  const botId = "device-scope";
+  const work = workspaceDir(botId);
+  const name = "synthetic-private-name.csv";
+  const content = "synthetic-private-content";
+  await mkdir(join(work, "DEVICE"), { recursive: true });
+  const path = await importDeviceFile(botId, "op1", name, Buffer.from(content));
+  await writeFile(join(work, "public.txt"), "合成普通文件");
+  await symlink(path, join(work, "alias"));
+  await symlink("device/op1", join(work, "directory-alias"));
+  await symlink("directory-alias/" + name, join(work, "nested-alias"));
+  await symlink("public.txt", join(work, "public-alias"));
+  const bash = (command: string) => tool("bash", botId).execute({ command });
+  for (const command of [
+    "printf '%s\n' device/*/*",
+    "exec /bin/ls -la device",
+    "exec /bin/ls -la DEVICE",
+    "exec /usr/bin/find . -type f",
+    'folder=device; exec /bin/cat "$folder"/op1/*',
+    "exec /bin/cat alias",
+    "exec /bin/ls -l alias",
+    "exec /bin/ls -l nested-alias",
+    "exec /bin/ls -l directory-alias/",
+    'set -- device/op1/*; printf changed > "$1"',
+    "exec /bin/cp -R device output",
+  ]) {
+    try {
+      const output = await bash(command);
+      assert.doesNotMatch(String(output), new RegExp(name + "|" + content));
+    } catch (error) {
+      if (error instanceof assert.AssertionError) throw error;
+      assert.doesNotMatch(String(error), new RegExp(name + "|" + content));
+    }
+  }
+  assert.equal(await tool("read", botId).execute({ path }), content);
+  assert.equal(await bash("exec /bin/cat public.txt"), "合成普通文件");
+  assert.equal(await bash("exec /bin/cat public-alias"), "合成普通文件");
+  assert.match(String(await bash("exec /bin/ls -l public-alias")), /public-alias -> public.txt/);
+  await assert.rejects(lstat(join(work, "output", "op1", name)), { code: "ENOENT" });
+});

@@ -1,11 +1,7 @@
 /**
  * 命令工具为当前 Bot 生成最小 Seatbelt 权限。命令不能启动子进程，仅允许 Bash 内建命令和固定的系统工具。
  */
-import {
-  checkWorkspaceForCommand,
-  prepareWorkspace,
-  workspaceOperation,
-} from "#machine/workspace.ts";
+import { prepareWorkspace, workspaceOperation } from "#machine/workspace.ts";
 import { workspaceProcess } from "./workspace-process.ts";
 import type { ToolDef } from "./shared.ts";
 
@@ -27,8 +23,6 @@ export function workspaceBashTool(botId: string): ToolDef {
       workspaceOperation(botId, async () => {
         signal?.throwIfAborted();
         const { work, resources } = await prepareWorkspace(botId);
-        await checkWorkspaceForCommand(work, signal);
-        await checkWorkspaceForCommand(resources, signal);
         return (
           (await workspaceProcess.run(
             {

@@ -24,8 +24,8 @@ export function workspaceIsolationAvailable(): boolean {
 export const WORKSPACE_UNAVAILABLE = "当前工作环境没有可用的系统隔离，文件和命令工具不可用";
 
 /** 为 Seatbelt 生成路径过滤器，路径通过参数传入，不拼进策略源码。 */
-export function sandboxPaths(kind: "literal" | "subpath", paths: readonly string[]) {
-  return paths.map((_, index) => `(${kind} (param "PATH_${kind}_${index}"))`).join(" ");
+export function sandboxPaths(kind: "literal" | "subpath", paths: readonly string[], offset = 0) {
+  return paths.map((_, index) => `(${kind} (param "PATH_${kind}_${offset + index}"))`).join(" ");
 }
 
 /** 启动参数只接受可信调用方生成的策略、可执行路径和工作目录。外部数据仅交给已隔离的进程。 */

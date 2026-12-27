@@ -76,6 +76,21 @@ function withoutPiPrefix(name: string): string {
   return name.replace(/^(?:pi__)+/, "");
 }
 
+/**
+ * 导入的设备文件放在工作区的 device 目录，直接访问它的步骤隐藏文件名与输出。
+ * args 可以是原始参数或已存入工作记录的目标。缺少路径时可能是已脱敏的调用，不能重新公开结果。
+ */
+export function usesDeviceCopy(name: string, args: unknown): boolean {
+  const tool = withoutPiPrefix(name);
+  if (tool !== "read" && tool !== "edit" && tool !== "write" && tool !== "bash") return false;
+  const fields = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  const target = typeof args === "string" ? args : fields[tool === "bash" ? "command" : "path"];
+  if (typeof target !== "string" || !target) return true;
+  return tool === "bash"
+    ? /(?:^|[\s\\/='"<>])device(?:[\\/\s'"]|$)/iu.test(target)
+    : /(?:^|[\\/])device(?:[\\/]|$)/iu.test(target);
+}
+
 /** 电脑操作的原始结果只能用于下一次请求。Runner 和 Server 对带扩展前缀的同名工具也执行此限制。 */
 export function singleRequestToolOutput(name: string): boolean {
   return withoutPiPrefix(name) === "computer";

@@ -47,6 +47,7 @@ import {
   isBuiltinTool,
   parseRunnerMessage,
   toolSummaryArgs,
+  usesDeviceCopy,
   toolVisibility,
 } from "@minibot/protocol";
 import type { Owner, Part, ToolName } from "@minibot/protocol/api";
@@ -285,7 +286,7 @@ function skillRef(args: unknown): SkillRef | undefined {
 // 参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
   const visibility = toolVisibility(tool);
-  if (visibility === "private") return "";
+  if (visibility === "private" || usesDeviceCopy(tool, args)) return "";
   if (visibility === "summary") return toolSummaryArgs(tool, args)?.op ?? "";
   // 机器上安装的扩展没有统一的参数格式，不把未知字段中的凭证等内容写进工作记录。
   if (tool.startsWith("pi__")) return "";
@@ -500,7 +501,8 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       mcpRefs.get(job.id)?.delete(event.id);
       const connection = key ? mcpChanges.get(job.id)?.get(key) : undefined;
       if (key) mcpChanges.get(job.id)?.delete(key);
-      const publicOutput = toolVisibility(started.tool) === "public";
+      const publicOutput =
+        toolVisibility(started.tool) === "public" && !usesDeviceCopy(started.tool, started.target);
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",

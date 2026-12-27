@@ -45,6 +45,8 @@ sub directory {
   return $dir;
 }
 
+my @links;
+
 sub check_links {
   my ($path, $depth) = @_;
   die "工作区目录嵌套太深\n" if $depth > 64;
@@ -57,7 +59,11 @@ sub check_links {
     die "工作区目录内容已变化\n" unless @info;
     if (S_ISDIR($info[2])) {
       check_links($child, $depth + 1);
-    } elsif (!S_ISLNK($info[2]) && !(S_ISREG($info[2]) && $info[3] == 1)) {
+    } elsif (S_ISLNK($info[2])) {
+      my $link = readlink($child);
+      die "工作区目录内容已变化\n" unless defined $link;
+      push @links, [encode_base64($child, ""), encode_base64($link, "")];
+    } elsif (!(S_ISREG($info[2]) && $info[3] == 1)) {
       die "工作区内有硬链接或特殊文件\n";
     }
   }
@@ -88,6 +94,7 @@ sub read_bytes {
 
 if ($action eq "scan") {
   check_links($path, 0);
+  print encode_json(\@links);
 } elsif ($action eq "cache-list") {
   my $dir = directory($path);
   my @items;

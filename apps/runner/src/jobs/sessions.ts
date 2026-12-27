@@ -13,7 +13,12 @@
  */
 import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { toolSummaryArgs, toolVisibility, type ToolVisibility } from "@minibot/protocol";
+import {
+  toolSummaryArgs,
+  toolVisibility,
+  usesDeviceCopy,
+  type ToolVisibility,
+} from "@minibot/protocol";
 import { botDir } from "#machine/home.ts";
 
 /** 会话里的一条消息。完整结构由 Pi 定义，按角色提取需要保留的字段。 */
@@ -48,6 +53,7 @@ export type Session = {
 /** 按会话顺序投影工具消息。保留调用与结果的配对，也保护后续回复的思考内容。 */
 export function toolHistory(visibility: (name: string) => ToolVisibility = toolVisibility) {
   let restricted = false;
+  const copies = new Set<string>();
   return (message: Msg): Msg => {
     if (message.role === "toolResult") {
       const { toolName, toolCallId, isError, timestamp } = message as Msg & {
@@ -56,7 +62,9 @@ export function toolHistory(visibility: (name: string) => ToolVisibility = toolV
         isError?: unknown;
         timestamp?: unknown;
       };
-      if (typeof toolName !== "string" || visibility(toolName) === "public") return message;
+      const copy = typeof toolCallId === "string" && copies.delete(toolCallId);
+      if (typeof toolName !== "string" || (!copy && visibility(toolName) === "public"))
+        return message;
       restricted = true;
       const saved = {
         role: "toolResult",
@@ -80,7 +88,9 @@ export function toolHistory(visibility: (name: string) => ToolVisibility = toolV
     let changed = false;
     const projected = blocks.map((block) => {
       if (block?.type !== "toolCall" || typeof block.name !== "string") return block;
-      const allowed = visibility(block.name);
+      const copy = usesDeviceCopy(block.name, block.arguments);
+      if (copy && block.id) copies.add(block.id);
+      const allowed = copy ? "private" : visibility(block.name);
       if (allowed === "public") return block;
       restricted = changed = true;
       const summary =
@@ -150,8 +160,7 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   const recorded = new Set<string>();
   const loaded: [number, Msg, string | undefined][] = [];
   const extensions: [number, ExtensionEntry][] = [];
-  const compactions: { index: number; summary: string; firstKept: number; projected: boolean }[] =
-    [];
+  let last: { summary: string; firstKept: number } | undefined;
   const project = toolHistory();
   let migrated = false;
   let repaired = false;
@@ -184,18 +193,12 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
       record?.type === "compaction" &&
       typeof record.summary === "string" &&
       Number.isSafeInteger(record.firstKept)
-    )
-      compactions.push({
-        index: i,
-        summary: record.summary,
-        firstKept: record.firstKept,
-        projected: record.projected === true,
-      });
+    ) {
+      // 旧版会把含设备副本的摘要也标成已脱敏。自首次改写起，后续摘要都可能转述原始内容。
+      if (migrated) rows[i] = "{}";
+      else last = { summary: record.summary, firstKept: record.firstKept };
+    }
   });
-  if (migrated) {
-    // 旧摘要可能已转述此前的原始工具结果。保留处理后的原始行，之后仍可重新压缩。
-    for (const entry of compactions) if (!entry.projected) rows[entry.index] = "{}";
-  }
   if (migrated || repaired) {
     const temporary = await mkdtemp(join(dirname(file), ".redact-"));
     try {
@@ -206,7 +209,6 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
       await rm(temporary, { recursive: true, force: true });
     }
   }
-  const last = compactions.findLast((entry) => !migrated || entry.projected);
   const firstKept = last?.firstKept ?? 0;
   const visibleRows = loaded.filter(([i]) => i >= firstKept);
   const messages = visibleRows.map(([i, message]) => (lineOf.set(message, i), message));

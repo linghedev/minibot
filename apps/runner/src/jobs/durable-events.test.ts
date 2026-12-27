@@ -21,3 +21,36 @@ test("公开输出完整保留多字节长文本，私有步骤不求值", () =>
     { kind: "tool_end", id: "2", ok: true, output: "" },
   );
 });
+
+test("设备副本在实时步骤和旧检查点恢复时都不公开参数与输出", () => {
+  const events = toolEvents(toolPolicies());
+  const recover = recoverToolEvents(toolVisibility);
+  for (const [name, args] of [
+    ["read", { path: "device/1/个人资料.txt" }],
+    ["write", { path: "./device/1/个人资料.txt", content: "收件地址" }],
+    ["edit", { path: "/tmp/workspace/Device/1/个人资料.txt" }],
+    ["bash", { command: "cat 'device/1/个人资料.txt'" }],
+    ["read", {}],
+  ] as const) {
+    const start = { kind: "tool_start", id: "a", name } as const;
+    const end = { kind: "tool_end", id: "a", ok: true, output: "" } as const;
+    assert.deepEqual(events.start("a", name, args), start);
+    assert.deepEqual(
+      events.end("a", name, true, () => assert.fail("不能求值")),
+      end,
+    );
+    assert.deepEqual(recover({ ...start, args }), start);
+    assert.deepEqual(recover({ ...end, output: "收件地址" }), end);
+    assert.deepEqual(recover(start), start);
+    assert.deepEqual(recover({ ...end, output: "收件地址" }), end);
+  }
+  const ordinary = { path: "reports/device-list.txt" };
+  const start = events.start("a", "read", ordinary);
+  assert.deepEqual(recover(start), { kind: "tool_start", id: "a", name: "read", args: ordinary });
+  assert.deepEqual(recover(events.end("a", "read", true, () => "已公开")), {
+    kind: "tool_end",
+    id: "a",
+    ok: true,
+    output: "已公开",
+  });
+});

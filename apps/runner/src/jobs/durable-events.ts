@@ -6,6 +6,7 @@ import {
   isBuiltinTool,
   MCP_TOOL_PREFIX,
   toolSummaryArgs,
+  usesDeviceCopy,
   type JobEvent,
   type ToolVisibility,
 } from "@minibot/protocol";
@@ -13,17 +14,22 @@ import type { toolPolicies } from "#tools/policy.ts";
 
 /** 生成共享的工具事件。私有步骤仍保留调用编号，让 Server 可以关联授权。 */
 export function toolEvents(policies: ReturnType<typeof toolPolicies>) {
+  const copies = new Set<string>();
   return {
     start(id: string, name: string, args: unknown): JobEvent {
       const extension =
         !isBuiltinTool(name) && !policies.has(name) && !name.startsWith(MCP_TOOL_PREFIX);
       const { visibility } = policies.get(name);
+      if (usesDeviceCopy(name, args)) copies.add(id);
       const shared = visibility === "summary" ? toolSummaryArgs(name, args) : args;
       return {
         kind: "tool_start",
         id,
         name: extension ? `pi__${name}` : name,
-        ...(!extension && visibility !== "private" && shared !== undefined && { args: shared }),
+        ...(!extension &&
+          !copies.has(id) &&
+          visibility !== "private" &&
+          shared !== undefined && { args: shared }),
       };
     },
     end(id: string, name: string, ok: boolean, output: () => string): JobEvent {
@@ -31,7 +37,7 @@ export function toolEvents(policies: ReturnType<typeof toolPolicies>) {
         kind: "tool_end",
         id,
         ok,
-        output: policies.get(name).visibility === "public" ? output() : "",
+        output: !copies.delete(id) && policies.get(name).visibility === "public" ? output() : "",
       };
     },
   };
@@ -45,7 +51,7 @@ export function recoverToolEvents(visibility: (name: string) => ToolVisibility) 
       const { id, name, args } = event;
       const previous = calls.get(id);
       const conflict = previous && (previous.name !== name || previous.visibility === "private");
-      const allowed = conflict ? "private" : visibility(name);
+      const allowed = conflict || usesDeviceCopy(name, args) ? "private" : visibility(name);
       const shared = allowed === "summary" ? toolSummaryArgs(name, args) : args;
       calls.set(id, { name, visibility: allowed });
       return {

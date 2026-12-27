@@ -7,11 +7,38 @@ import { test } from "node:test";
 
 // home.ts 在加载时读取 MINIBOT_HOME，必须在导入前设置。
 process.env.MINIBOT_HOME = mkdtempSync(join(tmpdir(), "minibot-sessions-"));
-const { DROPPED_IMAGE_TEXT, KEPT_IMAGES, openSession, planCompaction } =
+const { DROPPED_IMAGE_TEXT, KEPT_IMAGES, openSession, planCompaction, toolHistory } =
   await import("./sessions.ts");
 
 const msg = (role: string, size = 10) => ({ role, content: "x".repeat(size) });
 const assistant = (content: unknown) => ({ role: "assistant", content });
+const readResult = (toolCallId: string, text: string) => ({
+  role: "toolResult",
+  toolName: "read",
+  toolCallId,
+  content: [{ type: "text", text }],
+});
+
+test("同一条回复里读取设备副本和普通文件时，按调用编号分别保存结果", () => {
+  const history = toolHistory();
+  const calls = history(
+    assistant([
+      { type: "thinking", thinking: "个人资料" },
+      { type: "toolCall", id: "a", name: "read", arguments: { path: "device/1/私人文件" } },
+      { type: "toolCall", id: "b", name: "read", arguments: { path: "team/public.txt" } },
+    ]),
+  );
+  const ordinary = readResult("b", "团队文件");
+  assert.deepEqual(history(ordinary), ordinary);
+  const messages = JSON.stringify([
+    calls,
+    history(readResult("a", "私人数据")),
+    history(assistant([{ type: "thinking", thinking: "个人资料" }])),
+  ]);
+  assert.doesNotMatch(messages, /个人资料|私人文件|私人数据/);
+  assert.match(messages, /team\/public.txt/);
+  assert.match(messages, /工具步骤已结束/);
+});
 
 test("会话追加后能读回，压缩后只读回摘要和保留的消息", async () => {
   const s = await openSession("b1", "t1");
@@ -135,6 +162,31 @@ test("扩展记录只在原会话恢复，不占模型上下文，按日志行�
   const compacted = await openSession("b1", "web");
   assert.deepEqual(compacted.extensions, []);
   assert.deepEqual(compacted.messages.slice(1), [last]);
+});
+
+test("旧版已标记脱敏的摘要也不能转述后来被隐藏的设备副本", async () => {
+  const folder = join(process.env.MINIBOT_HOME!, "bots", "legacy-device", "sessions");
+  const path = join(folder, "chat.jsonl");
+  const rows = [
+    { type: "message", message: msg("user") },
+    { type: "compaction", firstKept: 1, projected: true, summary: "此前的公开讨论" },
+    {
+      type: "message",
+      message: assistant([
+        { type: "toolCall", id: "a", name: "read", arguments: { path: "device/1/旧私人文件" } },
+      ]),
+    },
+    { type: "message", message: readResult("a", "旧私人正文") },
+    { type: "compaction", firstKept: 4, projected: true, summary: "旧私人正文" },
+  ];
+  await mkdir(folder, { recursive: true });
+  await writeFile(path, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+  for (let i = 0; i < 2; i++) {
+    const session = await openSession("legacy-device", "chat");
+    assert.match(JSON.stringify(session.summary), /此前的公开讨论/);
+    assert.doesNotMatch(JSON.stringify(session.messages), /旧私人/);
+    assert.doesNotMatch(await readFile(path, "utf8"), /旧私人/);
+  }
 });
 
 test("planCompaction 没超过阈值时不压缩，切点不落在工具结果上", () => {

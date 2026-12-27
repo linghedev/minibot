@@ -962,6 +962,39 @@ test("appendPart 往执行中的回复末尾加一段；jobByToken 只认执行�
   assert.equal(hub.jobByToken(token), undefined);
 });
 
+test("旧 Runner 回传设备副本路径、命令或正文时，实时回复只公布步骤状态", () => {
+  const hub = createHub(joinKeyOnly("k"));
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const changed: unknown[] = [];
+  let seq = 0;
+  for (const [name, args] of [
+    ["read", { path: "device/op/个人文件.txt" }],
+    ["bash", { command: "cat ./device/op/个人文件.txt" }],
+    ["read", undefined],
+  ] as const) {
+    const id = "step" + seq;
+    ws.receive({ type: "event", jobId, seq: ++seq, event: { kind: "tool_start", id, name, args } });
+    changed.push(...hub.job(jobId)!.parts);
+    ws.receive({
+      type: "event",
+      jobId,
+      seq: ++seq,
+      event: { kind: "tool_end", id, ok: true, output: "个人正文" },
+    });
+    changed.push(...hub.job(jobId)!.parts);
+  }
+  assert.doesNotMatch(JSON.stringify(changed), /个人文件|个人正文/);
+  const parts = hub.job(jobId)!.parts;
+  assert.equal(parts.length, 3);
+  for (const part of parts) {
+    assert.ok(part.kind === "tool");
+    assert.equal(part.target, "");
+    assert.equal(part.state, "ok");
+    assert.equal(part.output, undefined);
+  }
+});
+
 test("新的内置工具和连接工具记进回复，target 按工具取；只认这次任务下发过的连接工具，并填上 mcp 字段", () => {
   const hub = createHub(joinKeyOnly("k"));
   const ws = connect(hub);

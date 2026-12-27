@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { WORKSPACE_UNAVAILABLE, workspaceIsolationAvailable } from "#tools/bash.ts";
 import { queued } from "#tools/shared.ts";
 import { botDir, dataDir, isSafeId, memoryPath } from "./home.ts";
-import { workspaceProcess } from "#tools/workspace-process.ts";
+import { WORKSPACE_DEVICE_DIRECTORY, workspaceProcess } from "#tools/workspace-process.ts";
 
 /** 供 Bot 使用的持久目录；同一 Bot 的各次任务共用。调用时尚未必存在。 */
 export function workspaceDir(botId: string): string {
@@ -292,17 +292,6 @@ export async function changeAttachmentCache(
   );
 }
 
-/** 检查命令即将访问的目录，不允许用已存在的硬链接或特殊文件跨越进程的路径权限。 */
-export async function checkWorkspaceForCommand(root: string, signal?: AbortSignal): Promise<void> {
-  await fileProcess(
-    { path: root, root, allow: "subpath" },
-    { action: "scan", remaining: 50_000 },
-    {
-      ...(signal && { signal }),
-    },
-  );
-}
-
 /**
  * 将已获准的设备文件按操作 ID 原子保存，返回工作区相对路径。
  * 相同内容的重传可复用现有文件，拒绝覆盖不同内容和任何链接。
@@ -331,5 +320,9 @@ export function workspaceDevicePath(operationId: string, name: string) {
     if (Buffer.byteLength(filename + char) > 200) break;
     filename += char;
   }
-  return join("device", operationId, !filename || /^\.+$/.test(filename) ? "file" : filename);
+  return join(
+    WORKSPACE_DEVICE_DIRECTORY,
+    operationId,
+    !filename || /^\.+$/.test(filename) ? "file" : filename,
+  );
 }
