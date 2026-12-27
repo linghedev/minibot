@@ -44,7 +44,10 @@ type Hello = Extract<DeviceClientMessage, { type: "device.hello" }>;
 type Result = Extract<DeviceClientMessage, { type: "device.result" | "device.prepared" }>;
 type RejectReason = Extract<DeviceServerMessage, { type: "device.reject" }>["reason"];
 type Owner = { id: string; name: string };
-type PolicyDevice = Pick<DeviceRow, "id" | "ownerId" | "shared" | "paused" | "policy" | "enabled">;
+type PolicyDevice = Pick<
+  DeviceRow,
+  "id" | "ownerId" | "os" | "shared" | "paused" | "policy" | "enabled"
+>;
 type Update = z.infer<typeof updateDeviceSchema>;
 
 type Phase =
@@ -127,14 +130,15 @@ function present(row: DeviceRow, memberId: string, online: boolean): Device {
         version: row.version,
         capabilities: [...row.policy.capabilities],
         enabled: [...row.enabled],
+        ...(row.policy.computerApps && { computerApps: [...row.policy.computerApps] }),
       },
     }),
   };
 }
 
 function connectedDevice(row: DeviceRow): PolicyDevice {
-  const { id, ownerId, shared, paused, policy, enabled } = row;
-  return { id, ownerId, shared, paused, policy, enabled };
+  const { id, ownerId, os, shared, paused, policy, enabled } = row;
+  return { id, ownerId, os, shared, paused, policy, enabled };
 }
 
 function notify(callback: (deviceId: string) => void, deviceId: string): void {
@@ -327,7 +331,8 @@ export function createDeviceIdentity({
       if (
         !policyChanged &&
         (stored.policy.root !== policy.root ||
-          !sameCapabilities(stored.policy.capabilities, policy.capabilities))
+          !sameCapabilities(stored.policy.capabilities, policy.capabilities) ||
+          JSON.stringify(stored.policy.computerApps) !== JSON.stringify(policy.computerApps))
       )
         throw new Rejected("invalid");
       if (!policyChanged && stored.name === name && stored.os === os)
@@ -478,6 +483,26 @@ export function createDeviceIdentity({
 
     /** 仅当前已认证且心跳仍有效的连接算在线。 */
     online,
+
+    /** 派发时只向有可用个人设备的成员声明电脑工具。实际权限在操作和领取时重新核对。 */
+    computerAvailable(ownerId: string): boolean {
+      for (const connection of current.values()) {
+        if (connection.phase.kind !== "ready" || connection.phase.revoking || !alive(connection))
+          continue;
+        const { device } = connection.phase;
+        if (
+          device.ownerId === ownerId &&
+          device.os === "darwin" &&
+          !policyWrites.has(device.id) &&
+          !device.paused &&
+          device.enabled.includes("computer") &&
+          device.policy.capabilities.includes("computer") &&
+          device.policy.computerApps?.length
+        )
+          return true;
+      }
+      return false;
+    },
 
     /** 只向当前连接排队。准备和执行指令还须符合有效期和当前策略，返回 false 表示没有发送。 */
     send(deviceId: string, message: DeviceServerMessage): boolean {

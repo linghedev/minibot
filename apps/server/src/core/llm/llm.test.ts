@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,6 +75,84 @@ test("令牌无效返回 401，擅自换模型返回 403，获准的模型不存
   const unavailable = await setup(missing.model);
   assert.equal((await unavailable.handle(request("ok", missing))).status, 400);
   assert.equal((await handle(request("ok", { model: {} }))).status, 400);
+});
+
+test("电脑截图按原调用核对一次，禁止上游重试、缓存和会话续传，普通请求保持原策略", async (t) => {
+  const { models, faux, handle } = await setup();
+  const model = { provider: "faux", id: "m" };
+  const image = {
+    type: "image",
+    data: Buffer.from("合成图片").toString("base64"),
+    mimeType: "image/png",
+  };
+  const result = {
+    role: "toolResult",
+    toolName: "computer",
+    toolCallId: "c1",
+    content: [image],
+    isError: false,
+    timestamp: 42,
+  };
+  const payload = (messages: unknown[]) =>
+    request("ok", {
+      model,
+      context: { messages },
+      options: {
+        maxRetries: 8,
+        disableContinuation: false,
+        cacheRetention: "long",
+        sessionId: "伪造",
+        samplingParams: { store: true },
+      },
+    });
+  const send = t.mock.method(models, "streamSimple");
+  const digest = createHash("sha256").update("合成图片").digest("hex");
+  let used = false;
+  const stream = streamHandler(
+    models,
+    () => ({ model, session: "普通会话", onUsage: () => undefined }),
+    (token, id, hash, mime) => {
+      if (used || token !== "ok" || id !== "c1" || digest !== hash || mime !== image.mimeType)
+        return false;
+      used = true;
+      return true;
+    },
+  );
+  assert.equal((await handle(payload([result]))).status, 403);
+  for (const invalid of [
+    [result, result],
+    [{ ...result, content: [image, image] }],
+    [{ ...result, content: [{ ...image, data: "!" }] }],
+    [{ ...result, isError: true }],
+    [{ ...result, toolName: "pi__computer" }],
+    [{ ...result, toolName: "pi__pi__computer" }],
+    [{ ...result, toolName: 0 }],
+    [{ ...result, toolCallId: "c2" }],
+    [{ ...result, content: [{ ...image, data: "bm8=" }] }],
+  ])
+    assert.equal((await stream(payload(invalid))).status, 403);
+  assert.equal(send.mock.calls.length, 0);
+  faux.setResponses([fauxAssistantMessage("已核对"), fauxAssistantMessage("后续")]);
+  const approved = await stream(payload([result]));
+  assert.equal(approved.status, 200);
+  await readEvents(approved);
+  assert.equal((await stream(payload([result]))).status, 403);
+  const first = send.mock.calls.at(0)?.arguments[2];
+  assert.match(first?.sessionId ?? "", /^[a-f0-9]{32}$/);
+  assert.equal(first?.maxRetries, 0);
+  assert.equal(first?.disableContinuation, true);
+  assert.equal(first?.cacheRetention, "none");
+  assert.equal(first?.transport, "sse");
+  assert.equal(first?.samplingParams, undefined);
+  const follow = await stream(
+    payload([{ ...result, content: [{ type: "text", text: "截图已提供" }] }]),
+  );
+  assert.equal(follow.status, 200);
+  await readEvents(follow);
+  const second = send.mock.calls.at(1)?.arguments[2];
+  assert.equal(second?.sessionId, "普通会话");
+  assert.equal(second?.cacheRetention, "long");
+  assert.equal(second?.maxRetries, undefined);
 });
 
 test("findJobModel 去掉 headers", async () => {

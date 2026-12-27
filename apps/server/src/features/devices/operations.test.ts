@@ -4,8 +4,11 @@ import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  COMPUTER_FRAME_MS,
+  COMPUTER_IMAGE_MAX,
   PROTOCOL_VERSION,
   docArgsSchema,
+  type ComputerAction,
   type DeviceAction,
   type DeviceOutcome,
   type DeviceServerMessage,
@@ -44,6 +47,22 @@ const disk = { action: "disk" } as const;
 const capacity = { kind: "disk", total: 70000, available: 24680 } as const;
 const read = { action: "read", path: "日报/报告.csv" } as const;
 const write = { action: "create", path: "核对.txt", text: "仅所有者核对的正文" } as const;
+const editor = "com.apple.TextEdit";
+const computerPolicy = {
+  ...policy,
+  capabilities: [...policy.capabilities, "computer"],
+  computerApps: [editor],
+};
+const computerAction = (step: ComputerAction["step"]): ComputerAction => ({
+  action: "computer",
+  appId: editor,
+  window: "仅所有者知道的窗口",
+  step,
+});
+const png = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2Nk+M/wHwAEAQH/IKkCkgAAAABJRU5ErkJggg==",
+  "base64",
+);
 const site = "http://127.0.0.1";
 const pending = "/api/device-requests";
 
@@ -127,7 +146,7 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
     await app.runs.settled();
   });
 
-  async function pair(shared = true) {
+  async function pair(shared = true, localPolicy: typeof policy = policy) {
     const id = randomUUID();
     const hello = {
       type: "device.hello",
@@ -135,7 +154,7 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
       deviceId: id,
       name: "资料设备",
       os: "darwin",
-      policy,
+      policy: localPolicy,
     };
     const attach = () => {
       const link = new FakeSocket();
@@ -160,7 +179,7 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
         version,
         shared,
         paused,
-        enabled: policy.capabilities,
+        enabled: localPolicy.capabilities,
       });
       assert.equal(response.status, 200, JSON.stringify(response.body));
       version = response.body.owner!.version;
@@ -175,16 +194,18 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
     const prepares = () => link.sent.filter((m) => m.type === "device.prepare") as Prepare[];
     const executes = () => link.sent.filter((m) => m.type === "device.execute") as Execute[];
     function ready(pre: Prepare, target?: string) {
-      const file =
-        pre.operation.action === "disk"
-          ? ""
-          : pre.operation.action === "command"
-            ? ""
-            : "/" + pre.operation.path;
+      const operation = pre.operation;
+      const destination =
+        operation.action === "computer"
+          ? operation.window
+          : localPolicy.root +
+            (operation.action === "disk" || operation.action === "command"
+              ? ""
+              : "/" + operation.path);
       link.receive({
         type: "device.prepared",
         operationId: pre.operationId,
-        target: target ?? policy.root + file,
+        target: target ?? destination,
         fingerprint: "c".repeat(64),
         ok: true,
       });
@@ -251,16 +272,17 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
     deviceId: string,
     operation?: DeviceAction,
     toolCallId: string = randomUUID(),
+    toolName: "device" | "computer" = operation?.action === "computer" ? "computer" : "device",
   ) {
     event(jobId, {
       kind: "tool_start",
       id: toolCallId,
-      name: "device",
+      name: toolName,
       args: { path: "标记路径", secret: "私有内容" },
     });
     const args = operation
       ? { toolCallId, action: "request", deviceId, operation }
-      : { toolCallId, action: "list" };
+      : { toolCallId, action: "list", ...(toolName === "computer" && { capability: "computer" }) };
     function send(callId: string = randomUUID(), fields: object = args) {
       const offset = workspace.sent.length;
       workspace.receive({ type: "call", jobId, callId, tool: "device", args: fields });
@@ -287,6 +309,337 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
     workspace.receive({ type: "done", jobId, seq: next(jobId), status });
     await app.runs.settled();
   }
+
+  function taskToken(jobId: string): string {
+    const job = workspace.sent.find((item) => item.type === "job" && item.jobId === jobId);
+    assert.ok(typeof job?.token === "string");
+    return job.token;
+  }
+
+  function uploadScreenshot(operationId: string, secret: string, body: Buffer) {
+    return app.http.request(site + "/api/device-transfer/" + operationId, {
+      method: "PUT",
+      headers: {
+        authorization: "Bearer " + secret,
+        "content-type": "application/octet-stream",
+        "content-length": String(body.length),
+      },
+      body: new Uint8Array(body),
+    });
+  }
+
+  test("电脑工具只派给有在线设备的所有者，群聊和其他成员不会取得应用范围", async () => {
+    const ordinary = await start();
+    assert.equal(
+      workspace.sent.find((m) => m.type === "job" && m.jobId === ordinary)?.computer,
+      undefined,
+    );
+    await finish(ordinary);
+    const mac = await pair(true, computerPolicy);
+    assert.deepEqual(
+      (await owner.get<Device[]>("/api/devices")).body.find(({ id }) => id === mac.id)?.owner
+        ?.computerApps,
+      [editor],
+    );
+    assert.equal(
+      (await peer.get<Device[]>("/api/devices")).body.find(({ id }) => id === mac.id)?.owner,
+      undefined,
+    );
+
+    const group = (
+      await owner.post<Chat>("/api/chats", {
+        name: "电脑工具群聊",
+        memberBotIds: [bot.id],
+        leadBotId: bot.id,
+      })
+    ).body;
+    for (const [member, chat] of [
+      [peer, bot.chatId],
+      [owner, group.id],
+    ] as const) {
+      const job = await start(member, chat);
+      assert.equal(
+        workspace.sent.find((m) => m.type === "job" && m.jobId === job)?.computer,
+        undefined,
+      );
+      assert.equal(
+        (await invoke(job, mac.id, computerAction({ kind: "observe" })).result()).ok,
+        false,
+      );
+      assert.equal(mac.prepares().length, 0);
+      await finish(job);
+    }
+
+    const direct = await start();
+    assert.equal(
+      workspace.sent.find((m) => m.type === "job" && m.jobId === direct)?.computer,
+      true,
+    );
+    const listed = await invoke(direct, mac.id, undefined, randomUUID(), "computer").result();
+    assert.deepEqual(JSON.parse(listed.content), [
+      { id: mac.id, name: "资料设备", apps: [editor] },
+    ]);
+    const shared = await invoke(direct, mac.id).result();
+    assert.doesNotMatch(shared.content, /computer|TextEdit/);
+    const wrongTool = invoke(
+      direct,
+      mac.id,
+      computerAction({ kind: "observe" }),
+      randomUUID(),
+      "device",
+    );
+    assert.equal((await wrongTool.result()).ok, false);
+    const wrongApp = invoke(direct, mac.id, {
+      ...computerAction({ kind: "observe" }),
+      appId: "com.apple.Finder",
+    });
+    assert.equal((await wrongApp.result()).ok, false);
+    assert.equal(mac.prepares().length, 0);
+    await finish(direct);
+  });
+
+  test("电脑截图由原任务领取后仅投递一次，随后才能消费帧", async (t) => {
+    const mac = await pair(true, computerPolicy);
+    const otherJob = await start(owner, second.chatId);
+    const job = await start();
+    const observe = invoke(job, mac.id, computerAction({ kind: "observe" }));
+    const windowRequest = await mac.request();
+    const duplicate = observe.send(observe.callId);
+    const prepared = await mac.prepare();
+    assert.equal((await peer.get(pending + "/" + windowRequest.id)).status, 404);
+    assert.equal((await decide(windowRequest, "allow", peer)).status, 404);
+    assert.equal(mac.executes().length, 0);
+    assert.deepEqual(prepared.computerAccess, {
+      ownerId: lin.id,
+      memberId: lin.id,
+      memberName: lin.name,
+      model: "faux/m",
+      botName: bot.name,
+      chatName: bot.name,
+    });
+    assert.equal((await decide(windowRequest)).status, 200);
+    const observed = await mac.execute();
+    assert.equal(observed.uploadToken, undefined);
+    const windowId = randomUUID();
+    mac.respond(observed.operationId, { kind: "computer-window", windowId });
+    assert.deepEqual(JSON.parse((await observe.result()).content), { windowId });
+    assert.equal((await duplicate.result()).ok, true);
+    observe.end();
+    assert.equal((await observe.send().result()).ok, false);
+
+    const screenshot = invoke(
+      job,
+      mac.id,
+      computerAction({ kind: "screenshot", windowId, destination: "model" }),
+    );
+    const shotRequest = await mac.request(1);
+    assert.equal(shotRequest.target, computerAction({ kind: "observe" }).window);
+    assert.equal(mac.executes().length, 1);
+    assert.equal((await decide(shotRequest)).status, 200);
+    const shot = await mac.execute(1);
+    assert.ok(shot.uploadToken);
+    assert.equal(shot.computerContext, observed.computerContext);
+    assert.equal((await uploadScreenshot(shot.operationId, "z".repeat(43), png)).status, 404);
+    assert.equal((await uploadScreenshot(shot.operationId, shot.uploadToken, png)).status, 204);
+    assert.notEqual((await uploadScreenshot(shot.operationId, shot.uploadToken, png)).status, 204);
+    const frameId = randomUUID();
+    mac.respond(shot.operationId, {
+      kind: "computer-image",
+      frameId,
+      size: png.length,
+      mime: "image/png",
+      width: 1,
+      height: 1,
+      inputs: ["7"],
+    });
+    const reply = await screenshot.result();
+    assert.deepEqual(JSON.parse(reply.content), { frameId, width: 1, height: 1, inputs: ["7"] });
+    assert.equal(reply.images, undefined);
+    assert.equal(reply.deviceFile?.name, "screenshot.png");
+    const digest = reply.deviceFile.digest;
+    const tool = screenshot.args.toolCallId;
+    const claim = app.devices.claimComputerImage;
+    assert.equal(claim(job, tool, digest, "image/png"), false);
+    const path = site + "/api/runner/device-files/" + shot.operationId;
+    const get = (bearer: string) =>
+      app.http.request(path, { headers: { authorization: "Bearer " + bearer } });
+    const click = computerAction({ kind: "click", frameId, x: 0, y: 0 });
+    assert.equal((await invoke(job, mac.id, click).result()).ok, false);
+    assert.equal((await get(taskToken(otherJob))).status, 404);
+    const image = await get(taskToken(job));
+    assert.equal(image.status, 200);
+    assert.match(image.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+    assert.equal((await get(taskToken(job))).status, 410);
+    screenshot.end();
+    assert.equal((await invoke(job, mac.id, click).result()).ok, false);
+    assert.equal(claim(otherJob, tool, digest, "image/png"), false);
+    assert.equal(claim(job, "other-tool", digest, "image/png"), false);
+    assert.equal(claim(job, tool, "0".repeat(64), "image/png"), false);
+    assert.equal(claim(job, tool, digest, "image/jpeg"), false);
+    const now = Date.now();
+    const dateMock = t.mock.method(Date, "now", () => now + COMPUTER_FRAME_MS + 1000);
+    assert.equal(claim(job, tool, digest, "image/png"), false);
+    dateMock.mock.restore();
+    const modelResult = {
+      role: "toolResult",
+      toolName: "computer",
+      toolCallId: tool,
+      content: [{ type: "image", mimeType: "image/png", data: png.toString("base64") }],
+      isError: false,
+      timestamp: Date.now(),
+    };
+    const forward = (bearer: string) =>
+      app.http.request(site + "/api/stream", {
+        method: "POST",
+        headers: { authorization: "Bearer " + bearer, "content-type": "application/json" },
+        body: JSON.stringify({
+          model: { provider: "faux", id: "m" },
+          context: { messages: [modelResult] },
+        }),
+      });
+    const stream = t.mock.method(app.models, "streamSimple");
+    assert.equal((await forward(taskToken(otherJob))).status, 403);
+    const modelReply = await forward(taskToken(job));
+    assert.equal(modelReply.status, 200);
+    await modelReply.text();
+    assert.equal((await forward(taskToken(job))).status, 403);
+    assert.equal(stream.mock.callCount(), 1);
+    assert.deepEqual(stream.mock.calls[0]?.arguments[1].messages, [modelResult]);
+    assert.equal(claim(job, tool, digest, "image/png"), false);
+
+    const action = invoke(job, mac.id, click);
+    const clickRequest = await mac.request(2);
+    assert.equal((await decide(clickRequest)).status, 200);
+    assert.ok((await decide(clickRequest)).status >= 400);
+    const dispatch = await mac.execute(2);
+    mac.respond(dispatch.operationId, { kind: "ok" });
+    assert.equal((await action.result()).ok, true);
+    action.end();
+    assert.equal((await invoke(job, mac.id, click).result()).ok, false);
+    assert.equal(mac.executes().length, 3);
+
+    const fresh = invoke(
+      job,
+      mac.id,
+      computerAction({ kind: "screenshot", windowId, destination: "model" }),
+    );
+    assert.equal((await decide(await mac.request(3))).status, 200);
+    const dispatched = await mac.execute(3);
+    assert.ok(dispatched.uploadToken);
+    assert.equal(
+      (await uploadScreenshot(dispatched.operationId, dispatched.uploadToken, png)).status,
+      204,
+    );
+    mac.respond(dispatched.operationId, {
+      kind: "computer-image",
+      frameId: randomUUID(),
+      size: png.length,
+      mime: "image/png",
+      width: 1,
+      height: 1,
+      inputs: [],
+    });
+    const freshResult = await fresh.result();
+    assert.equal(freshResult.ok, true);
+    const taken = await app.http.request(
+      site + "/api/runner/device-files/" + dispatched.operationId,
+      {
+        headers: { authorization: "Bearer " + taskToken(job) },
+      },
+    );
+    assert.equal(taken.status, 200);
+    fresh.end();
+    const interjection = await owner.post("/api/chats/" + bot.chatId + "/messages", {
+      text: "先别发截图",
+    });
+    assert.equal(interjection.status, 200);
+    assert.equal(
+      claim(job, fresh.args.toolCallId, freshResult.deviceFile.digest, "image/png"),
+      false,
+    );
+    await finish(job);
+    await finish(otherJob);
+    const history = await peer.get<MessagePage>("/api/chats/" + bot.chatId + "/messages");
+    const seen = JSON.stringify(history.body);
+    assert.doesNotMatch(seen, /仅所有者知道的窗口|TextEdit|screenshot\.png|原始错误标记/);
+    assert.ok(!seen.includes(frameId));
+    assert.ok(!seen.includes(windowId));
+  });
+
+  test("电脑截图超限即作废，断线或模型重试都不会恢复审批", async () => {
+    for (const cause of ["超限", "断线", "模型重试", "拒绝"] as const) {
+      const mac = await pair(true, computerPolicy);
+      const job = await start();
+      const observe = invoke(job, mac.id, computerAction({ kind: "observe" }));
+      assert.equal((await decide(await mac.request())).status, 200);
+      const windowId = randomUUID();
+      mac.respond((await mac.execute()).operationId, { kind: "computer-window", windowId });
+      assert.equal((await observe.result()).ok, true);
+      observe.end();
+
+      const shot = computerAction({ kind: "screenshot", windowId, destination: "model" });
+      const step = invoke(job, mac.id, shot);
+      const request = await mac.request(1);
+      if (cause === "超限" || cause === "断线") {
+        assert.equal((await decide(request)).status, 200);
+        const run = await mac.execute(1);
+        assert.ok(run.uploadToken);
+        if (cause === "超限") {
+          assert.equal(
+            (
+              await uploadScreenshot(
+                run.operationId,
+                run.uploadToken,
+                Buffer.alloc(COMPUTER_IMAGE_MAX + 1),
+              )
+            ).status,
+            400,
+          );
+          mac.respond(run.operationId, { kind: "error", code: "limit" });
+        } else {
+          await mac.reconnect();
+          assert.ok(
+            mac.link.sent.every(
+              (message) => message.type !== "device.query" && message.type !== "device.execute",
+            ),
+          );
+        }
+      } else if (cause === "拒绝") {
+        assert.equal((await decide(request, "deny")).status, 200);
+      } else {
+        event(job, { kind: "text", text: "", retryAt: Date.now() + 1000 });
+      }
+      assert.equal((await step.result()).ok, false);
+      step.end(false);
+      assert.ok((await decide(request)).status >= 400, cause);
+      assert.equal((await invoke(job, mac.id, shot).result()).ok, false, cause);
+      await finish(job);
+      await app.devices.shutdown();
+      mac.link.close();
+    }
+  });
+
+  test("同一个成员改口和其他成员插话都在转交前撤掉电脑审批", async () => {
+    for (const speaker of [owner, peer]) {
+      const mac = await pair(true, computerPolicy);
+      const job = await start();
+      const action = computerAction({ kind: "observe" });
+      const step = invoke(job, mac.id, action);
+      const request = await mac.request();
+      const reply = await speaker.post("/api/chats/" + bot.chatId + "/messages", {
+        text: "先暂停这一步",
+      });
+      assert.equal(reply.status, 200);
+      assert.ok(workspace.sent.some((item) => item.jobId === job && item.type === "steer"));
+      assert.ok((await decide(request)).status >= 400);
+      assert.equal((await step.result()).ok, false);
+      assert.equal((await invoke(job, mac.id, action).result()).ok, false);
+      assert.equal(mac.executes().length, 0);
+      await finish(job);
+      mac.link.close();
+    }
+  });
 
   test("跨站请求即使带着登录会话也不能配对或审批，审批记录不缓存", async () => {
     const login = await browser().post("/api/login", {

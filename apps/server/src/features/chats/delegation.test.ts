@@ -103,6 +103,7 @@ describe("同一对话内的 Bot 协作", { skip: skipWithoutDatabase }, () => {
   test("群负责人只分派给群成员，同事使用独立会话和自己的模型，工具重发只执行一次", async () => {
     const chat = await group();
     const parent = (await send(chat, "请协作，原消息不应转发"))[0]!;
+    assert.equal(parent.computer, undefined);
     assert.deepEqual(parent.teammates, [{ id: writer.id, name: writer.name }]);
     const task = "写出读书会的三项安排";
     const args = begin(parent, writer, task);
@@ -115,6 +116,7 @@ describe("同一对话内的 Bot 协作", { skip: skipWithoutDatabase }, () => {
     assert.equal(child.model.id, "m2");
     assert.notEqual(child.sessionId, parent.sessionId);
     assert.equal(child.devices, undefined);
+    assert.equal(child.computer, undefined);
     assert.equal(child.teammates, undefined);
     assert.match(child.prompt, /写出读书会的三项安排/);
     assert.doesNotMatch(child.prompt, /原消息不应转发/);

@@ -263,6 +263,142 @@ test("call 交给处理函数，结果用 result 发回", async () => {
   });
 });
 
+test("电脑操作和专用设备列表必须由任务明确启用，普通设备请求照常执行", async () => {
+  const processed: unknown[] = [];
+  const hub = createHub(joinKeyOnly("k"), {
+    calls: {
+      device: async (_source, args) => {
+        processed.push(args);
+        return "结果";
+      },
+    },
+  });
+  const runner = connect(hub);
+  const listed = { action: "list", toolCallId: "list" };
+  const listComputer = { ...listed, capability: "computer" };
+  const device = {
+    action: "request",
+    toolCallId: "disk",
+    deviceId: "08cc099b-b3c6-44dd-9451-cb9f10e589fb",
+    operation: { action: "disk" },
+  };
+  const computer = {
+    ...device,
+    toolCallId: "computer",
+    operation: {
+      action: "computer",
+      appId: "com.example.App",
+      window: "主窗口",
+      step: { kind: "observe" },
+    },
+  };
+  const otherJob = hub.startJob({ ...input, devices: true })!;
+  const enabledJob = hub.startJob({ ...input, devices: true, computer: true })!;
+  const noDevices = hub.startJob({ ...input, computer: true })!;
+  runner.receive({
+    type: "event",
+    jobId: otherJob,
+    seq: 1,
+    event: { kind: "tool_start", id: "forged", name: "computer", args: { capability: "computer" } },
+  });
+  assert.deepEqual(hub.job(otherJob)?.parts, []);
+  let seq = 0;
+  async function call(jobId: string, args: object, ok: boolean) {
+    const callId = String(++seq);
+    runner.receive({ type: "call", tool: "device", jobId, callId, args });
+    await settled();
+    assert.equal(runner.sent.at(-1)?.callId, callId);
+    assert.equal(runner.sent.at(-1)?.ok, ok);
+  }
+  await call(otherJob, listed, true);
+  await call(otherJob, device, true);
+  await call(otherJob, listComputer, false);
+  await call(otherJob, computer, false);
+  await call(noDevices, computer, false);
+  await call(enabledJob, listComputer, true);
+  await call(enabledJob, computer, true);
+  assert.deepEqual(processed, [listed, device, listComputer, computer]);
+});
+
+test("Hub 按可信工具类型投影，伪造参数、截图、审批与可见性不会进入共享记录", () => {
+  const { changes, onPart } = collectChanges();
+  const { ended, onJobEnd } = collectEnded();
+  const hub = createHub(joinKeyOnly("k"), { onPart, onJobEnd });
+  const runner = connect(hub);
+  const jobId = hub.startJob({ ...input, computer: true, devices: true })!;
+  const privateText = "原始私密标记";
+  let seq = 0;
+  function send(event: object) {
+    runner.receive({ type: "event", jobId, seq: ++seq, event });
+  }
+  const start = (id: string, name: string, op: string) =>
+    send({
+      kind: "tool_start",
+      id,
+      name,
+      visibility: "public",
+      args: { op, path: privateText, url: privateText, text: privateText },
+      device: { id: privateText, status: "waiting" },
+    });
+  const end = (id: string, ok: boolean) =>
+    send({
+      kind: "tool_end",
+      id,
+      ok,
+      output: privateText,
+      screenshot: privateText,
+      images: [{ data: privateText }],
+      truncated: true,
+    });
+  end("missing-start", true);
+  start("alias", "pi__browser", "read");
+  end("alias", true);
+  start("office", "office", "convert");
+  start("browser", "browser", "read");
+  start("computer", "computer", "read");
+  start("office-unknown", "office", privateText);
+  start("conflict", "read", "read");
+  start("conflict", "browser", "read");
+  end("conflict", true);
+  end("office", true);
+  end("browser", false);
+  end("office-unknown", false);
+  const job = hub.job(jobId)!;
+  assert.deepEqual(job.parts[2], {
+    kind: "tool",
+    id: "computer",
+    tool: "computer",
+    state: "running",
+    target: "",
+  });
+  const pending = job.parts[2]!;
+  assert.ok(pending.kind === "tool");
+  assert.ok(
+    hub.replacePart(jobId, 2, { ...pending, device: { id: "known-request", status: "waiting" } }),
+  );
+  end("computer", true);
+  runner.receive({ type: "done", jobId, seq: ++seq, status: "succeeded" });
+  assert.deepEqual(ended.get(jobId)?.parts, [
+    { kind: "tool", id: "office", tool: "office", target: "convert", state: "ok" },
+    { kind: "tool", id: "browser", tool: "browser", target: "", state: "error" },
+    {
+      kind: "tool",
+      id: "computer",
+      tool: "computer",
+      target: "",
+      state: "ok",
+      device: { id: "known-request", status: "waiting" },
+    },
+    { kind: "tool", id: "office-unknown", tool: "office", target: "", state: "error" },
+    { kind: "tool", id: "conflict", tool: "read", target: privateText, state: "error" },
+  ]);
+  // 公开工具的路径按现有规则保存，冲突之后的输出与受限工具的所有详情都不会发布。
+  for (const { part } of changes.filter((change) => "part" in change)) {
+    if (part.kind === "tool" && part.id === "conflict") assert.equal(part.output, undefined);
+    else assert.doesNotMatch(JSON.stringify(part), new RegExp(privateText));
+  }
+});
+
 test("同一个 callId 重发时不再执行，回的是第一次的结果", async () => {
   const runs: ((content: string) => void)[] = [];
   const hub = createHub(joinKeyOnly("k"), {

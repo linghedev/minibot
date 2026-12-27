@@ -149,6 +149,7 @@ export type Launch = {
   teamMemory: string;
   teammates?: Job["teammates"];
   parentId?: string;
+  direct?: boolean;
   origin: RunOrigin;
 };
 
@@ -215,6 +216,8 @@ export function createDispatcher(deps: {
   jobContext: JobContextOf;
   ended: (job: JobState) => void;
   invalidateDeviceAccess?: (jobId: string) => void;
+  invalidateComputer?: (jobId: string) => void;
+  computerAvailable?: (memberId: string) => boolean;
 }) {
   const { db, hub, models, events, messages, live, attachments, history, jobContext } = deps;
 
@@ -316,6 +319,10 @@ export function createDispatcher(deps: {
           ...(task.origin.kind === "member" || task.origin.kind === "routine"
             ? { devices: true }
             : {}),
+          ...(task.direct &&
+            task.origin.kind === "member" &&
+            model.input?.includes("image") &&
+            deps.computerAvailable?.(task.origin.memberId) && { computer: true }),
           ...(thinking && { thinking }),
           teamMemory: task.teamMemory,
           ...(im && { im: true }),
@@ -404,6 +411,8 @@ export function createDispatcher(deps: {
       );
       if (busy) {
         if (wake.retry) throw new AppError("conflict", "这个 Bot 还在处理当前对话");
+        // 本人也可能改口取消上一步。先作废当前帧和待批准动作，再转交插话。
+        deps.invalidateComputer?.(busy.id);
         if (
           author.kind !== "member" ||
           busy.origin?.kind !== "member" ||
@@ -467,6 +476,7 @@ export function createDispatcher(deps: {
     return start(
       {
         chatId: chat.id,
+        direct: chat.botId === bot.id,
         reference: messageReference(wake.message),
         ...(input.external && { placeId: input.external.source.placeId }),
         origin:
