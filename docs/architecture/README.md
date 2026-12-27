@@ -4,12 +4,12 @@
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
+| [15-im-gateway.html](15-im-gateway.html) | 模拟跨平台插话、群内话题、重试和例行任务投递，点模块查看职责。详见[接入设计与平台清单](15-im-gateway.md) | 消息网关 |
 | [10-skill-arch.html](10-skill-arch.html) | 2026-12-26 的程序架构。展示内置技能、按需参考文件和成员技能的加载方式，可展开查看报名汇总报告的执行流程 | **当前架构，先看这张** |
 | [11-minibot-doc.html](11-minibot-doc.html) | Minibot Doc 独立包的模块边界、任务更新、组件联动和跨应用复用。点击「通过后开放」可模拟 Bot 接收指令并回写进度。实际接口见[架构说明](11-minibot-doc.md)和[独立接入示例](../../packages/doc/README.md) | 交互原型，正式阅读器在 `/design/docs/launch` |
 | [12-desktop-and-agents.html](12-desktop-and-agents.html) | 切换本机与团队模式，查看同一个 Bot 在 API 模型、Codex 和 Claude Code 之间交接工作。[实现方案和验证记录](12-desktop-and-agents.md) | 设计草案，交互示例使用模拟数据 |
 | [13-desktop-refactor.html](13-desktop-refactor.html) | 对照桌面启动和消息执行两条流程，点选模块查看现状、拆分方式和验收条件。[目录、接口与迁移顺序](13-desktop-refactor.md) | 工程设计草案 |
 | [14-bot-host.html](14-bot-host.html) | 模拟合盖、切换主机和数据源，判断日报能否准时更新。[常在线主机、持久工作区和个人设备的职责](14-bot-host.md) | 从零设计的建议，交互示例使用模拟数据 |
-| [15-im-gateway.html](15-im-gateway.html) | 逐步查看飞书、Telegram 和 Slack 消息如何进入 Bot 对话，切换插话、去重、补发和定时推送场景。[消息网关设计与渠道清单](15-im-gateway.md) | 设计草案，交互示例使用模拟数据 |
 | [09-current-arch.html](09-current-arch.html) | 按 2026-12-23 的代码画：网页、server、runner 和外部服务之间怎么通信，各个包和 server 内部的依赖方向。自带浅色和深色，不依赖 T3 主题变量 | 通信和包依赖 |
 | [08-v1-summary.html](08-v1-summary.html) | 一页总览：系统结构、已定的设计、按里程碑拆开的开发 todo、还没定的问题 | 早期方案，仅供参考 |
 | [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 极简方案：每台机器一个 runner、多个 Bot，runner 内嵌 pi，配套 [PRD](../prd/v1-prd.md) | v1 最初的方案，和现在的代码有出入，以 09、10 为准 |

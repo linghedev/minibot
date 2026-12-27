@@ -281,9 +281,9 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
   - 挂好全部路由的 HTTP 应用 `http`。
 
   它只建对象，不开始后台的工作，也不监听端口。依赖的先后写在 `app.ts` 开头。
-- `main.ts` 读配置后调用 `assemble`，关闭上次中断的任务和设备操作，排定时、连接 MCP、清理文件。启动 HTTP 和三个独立的 WebSocket 通道，再拉起主机工作环境。主机与额外工作环境分别登记，旧团队加入密钥没有登记权限。
+- `main.ts` 读配置后调用 `assemble`，关闭上次中断的任务和设备操作，排定时、连接 MCP、恢复聊天软件收发、清理文件。启动 HTTP 和三个独立的 WebSocket 通道，再拉起主机工作环境。主机与额外工作环境分别登记，旧团队加入密钥没有登记权限。
   测试的 `testDeps` 调用同一个 `assemble`，只换 `AppConfig` 里的几项。
-- `createApi(deps)` 建 `/api/*` 和 `/hook/:token`：先按 cookie 认登录会话，再按顺序挂各资源的路由，出错交给 `handleError`。
+- `createApi(deps)` 在 `/api/*` 下按 cookie 认登录会话。例行任务的 `/hook/:token` 校验随机串，聊天软件的 `/im-hook/:bot/:platform` 按平台校验签名或令牌。
   每个功能的 routes 只收自己的 service，如 `createBotsRoutes(deps.bots)`。
 - 加一个功能：在 `assemble` 里建它的 service（`deps` 里显式列出依赖），放进 `Modules`，在 `createApi` 的 `routes` 里加一项。
 - `core/` 要用业务能力时由这里把函数传进去，比如 `/ws` 握手时按 cookie 认成员要查账号，`assemble` 给出 `authenticate`，`main.ts` 把它交给 `mountSockets`。
@@ -295,6 +295,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 | `account/` | session、invites、members、password | — | account | account | account | passwords（密码哈希和随机串） |
 | `bots/` | bots | — | bots、host-bot、workspace | bots | bots | — |
 | `chats/` | chats、messages、reads | — | chats、messages、reads、runs、dispatch、delegation、history、streaming、finish | chats、messages、reads、runs、history | chats、messages、runs | prompt（提示词的拼法）、live-runs（执行中的任务和写库队列） |
+| `im/` | im（含平台回调入口） | im | im、scan、inbox、delivery | im、queue | im | channels、adapter、transport、各平台适配器及扫码授权 |
 | `machines/` | machines | — | machines、machine-auth、persist | machines | machines | host-runner（主机工作环境的参数和环境变量） |
 | `devices/` | devices | — | identity、operations、access、grants、transfer | identity、operations | operations | 配对与策略、按次决定、回执和短期中转 |
 | `files/` | files、deliverables、uploads | — | files、deliverables、attachments | files、deliverables | files、deliverables | mime（按内容判断类型）、file-name（附件文件名的清洗） |
@@ -333,7 +334,7 @@ apps/runner/src/
 │   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
 │   └── tools.ts       登记处
 ├── features/        每条功能的工具和开始前的准备，一条功能一个文件；features.ts 是登记处
-│                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts  doc.ts  delegate.ts  device.ts
+│                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts  doc.ts  delegate.ts  device.ts  im.ts
 ├── machine/         本机的数据：home.ts（数据目录、机器凭证）、
 │                    memory.ts（Bot 记忆同步）、workspace.ts（工作区、授权资源与安全导入）
 └── cli/             launch.ts（两种启动方式）、reject.ts（被拒绝后的说明）、service.ts（--install-service）
@@ -425,7 +426,7 @@ packages/protocol/src/
 │   ├── job.ts           job、steer、abort
 │   ├── events.ts        event、done、ack
 │   ├── call.ts          call、result
-│   ├── routine.ts  skill.ts  mcp.ts  team-memory.ts
+│   ├── routine.ts  skill.ts  mcp.ts  team-memory.ts  im.ts
 │   │                    由 server 执行的工具各自的参数；mcp.ts 里还有连接工具交给模型时的名字
 │   ├── http.ts          任务令牌的 HTTP 接口：交付成果、上传和取用技能、下载附件
 │   └── messages.ts      两个方向的消息，parseRunnerMessage、parseServerMessage
@@ -435,7 +436,7 @@ packages/protocol/src/
     ├── ws.ts            /ws 上 server 推的事件和网页发的消息
     ├── fields.ts        请求体的 schema 共用的写法：文字字段（textField）。只在本包里用
     └── account.ts  bots.ts  chats.ts  messages.ts  machines.ts  files.ts  routines.ts
-        skills.ts  connections.ts  team-memory.ts  settings.ts  providers.ts
+        skills.ts  connections.ts  team-memory.ts  settings.ts  providers.ts  im.ts  im-platforms.ts
 ```
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
@@ -457,6 +458,7 @@ packages/protocol/src/
     | `messages.ts` | `sendMessageBodySchema`、`messagesQuerySchema`（查询参数） | 发消息、分页取消息 |
     | `machines.ts` | `renameMachineBodySchema` | 旧工作环境改名 |
     | `devices.ts` | `updateDeviceSchema`、`deviceDecisionSchema`、`deviceGrantSchema` | 设备策略、审批和限定授权 |
+    | `im.ts` | `imCredentialsSchema`、`scanPlatformSchema`、`imPinSchema`、`imApprovalSchema`、`imReplySchema` | 接入聊天软件、确认群和回复原群 |
     | `routines.ts` | `updateRoutineBodySchema` | 启用停用例行任务 |
     | `connections.ts` | `fillSecretBodySchema` | 在凭证卡片上填凭证 |
     | `settings.ts` | `updateSettingsBodySchema` | 改默认模型和默认时区 |

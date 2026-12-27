@@ -88,6 +88,12 @@ server 那台机器的环境变量里已经有模型的 key（如 `OPENCODE_API_
 
 需要额外工作环境时，部署者在 Server 和该 Runner 首次登记时配置相同的独立密钥 `MINIBOT_WORKSPACE_KEY`。旧 `MINIBOT_JOIN_KEY` 无法登记工作环境或配对设备。保留 `machine.json` 和其余本地数据，丢失凭证时从备份恢复。
 
+## 接入聊天软件
+
+在 Bot 设置顶部点「接入聊天软件」，搜索平台并按提示授权。连接后在当前窗口或个人设置的「聊天账号」取一次性绑定码，私聊发给 Bot，再发「你好」验证收件。只收通知的平台跳过绑定。私聊内容和群里发给 Bot 的消息会进入团队可见的 Bot 对话。只接入可信的内部群。群聊首次提及后需要在 Bot 设置确认群或话题，再重新提问。
+
+消息网关随 server 发布，16 种接入方式都使用 TypeScript。飞书、钉钉、企业微信智能机器人和微信可以扫码，Lark、Telegram、Slack、Discord、QQ 等按向导填写凭证。LINE、企业微信自建应用、WhatsApp Cloud API、Twilio 短信和 A2A 需要可达的回调地址。Mattermost、Home Assistant、ntfy 和 A2A 使用服务器配置，其中 Home Assistant 和 ntfy 只收通知。详见[部署说明](docs/deploy.md#接入聊天软件)和[交互式架构图](docs/architecture/15-im-gateway.html)。
+
 ## 架构
 
 ```mermaid
