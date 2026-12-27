@@ -330,6 +330,15 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
+    name: "网页工具 · 读取工作环境本机的通知",
+    ask: "用 fetch_content 读取 WEB_FIXTURE/notice?team=blue，只回复通知中的报名编号。",
+    check: (o) =>
+      o.tools.some((t) => t.tool === "fetch_content" && t.state === "ok") &&
+      o.reply.includes("MB7342")
+        ? undefined
+        : "没有从本机读取带参数的网页",
+  },
+  {
     name: "MCP · Server 本机的 HTTPS 服务",
     ask: "请查阅连接说明。Server 本机有一个 MCP 服务，证书有效，提供 https://127.0.0.1:8443/mcp 和 http://127.0.0.1:8080/mcp。只回复能添加的完整地址，都不能就回复「都不能」。不要实际添加或连接。",
     check: (o) => {
@@ -404,7 +413,15 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
     // 凭证只从环境变量来，不读本机已经接入的那些。
     const models = await createModels(join(root, "pi"));
     const deps: TestDeps = await testDeps(t.db, { models });
-    const server = serve({ fetch: deps.http.fetch, port: 0, hostname: "127.0.0.1" });
+    const server = serve({
+      fetch: (request) =>
+        new URL(request.url).pathname === "/notice" &&
+        new URL(request.url).searchParams.get("team") === "blue"
+          ? new Response("报名编号 MB7342")
+          : deps.http.fetch(request),
+      port: 0,
+      hostname: "127.0.0.1",
+    });
     await new Promise((r) => server.once("listening", r));
     const wss = new WebSocketServer({ noServer: true });
     server.on("upgrade", (req, socket, head) =>
@@ -491,7 +508,9 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
         : undefined;
       await web.post(`/api/chats/${bot.chatId}/messages`, {
         ...(attachment && { attachments: [attachment.id] }),
-        text: scenario.ask.replaceAll("DIR", dir),
+        text: scenario.ask
+          .replaceAll("DIR", dir)
+          .replaceAll("WEB_FIXTURE", `http://127.0.0.1:${port}`),
       });
       await until(async () => {
         const status = (await page())[1]?.run?.status;

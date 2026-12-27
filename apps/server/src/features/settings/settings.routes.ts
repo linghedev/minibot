@@ -1,8 +1,11 @@
 /**
- * 设置的接口，挂在 `/api` 下：`GET /settings` 读，`PATCH /settings` 改默认模型和默认时区，`POST /settings/join-key` 更换加入密钥。
- * 请求体用 `@minibot/protocol/api` 里的 schema 校验；业务规则在 `settings.service.ts`。
+ * 设置接口负责读取和更新团队配置、更换加入密钥，以及按任务令牌调用团队的网页服务。
+ * 请求体由 protocol 的 schema 校验；业务规则在 `settings.service.ts`。
  * 响应里的 `serverUrl` 在没设 `MINIBOT_URL` 时按这次请求的请求头推断，所以把取请求头的函数交给 service。
  */
+import { webToolRequestSchema } from "@minibot/protocol";
+import type { Hub } from "#core/hub/hub.ts";
+import { runnerJob } from "#core/http/runner-job.ts";
 import { type Settings, updateSettingsBodySchema } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { parseBody } from "#core/http/body.ts";
@@ -14,9 +17,14 @@ const headerOf =
   (name) =>
     c.req.header(name);
 
-/** 设置的三个接口。 */
-export function createSettingsRoutes(settings: SettingsService) {
+/** 团队配置需要登录，网页工具请求使用任务令牌。 */
+export function createSettingsRoutes(settings: SettingsService, hub: Hub) {
   return new Hono<ApiEnv>()
+    .post("/runner/web", async (c) => {
+      runnerJob(c, hub);
+      const input = await parseBody(c, webToolRequestSchema);
+      return c.json(await settings.webQuery(input, c.req.raw.signal));
+    })
     .get("/settings", async (c) => c.json((await settings.read(headerOf(c))) satisfies Settings))
     .patch("/settings", async (c) => {
       const body = await parseBody(c, updateSettingsBodySchema);

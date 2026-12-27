@@ -466,7 +466,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
-    createSettingsRoutes(deps.settings),
+    createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
     createRoutinesRoutes(deps.routines, deps.serverUrl),
     createDeliverablesRoutes(deps.deliverables, deps.hub),

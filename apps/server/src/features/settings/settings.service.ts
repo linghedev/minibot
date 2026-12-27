@@ -1,5 +1,5 @@
 /**
- * 全团队的设置（`settings` 表里唯一的一行）：读、改默认模型和默认时区、更换加入密钥。请求体的写法已经由 routes 用
+ * 全团队的设置（`settings` 表里唯一的一行）：读写默认模型、时区和网页设置，更换加入密钥。请求体的写法已经由 routes 用
  * `@minibot/protocol/api` 里的 schema 校验过；这里判断要看模型目录和时区数据才知道的事，写库，发事件。
  *
  * - 那一行在第一次启动时插入（`loadSettings`）：加入密钥随机生成，之后只在成员更换时变；默认时区取 server 这台机器的系统时区。
@@ -9,7 +9,8 @@
  * - 时区要是 server 这台机器上 Node 认识的 IANA 时区名，存的是规范写法（`features/settings/timezone.ts`）。
  *   默认时区改了之后，没写时区的例行任务跟着重排定时。
  */
-import type { Settings, UpdateSettingsBody } from "@minibot/protocol/api";
+import type { WebToolRequest } from "@minibot/protocol";
+import type { Settings, UpdateSettingsBody, WebSettingsInput } from "@minibot/protocol/api";
 import type { Db, Executor } from "#core/db/client.ts";
 import { reviseDefaultSchedules } from "#features/routines/routines.repository.ts";
 import { revokeDestinations } from "#features/devices/operations.repository.ts";
@@ -26,6 +27,7 @@ import {
   type SettingsRow,
   updateSettingsRow,
 } from "./settings.repository.ts";
+import { queryWeb } from "./web-gateway.ts";
 import { parseTimezone } from "./timezone.ts";
 
 /**
@@ -73,6 +75,24 @@ export type SettingsServiceDeps = {
 /** 设置这一层，见 `createSettingsService`。 */
 export type SettingsService = ReturnType<typeof createSettingsService>;
 
+function nextWebSettings(
+  previous: WebSettingsInput | null,
+  input: WebSettingsInput,
+): WebSettingsInput {
+  if (input.revision !== (previous?.revision ?? 0))
+    throw new AppError("conflict", "网页设置已被其他人修改，请刷新后重试");
+  const providers = input.providers.map(({ id, kind, name, baseUrl, apiKey }) => {
+    if (kind === "searxng") return { id, kind, name, baseUrl };
+    const old = previous?.providers.find(
+      (p) => p.id === id && p.kind === kind && p.baseUrl === baseUrl,
+    );
+    const key = apiKey ?? old?.apiKey;
+    if (!key) throw new AppError("invalid", "添加提供方或更换服务地址时需要填写 API 密钥");
+    return { id, kind, name, baseUrl, apiKey: key };
+  });
+  return { ...input, revision: input.revision + 1, providers };
+}
+
 /** 创建设置这一层。一个 server 进程只建一个（`app.ts`）。 */
 export function createSettingsService(deps: SettingsServiceDeps) {
   const { db, models, events, joinKey, serverUrl } = deps;
@@ -89,11 +109,16 @@ export function createSettingsService(deps: SettingsServiceDeps) {
     /** 现在的设置。 */
     read,
 
+    /** 每次调用都读取当前选择，已开始的任务也能使用新配置。 */
+    async webQuery(input: WebToolRequest, signal: AbortSignal) {
+      return queryWeb((await readSettings(db)).webTools, input, signal);
+    },
+
     /**
-     * 改默认模型和默认时区，只改写了的字段；一个都没写时什么都不改、不发事件。改了就发 `changed: settings`，
+     * 修改团队设置，只改写了的字段；一个都没写时什么都不改、不发事件。改了就发 `changed: settings`，
      * 改了时区还让没写时区的例行任务重排定时。
      * @returns 改完之后的设置
-     * @throws 模型现在不能选、时区不是 IANA 时区名时 `invalid`，这时什么都没改
+     * @throws 模型、时区或网页密钥无效时 `invalid`，网页设置版本过期时 `conflict`。失败时不写任何设置
      */
     async update(body: UpdateSettingsBody, header: RequestHeader): Promise<Settings> {
       if (body.defaultModel !== undefined) {
@@ -107,9 +132,10 @@ export function createSettingsService(deps: SettingsServiceDeps) {
         if (!timezone) throw new AppError("invalid", "时区要写 IANA 时区名，例如 Asia/Shanghai");
         changes.defaultTimezone = timezone;
       }
-      if (Object.keys(changes).length > 0) {
+      if (body.web || Object.keys(changes).length > 0) {
         const revised = await db.transaction(async (tx) => {
           const before = (await findSettingsRow(tx, true)) ?? (await loadSettings(tx));
+          if (body.web) changes.webTools = nextWebSettings(before.webTools, body.web);
           await updateSettingsRow(tx, changes);
           if (changes.defaultModel !== undefined && changes.defaultModel !== before.defaultModel)
             await revokeDestinations(tx, { defaults: true });

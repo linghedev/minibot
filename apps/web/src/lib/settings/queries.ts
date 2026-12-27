@@ -16,10 +16,12 @@ export const settingsQueries = {
     queryOptions({ queryKey: ["providers"] as const, queryFn: () => api("GET /api/providers") }),
 };
 
-/** 改默认模型或默认时区。成功后缓存换成 server 返回的设置。 */
+/** 改团队设置。成功后缓存换成 server 返回的设置。 */
 export function useUpdateSettings() {
   const client = useQueryClient();
   return useMutation({
+    // 请求可能带有新的 API 密钥，提交后不保留无人观察的请求参数。
+    gcTime: 0,
     mutationFn: (body: UpdateSettingsBody) => api("PATCH /api/settings", { body }),
     onSuccess: (settings) => client.setQueryData(settingsQueries.settings().queryKey, settings),
   });

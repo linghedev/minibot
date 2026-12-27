@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "web_tools" jsonb;

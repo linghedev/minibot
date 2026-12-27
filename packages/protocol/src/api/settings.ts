@@ -1,9 +1,10 @@
 /**
- * 全团队的设置：默认模型、默认时区、server 地址和旧密钥的配置状态。
+ * 全团队的设置：默认模型、默认时区、网页服务、server 地址和旧密钥的配置状态。
  * 修改的请求体写成 zod schema，server 收到时用它校验。要看 server 的模型目录和时区数据才能判断的
  * （模型接入了没有、时区名存不存在）不在这里，由 server 判断。
  */
 import { z } from "zod";
+import { type WebSettings, webSettingsSchema } from "./web-tools.ts";
 import { modelRef } from "./fields.ts";
 
 /**
@@ -11,6 +12,8 @@ import { modelRef } from "./fields.ts";
  * 只读字段 `serverUrl` 不带结尾的 `/`。不返回任何加入密钥、配对码或计算机凭证。
  */
 export type Settings = {
+  /** 未设置时沿用 defaultWebSettings。只返回提供方信息，不返回 API 密钥。 */
+  web?: WebSettings;
   defaultModel?: string;
   timezone: string;
   serverUrl: string;
@@ -29,6 +32,7 @@ const TIMEZONE_ERROR = "时区要写 IANA 时区名，例如 Asia/Shanghai";
  */
 export const updateSettingsBodySchema = z.object({
   defaultModel: modelRef.optional(),
+  web: webSettingsSchema.optional(),
   timezone: z.string({ error: TIMEZONE_ERROR }).trim().optional(),
 });
 

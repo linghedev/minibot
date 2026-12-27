@@ -11,6 +11,7 @@ import { WorkingDots } from "#components/status.tsx";
 import { AccountCard, MemberActions, PasswordCard, type ResetLink } from "./account.tsx";
 import { NotificationSettings } from "./notifications.tsx";
 import { TeamFields, type TeamSettings } from "./team.tsx";
+import { WebFields, type WebFieldsProps } from "./web-tools.tsx";
 import { ModelFields, type ModelSettings } from "./models.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card, CardDescription } from "#components/ui/card.tsx";
@@ -174,6 +175,7 @@ export function SettingsView({
   im,
   section,
   models,
+  web,
   team,
   members,
   me,
@@ -190,6 +192,7 @@ export function SettingsView({
   section: SettingsSection;
   im?: React.ReactNode;
   models: Loaded<ModelSettings>;
+  web: Loaded<WebFieldsProps>;
   team: Loaded<TeamSettings>;
   members: Loaded<readonly Member[]>;
   me: Member;
@@ -221,6 +224,11 @@ export function SettingsView({
           </section>
           <NotificationSettings />
         </>
+      )}
+      {section === "web" && (
+        <Section title="网页搜索与获取" source={web}>
+          {(data) => <WebFields {...data} />}
+        </Section>
       )}
       {section === "team" && (
         <Section title="团队配置" source={team}>

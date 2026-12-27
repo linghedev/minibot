@@ -31,6 +31,7 @@
     "@earendil-works/pi-durable": "catalog:",
     "@minibot/protocol": "workspace:*",
     "@minibot/service": "workspace:*",
+    "htmlparser2": "^10.1.0",
     "typebox": "catalog:"
   }
 }

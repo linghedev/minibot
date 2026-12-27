@@ -24,3 +24,5 @@ export * from "#runner/doc.ts";
 export * from "#runner/device.ts";
 export * from "#runner/office.ts";
 export * from "#runner/browser.ts";
+export * from "#runner/web.ts";
+export * from "#common/web-url.ts";

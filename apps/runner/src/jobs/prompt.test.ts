@@ -57,6 +57,8 @@ test("模型看到的全部固定文字和快照一致：改了提示词或工�
   const tools = [
     ...jobTools({ ...ctx, capabilities }),
     ...webTools({
+      serverUrl: ctx.serverUrl,
+      token: job.token,
       history: [],
       save: () => {
         throw new Error("快照不应发起请求");

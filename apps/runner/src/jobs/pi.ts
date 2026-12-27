@@ -334,6 +334,8 @@ function jobExtension(o: RunOptions, policies: ReturnType<typeof toolPolicies>):
     let current = o.tools;
     for (const tool of current) register(tool);
     const web = webTools({
+      serverUrl: o.serverUrl,
+      token: o.token,
       history: o.session.extensions,
       save: (entry) => pi.appendEntry(entry.customType, entry.data),
     });

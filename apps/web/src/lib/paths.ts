@@ -10,7 +10,14 @@ const PathBase = createContext("");
 export const PathBaseProvider = PathBase.Provider;
 
 /** 由设置页直接显示的分组。其余团队资料有各自的取数页面。 */
-export const SETTINGS_SECTIONS = ["general", "account", "models", "team", "members"] as const;
+export const SETTINGS_SECTIONS = [
+  "general",
+  "account",
+  "models",
+  "web",
+  "team",
+  "members",
+] as const;
 
 /** 「通用」沿用设置首页地址，其他分组可以直接收藏。 */
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

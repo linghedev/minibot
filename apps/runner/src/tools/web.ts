@@ -1,12 +1,12 @@
 /**
- * 搜索、核查与网页正文来自公开索引。编号只查当前任务的新结果和调用方交来的当前会话记录。
+ * 搜索、核查与网页正文由团队设置选择提供方。编号只查当前任务的新结果和调用方交来的当前会话记录。
  */
 import { randomUUID } from "node:crypto";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { type ToolDef, truncate } from "./shared.ts";
-import { indexedPages } from "./web-gateway.ts";
-import { publicWebUrl } from "#runtime/public-network.ts";
+import { WebToolError, queryWeb } from "./web-gateway.ts";
+import { webUrlSchema } from "@minibot/protocol";
 
 const resultType = "web-search-results";
 const maxBatch = 3;
@@ -64,10 +64,11 @@ async function online<T>(
     const result = await run(signal);
     signal.throwIfAborted();
     return result;
-  } catch {
+  } catch (error) {
     if (caller?.aborted) throw new DOMException("网页工具已取消。", "AbortError");
-    if (deadline.aborted) throw new Error("网页网关请求超时。");
-    throw new Error("无法从网页网关取得结果。");
+    if (deadline.aborted) throw new Error("网页请求超时。", { cause: error });
+    if (error instanceof WebToolError) throw error;
+    throw new Error("无法取得网页结果，请检查服务和网络连接。", { cause: error });
   } finally {
     pending.abort();
   }
@@ -109,8 +110,8 @@ function readStored(
     if (query.error) throw new Error("该查询没有可用的结果。");
     const sources = (query.results ?? []).slice(0, maxResults).flatMap((source) => {
       if (!Value.Check(legacySource, source)) return [];
-      const url = publicWebUrl(source.url);
-      if (!url) return [];
+      if (!webUrlSchema.safeParse(source.url).success) return [];
+      const url = new URL(source.url);
       return [
         `${source.title?.slice(0, 200) ?? url.hostname}\n${url.href}\n${source.snippet?.slice(0, 500) ?? ""}`,
       ];
@@ -132,6 +133,8 @@ function readStored(
  * save 返回后同一份工具立即可以按编号读取。读取旧编号只使用会话内记录里已有的正文。
  */
 export function webTools(options: {
+  serverUrl: string;
+  token: string;
   history: readonly Entry[];
   save: (entry: Entry) => void;
 }): ToolDef[] {
@@ -154,8 +157,7 @@ export function webTools(options: {
     const queries = inputs.map((query) => query.trim());
     if (queries.some((query) => !query)) throw new Error("搜索关键词不能为空。");
     const results = await online(
-      (requestSignal) =>
-        Promise.all(queries.map((query) => indexedPages(query, count, 1200, requestSignal))),
+      (requestSignal) => queryWeb(options, { kind: "search", queries, count }, requestSignal),
       signal,
     );
     const stored = queries.map((query, index) => ({
@@ -169,16 +171,16 @@ export function webTools(options: {
       const list = results[index]!.map(
         ({ title, url, text }) => `${title}\n${url}\n${text.slice(0, 240)}`,
       );
-      const preview = list.join("\n\n") || "公开索引中没有找到结果。";
+      const preview = list.join("\n\n") || "没有找到结果。";
       return `查询 ${index} · ${query}\n${truncate(preview, 3500)}`;
     });
-    return `responseId ${id}\n以下为公开索引摘录。用 get_search_content 按编号读取保存的结果。\n\n${previews.join("\n\n")}`;
+    return `responseId ${id}\n以下为搜索结果摘录。用 get_search_content 按编号读取保存的结果。\n\n${previews.join("\n\n")}`;
   }
 
   return [
     tool(
       "web_search",
-      "在 Exa 公开索引搜索网页，返回来源和摘录。只提交可交给搜索服务的公开关键词。",
+      "通过团队选择的提供方搜索网页，返回来源和摘录。只提交可交给搜索服务的关键词。",
       Type.Object(
         {
           query: Type.Optional(queryText),
@@ -204,7 +206,7 @@ export function webTools(options: {
     ),
     tool(
       "fetch_content",
-      "从 Exa 公开索引读取与给定 HTTPS 网址匹配的缓存正文。只接受无查询参数的网址。",
+      "读取 HTTP 或 HTTPS 网页正文，支持查询参数。默认从工作环境直接访问，可读取本机和内网。团队可改用第三方获取，不要提交凭证。",
       Type.Object(
         {
           url: Type.Optional(urlText),
@@ -214,33 +216,23 @@ export function webTools(options: {
       ),
       async ({ url, urls }, signal) => {
         const targets = selectBatch(url, urls).map((input) => {
-          const target = publicWebUrl(input);
-          if (!target || target.href.includes("?"))
-            throw new Error("请提供无查询参数的公网 HTTPS 网址。");
-          return target;
+          if (!webUrlSchema.safeParse(input).success)
+            throw new Error("请提供不含账号密码的 HTTP 或 HTTPS 网址。");
+          const target = new URL(input);
+          target.hash = "";
+          return target.href;
         });
-        const pages = await online(
-          (requestSignal) =>
-            Promise.all(
-              targets.map(async (target) => {
-                const results = await indexedPages(
-                  target.href,
-                  maxResults,
-                  4000,
-                  requestSignal,
-                  target.hostname,
-                );
-                const match = results.find((item) => item.url === target.href && item.text.trim());
-                return {
-                  url: target.href,
-                  content: match
-                    ? `${match.title}\n${match.text}`
-                    : "公开索引中没有与该网址匹配的缓存正文。",
-                };
-              }),
-            ),
+        const results = await online(
+          (requestSignal) => queryWeb(options, { kind: "fetch", urls: targets }, requestSignal),
           signal,
         );
+        const pages = targets.map((targetUrl, i) => {
+          const page = results[i]?.[0];
+          const content = page?.text
+            ? [page.title, page.text].filter(Boolean).join("\n").slice(0, maxStoredText)
+            : "没有取得该网址的正文。";
+          return { url: targetUrl, content };
+        });
         const id = store({ type: "fetch", urls: pages }, signal);
         const preview = pages.map(
           (page, i) => `网址 ${i} · ${page.url}\n${page.content.slice(0, 1000)}`,
