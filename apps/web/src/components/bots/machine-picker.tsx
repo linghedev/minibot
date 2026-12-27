@@ -19,7 +19,7 @@ import { formatTime } from "#lib/text/format.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { useAction } from "#lib/use-action.ts";
 
-type PickerLocation = "header" | "details" | "composer";
+type PickerLocation = "details" | "composer";
 type Props = {
   bot: Bot;
   location: PickerLocation;
@@ -32,9 +32,8 @@ function triggerText(
   current: Machine | undefined,
   available: boolean,
 ) {
-  if (location !== "composer" && current) {
-    const detail = location === "details" ? current.os : "在线";
-    return `${current.name} · ${current.online ? detail : "离线"}`;
+  if (location === "details" && current) {
+    return `${current.name} · ${current.online ? current.os : "离线"}`;
   }
   if (!available) return "查看机器";
   if (!bot.machineId) return zh`为${bot.name}选择机器`;
@@ -73,7 +72,6 @@ function Picker({
   const move = useAction(onMove);
   const { current, available, direct, canChoose } = chatMachines(machines, bot);
   const target = targetId ? machines.find((m) => m.id === targetId) : undefined;
-  const header = location === "header";
   const composer = location === "composer";
   const changeOpen = (next: boolean) => {
     if (move.pending) return;
@@ -98,7 +96,7 @@ function Picker({
       >
         <Icon name="machine" className="shrink-0" />
         <span className="truncate">{label}</span>
-        {!header && bot.running && <span className="shrink-0">· 正在执行任务</span>}
+        {bot.running && <span className="shrink-0">· 正在执行任务</span>}
       </span>
     );
   }
@@ -160,7 +158,7 @@ function Picker({
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          align={header ? "start" : "center"}
+          align="center"
           side={composer ? "top" : "bottom"}
           sideOffset={8}
           collisionPadding={12}

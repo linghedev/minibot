@@ -6,16 +6,9 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalS
 import { Link, NavLink, useNavigate } from "react-router";
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { ChatCovered } from "#components/chat/chat-pane.tsx";
-import { MachinePicker } from "#components/bots/machine-picker.tsx";
 import { BotAvatar, useBotLook } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "#components/ui/dropdown-menu.tsx";
 import { Sheet, SheetContent } from "#components/ui/sheet.tsx";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
@@ -33,8 +26,6 @@ function subscribe(listener: () => void) {
 
 const tab =
   "inline-flex h-7 max-md:h-10 items-center justify-center rounded-full px-2.5 text-label-md font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-border";
-
-const pills = "flex gap-0.5 rounded-full bg-muted p-0.75";
 
 /** 由外层用 Bot id 作 key，切换面板时仅替换 children，切换 Bot 时重建对话。 */
 export function BotFrame({
@@ -65,7 +56,7 @@ export function BotFrame({
   }, [back, navigate]);
   useEffect(() => {
     if (!open || !inline) return;
-    // 顶栏里的快捷入口随面板打开而消失，键盘用户可以从当前标签接着操作。
+    // 面板在对话之后，打开时把焦点移到当前标签，避免键盘用户逐条经过消息。
     tabs.current
       ?.querySelector<HTMLElement>('[aria-current="page"]')
       ?.focus({ preventScroll: true });
@@ -97,7 +88,11 @@ export function BotFrame({
   const panel = (
     <>
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <nav ref={tabs} aria-label="Bot 详情" className={`min-w-0 overflow-x-auto ${pills}`}>
+        <nav
+          ref={tabs}
+          aria-label="Bot 详情"
+          className="flex min-w-0 gap-0.5 overflow-x-auto rounded-full bg-muted p-0.75"
+        >
           {links.map(({ label, to }) => (
             <NavLink key={to} to={to} className={tab}>
               {label}
@@ -119,9 +114,9 @@ export function BotFrame({
 
   return (
     <div className="flex h-full">
-      <div data-bot-color={look.color} className="@container flex min-w-0 flex-1 flex-col">
-        <header className="flex h-15 shrink-0 items-center justify-between gap-2 px-3 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-          <h1 className="min-w-0 max-w-60 @3xl:col-start-2 @3xl:row-start-1">
+      <div data-bot-color={look.color} className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-15 shrink-0 items-center justify-center px-3">
+          <h1 className="min-w-0 max-w-60">
             <Link
               ref={trigger}
               to={open ? back : paths.botDetails(bot.id)}
@@ -134,44 +129,6 @@ export function BotFrame({
               <span className="truncate text-title">{bot.name}</span>
             </Link>
           </h1>
-          {machine?.online && (
-            <div className="flex min-w-0 max-w-1/2 items-center @3xl:col-start-1 @3xl:row-start-1 @3xl:max-w-full">
-              <MachinePicker bot={bot} location="header" />
-            </div>
-          )}
-          {(!open || !inline) && (
-            <>
-              <nav
-                aria-label="Bot 操作"
-                className={`ml-auto @max-lg:hidden @3xl:col-start-3 @3xl:row-start-1 ${pills}`}
-              >
-                {links.map(({ label, to }) => (
-                  <NavLink key={to} to={to} className={tab}>
-                    {label}
-                  </NavLink>
-                ))}
-              </nav>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    className="ml-auto @lg:hidden"
-                    variant="outline-muted"
-                    size="icon"
-                    aria-label="Bot 操作"
-                  >
-                    …
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {links.map(({ label, to }) => (
-                    <DropdownMenuItem key={to} asChild>
-                      <Link to={to}>{label}</Link>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          )}
         </header>
         <ChatCovered value={open && !inline}>{chat}</ChatCovered>
       </div>
