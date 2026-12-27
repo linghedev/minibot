@@ -6,7 +6,7 @@ import { createContext, useContext, useId, useRef, useState, type ReactNode } fr
 import type { DocAction, Scalar, Values } from "#schema/index";
 import type { ReadingView, Receipt } from "#runtime/view";
 import { randomKey } from "#model/id";
-import { display, resolve, split, type Props } from "#runtime/data";
+import { display, navigate, resolve, split, type Props } from "#runtime/data";
 
 type FormState = {
   action: DocAction;
@@ -27,6 +27,12 @@ export function Field({ view, props }: { view: ReadingView; props: Props }) {
     path = props["bind:value"];
   const field = name ? form?.action.inputs[name] : undefined;
   const type = field?.type ?? props.type ?? "text";
+  if (type === "button" && path)
+    return (
+      <button type="button" className="mdoc-jump" onClick={() => navigate(view, props)}>
+        {props.label}
+      </button>
+    );
   const data = props.rows ? view.doc.datasets[props.rows] : undefined;
   const options =
     field?.options ??

@@ -50,7 +50,9 @@
         "apps/web/src/components/graphics/logo.tsx",
         // 文档的数据图表与工程图绘制动态几何图形，不包含应用图标。
         "packages/doc/src/react/chart.tsx",
-        "packages/doc/src/react/graph.tsx"
+        "packages/doc/src/react/graph.tsx",
+        "packages/doc/src/react/illustrations.tsx",
+        "packages/doc/src/react/team.tsx"
       ],
       "rules": {
         "minibot/no-raw-svg": "off"

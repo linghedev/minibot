@@ -2,6 +2,7 @@
  * 将文档默认视图展开为 Markdown。只遍历正文引用的节点和列，表格不受阅读器分页限制。
  * 公式和行绑定用阅读器的运行时求值，不挂接宿主、脚本、回执或个人输入。
  */
+import { diagram, measure } from "#runtime/diagram";
 import { portableDoc } from "#model/portable";
 import { createDocRuntime, type ReadingView } from "#runtime/view";
 import {
@@ -55,8 +56,15 @@ function records(view: ReadingView, type: string, p: Props, row?: Values) {
   const raw = items(view, p, row);
   if (type === "Chart") {
     const { x, fields, data } = chartData(p, schema, raw);
+    const units = p.units?.split(",");
     return table(
-      [x, ...fields.map(({ label }) => (p.unit ? label + "（" + p.unit + "）" : label))],
+      [
+        x,
+        ...fields.map(({ label, i }) => {
+          const unit = units?.[i]?.trim() ?? p.unit;
+          return unit ? label + "（" + unit + "）" : label;
+        }),
+      ],
       data.map(({ values }) => [
         display(values[x]),
         ...fields.map(({ name }) => display(values[name])),
@@ -72,11 +80,11 @@ function records(view: ReadingView, type: string, p: Props, row?: Values) {
   );
 }
 
-function graph(view: ReadingView, p: Props, keys: string[]) {
+function graph(view: ReadingView, p: Props, keys: string[], row?: Values) {
   if (p.kind === "gantt") {
     return table(
       ["任务", "开始", "结束", "状态"],
-      items(view, p).map(({ values }) => [
+      items(view, p, row).map(({ values }) => [
         display(values[p.label ?? "title"]),
         display(values[p.start ?? "start"]),
         display(values[p.end ?? "end"]),
@@ -84,27 +92,30 @@ function graph(view: ReadingView, p: Props, keys: string[]) {
       ]),
     );
   }
-  const tasks = view.doc.datasets[p["bind:status"] ?? ""]?.rows;
-  const label = (id: string) => view.nodes[id]!.props.label ?? id;
-  const nodes: string[][] = [],
-    edges: string[] = [];
-  for (const key of keys) {
-    const { type, props } = view.nodes[key]!;
-    if (type === "Node") {
-      const task = tasks?.[props.taskId ?? key];
-      nodes.push([
-        label(key),
-        props.group ?? "",
-        status(task?.values.status ?? props.status).text,
-        props.detail?.split("|").join("、") ?? "",
-      ]);
-    } else {
-      const arrow = props.kind === "both" ? " ↔ " : " → ";
-      const title = props.label ? "（" + literal(props.label) + "）" : "";
-      edges.push("- " + literal(label(props.from!)) + arrow + literal(label(props.to!)) + title);
-    }
-  }
-  const visible = ["节点", "分组", "状态", "说明"]
+  const model = diagram(view, p, keys, row);
+  const label = (id: string) => model.byId.get(id)?.props.label ?? id;
+  const nodes = model.nodes.map(({ id, props }) => [
+    label(id),
+    props.group ?? "",
+    status(props.status).text,
+    measure(props).text,
+    props.owner ?? "",
+    [props.description, props.detail?.split("|").join("、")].filter(Boolean).join(" · "),
+  ]);
+  const edges = model.edges.map(({ props }) => {
+    const arrow = props.kind === "both" ? " ↔ " : " → ";
+    const text = [props.label, props.time, status(props.status).text, props.detail]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      "- " +
+      literal(label(props.from!)) +
+      arrow +
+      literal(label(props.to!)) +
+      (text ? "（" + literal(text) + "）" : "")
+    );
+  });
+  const visible = ["节点", "分组", "状态", "进度", "负责人", "说明"]
     .map((name, i) => ({ name, i }))
     .filter(({ i }) => i === 0 || nodes.some((cells) => cells[i]));
   return blocks(
@@ -156,7 +167,13 @@ function render(view: ReadingView) {
     }
     switch (type) {
       case "Section":
-        return blocks(title, p.description && literal(p.description), children());
+        return blocks(
+          title,
+          p.kicker && literal(p.kicker),
+          p.headline && literal(p.headline.replace(/\*\*([^*]+)\*\*/g, "$1")),
+          p.description && literal(p.description),
+          children(),
+        );
       case "Value":
         return value(
           p["bind:value"] ? { ...p, value: display(view.evaluate(p["bind:value"], row)) } : p,
@@ -165,15 +182,22 @@ function render(view: ReadingView) {
       case "Chart":
         return blocks(title, records(view, type, p, row));
       case "FlowGraph":
-        return blocks(title, graph(view, p, ids));
+        return blocks(title, graph(view, p, ids, row));
       case "Repeat": {
         const entries = items(view, p, row)
           .slice(0, Number(p.limit) || Infinity)
-          .map((item) => children(item.values))
+          .map((item, i) => {
+            const details = children(item.values);
+            if (p.variant !== "checks") return details;
+            const label = display(item.values[p.label ?? "title"]);
+            const state = status(item.values[p.status ?? "status"]);
+            return blocks(`**${i + 1}. ${literal(label)}** · ${literal(state.text)}`, details);
+          })
           .filter(Boolean);
         return blocks(title, entries.join(p.variant === "tasks" ? "\n" : "\n\n"));
       }
       case "Field": {
+        if (p.type === "button") return "";
         if (p.name) {
           const field = form?.inputs[p.name];
           return (

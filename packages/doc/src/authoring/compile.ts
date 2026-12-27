@@ -13,6 +13,7 @@ import {
   type DocNode,
   type DocSnapshot,
 } from "#schema/index";
+import { vertexFields } from "#model/fields";
 import { summaryPlan } from "#model/summary";
 import { makeDataset, checkValues } from "#model/query";
 import { commandBindings } from "#model/actions";
@@ -22,7 +23,7 @@ import { builtins } from "./library.ts";
 
 const attrs: Record<string, string[]> = {
   Markdown: ["text"],
-  Section: ["collapsed", "collapsible", "level", "tone"],
+  Section: ["collapsed", "collapsible", "level", "tone", "headline", "kicker", "illustration"],
   Grid: ["columns"],
   Tabs: ["bind:value"],
   Value: ["value", "label", "hint", "unit", "tone", "digits", "format", "bind:value", "max"],
@@ -40,10 +41,14 @@ const attrs: Record<string, string[]> = {
     "aggregate",
     "field",
   ],
-  Repeat: ["rows", "limit", "bind:select", "selectBy", "sort", "descending"],
+  Repeat: ["rows", "limit", "bind:select", "selectBy", "sort", "descending", "status", "label"],
   Chart: [
     "rows",
     "kind",
+    "baseline",
+    "targets",
+    "units",
+    "bind:series",
     "x",
     "y",
     "labels",
@@ -59,6 +64,7 @@ const attrs: Record<string, string[]> = {
   FlowGraph: [
     "bind:status",
     "bind:select",
+    "bind:step",
     "direction",
     "kind",
     "rows",
@@ -68,8 +74,23 @@ const attrs: Record<string, string[]> = {
     "status",
     "group",
   ],
-  Node: ["label", "taskId", "status", "group", "detail", "kind", "link", "x", "y"],
-  Edge: ["from", "to", "label", "kind"],
+  Node: [
+    "label",
+    "taskId",
+    "status",
+    "group",
+    "detail",
+    "kind",
+    "link",
+    "x",
+    "y",
+    "value",
+    "max",
+    "unit",
+    "owner",
+    "tone",
+  ],
+  Edge: ["from", "to", "label", "kind", "detail", "time", "status"],
   Field: [
     "label",
     "bind:value",
@@ -89,7 +110,7 @@ const attrs: Record<string, string[]> = {
 };
 const containers = new Set(["Section", "Grid", "Tabs", "Repeat", "Form", "FlowGraph"]);
 const sharedProps = ["title", "variant", "description", "visible"];
-const events = ["bind:select", "bind:value"];
+const events = ["bind:select", "bind:value", "bind:series", "bind:step"];
 
 /** 组件定义在发布前单独做结构检查，实例的输入和数据引用在安装时验证。 */
 export function inspectComponent(spec: ComponentSpec) {
@@ -251,7 +272,7 @@ function validateNode(doc: DocSnapshot, id: string, node: DocNode, graph: boolea
   )
     throw new Error("图表需要可识别的 kind 和 x、y 列");
   for (const [key, value] of Object.entries(props)) {
-    const dynamic = /^(filter|param|on):/.test(key);
+    const dynamic = /^(filter|param|on|set):/.test(key);
     if (
       !spec &&
       !attrs[type]!.includes(key) &&
@@ -259,10 +280,13 @@ function validateNode(doc: DocSnapshot, id: string, node: DocNode, graph: boolea
       !(
         dynamic &&
         ((key.startsWith("filter:") && data) ||
+          (key.startsWith("set:") && type === "Field" && props.type === "button") ||
           (key.startsWith("param:") && ["Action", "Form"].includes(type)))
       )
     )
       throw new Error(`${type} 不接受属性 ${key}`);
+    if (key.startsWith("set:") && props["bind:value"] === "view." + key.slice(4))
+      throw new Error("按钮不能重复指定同一个视图字段");
     if (dynamic && !keySchema.safeParse(key.split(":")[1]).success)
       throw new Error(`属性 ${key} 无效`);
     if (
@@ -292,9 +316,12 @@ function validateNode(doc: DocSnapshot, id: string, node: DocNode, graph: boolea
         "group",
         "field",
         ...(type === "FlowGraph" ? ["start", "end", "label", "status"] : []),
+        ...(type === "Repeat" ? ["status", "label"] : []),
         ...(type === "Table" ? ["columns"] : []),
       ])
         if (props[key]) columns.push(...props[key].split(",").map((k) => k.trim()));
+    if (type === "Repeat" && props.variant === "checks")
+      columns.push(props.status ?? "status", props.label ?? "title");
     for (const key of columns)
       if (key !== "_id" && !data.columns[key]) throw new Error(`${table} 没有列 ${key}`);
   }
@@ -305,6 +332,35 @@ function validateNode(doc: DocSnapshot, id: string, node: DocNode, graph: boolea
       if (k.startsWith("param:") && !doc.actions[props.request]!.inputs[k.slice(6)])
         throw new Error(`未声明的参数 ${k}`);
   }
+  if (type === "Chart" && props.variant === "dashboard") {
+    if (!["area", "bar", "line"].includes(props.kind ?? "area"))
+      throw new Error("指标看板只支持折线、面积或柱形图");
+    const series = (props.y ?? "").split(",").map((k) => k.trim());
+    if (props.descending === "true" && props.baseline !== undefined)
+      throw new Error("计算新增量需要按时间正序排列");
+    if (!props.aggregate && series.some((key) => data?.columns[key] !== "number"))
+      throw new Error("指标看板需要数值列");
+    if (series.some((k) => !k) || series.length > 12 || new Set(series).size !== series.length)
+      throw new Error("指标看板需要 1 到 12 个不同的数值列");
+    for (const name of ["baseline", "targets", "units"]) {
+      const raw = props[name];
+      if (raw === undefined) continue;
+      const parts = raw.split(",").map((s) => s.trim());
+      if (
+        parts.length !== series.length ||
+        (name !== "units" && parts.some((s) => !s || !Number.isFinite(Number(s))))
+      )
+        throw new Error(
+          `${name} 应按 y 的顺序为每个指标提供一个${name === "units" ? "单位" : "数字"}`,
+        );
+    }
+  }
+  if (
+    type === "Field" &&
+    props.type === "button" &&
+    (!props["bind:value"] || props.name || props.default === undefined || !props.label)
+  )
+    throw new Error("切换视图的按钮需要 label、bind:value 和 default");
   if (type === "Field" && !props.name && !props["bind:value"])
     throw new Error("字段需要 name 或 bind:value");
   if (type === "FlowGraph") {
@@ -313,6 +369,11 @@ function validateNode(doc: DocSnapshot, id: string, node: DocNode, graph: boolea
     const vertices = new Set(children.filter((key) => doc.nodes[key]!.type === "Node"));
     for (const child of children) {
       const edge = doc.nodes[child]!;
+      if (data && edge.type === "Node") {
+        for (const field of vertexFields(doc, edge.props))
+          if (!Object.hasOwn(data.columns, field))
+            throw new Error(`顶点 ${child} 引用了 ${table} 不存在的列 ${field}`);
+      }
       if (
         edge.type === "Edge" &&
         (!vertices.has(edge.props.from ?? "") || !vertices.has(edge.props.to ?? ""))

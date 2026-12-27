@@ -15,7 +15,7 @@ import {
   type DocIntent,
   type Receipt,
 } from "@minibot/doc";
-import { launchReport, profitReport, quotation } from "@minibot/doc/examples";
+import { launchReport, profitReport, quotation, visualReport } from "@minibot/doc/examples";
 import type { DocPage, DocSummary, DocRevision, RevisionInfo } from "@minibot/protocol/api";
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
@@ -44,6 +44,7 @@ const examples: Record<
   string,
   { draft: DocInput; botId: string; botName: string; minutes: number }
 > = {
+  visuals: { draft: visualReport, botId: "bot-host-35", botName: "小满", minutes: 1 },
   launch: { draft: launchReport, botId: "bot-host-35", botName: "团队助手", minutes: 2 },
   profit: { draft: margin, botId: "bot-fin-30", botName: "财务助手", minutes: 38 },
   quotation: { draft: quotation, botId: "bot-fin-30", botName: "财务助手", minutes: 1500 },
@@ -112,6 +113,9 @@ function initialPage(info: DocSummary) {
     first.datasets.ledger!.rows.m12!.values.income = 0;
     first.datasets.ledger!.rows.m12!.values.profit = 0;
     first.datasets.ledger!.rows.m12!.values.cost = 0;
+  } else if (info.id === "visuals") {
+    first.datasets.tasks!.rows.verify!.values.status = "todo";
+    first.datasets.tasks!.rows.verify!.values.note = "等待小蓝开始核对设备报修条款。";
   } else first.nodes.quote!.props.title = "供应商填写";
   const start = info.updatedAt - 86400000;
   let page: Page = {
@@ -184,11 +188,65 @@ function initialPage(info: DocSummary) {
         set: snap.datasets.ledger!.rows.m12!.values,
       },
     ]);
+  } else if (info.id === "visuals") {
+    commit("小蓝", 0, [
+      {
+        op: "updateRow",
+        datasetId: "tasks",
+        rowId: "verify",
+        expectedVersion: 1,
+        set: snap.datasets.tasks!.rows.verify!.values,
+      },
+    ]);
   } else
     commit("采购助手", 0, [
       { op: "updateNode", nodeId: "quote", expectedVersion: 1, set: { title: "提交报价" } },
     ]);
   return page;
+}
+
+function finishReview(page: Page) {
+  const { snapshot } = page;
+  function update(
+    datasetId: string,
+    rowId: string,
+    set: Record<string, string | number>,
+  ): Operation {
+    return {
+      op: "updateRow",
+      datasetId,
+      rowId,
+      expectedVersion: snapshot.datasets[datasetId]!.rows[rowId]!.version,
+      set,
+    };
+  }
+  const result = planPatch(snapshot, {
+    expectedSeq: snapshot.seq,
+    idempotencyKey: "reviewed",
+    ops: [
+      update("tasks", "rotate", {
+        status: "done",
+        amount: 32,
+        note: "最后 8 张扫描件已转正，页码已经复核。",
+      }),
+      update("tasks", "index", {
+        status: "done",
+        amount: 1248,
+        note: "全部资料均已写入全文索引。",
+      }),
+      update("tasks", "verify", {
+        status: "done",
+        amount: 20,
+        note: "小蓝已核对第 7 页的原文和联系人。",
+      }),
+      update("checks", "q2", {
+        status: "done",
+        answer: "先联系行政值班员登记，再由行政安排维修。",
+      }),
+      update("days", "d7", { indexed: 1248, passed: 20, images: 32 }),
+    ],
+  });
+  return record(page, result.snapshot, "小满");
 }
 
 function finishChecks(page: Page) {
@@ -263,17 +321,20 @@ function Example({ info, seq }: { info: DocSummary; seq: number | undefined }) {
       () => {
         change((prev) => {
           const opening = pending.status === "waiting";
-          const next = opening ? finishChecks(prev) : prev;
+          const next =
+            info.id === "visuals" ? finishReview(prev) : opening ? finishChecks(prev) : prev;
           const receipt: Receipt = {
             ...pending,
             status: opening ? "running" : "succeeded",
             message: opening
               ? "验收已通过，正在开放试用"
-              : info.id === "launch"
-                ? "已向团队开放试用"
-                : info.id === "profit"
-                  ? "复核完成，收支记录一致"
-                  : "报价已收件",
+              : info.id === "visuals"
+                ? "复验通过，20 项引用均已核对"
+                : info.id === "launch"
+                  ? "已向团队开放试用"
+                  : info.id === "profit"
+                    ? "复核完成，收支记录一致"
+                    : "报价已收件",
             updatedAt: new Date().toISOString(),
           };
           return {

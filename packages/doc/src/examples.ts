@@ -131,3 +131,6 @@ export const quotation: DocInput = {
     },
   },
 };
+
+/** 架构、时序、协作、验收、趋势和数据流各有一个可单独使用的章节。 */
+export { visualReport } from "./visual-report.ts";

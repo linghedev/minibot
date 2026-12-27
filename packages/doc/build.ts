@@ -46,7 +46,7 @@ writeFileSync(
     2,
   ) + "\n",
 );
-for (const filename of ["style.css", "style.css.d.ts"])
+for (const filename of ["style.css", "diagrams.css", "reports.css", "style.css.d.ts"])
   copyFileSync(
     new URL("./src/react/" + filename, import.meta.url),
     new URL("react/" + filename, target),

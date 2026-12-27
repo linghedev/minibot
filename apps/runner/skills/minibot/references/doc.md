@@ -12,11 +12,11 @@
     "document": {
       "title": "知识库上线进度",
       "summary": "小满汇总识别和验收进度。",
-      "source": "## 交付状态\n<MetricCard id=\"progress\" label=\"通过验收\" value=\"{{calc.passed}} / 20\"/>\n<FlowGraph id=\"arch\" bind:status=\"tasks\" bind:select=\"view.task\"><Node id=\"ocr\" label=\"识别\" taskId=\"rotate\"/><Node id=\"check\" label=\"验收\" taskId=\"verify\"/><Edge from=\"ocr\" to=\"check\"/></FlowGraph>\n<TaskList id=\"todos\" rows=\"tasks\" select=\"view.task\"/>\n<Action id=\"open\" request=\"release\"/>",
+      "source": "## 交付状态\n<MetricCard id=\"progress\" label=\"通过验收\" value=\"{{calc.passed}} / 20\"/>\n<FlowGraph id=\"arch\" bind:status=\"tasks\" bind:select=\"view.task\"><Node id=\"ocr\" group=\"解析\" kind=\"parse\" label=\"OCR 识别\" taskId=\"rotate\" value=\"{{row.pages}}\" max=\"32\" unit=\"张\" owner=\"{{row.owner}}\"/><Node id=\"check\" group=\"应用\" kind=\"app\" label=\"引用验收\" taskId=\"verify\" value=\"{{calc.passed}}\" max=\"20\" unit=\"项\" owner=\"{{row.owner}}\"/><Edge from=\"ocr\" to=\"check\"/></FlowGraph>\n<TaskList id=\"todos\" rows=\"tasks\" select=\"view.task\"/>\n<Action id=\"open\" request=\"release\"/>",
       "datasets": {
         "tasks": {
           "rows": {
-            "rotate": { "title": "纠正扫描方向", "status": "active", "owner": "阿拓" },
+            "rotate": { "title": "纠正扫描方向", "status": "active", "owner": "阿拓", "pages": 24 },
             "verify": { "title": "验证问答", "status": "todo", "owner": "小蓝" }
           }
         },
@@ -57,10 +57,22 @@
 
 - Section 用 title、description 和 collapsible，Grid 用 columns，Tabs 的直接子节点用 title 命名。Value 用 label、value、hint、unit、tone。`<Markdown id="notes" text="说明"/>` 可单独更新。
 - Table 用 rows 指向数据集别名，columns、labels 用逗号分隔，pageSize 分页。普通明细表超过 200 条时，未被其他组件和公式使用的数据可在团队在线页按需读取。`<Table id="totals" rows="orders" group="region" field="profit" aggregate="sum"/>` 按地区汇总。Chart 用 kind（line、bar、area、pie、donut、scatter）、rows、x、y，多个 y 用逗号分隔。分组时设 group 和 aggregate，x 通常与 group 相同。`bind:select="view.month"` 与其他组件的 `filter:month="view.month"` 联动。Repeat 按记录重复内部组件，正文和属性用 `{{row.title}}`。
-- FlowGraph 内写 Node（id、label、可选 group、detail、taskId）和 Edge（from、to、可选 label）。用 `bind:status="tasks"` 对应 status 列，支持 todo、active、blocked、done、failed。用 kind 指定 architecture、flow、sequence、er、mindmap、topology。甘特图用 kind="gantt"、rows、start、end、label 列。
+- FlowGraph 内写 Node（id、label、可选 group、detail、taskId）和 Edge（from、to、可选 label）。用 `bind:status="tasks"` 对应 status 列，支持 todo、active、blocked、done、failed。kind 支持 architecture、flow、sequence、team、er、mindmap、topology。甘特图用 kind="gantt"、rows、start、end、label 列。
 - Field 可用 `bind:value="view.owner"`、type="select"、rows 和 column 筛选。Form 和 Action 用 request 指向动作名，Form 内用 `<Field id="price" name="amount"/>` 引用 inputs.amount。Action 可用 `param:month="view.month"` 携带读者选择。
 - 内置组合有 MetricCard、TaskList、Dashboard、Approval、Timeline、ProgressReport、Kanban。`catalog` 可查参数，用 name 查具体定义。组件嵌套可用 `<Slot name="details">…</Slot>`。
 - 数据集 rows 是按行 ID 索引的标量字段，空表给 columns，每列可选 text、number、boolean、date。货币尽量用最小单位整数。公式支持 + - * / %、比较、&&、||、if、sum、sumif、count、countif、avg、min、max、round、lookup、last、abs、coalesce。例 `sum(ledger.income)-sum(ledger.cost)`，`count(tasks.status,"done")`。列用 数据集.列，行 ID 用 _id，命名公式用 calc.名。view 只在当前视图联动。
+
+## 根据读者的问题选版式
+
+用实际数据写正文。读者只关心一个问题时直接呈现相应视图。多种读法共用一份数据，保留节点与记录 ID，后续改行即可。只在用户明确需要独立文件时导出。
+
+- 看模块关系或进度。`FlowGraph kind="architecture"` 默认彩色模块图。按数据流顺序写 Node 的 group，相邻组用 Edge 连起来。Node 用 `kind="files|parse|index|app"` 中的一种表示资料、解析、索引或应用，其他业务省略 kind。可用 `variant="layers"` 默认展示立体分层，或用 `variant="progress"` 按进度着色。绑定任务后用 `value="{{row.completed}}" max="{{row.total}}" unit="项" owner="{{row.owner}}"`，列名取自实际数据。分组自动配色，必要时用 tone 指定 violet、blue、teal、orange、rose 或 olive。
+- 排查一次调用。`<FlowGraph id="trace" kind="sequence" bind:step="view.step"><Node id="client" label="客户端"/><Node id="service" label="服务"/><Edge id="send" from="client" to="service" label="请求"/><Edge id="reply" from="service" to="client" kind="return" label="响应" detail="返回处理结果"/></FlowGraph>`。按真实发生顺序写 Edge，可加 time、status。无采样就不写耗时。回放只展示记录。
+- 看团队分工。`FlowGraph kind="team"` 下每位成员一个 Node，唯一汇总者设 `kind="lead"`，交付物可设 `kind="document"`。成员连到汇总者，再连到交付物。存在其他依赖时用普通拓扑表达。
+- 看技术链路。`FlowGraph kind="topology" direction="TB"` 可用 Node 的 x、y 固定位置，Edge 标出协议。比较读写路径用两个标签页，坐标不变，通过相同的 taskId 和 bind:select 联动选中项。所有节点 id 在整份文档内唯一。
+- 阅读简报。`<Section variant="brief" title="交付简报" kicker="本周" headline="还差**一项**验收" description="核对最后一条引用后即可开放试用。" illustration="papers">…</Section>` 可用 tone="positive" 表示达成，illustration="none" 隐去插图。`<Value variant="segments" label="已通过" value="{{calc.passed}}" max="20" unit="项"/>` 展示分段进度。逐项复核用 `<Repeat id="proof" variant="checks" rows="cases" sort="number" bind:select="view.item">{{row.answer}} · {{row.source}}</Repeat>`，默认标题列 title、状态列 status，可用 label、status 改列名。通过写 done。
+- 对比多项趋势。`<Chart id="trend" variant="dashboard" rows="days" x="day" y="sales,profit" labels="收入,利润" units="万元,万元" sort="day" bind:series="view.metric" bind:select="view.day"/>`。可选 targets 按 y 顺序写目标值。只有数据是按时间升序排列的累计值且已知第一期之前的数值时才加 baseline，如 `baseline="120,32"`；每列一个数字，读者可切换累计与新增。周期独立的利润不要填 baseline。
+- 在文内跳转。`<Tabs id="pages" variant="gallery" bind:value="view.page"><Section id="overview" variant="contents" title="概览"><Field id="go" type="button" label="查看细节" bind:value="view.page" default="detail"/></Section><Section id="detail" title="细节">…</Section></Tabs>`。按钮只改当前读者的字段。可在按钮上加 `set:question="q2"` 同时选中该章节的第 2 题，额外写入的值是字符串。调用 Bot 用 Action。多个控件共享选择时可用 document.initial 给出初值，如 `{"page":"overview"}`。
 
 ## 动作、模板和扩展
 

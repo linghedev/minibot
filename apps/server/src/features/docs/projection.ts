@@ -73,6 +73,28 @@ function selected(doc: DocSnapshot, roots: string[], actions: string[], allow?: 
     for (const child of Object.values(slots).flat()) visit(child);
   }
   for (const id of roots) visit(id);
+  // 单独分享章节时，移除指向未分享标签页的跳转，防止按钮泄露目标名称或点了无响应。
+  const pages = new Map<string, string>();
+  for (const [id, node] of Object.entries(all)) {
+    if (node.type === "Tabs") for (const child of node.slots.default ?? []) pages.set(child, id);
+  }
+  for (const [id, node] of Object.entries(nodes)) {
+    const p = node.props;
+    if (node.type !== "Field" || p.type !== "button") continue;
+    const target = p.default!,
+      owner = pages.get(target);
+    if (
+      owner &&
+      all[owner]!.props["bind:value"] === p["bind:value"] &&
+      (!nodes[owner] || !nodes[target])
+    )
+      nodes[id] = {
+        type: "Section",
+        version: node.version,
+        props: { variant: "contents" },
+        slots: {},
+      };
+  }
   return nodes;
 }
 
@@ -100,7 +122,7 @@ function limits(doc: DocSnapshot, nodes: Record<string, DocNode>, sources: Recor
         }
         if (key === "visible" || (type === "Value" && key === "bind:value")) expression(value);
         if (
-          /^(bind|filter|param|on):/.test(key) ||
+          /^(bind|filter|param|on|set):/.test(key) ||
           [
             "rows",
             "request",
@@ -122,6 +144,7 @@ function limits(doc: DocSnapshot, nodes: Record<string, DocNode>, sources: Recor
           ].includes(key)
         ) {
           bound[key] = value;
+          if (key.startsWith("set:")) fields.add(key.slice(4));
           if (value.startsWith("view.")) fields.add(value.slice(5));
         }
         if (key === "rows" || key === "bind:status") datasets.add(value);

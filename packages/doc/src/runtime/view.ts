@@ -79,6 +79,11 @@ function makeIndex(doc: DocSnapshot) {
     if (type === "FlowGraph" || type === "Tabs" || type === "Form")
       for (const child of slots.default ?? []) add("child." + child, id);
   }
+  // 图和标签页直接读取子节点属性，子节点本身没有挂载订阅。把属性依赖也转给实际绘制它们的父节点。
+  for (const [path, ids] of index) {
+    if (path.startsWith("child.")) continue;
+    for (const id of ids) for (const parent of index.get("child." + id) ?? []) ids.add(parent);
+  }
   return { nodes, windows, dependents: (key: string) => index.get(key) ?? [] };
 }
 

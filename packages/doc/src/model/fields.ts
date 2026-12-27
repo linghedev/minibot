@@ -2,6 +2,7 @@
  * 计算分享界面能选择的列，宿主用同一算法复核。普通表格可以收窄列，
  * 图和模板中逐行引用的值必须随组件一起保留或一起移除。
  */
+import { dependencies } from "./formulas.ts";
 import { summaryPlan } from "./summary.ts";
 import type { DocSnapshot, DocNode } from "#schema/index";
 
@@ -11,6 +12,19 @@ const split = (text?: string) =>
     ?.split(",")
     .map((k) => k.trim())
     .filter(Boolean) ?? [];
+
+/** 图中顶点直接读绑定任务的字段。校验与分享必须同时识别经公式间接引用的列。 */
+export function vertexFields(doc: DocSnapshot, props: DocNode["props"]) {
+  const fields = new Set<string>();
+  for (const [key, value] of Object.entries(props)) {
+    const refs =
+      key === "visible" ? [value] : Array.from(value.matchAll(/\{\{([^{}]+)\}\}/g), (m) => m[1]!);
+    for (const ref of refs)
+      for (const path of dependencies(doc, ref, true))
+        if (path.startsWith("row.") && path !== "row._id") fields.add(path.slice(4));
+  }
+  return fields;
+}
 
 /** 根据已经展开且处于分享范围内的节点取直接使用的列。只用来计算汇总值的列不产生明细权限。 */
 export function shareFields(
@@ -43,6 +57,11 @@ export function shareFields(
     if (type === "Chart") for (const key of [...split(p.x), ...split(p.y)]) add(key);
     if (type === "FlowGraph") {
       add(p.status ?? "status");
+      for (const child of node.slots.default ?? []) {
+        const vertex = nodes[child];
+        if (vertex?.type !== "Node") continue;
+        for (const field of vertexFields(doc, vertex.props)) add(field);
+      }
       if (p.kind === "gantt") {
         add(p.start ?? "start");
         add(p.end ?? "end");
@@ -50,6 +69,10 @@ export function shareFields(
       }
     }
     if (type === "Repeat") {
+      if (p.variant === "checks") {
+        add(p.status ?? "status");
+        add(p.label ?? "title");
+      }
       function visit(child: string) {
         const current = nodes[child];
         if (!current) return;

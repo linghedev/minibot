@@ -2,6 +2,9 @@
  * 独立阅读器的固定排版。优先使用宿主颜色变量；离开宿主仍提供明暗两套完整色板。
  * 选择器只在正文内部生效。文档声明不能注入样式。
  */
+@import "./diagrams.css";
+@import "./reports.css";
+
 .mdoc {
   --mdoc-ink: var(--foreground, #16181d);
   --mdoc-muted: var(--muted-foreground, #626670);
@@ -493,21 +496,14 @@
   border-left: 3px solid var(--mdoc-border);
 }
 
-.mdoc .mdoc-graph,
 .mdoc .mdoc-chart {
   border-radius: 12px;
   background: var(--mdoc-card);
   border: 1px solid var(--mdoc-border);
   padding: 16px;
 }
-.mdoc .mdoc-graph {
-  padding: 8px 10px 12px;
-}
-.mdoc .mdoc-graph .mdoc-between {
-  margin: 0;
-  padding: 2px 4px 0;
-}
-.mdoc :is(.mdoc-chart, .mdoc-graph) svg {
+.mdoc .mdoc-plot > svg,
+.mdoc .mdoc-chart .mdoc-scroll > svg {
   display: block;
   width: 100%;
   height: auto;
@@ -515,7 +511,13 @@
   overflow: visible;
 }
 .mdoc .mdoc-chart .mdoc-scroll svg {
-  min-width: 550px;
+  min-width: 270px;
+}
+.mdoc .mdoc-pie > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: auto;
 }
 .mdoc :is(.mdoc-chart, .mdoc-graph) text {
   font:
@@ -604,37 +606,6 @@
   stroke-width: 5px;
   font-size: 12px;
 }
-.mdoc .mdoc-zone {
-  fill: color-mix(in srgb, var(--mdoc-wash) 78%, transparent);
-  stroke: var(--mdoc-border);
-  stroke-dasharray: 5 3;
-}
-.mdoc .mdoc-vertex rect {
-  stroke: var(--mdoc-border);
-  fill: var(--mdoc-card);
-  stroke-width: 1.3px;
-}
-.mdoc .mdoc-vertex circle,
-.mdoc .mdoc-graph .mdoc-node-status {
-  fill: var(--mdoc-tone);
-}
-.mdoc .mdoc-graph .mdoc-node-name {
-  fill: var(--mdoc-ink);
-  font-size: 15px;
-  font-weight: 600;
-}
-.mdoc .mdoc-vertex[data-tone="active"] rect {
-  stroke: var(--mdoc-brand);
-}
-.mdoc .mdoc-vertex:hover rect,
-.mdoc .mdoc-vertex[aria-pressed="true"] rect {
-  stroke: var(--mdoc-brand);
-  fill: var(--mdoc-selected);
-  stroke-width: 2px;
-}
-.mdoc .mdoc-graph figcaption {
-  padding: 6px 12px 0;
-}
 .mdoc .mdoc-gantt {
   min-width: 500px;
 }
@@ -705,7 +676,7 @@
   }
 }
 @media print {
-  .mdoc :is(.mdoc-zoom, button, .mdoc-action, .mdoc-field) {
+  .mdoc :is(.mdoc-zoom, .mdoc-player, .mdoc-switches, .mdoc-action, .mdoc-field, [role="tablist"]) {
     display: none;
   }
   .mdoc .mdoc-scroll {
@@ -770,7 +741,7 @@
   background: color-mix(in srgb, var(--mdoc-brand) 17%, var(--mdoc-card));
   font-weight: 600;
 }
-.mdoc .mdoc-graph .mdoc-vertex[data-highlight="vertex"] rect {
+.mdoc .mdoc-graph .mdoc-vertex[data-highlight="vertex"] .mdoc-vertex-box {
   fill: var(--mdoc-selected);
   stroke: var(--mdoc-brand);
   stroke-width: 3;

@@ -38,6 +38,21 @@ runtime.applyChanges([{ seq: 2, delta }]);
 
 同一个 `runtime` 可以创建多份 `view`。例如 `view.select("view.owner", "阿拓")` 只改变当前读者的筛选。页面退出时先调用 `root.unmount()`，再用 `view.dispose()` 释放单个视图。最后一个使用者调用 `runtime.dispose()` 会释放所有剩余视图。
 
+## 运行协作周报示例
+
+从 `@minibot/doc/examples` 导入 `visualReport`，用 `compileDoc(visualReport, "weekly")` 创建快照。沿用上面的阅读器初始化代码即可。示例不需要外部字体、图片或图表脚本。
+
+| 读者操作                     | 声明                                                                                          | 保存的值                                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 切换架构图、立体分层和进度图 | `FlowGraph kind="architecture"`，可指定 `variant="modules"`、`layers` 或 `progress`           | 视图切换只改变当前组件，`bind:select` 保留任务 ID        |
+| 按步骤查看请求与返回         | `FlowGraph kind="sequence"`，按顺序声明 Edge 的 label、time、detail，返回边用 `kind="return"` | `bind:step` 保存 Edge ID                                 |
+| 查看成员交接                 | `FlowGraph kind="team"`，成员指向唯一的 `kind="lead"`，负责人可指向 `kind="document"`         | 通过 `taskId` 与架构图共享选中值                         |
+| 复核某一项                   | `Section variant="brief"` 内用 `Repeat variant="checks"`，默认列为 title 和 status            | `bind:select` 默认保存行 ID                              |
+| 查看各项趋势                 | `Chart variant="dashboard"`，units、targets、baseline 均按 y 的顺序提供                       | `bind:series` 保存指标列名，`bind:select` 默认保存横坐标 |
+| 切换技术路径                 | `Tabs` 内用 `FlowGraph kind="topology"`，同一个模块在不同图中保持相同坐标                     | `bind:value` 保存选中的章节 ID                           |
+
+累计数据要按时间升序排列。只有在每个系列都提供首期之前的值 `baseline` 时，才允许切换到「新增」。任一期缺少数字时，不把缺失值当零。指标卡显示最新一期，点图中的日期查看当期读数。开发者可用 `view.select("view.page", "board")` 切到示例看板，用 `view.select("view.metric", "passed")` 查看验收趋势。
+
 ## 自己编写一份看板
 
 ```ts
@@ -70,7 +85,7 @@ const report = compileDoc({
 | 入口                                             | 用途                                                                                                                                  |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `@minibot/doc/schema`                            | 只加载 Zod 格式定义和类型                                                                                                             |
-| `@minibot/doc/examples`                          | `launchReport`、`profitReport`、`quotation` 三份可编译的输入                                                                          |
+| `@minibot/doc/examples`                          | `launchReport`、`visualReport`、`profitReport`、`quotation` 四份可编译的输入                                                          |
 | `@minibot/doc/react` 和 `@minibot/doc/style.css` | 阅读器和独立样式。页标题、导航、分享由应用提供                                                                                        |
 | `@minibot/doc/sdk`                               | `defineComponent` 校验版本与声明，`componentContext` 投影输入，`componentResult` 检查输出                                             |
 | `@minibot/doc/archive`                           | `await packDoc(snapshot)` 生成 Uint8Array。`await unpackDoc(bytes)` 验证并分配新 ID。`offlineHtml` 还需宿主提供可信的阅读器脚本和样式 |

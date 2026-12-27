@@ -8,7 +8,9 @@ import {
   memo,
   useContext,
   useEffect,
+  useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -25,6 +27,7 @@ import { Markdown } from "./content.tsx";
 import { Command, Field, Receipts } from "./controls.tsx";
 import { items, display, interpolate, metricValue, type Props } from "#runtime/data";
 import { Chart } from "./chart.tsx";
+import { Brief, Segments } from "./report.tsx";
 import { Graph } from "./graph.tsx";
 import { Badge, Repeat, Table } from "./records.tsx";
 
@@ -184,27 +187,68 @@ function Tabs({
   row: Values | undefined;
 }) {
   const { reveal } = useContext(HostContext)!;
-  const [active, select] = useState(ids.find((id) => reveal.has(id)) ?? ids[0]);
+  const [active, select] = useState(ids[0]);
+  const [dismissed, dismiss] = useState<Set<string>>();
+  const target = reveal !== dismissed && ids.find((id) => reveal.has(id));
+  const prefix = useId();
   const path = props["bind:value"];
   const current = path ? String(view.state[path.slice(5)] ?? active ?? "") : active;
-  const selected = current && ids.includes(current) ? current : ids[0];
+  const selected = target || (current && ids.includes(current) ? current : ids[0]);
+  const tablist = useRef<HTMLDivElement>(null);
+  const previous = useRef(selected);
+  useEffect(() => {
+    if (previous.current === selected) return;
+    previous.current = selected;
+    const bar = tablist.current;
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > window.innerHeight) bar.scrollIntoView({ block: "start" });
+    if (document.activeElement === document.body)
+      bar
+        .querySelector<HTMLButtonElement>('[aria-selected="true"]')
+        ?.focus({ preventScroll: true });
+  }, [selected]);
+  function open(id: string) {
+    dismiss(reveal);
+    if (path) view.select(path, id);
+    else select(id);
+  }
   return (
-    <div className="mdoc-tabs">
-      <div role="tablist">
-        {ids.map((id) => (
+    <div className="mdoc-tabs" data-kind={props.variant}>
+      <div ref={tablist} role="tablist" aria-label={props.title ?? "切换章节"}>
+        {ids.map((id, i) => (
           <button
             role="tab"
             aria-selected={selected === id}
             key={id}
             type="button"
-            onClick={() => (path ? view.select(path, id) : select(id))}
+            id={prefix + id}
+            tabIndex={selected === id ? 0 : -1}
+            aria-controls={selected === id ? prefix : undefined}
+            onClick={() => open(id)}
+            onKeyDown={(e) => {
+              const index =
+                e.key === "ArrowRight"
+                  ? (i + 1) % ids.length
+                  : e.key === "ArrowLeft"
+                    ? (i + ids.length - 1) % ids.length
+                    : e.key === "Home"
+                      ? 0
+                      : e.key === "End"
+                        ? ids.length - 1
+                        : -1;
+              if (index < 0) return;
+              e.preventDefault();
+              open(ids[index]!);
+              e.currentTarget.parentElement?.querySelectorAll("button")[index]?.focus();
+            }}
           >
-            {view.nodes[id]?.props.title ?? id}
+            {interpolate(view, view.nodes[id]?.props.title ?? id, row)}
           </button>
         ))}
       </div>
       {selected && (
-        <div role="tabpanel">
+        <div role="tabpanel" id={prefix} aria-labelledby={prefix + selected}>
           <Node key={selected} id={selected} row={row} />
         </div>
       )}
@@ -213,6 +257,7 @@ function Tabs({
 }
 
 function Value({ props: p }: { props: Props }) {
+  if (p.variant === "segments") return <Segments props={p} />;
   if (p.variant === "task")
     return (
       <div className="mdoc-task">
@@ -312,6 +357,7 @@ function Render({ id, row }: NodeProps) {
     case "Tabs":
       return <Tabs view={view} ids={ids} props={p} row={row} />;
     case "Section": {
+      if (p.variant === "brief") return <Brief props={p}>{children}</Brief>;
       if (p.variant === "contents") return <>{children}</>;
       const Description = p.description && <p className="mdoc-note">{p.description}</p>;
       if (p.collapsible === "true" || p.collapsed)
@@ -332,7 +378,19 @@ function Render({ id, row }: NodeProps) {
     }
     case "Value":
       return (
-        <Value props={p["bind:value"] ? { ...p, value: display(evaluate(p["bind:value"])) } : p} />
+        <Value
+          props={
+            p["bind:value"]
+              ? {
+                  ...p,
+                  value:
+                    p.variant === "segments"
+                      ? String(evaluate(p["bind:value"]) ?? "")
+                      : display(evaluate(p["bind:value"])),
+                }
+              : p
+          }
+        />
       );
     case "Field":
       return <Field view={view} props={p} />;
@@ -353,7 +411,16 @@ function Render({ id, row }: NodeProps) {
     case "Chart":
       return <Chart view={view} props={p} rows={items(view, p, row)} focusRow={focusRow} />;
     case "FlowGraph":
-      return <Graph id={id} view={view} props={p} focusRow={focusRow} />;
+      return (
+        <Graph
+          id={id}
+          view={view}
+          props={p}
+          focusRow={focusRow}
+          row={row}
+          highlights={highlight?.nodes}
+        />
+      );
     case "Table":
       return (
         <Table

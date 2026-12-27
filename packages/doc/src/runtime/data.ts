@@ -73,6 +73,26 @@ export function chartData(props: Props, schema: Columns, rows: Item[]) {
   return { plan, x, kind, scatter, data, fields };
 }
 
+/** 指标与单位按列配对。期初值只用于首行；前后任一值缺失时，不把跨多期的差计入本期。 */
+export function dashboardSeries(props: Props, chart: ReturnType<typeof chartData>) {
+  const units = props.units?.split(","),
+    targets = props.targets?.split(","),
+    baseline = props.baseline?.split(",");
+  return chart.fields.map((field) => {
+    const { name, i } = field;
+    const target = targets ? Number(targets[i]) : undefined;
+    const initial = baseline ? Number(baseline[i]) : undefined;
+    const unit = units?.[i]?.trim() ?? props.unit ?? "";
+    const series = chart.data.map((item, index) => {
+      const value = item.values[name];
+      const last = index === 0 ? initial : chart.data[index - 1]!.values[name];
+      const delta = typeof value === "number" && typeof last === "number" ? value - last : null;
+      return { value, delta: delta !== null && Number.isFinite(delta) ? delta : null };
+    });
+    return { ...field, unit, target, series };
+  });
+}
+
 /** 仅替换显式表达式。生成 Markdown 时只转义求值结果，保留作者写的标记。 */
 export function interpolate(
   view: ReadingView,
@@ -99,6 +119,14 @@ export function metricValue(p: Props) {
 export function status(value: Scalar | undefined) {
   const key = String(value ?? "");
   switch (key) {
+    case "通过":
+    case "已通过":
+    case "passed":
+    case "verified":
+      return { text: "已通过", tone: "positive" };
+    case "待复验":
+    case "未通过":
+      return { text: key, tone: "warning" };
     case "active":
     case "running":
     case "doing":
@@ -177,6 +205,14 @@ export function sortItems(rows: Item[], key: string, desc: boolean) {
         : String(x ?? "").localeCompare(String(y ?? ""), "zh-CN", { numeric: true }))
     );
   });
+}
+
+/** 文内按钮只更新读者的视图。先定位记录和指标，最后切换页面，避免新页面读到旧的选择。 */
+export function navigate(view: ReadingView, props: Props) {
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("set:")) view.select("view." + key.slice(4), value);
+  }
+  view.select(props["bind:value"]!, props.default!);
 }
 
 /** 图表和表格点击相同值可以取消选择。 */

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { marked } from "marked";
 import { compileDoc } from "#authoring/compile";
 import { planPatch } from "#authoring/patch";
-import { launchReport, profitReport, quotation } from "#examples";
+import { launchReport, profitReport, quotation, visualReport } from "#examples";
 import { markdownDoc } from "./index.ts";
 
 test("进度报告把同一份数据展开为指标、状态、连接和勾选任务，旧版导出保留原值", () => {
@@ -135,4 +135,15 @@ test("正文的代码和表格保留 Markdown，插值和表单内容不能改�
   assert.equal(html.match(/<td>/g)?.length, 2);
   assert.equal(html.match(/<a /g)?.length, 1);
   assert.doesNotMatch(html, /<b>/);
+});
+
+test("周报导出保留所有验收题、节点实际进度、时序说明和指标单位", () => {
+  const md = markdownDoc(compileDoc(visualReport));
+  assert.match(md, /OCR 识别 \| 解析 \| 进行中 \| 24 \/ 32 张扫描件 \| 阿拓/);
+  assert.match(md, /未命中 · 82 ms · 阻塞/);
+  assert.match(md, /还差一页，就能答对最后一题/);
+  assert.match(md, /设备报修手册/);
+  assert.match(md, /试用反馈收集到哪里/);
+  assert.match(md, /可检索资料（份） \| 验收通过（项） \| 扫描识别（张）/);
+  assert.doesNotMatch(md, /回放这次问答|view\.page|{{|<FlowGraph/);
 });

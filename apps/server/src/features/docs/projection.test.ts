@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileDoc, createDocRuntime, loadSnapshot, planPatch } from "@minibot/doc";
-import { launchReport, profitReport, quotation } from "@minibot/doc/examples";
+import { launchReport, profitReport, quotation, visualReport } from "@minibot/doc/examples";
 import { freezeScope, projectShare } from "./projection.ts";
 
 test("整份分享能在独立运行时加载，汇总变化保留个人筛选，不能把公式改成另一列", () => {
@@ -124,4 +124,78 @@ test("单独分享按地区汇总的表格，仅保留分组值和合计，筛�
   assert.doesNotMatch(JSON.stringify(shared), /first|second|third|绝密订单|cost/);
   assert.equal(shared.nodes.totals!.props.selectBy, "region");
   assert.equal(shared.nodes.totals!.props["filter:region"], "view.region");
+});
+
+test("图形分享仅带声明的任务字段和行，新增行绑定必须重新授权", () => {
+  const doc = compileDoc({
+    title: "选择性分享",
+    source: `<FlowGraph id="g" bind:status="work" bind:select="view.task">
+    <Node id="n" taskId="public" value="{{row.amount}}" max="40" owner="{{row.owner}}" visible="row.shown"/>
+   </FlowGraph>`,
+    datasets: {
+      work: {
+        rows: {
+          public: {
+            status: "active",
+            owner: "小满",
+            shown: true,
+            amount: 21,
+            notes: "内部说明",
+            title: "保密目标",
+          },
+          private: {
+            status: "done",
+            owner: "阿拓",
+            shown: true,
+            amount: 42,
+            notes: "不公开",
+            title: "其他目标",
+          },
+        },
+      },
+    },
+  });
+  const ids = { work: "work" };
+  const scope = freezeScope(doc, { roots: ["g"], actions: [] }, ids);
+  assert.throws(
+    () => freezeScope(doc, { roots: ["g"], actions: [], columns: { work: ["amount"] } }, ids),
+    /必需/,
+  );
+  const shared = loadSnapshot(projectShare(doc, scope, ids));
+  assert.deepEqual(Object.keys(shared.datasets.work!.rows), ["public"]);
+  assert.deepEqual(shared.datasets.work!.rows.public!.values, {
+    status: "active",
+    amount: 21,
+    owner: "小满",
+    shown: true,
+  });
+  assert.doesNotMatch(JSON.stringify(shared), /保密目标|内部说明|阿拓|不公开/);
+  const changed = planPatch(doc, {
+    idempotencyKey: "new-binding",
+    ops: [{ op: "updateNode", nodeId: "n", expectedVersion: 1, set: { detail: "{{row.notes}}" } }],
+  }).snapshot;
+  assert.throws(() => projectShare(changed, scope, ids), /授权/);
+});
+
+test("整份协作周报和单个章节都可外链读取，动作默认关闭，步骤、筛选和指标联动保留", () => {
+  const doc = compileDoc(visualReport);
+  const ids = { tasks: "tasks", checks: "checks", days: "days" };
+  const scope = freezeScope(doc, { actions: [] }, ids);
+  const shared = loadSnapshot(projectShare(doc, scope, ids));
+  assert.equal(shared.nodes.review!.type, "Value");
+  assert.deepEqual(shared.actions, {});
+  assert.deepEqual(shared.formulas, {});
+  assert.equal(shared.initial.metric, "indexed");
+  assert.equal(shared.initial.step, "hit");
+  assert.equal(shared.initial.question, "q2");
+  const brief = loadSnapshot(
+    projectShare(doc, freezeScope(doc, { roots: ["issue"], actions: [] }, ids), ids),
+  );
+  assert.deepEqual(Object.keys(brief.datasets), ["checks"]);
+  assert.equal(shared.nodes.toTrace!.type, "Field");
+  assert.equal(shared.nodes.toTrace!.props["set:step"], "hit");
+  assert.equal(brief.nodes.toTrace!.type, "Section");
+  assert.doesNotMatch(JSON.stringify(brief), /回放这次问答|查看验收趋势/);
+  assert.equal(brief.datasets.checks!.rows.q2!.values.status, "待复验");
+  assert.doesNotMatch(JSON.stringify(brief), /阿禾|修正扫描方向|12\/21/);
 });

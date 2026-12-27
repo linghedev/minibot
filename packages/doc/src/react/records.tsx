@@ -3,6 +3,7 @@
  * 重复器给插槽传入当前行，用行 ID 维持展开、字段和交互状态。
  */
 import { useEffect, useState, type ReactNode } from "react";
+import { Checks } from "./report.tsx";
 import type { ReadingView, TableReader } from "#runtime/view";
 import type { Values, TableQuery, TablePage } from "#schema/index";
 import {
@@ -257,6 +258,16 @@ export function Repeat({
     const first = target >= 0 && target < cap ? Math.floor(target / 50) * 50 : 0;
     return [first, first + 50] as const;
   });
+  if (props.variant === "checks")
+    return (
+      <Checks
+        view={view}
+        props={props}
+        rows={rows.slice(0, cap)}
+        focusRow={focusRow}
+        render={render}
+      />
+    );
   const max = Math.min(limit, cap);
   return (
     <div className="mdoc-repeat" data-kind={props.variant}>
