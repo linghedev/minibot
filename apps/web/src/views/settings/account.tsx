@@ -1,10 +1,11 @@
 /**
- * 设置页里管理账号和加入密钥的几块：修改自己的密码、成员那一行的「生成重置链接」和「移除」、加入密钥的「更换」。
+ * 设置页里管理账号和加入密钥的几块：退出登录、修改自己的密码、成员那一行的「生成重置链接」和「移除」、加入密钥的「更换」。
  * 和 `settings.tsx` 一样只接收数据和回调，正式页面和设计稿共用；修改类的回调返回 Promise，进行中和失败的原因在原地显示，
  * 确认弹窗等结果出来再关。
  */
 import { type SubmitEvent, useState } from "react";
 import { CopyField } from "#components/copy-field.tsx";
+import { MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +34,39 @@ import { zh } from "#lib/text/spacing.ts";
 
 /** 已经生成的一条重置链接：给谁的、完整的链接、失效的时间。 */
 export type ResetLink = { memberId: string; link: string; expiresAt: number };
+
+/** 显示当前账号。退出成功后由外层显示登录页，失败时保留当前界面，允许重试。 */
+export function AccountCard({
+  me,
+  onLogout,
+}: {
+  me: Member;
+  onLogout: () => Promise<unknown> | void;
+}) {
+  const logout = useAction(onLogout);
+  return (
+    <section className="space-y-3">
+      <h2 className="px-3 text-headline-md">当前账号</h2>
+      <Card>
+        <div className="flex items-center gap-3">
+          <MemberAvatar member={me} size={36} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-title">{me.name}</p>
+            <p className="text-label-md wrap-anywhere text-muted-foreground">{me.email}</p>
+          </div>
+          <Button variant="outline" disabled={logout.pending} onClick={() => void logout.run()}>
+            {logout.pending ? "正在退出…" : "退出登录"}
+          </Button>
+        </div>
+        {logout.error && (
+          <FieldHint error role="alert">
+            退出失败，{logout.error}
+          </FieldHint>
+        )}
+      </Card>
+    </section>
+  );
+}
 
 /**
  * 开始填写后提示其他登录会失效。修改成功后清空表单，原地显示结果。

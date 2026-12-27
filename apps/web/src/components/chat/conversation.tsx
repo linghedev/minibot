@@ -255,7 +255,7 @@ export function Conversation({
             {botId ? (
               <BotAvatar id={botId} size={28} mood={dir.offline.has(botId) ? "offline" : "idle"} />
             ) : (
-              <MemberAvatar name={member?.name ?? "?"} />
+              <MemberAvatar member={member} />
             )}
             <div className="flex min-w-0 flex-col items-start gap-1">
               <div className="flex h-7 items-center gap-2 px-1 text-label-sm text-muted-foreground">

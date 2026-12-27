@@ -55,7 +55,7 @@
   --outgoing: var(--primary);
   --on-outgoing: var(--primary-foreground);
   --regular-weight: 400;
-  /* 头像色和在线圆点两种模式下相同：颜色就是这个 Bot 的身份。 */
+  /* 头像色和在线圆点在两种模式下相同。 */
   --online: #0dbb6e;
   --bot-1: #4fb8a8;
   --bot-2: #9366f7;
@@ -99,28 +99,35 @@
   --regular-weight: 420;
 }
 
-/* 单聊用头像的同色系深色承载白字。群聊没有固定的 Bot，沿用中性配色。 */
+/* 单聊气泡、发送按钮和成员头像共用六种适合白字的底色。群聊气泡沿用中性配色。 */
 [data-bot-color] {
+  --outgoing: var(--avatar-accent);
   --on-outgoing: #fff;
   --brand-on-primary: #fff;
 }
-[data-bot-color="1"] {
-  --outgoing: #137465;
+[data-bot-color="1"],
+[data-member-color="1"] {
+  --avatar-accent: #137465;
 }
-[data-bot-color="2"] {
-  --outgoing: #7247c8;
+[data-bot-color="2"],
+[data-member-color="2"] {
+  --avatar-accent: #7247c8;
 }
-[data-bot-color="3"] {
-  --outgoing: #b12369;
+[data-bot-color="3"],
+[data-member-color="3"] {
+  --avatar-accent: #b12369;
 }
-[data-bot-color="4"] {
-  --outgoing: #1061c2;
+[data-bot-color="4"],
+[data-member-color="4"] {
+  --avatar-accent: #1061c2;
 }
-[data-bot-color="5"] {
-  --outgoing: #187139;
+[data-bot-color="5"],
+[data-member-color="5"] {
+  --avatar-accent: #187139;
 }
-[data-bot-color="6"] {
-  --outgoing: #b34808;
+[data-bot-color="6"],
+[data-member-color="6"] {
+  --avatar-accent: #b34808;
 }
 
 @theme inline {
@@ -162,6 +169,7 @@
   --color-attention: var(--attention);
   --color-attention-container: var(--attention-container);
   --color-online: var(--online);
+  --color-member-avatar: var(--avatar-accent);
   --color-bot-1: var(--bot-1);
   --color-bot-2: var(--bot-2);
   --color-bot-3: var(--bot-3);
@@ -200,6 +208,8 @@
   --text-title: 14px;
   --text-title--line-height: 20px;
   --text-title--font-weight: 500;
+  --text-avatar: 19px;
+  --text-avatar--line-height: 24px;
   --text-label-lg: 14px;
   --text-label-lg--line-height: 20px;
   --text-label-lg--font-weight: 500;

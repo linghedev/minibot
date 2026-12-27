@@ -17,7 +17,6 @@ import { Sidebar } from "#components/layout/sidebar.tsx";
 import { errorText } from "#lib/errors.ts";
 import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
-import { useLogout } from "#lib/account/queries.ts";
 import { botQueries, useUpdateBot } from "#lib/bots/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
@@ -97,7 +96,6 @@ export function AppShell({ me }: { me: Member }) {
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
-  const logout = useLogout();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
 
@@ -129,7 +127,6 @@ export function AppShell({ me }: { me: Member }) {
       }}
       onNewBot={() => setNewBot(true)}
       onNewChat={() => setNewChat(true)}
-      onLogout={() => logout.mutateAsync()}
     />
   );
   return (

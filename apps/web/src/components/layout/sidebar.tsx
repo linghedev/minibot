@@ -25,12 +25,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu.tsx";
-import { FieldHint, Input } from "#components/ui/input.tsx";
+import { Input } from "#components/ui/input.tsx";
 import { formatTime } from "#lib/text/format.ts";
+import { zh } from "#lib/text/spacing.ts";
 import type { Bot, Chat, Machine, Member } from "@minibot/protocol/api";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
-import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 
 const rowStyle = "flex items-center rounded-lg hover:bg-accent aria-[current=page]:bg-selected";
@@ -80,7 +80,6 @@ export function Sidebar({
   onRetry,
   onNewBot,
   onNewChat,
-  onLogout,
 }: {
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
@@ -93,7 +92,6 @@ export function Sidebar({
   onRetry?: () => void;
   onNewBot: () => void;
   onNewChat: () => void;
-  onLogout: () => Promise<unknown> | void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -119,7 +117,6 @@ export function Sidebar({
     requestAnimationFrame(() => searchButton.current?.focus());
   }
   const paths = usePaths();
-  const logout = useAction(onLogout);
   const { collapsed, onToggle } = useSidebarMode();
   const createMenu = (
     <DropdownMenu>
@@ -137,8 +134,8 @@ export function Sidebar({
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.machines, label: "机器", icon: "machine" },
     { to: paths.library, label: "资料库", icon: "file" },
-    { to: paths.settings, label: "设置", icon: "settings" },
   ];
+  const settingsLabel = zh`${me.name}的设置`;
   const renderRow = (item: SidebarItem) => {
     const { bot, machine, name, id, lastAt, unread, preview, waiting } = item;
     const look = botLook(machine, bot?.running ?? false);
@@ -472,30 +469,18 @@ export function Sidebar({
             {!collapsed && link.label}
           </NavLink>
         ))}
-        {collapsed ? (
-          <div className="flex h-10 items-center justify-center" title={me.name}>
-            <MemberAvatar name={me.name} size={30} />
-            <span className="sr-only">{me.name}</span>
-          </div>
-        ) : (
-          <div className="flex h-10 items-center gap-3 pr-1 pl-2.5 text-body-sm">
-            <MemberAvatar name={me.name} size={30} />
-            <span className="min-w-0 flex-1 truncate">{me.name}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={logout.pending}
-              onClick={() => void logout.run()}
-            >
-              退出登录
-            </Button>
-          </div>
-        )}
-        {logout.error && !collapsed && (
-          <FieldHint error className="px-2.5">
-            没有退出：{logout.error}
-          </FieldHint>
-        )}
+        <NavLink
+          to={paths.settings}
+          aria-label={settingsLabel}
+          title={settingsLabel}
+          className={cn(
+            collapsed ? iconRow : row,
+            "h-12 gap-2 text-muted-foreground hover:text-foreground aria-[current=page]:text-foreground",
+          )}
+        >
+          <MemberAvatar member={me} size={36} />
+          {!collapsed && <span className="truncate text-title">{me.name}</span>}
+        </NavLink>
       </div>
     </nav>
   );

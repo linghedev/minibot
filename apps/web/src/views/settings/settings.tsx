@@ -8,7 +8,7 @@ import { MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { CopyField } from "#components/copy-field.tsx";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { WorkingDots } from "#components/status.tsx";
-import { MemberActions, PasswordCard, type ResetLink } from "./account.tsx";
+import { AccountCard, MemberActions, PasswordCard, type ResetLink } from "./account.tsx";
 import { NotificationSettings } from "./notifications.tsx";
 import { TeamFields, type TeamSettings } from "./team.tsx";
 import { ModelFields, type ModelSettings } from "./models.tsx";
@@ -119,7 +119,7 @@ function MemberFields({
       <ul className="flex flex-col divide-y">
         {members.map((m) => (
           <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-            <MemberAvatar name={m.name} size={32} />
+            <MemberAvatar member={m} size={32} />
             <span className="min-w-0 flex-1 max-sm:basis-2/3">
               <span className="block truncate text-label-lg">
                 {m.name}
@@ -163,9 +163,9 @@ function MemberFields({
 }
 
 /**
- * 修改类的回调（`onTimezone`、`onInvite`、`onChangePassword`、`onReset`、`onRemove`、
+ * 修改类的回调（`onTimezone`、`onInvite`、`onLogout`、`onChangePassword`、`onReset`、`onRemove`、
  * `onRotateJoinKey`）返回 Promise 时，等它结束之前对应的控件不可用，被拒绝时在控件旁边显示它的原因。
- * @param props.meId 当前登录的成员：成员列表里自己那一行没有「生成重置链接」和「移除」
+ * @param props.me 当前登录的成员，成员列表里自己那一行没有「生成重置链接」和「移除」
  * @param props.resets 这一页上生成过的重置链接，每个成员最多一条（最新的）
  * @param props.invite 已经生成的邀请；没有时只显示「生成邀请链接」按钮
  * @param props.now 显示邀请失效时间用的当前时刻
@@ -176,12 +176,13 @@ export function SettingsView({
   models,
   team,
   members,
-  meId,
+  me,
   resets,
   invite,
   now,
   onTimezone,
   onInvite,
+  onLogout,
   onChangePassword,
   onReset,
   onRemove,
@@ -191,12 +192,13 @@ export function SettingsView({
   models: Loaded<ModelSettings>;
   team: Loaded<TeamSettings>;
   members: Loaded<readonly Member[]>;
-  meId: string;
+  me: Member;
   resets: readonly ResetLink[];
   invite: InviteLink | undefined;
   now: number;
   onTimezone: (timezone: string) => Promise<unknown> | void;
   onInvite: () => Promise<unknown> | void;
+  onLogout: () => Promise<unknown> | void;
   onChangePassword: (body: { current: string; password: string }) => Promise<unknown> | void;
   onReset: (memberId: string) => Promise<unknown> | void;
   onRemove: (memberId: string) => Promise<unknown> | void;
@@ -237,7 +239,7 @@ export function SettingsView({
                 <CardDescription>所有成员权限相同，都可以管理机器和 Bot。</CardDescription>
                 <MemberFields
                   members={data}
-                  meId={meId}
+                  meId={me.id}
                   resets={resets}
                   invite={invite}
                   now={now}
@@ -250,7 +252,12 @@ export function SettingsView({
           )}
         </Section>
       )}
-      {section === "account" && <PasswordCard onChange={onChangePassword} />}
+      {section === "account" && (
+        <>
+          <AccountCard me={me} onLogout={onLogout} />
+          <PasswordCard onChange={onChangePassword} />
+        </>
+      )}
     </SettingsContent>
   );
 }

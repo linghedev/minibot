@@ -16,7 +16,7 @@ type Section = SettingsSection | TeamSection;
 
 const items: Record<Section, { label: string; icon: IconName; keywords: string }> = {
   general: { label: "通用", icon: "settings", keywords: "外观 主题 浅色 深色 通知" },
-  account: { label: "账号与安全", icon: "key", keywords: "账户 修改密码" },
+  account: { label: "账号与安全", icon: "key", keywords: "账户 邮箱 修改密码 退出登录 登出" },
   models: {
     label: "模型提供方",
     icon: "board",
@@ -97,11 +97,6 @@ function SettingsNav({
             }
           }}
         />
-        {!query && (
-          <kbd className="pointer-events-none absolute top-1/2 right-3 hidden size-5 -translate-y-1/2 place-items-center rounded-sm bg-muted font-mono text-label-sm text-muted-foreground md:grid">
-            /
-          </kbd>
-        )}
       </div>
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain">
         {shown.map(({ title, sections }) => (

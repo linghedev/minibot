@@ -12,6 +12,7 @@ import {
   useChangePassword,
   useCreateInvite,
   useCreateReset,
+  useLogout,
   useRemoveMember,
 } from "#lib/account/queries.ts";
 import {
@@ -57,6 +58,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   const disconnect = useDisconnectProvider();
   const invite = useCreateInvite();
   const session = useQuery(accountQueries.session());
+  const logout = useLogout();
   const changePassword = useChangePassword();
   const createReset = useCreateReset();
   const removeMember = useRemoveMember();
@@ -66,6 +68,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   const login = useModelLogin(providers.data);
   const timezone = settings.data?.timezone;
   const usage = useQuery({ ...fileQueries.usage(), enabled: section === "team" });
+  if (session.data?.state !== "signedIn") return null;
   return (
     <SettingsView
       section={section}
@@ -106,7 +109,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
           : waiting(settings)
       }
       members={members.data ? { data: members.data } : waiting(members)}
-      meId={session.data?.state === "signedIn" ? session.data.member.id : ""}
+      me={session.data.member}
       resets={resets}
       invite={
         invite.data && {
@@ -117,6 +120,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
       now={now}
       onTimezone={(tz) => update.mutateAsync({ timezone: tz })}
       onInvite={() => invite.mutateAsync()}
+      onLogout={() => logout.mutateAsync()}
       onChangePassword={(body) => changePassword.mutateAsync(body)}
       onReset={async (memberId) => {
         const reset = await createReset.mutateAsync(memberId);

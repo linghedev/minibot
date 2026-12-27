@@ -333,7 +333,7 @@ export function Gallery() {
               离线
             </span>
             <span className="flex flex-col items-center gap-2 text-label-sm text-muted-foreground">
-              <MemberAvatar name="小王" size={40} />
+              <MemberAvatar member={{ id: "wang", name: "小王" }} size={40} />
               成员
             </span>
           </Card>

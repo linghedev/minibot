@@ -1,6 +1,6 @@
 /**
  * 头像。Bot 是一个彩色的小身体加两只白眼睛，眼睛和身体的动作表示它此刻在做什么（DESIGN.md「头像」一条）；
- * 成员是灰色圆形加名字的第一个字。形状不同，所以不靠颜色也分得出是人还是 Bot。
+ * 成员是彩色圆形加名字的第一个字。形状不同，所以不靠颜色也分得出是人还是 Bot。
  *
  * Bot 的形状和颜色是新建时选的（`Bot.avatar`）；之前建的没有，由 id 算出来，改名后头像不变。
  * 只给了 id 时，按 id 到外层 `BotLooksProvider` 给的表里找它选的头像，所以调用的地方不用都传 `avatar`；
@@ -10,7 +10,7 @@
  * 这是插画不是图标，不走 `<Icon>`；.oxlintrc.json 对这个文件关掉了 no-raw-svg。
  * 身体的图形和标签页图标的 SVG 在 `bot-avatar-shapes.ts`，这里只管在页面上画和动作。
  */
-import type { BotAvatarLook } from "@minibot/protocol/api";
+import type { BotAvatarLook, Member } from "@minibot/protocol/api";
 import { createContext, type CSSProperties, useContext, useEffect, useRef } from "react";
 import {
   BOT_BODIES,
@@ -302,27 +302,32 @@ export function BotAvatar({
   );
 }
 
-/** 成员头像：灰色圆形加名字的第一个字。 */
+const graphemes = new Intl.Segmenter();
+
+/** 成员按账号 id 固定配色，改名后只更新首字。已离开的成员用灰底问号。 */
 export function MemberAvatar({
-  name,
+  member,
   size = 28,
   className,
 }: {
-  name: string;
+  member: Pick<Member, "id" | "name"> | undefined;
   size?: number;
   className?: string;
 }) {
+  const initial = graphemes.segment(member?.name.trim().toUpperCase() ?? "").containing(0);
   return (
     <span
       aria-hidden="true"
+      data-member-color={member && (fnv1a(member.id) % BOT_COLORS.length) + 1}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground",
-        size >= 36 ? "text-body-md" : "text-label-sm",
+        "inline-flex shrink-0 items-center justify-center rounded-full font-normal",
+        member ? "bg-member-avatar text-white" : "bg-muted text-muted-foreground",
+        size >= 36 ? "text-avatar" : "text-body-md",
         className,
       )}
       style={{ width: size, height: size }}
     >
-      {[...name][0]}
+      {initial?.segment ?? "?"}
     </span>
   );
 }

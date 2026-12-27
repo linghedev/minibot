@@ -146,7 +146,6 @@ function DesignShell({ children }: { children: ReactNode }) {
       now={now}
       onNewBot={() => setNewBot(true)}
       onNewChat={() => setNewChat(true)}
-      onLogout={() => navigate(to.login)}
     />
   );
   return (
@@ -500,6 +499,7 @@ function LoginDialog() {
 
 function DesignSettings({ section }: { section: SettingsSection }) {
   const s = useDesign();
+  const navigate = useNavigate();
   const now = useNow(false);
   const [updatedAt, setUpdatedAt] = useState(Date.now);
   // 地址带 ?env 时假装加入密钥来自 server 的环境变量 MINIBOT_JOIN_KEY。
@@ -537,12 +537,13 @@ function DesignSettings({ section }: { section: SettingsSection }) {
         },
       }}
       members={{ data: s.members }}
-      meId={s.meId}
+      me={s.members.find((m) => m.id === s.meId)!}
       resets={s.resets}
       invite={s.invite}
       now={now}
       onTimezone={actions.setTimezone}
       onInvite={actions.createInvite}
+      onLogout={() => navigate(to.login)}
       onChangePassword={actions.changePassword}
       onReset={actions.createReset}
       onRemove={actions.removeMember}

@@ -59,7 +59,6 @@ export function DesignReads() {
         now={now}
         onNewBot={() => {}}
         onNewChat={() => {}}
-        onLogout={() => {}}
       />
     </div>
   );
