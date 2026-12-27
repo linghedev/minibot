@@ -2,6 +2,7 @@
  * 回复上方的工作时间。点击耗时展开整次任务的步骤，再点某一步查看命令和输出。
  * 有步骤在执行时默认展开，全部结束后默认收起。成员手动选择后沿用对话里保存的展开状态。
  */
+import { toolVisibility } from "@minibot/protocol";
 import type { Run } from "@minibot/protocol/api";
 import { useExpanded } from "./session.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
@@ -27,6 +28,8 @@ const TOOL_ICONS: Partial<Record<string, IconName>> = {
   team_memory: "memory",
   im: "plug",
   doc: "file",
+  office: "file",
+  browser: "link",
 };
 
 function toolIcon(tool: string): IconName {
@@ -125,6 +128,30 @@ function Command({ tool, text }: { tool: string; text: string }) {
 function WorkStep({ part, choiceKey }: { part: ToolPart; choiceKey: string }) {
   const { open, toggle } = useExpanded(choiceKey);
   const { label, full } = stepText(part);
+  const hasDetails = toolVisibility(part.tool) === "public";
+  const rowClass = "flex w-full min-w-0 items-center gap-2 px-4 py-0.5 text-left text-label-md";
+  const row = (
+    <>
+      <Icon
+        name={toolIcon(part.tool)}
+        className={cn("shrink-0", part.state === "error" && "text-destructive")}
+      />
+      <span className="min-w-0 truncate">{label}</span>
+      <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
+        {part.state === "running" && <WorkingDots />}
+        {part.state === "error" && (
+          <>
+            {hasDetails && <span className="sr-only">失败</span>}
+            <Icon name="close" className="text-destructive" />
+          </>
+        )}
+        {hasDetails && (
+          <Icon name={open ? "chevron-down" : "chevron-right"} className="text-faint-foreground" />
+        )}
+      </span>
+    </>
+  );
+  if (!hasDetails) return <div className={cn(rowClass, "text-muted-foreground")}>{row}</div>;
   return (
     <>
       <button
@@ -132,25 +159,12 @@ function WorkStep({ part, choiceKey }: { part: ToolPart; choiceKey: string }) {
         aria-expanded={open}
         onClick={toggle}
         className={cn(
-          "flex w-full min-w-0 cursor-pointer items-center gap-2 px-4 py-0.5 text-left text-label-md transition-colors hover:text-foreground",
+          rowClass,
+          "cursor-pointer transition-colors hover:text-foreground",
           open ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        <Icon
-          name={toolIcon(part.tool)}
-          className={cn("shrink-0", part.state === "error" && "text-destructive")}
-        />
-        <span className="min-w-0 truncate">{label}</span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
-          {part.state === "running" && <WorkingDots />}
-          {part.state === "error" && (
-            <>
-              <span className="sr-only">失败</span>
-              <Icon name="close" className="text-destructive" />
-            </>
-          )}
-          <Icon name={open ? "chevron-down" : "chevron-right"} className="text-faint-foreground" />
-        </span>
+        {row}
       </button>
       {open && (
         <div className="mt-1 mb-3 flex min-w-0 flex-col gap-3 pr-4 pl-10">

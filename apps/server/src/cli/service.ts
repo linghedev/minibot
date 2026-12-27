@@ -10,7 +10,12 @@
  */
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type ServiceSpec, installService, serviceUser } from "@minibot/service";
+import {
+  type ServiceSpec,
+  installService,
+  serviceUser,
+  workspaceEngineEnv,
+} from "@minibot/service";
 
 /**
  * 生成 server 的服务设置。
@@ -33,6 +38,7 @@ export function serverServiceSpec(
     after: ["postgresql.service"],
     keepChildren: false,
     env: {
+      ...workspaceEngineEnv(env),
       DATABASE_URL: env.DATABASE_URL,
       PORT: env.PORT,
       MINIBOT_HOME: env.MINIBOT_HOME ? resolve(env.MINIBOT_HOME) : undefined,

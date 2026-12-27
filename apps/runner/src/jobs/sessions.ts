@@ -5,17 +5,18 @@
  * 文件里每行一条记录：`{ type: "message", message, source? }` 是一条消息。source 标出它来自哪个任务的哪条 Durable 记录；
  * `{ type: "extension", customType, data }` 供扩展在下次任务时恢复状态，不作为消息发给模型；
  * `{ type: "compaction", summary, firstKept }` 表示从这里起，第 `firstKept` 行（从 0 数）之前的消息由 `summary` 代替。
- * 压缩不删除原文，读回时只取最后一次压缩的摘要和它保留的消息。消息内容是 pi 的格式，这里只读 `role` 和 `content` 字段。
+ * 压缩保留已脱敏的原文，读回时只取最后一次压缩的摘要和它保留的消息。需要续用私有工具内容时从原任务检查点恢复。
  *
- * 图片（D7 的附件、连接返回的）在会话文件里存的是原图。读回时只留最近的 `KEPT_IMAGES` 张，更早的换成一行说明：
+ * 成员附件和公开工具返回的图片以原图保存。读回时只留最近的 `KEPT_IMAGES` 张，更早的换成一行说明：
  * 每次请求模型都要把上下文里的图片再发一遍，留着全部的话，一张截图在之后的每一轮里都要付一次钱，直到被压缩掉。
  * 同一次任务里新加的图片不受影响（它们在内存里，不经过这里）。
  */
-import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { toolSummaryArgs, toolVisibility, type ToolVisibility } from "@minibot/protocol";
 import { botDir } from "#machine/home.ts";
 
-/** 会话里的一条消息。完整结构由 pi 定义，这里只用到 `role`。 */
+/** 会话里的一条消息。完整结构由 Pi 定义，按角色提取需要保留的字段。 */
 export type Msg = { role: string };
 
 type ExtensionEntry = { customType: string; data: unknown };
@@ -32,8 +33,10 @@ export type Session = {
   summary?: Msg;
   /** 已写进日志的 Durable 消息，包括后来被摘要覆盖的消息。 */
   recorded?: ReadonlySet<string>;
-  /** 按调用顺序写入。当前任务可保留原消息供压缩定位，跨任务只保留已去除私有字段的记录。 */
-  append(message: Msg, source?: string, saved?: Msg): Promise<void>;
+  /** 仍在上下文中的 Durable 消息，供恢复原任务时与检查点对上。 */
+  sources?: ReadonlyMap<string, Msg>;
+  /** 按调用顺序写入已投影的消息。source 用于恢复时去重。 */
+  append(message: Msg, source?: string): Promise<void>;
   /**
    * 记录一次压缩。
    * @param firstKept 保留的第一条消息，必须是读回的或 `append` 过的那个对象；到现在为止的消息一条都不保留时不传
@@ -41,6 +44,59 @@ export type Session = {
    */
   compact(summary: string, firstKept: Msg | undefined): Promise<Msg>;
 };
+
+/** 按会话顺序投影工具消息。保留调用与结果的配对，也保护后续回复的思考内容。 */
+export function toolHistory(visibility: (name: string) => ToolVisibility = toolVisibility) {
+  let restricted = false;
+  return (message: Msg): Msg => {
+    if (message.role === "toolResult") {
+      const { toolName, toolCallId, isError, timestamp } = message as Msg & {
+        toolName?: unknown;
+        toolCallId?: unknown;
+        isError?: unknown;
+        timestamp?: unknown;
+      };
+      if (typeof toolName !== "string" || visibility(toolName) === "public") return message;
+      restricted = true;
+      const saved = {
+        role: "toolResult",
+        toolName,
+        toolCallId,
+        timestamp,
+        isError,
+        content: [{ type: "text", text: isError ? "工具步骤失败" : "工具步骤已结束" }],
+      };
+      return saved;
+    }
+    if (message.role !== "assistant") return message;
+    const assistant = message as Msg & { content?: unknown; diagnostics?: unknown };
+    if (!Array.isArray(assistant.content)) return message;
+    const blocks = assistant.content as {
+      type: string;
+      name?: string;
+      id?: string;
+      arguments?: unknown;
+    }[];
+    let changed = false;
+    const projected = blocks.map((block) => {
+      if (block?.type !== "toolCall" || typeof block.name !== "string") return block;
+      const allowed = visibility(block.name);
+      if (allowed === "public") return block;
+      restricted = changed = true;
+      const summary =
+        allowed === "summary" ? toolSummaryArgs(block.name, block.arguments) : undefined;
+      return { type: "toolCall", id: block.id, name: block.name, arguments: summary ?? {} };
+    });
+    const visible = restricted
+      ? projected.filter((block) => block?.type !== "thinking")
+      : projected;
+    if (!changed && visible.length === blocks.length && !(restricted && assistant.diagnostics))
+      return message;
+    const shared = { ...assistant, content: visible };
+    delete shared.diagnostics;
+    return shared;
+  };
+}
 
 /** 读回会话时留下的最近几张图片，见文件开头。 */
 export const KEPT_IMAGES = 4;
@@ -84,46 +140,94 @@ function summaryMessage(summary: string, file: string): Msg {
  */
 export async function openSession(botId: string, sessionId: string): Promise<Session> {
   const file = join(botDir(botId), "sessions", `${sessionId}.jsonl`);
-  const text = await readFile(file, "utf8").catch(() => "");
+  const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
   const rows = text.split("\n").filter(Boolean);
   // 每条消息对象对应的行号，压缩时用来写 firstKept。
   const lineOf = new WeakMap<Msg, number>();
   const recorded = new Set<string>();
-  let summary: string | undefined;
-  let firstKept = 0;
-  const loaded: [number, Msg][] = [];
+  const loaded: [number, Msg, string | undefined][] = [];
   const extensions: [number, ExtensionEntry][] = [];
+  const compactions: { index: number; summary: string; firstKept: number; projected: boolean }[] =
+    [];
+  const project = toolHistory();
+  let migrated = false;
+  let repaired = false;
   rows.forEach((row, i) => {
+    let record;
     try {
-      const record = JSON.parse(row);
-      if (record.type === "message") {
-        if (typeof record.source === "string") recorded.add(record.source);
-        loaded.push([i, record.message]);
-      }
-      if (record.type === "extension" && typeof record.customType === "string")
-        extensions.push([i, { customType: record.customType, data: record.data }]);
-      if (record.type === "compaction") [summary, firstKept] = [record.summary, record.firstKept];
+      record = JSON.parse(row);
     } catch {
-      // 写到一半的行，丢掉这一条
+      // 保留行号，避免让已有摘要的保留位置偏移。
+      rows[i] = "{}";
+      repaired = true;
+      return;
     }
+    if (record?.type === "message" && typeof record.message?.role === "string") {
+      const source = typeof record.source === "string" ? record.source : undefined;
+      if (source !== undefined) recorded.add(source);
+      const message = project(record.message as Msg);
+      if (
+        message !== record.message &&
+        JSON.stringify(message) !== JSON.stringify(record.message)
+      ) {
+        rows[i] = JSON.stringify({ type: "message", message, source });
+        migrated = true;
+      }
+      loaded.push([i, message, source]);
+    }
+    if (record?.type === "extension" && typeof record.customType === "string")
+      extensions.push([i, { customType: record.customType, data: record.data }]);
+    if (
+      record?.type === "compaction" &&
+      typeof record.summary === "string" &&
+      Number.isSafeInteger(record.firstKept)
+    )
+      compactions.push({
+        index: i,
+        summary: record.summary,
+        firstKept: record.firstKept,
+        projected: record.projected === true,
+      });
   });
-  const messages = loaded
-    .filter(([i]) => i >= firstKept)
-    .map(([i, message]) => (lineOf.set(message, i), message));
-  const summarized = summary === undefined ? undefined : summaryMessage(summary, file);
+  if (migrated) {
+    // 旧摘要可能已转述此前的原始工具结果。保留处理后的原始行，之后仍可重新压缩。
+    for (const entry of compactions) if (!entry.projected) rows[entry.index] = "{}";
+  }
+  if (migrated || repaired) {
+    const temporary = await mkdtemp(join(dirname(file), ".redact-"));
+    try {
+      const next = join(temporary, "session.jsonl");
+      await writeFile(next, rows.join("\n") + "\n", { mode: 0o600 });
+      await rename(next, file);
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
+  }
+  const last = compactions.findLast((entry) => !migrated || entry.projected);
+  const firstKept = last?.firstKept ?? 0;
+  const visibleRows = loaded.filter(([i]) => i >= firstKept);
+  const messages = visibleRows.map(([i, message]) => (lineOf.set(message, i), message));
+  const summarized = last && summaryMessage(last.summary, file);
   if (summarized) messages.unshift(summarized);
   const sent = dropOldImages(messages);
+  const sources = new Map<string, Msg>();
   // 换过图片的消息是新对象，也要记上行号：压缩时可能以它为保留的第一条。
   sent.forEach((message, i) => {
     const line = lineOf.get(messages[i]!);
     if (line !== undefined) lineOf.set(message, line);
+  });
+  visibleRows.forEach(([, , source], i) => {
+    if (source !== undefined) sources.set(source, sent[i + Number(!!summarized)]!);
   });
 
   let lines = rows.length;
   // 写入排成一条链，保证行号和文件里的实际顺序一致。
   // 进程退出可能留下没有换行的半条记录。下次写入先把它隔开，免得下一条也无法解析。
   let queue = mkdir(dirname(file), { recursive: true }).then(async () => {
-    if (text && !text.endsWith("\n")) await appendFile(file, "\n");
+    if (!migrated && !repaired && text && !text.endsWith("\n")) await appendFile(file, "\n");
   });
   const write = (record: Record<string, unknown>) => {
     queue = queue.then(() => appendFile(file, `${JSON.stringify(record)}\n`));
@@ -132,21 +236,22 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   return {
     messages: sent,
     recorded,
+    sources,
     extensions: extensions.filter(([i]) => i >= firstKept).map(([, entry]) => entry),
     appendExtension(entry) {
       lines++;
       return write({ type: "extension", ...entry });
     },
     ...(summarized && { summary: summarized }),
-    append(message, source, saved = message) {
+    append(message, source) {
       if (source !== undefined) recorded.add(source);
       lineOf.set(message, lines++);
-      return write({ type: "message", message: saved, source });
+      return write({ type: "message", message: project(message), source });
     },
     async compact(newSummary, kept) {
       const line = (kept && lineOf.get(kept)) ?? lines;
       lines++;
-      await write({ type: "compaction", summary: newSummary, firstKept: line });
+      await write({ type: "compaction", summary: newSummary, firstKept: line, projected: true });
       return summaryMessage(newSummary, file);
     },
   };

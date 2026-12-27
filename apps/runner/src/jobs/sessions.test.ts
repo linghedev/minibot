@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +11,7 @@ const { DROPPED_IMAGE_TEXT, KEPT_IMAGES, openSession, planCompaction } =
   await import("./sessions.ts");
 
 const msg = (role: string, size = 10) => ({ role, content: "x".repeat(size) });
+const assistant = (content: unknown) => ({ role: "assistant", content });
 
 test("会话追加后能读回，压缩后只读回摘要和保留的消息", async () => {
   const s = await openSession("b1", "t1");
@@ -41,6 +43,81 @@ test("会话追加后能读回，压缩后只读回摘要和保留的消息", as
   const last = await openSession("b1", "t1");
   assert.match(JSON.stringify(last.messages[0]), /第三次摘要/);
   assert.deepEqual(last.messages.slice(1), [a]);
+});
+
+test("旧对话读回前清理私有参数、思考、图片和未脱敏摘要，保留编号和公开对话", async () => {
+  const folder = join(process.env.MINIBOT_HOME!, "bots", "legacy", "sessions");
+  const path = join(folder, "chat.jsonl");
+  const secret = "私密路径与截图";
+  const records = [
+    { type: "message", message: msg("user") },
+    {
+      type: "message",
+      source: "job/one",
+      message: assistant([
+        { type: "thinking", thinking: secret },
+        {
+          type: "toolCall",
+          id: "c1",
+          name: "computer",
+          arguments: { window: secret },
+          argumentsError: secret,
+        },
+        {
+          type: "toolCall",
+          id: "c2",
+          name: "office",
+          arguments: { op: "read", path: secret },
+          thoughtSignature: secret,
+        },
+      ]),
+    },
+    {
+      type: "message",
+      source: "job/two",
+      message: {
+        role: "toolResult",
+        toolName: "computer",
+        toolCallId: "c1",
+        isError: false,
+        timestamp: 10,
+        details: secret,
+        content: [{ type: "image", data: secret, mimeType: "image/png" }],
+      },
+    },
+    {
+      type: "message",
+      message: assistant([
+        { type: "thinking", thinking: secret },
+        { type: "text", text: "公开正文" },
+      ]),
+    },
+    { type: "compaction", summary: secret, firstKept: 3 },
+  ];
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    path,
+    records.map((record) => JSON.stringify(record)).join("\n") + '\n{"torn":"' + secret,
+  );
+  const opened = await openSession("legacy", "chat");
+  assert.equal(opened.summary, undefined);
+  assert.deepEqual([...(opened.recorded ?? [])], ["job/one", "job/two"]);
+  assert.deepEqual(
+    opened.sources?.get("job/one"),
+    assistant([
+      { type: "toolCall", id: "c1", name: "computer", arguments: {} },
+      { type: "toolCall", id: "c2", name: "office", arguments: { op: "read" } },
+    ]),
+  );
+  assert.equal(opened.sources?.get("job/two"), opened.messages[2]);
+  assert.doesNotMatch(await readFile(path, "utf8"), new RegExp(secret));
+  assert.doesNotMatch(JSON.stringify(opened.messages), new RegExp(secret));
+  assert.match(JSON.stringify(opened.messages), /公开正文/);
+  await opened.compact("清理后的摘要", opened.messages[2]);
+  const again = await openSession("legacy", "chat");
+  assert.match(JSON.stringify(again.summary), /清理后的摘要/);
+  assert.equal(again.sources?.has("job/one"), false);
+  assert.equal(again.recorded?.has("job/one"), true);
 });
 
 test("扩展记录只在原会话恢复，不占模型上下文，按日志行号随旧消息一起压缩", async () => {

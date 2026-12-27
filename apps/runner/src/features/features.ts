@@ -6,23 +6,29 @@
  * 在隔离可用时排在最前面（`tools.ts`）。功能之间不互相引用。
  */
 import type { CallArgs, CallTool, Job } from "@minibot/protocol";
-import { delegateFeature } from "./delegate.ts";
-import { attachmentsFeature } from "./attachments.ts";
+import type { JobCapabilities } from "#capabilities/index.ts";
 import type { CallOutcome } from "#connection/calls.ts";
-import { docFeature } from "./doc.ts";
-import { deviceFeature } from "./device.ts";
+import type { ToolDef } from "#tools/shared.ts";
+import { workspaceTools } from "#tools/tools.ts";
+import { attachmentsFeature } from "./attachments.ts";
+import { browserFeature } from "./browser.ts";
+import { computerFeature } from "./computer.ts";
+import { delegateFeature } from "./delegate.ts";
 import { deliverFeature } from "./deliver.ts";
+import { deviceFeature } from "./device.ts";
+import { docFeature } from "./doc.ts";
 import { mcpFeature } from "./mcp.ts";
+import { officeFeature } from "./office.ts";
 import { routineFeature } from "./routine.ts";
 import { skillFeature } from "./skill.ts";
 import { imFeature } from "./im.ts";
 import { teamMemoryFeature } from "./team-memory.ts";
-import type { ToolDef } from "#tools/shared.ts";
-import { workspaceTools } from "#tools/tools.ts";
 
 /** 一次任务里各功能能用到的东西。 */
 export type FeatureContext = {
   job: Job;
+  /** 本次任务持有的能力实例。工具清单刷新时继续使用这份实例。 */
+  capabilities?: JobCapabilities | undefined;
   /** server 的地址，不带结尾的 `/`；任务令牌的 HTTP 接口拼在它后面，令牌是 `job.token`。 */
   serverUrl: string;
   /** 请 server 执行一次工具调用（`call` / `result`），失败时抛错，错误信息是给模型看的。 */
@@ -45,6 +51,9 @@ export type Feature = {
 const FEATURES: Feature[] = [
   delegateFeature,
   deviceFeature,
+  computerFeature,
+  officeFeature,
+  browserFeature,
   routineFeature,
   deliverFeature,
   docFeature,

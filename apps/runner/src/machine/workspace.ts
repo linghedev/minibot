@@ -222,6 +222,25 @@ export async function writeWorkspaceFile(
   return storeFile(file, bytes, { ...(signal && { signal }) });
 }
 
+/** 将当前能力生成的普通文件原子导入独立的成果目录，返回可交付的工作区相对路径。 */
+export async function storeWorkspaceOutput(
+  botId: string,
+  name: string,
+  bytes: Uint8Array,
+): Promise<string> {
+  if (
+    !name ||
+    name !== name.trim() ||
+    /^\.+$/.test(name) ||
+    /[/\\\p{Cc}\p{Cf}\p{Cs}]/u.test(name) ||
+    Buffer.byteLength(name) > 200
+  )
+    throw new Error("成果名称须为单个文件名");
+  const path = join("outputs", randomUUID(), name);
+  await storeFile(await target(botId, path), bytes, { exclusive: true });
+  return path;
+}
+
 /** 给互相可能修改同一 Bot 文件的工具排队，避免文本编辑与命令交错。 */
 export function workspaceOperation<T>(botId: string, operation: () => Promise<T>): Promise<T> {
   return queued(workspaceDir(botId), operation);

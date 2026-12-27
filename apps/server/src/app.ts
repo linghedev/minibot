@@ -260,6 +260,8 @@ export function assemble(config: AppConfig): App {
     attachments,
     reads,
     invalidateDeviceAccess: devices.invalidate,
+    invalidateComputer: devices.invalidateComputer,
+    computerAvailable: devices.identity.computerAvailable,
     jobContext: (input) => jobContext({ skills, connections, attachments }, input),
   });
   const im: ImService = createImService({
@@ -383,7 +385,10 @@ export function assemble(config: AppConfig): App {
 
   const http = new Hono();
   http.get("/api/health", (c) => c.json({ ok: true }));
-  const stream = streamHandler(models, hub.authorize);
+  const stream = streamHandler(models, hub.authorize, (token, call, digest, mime) => {
+    const job = hub.jobByToken(token);
+    return !!job && devices.claimComputerImage(job.id, call, digest, mime);
+  });
   http.post("/api/stream", (c) => stream(c.req.raw));
   // 其余的 /api/* 都在这里，没有匹配的也由它返回 404，不会落到 main.ts 挂的网页上。
   http.route("/", createApi(deps));

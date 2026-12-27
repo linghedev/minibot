@@ -63,11 +63,35 @@ export async function principal(db: Executor, hub: Hub, source: CallSource) {
     source.signal?.aborted
   )
     throw inaccessible();
-  return { ...run, origin, person, chatName: chat.name ?? run.botName, model: run.model };
+  return {
+    ...run,
+    origin,
+    person,
+    direct: chat.botId === run.botId,
+    chatName: chat.name ?? run.botName,
+    model: run.model,
+  };
+}
+
+function computerOwner(device: DeviceRow, actor: Principal): boolean {
+  return (
+    actor.direct &&
+    actor.origin.kind === "member" &&
+    actor.person?.id === device.ownerId &&
+    device.os === "darwin" &&
+    !device.revokedAt &&
+    !device.paused &&
+    device.enabled.includes("computer") &&
+    device.policy.capabilities.includes("computer")
+  );
 }
 
 /** 判断设备的可见性。本机和网页批准的能力要同时满足。 */
 export function allowed(device: DeviceRow, actor: Principal, action: DeviceAction) {
+  if (action.action === "computer")
+    return (
+      computerOwner(device, actor) && device.policy.computerApps?.includes(action.appId) === true
+    );
   return (
     device.revokedAt === null &&
     !device.paused &&
@@ -159,6 +183,7 @@ export async function permission(
   grantId?: string,
 ) {
   if (!allowed(device, actor, operation)) throw inaccessible();
+  if (operation.action === "computer") return;
   const rules = await listRules(db, { deviceId: device.id, botId: actor.botId });
   const rule = rules.find(
     (row) => (!grantId || row.id === grantId) && matches(row, device, actor, operation),
@@ -167,19 +192,36 @@ export async function permission(
 }
 
 /** 模型只看到本次可以请求的名称、标识、在线状态和精简能力。例行任务看不到未经授权的设备。 */
-export async function choices(db: Executor, actor: Principal, online: (id: string) => boolean) {
+export async function choices(
+  db: Executor,
+  actor: Principal,
+  online: (id: string) => boolean,
+  capability?: "computer",
+) {
+  if (capability === "computer") {
+    if (!actor.direct || actor.origin.kind !== "member") throw inaccessible();
+    const devices = await listVisibleDevices(db, actor.origin.memberId);
+    return JSON.stringify(
+      devices.flatMap((device) =>
+        computerOwner(device, actor) && online(device.id) && device.policy.computerApps?.length
+          ? [{ id: device.id, name: device.name, apps: device.policy.computerApps }]
+          : [],
+      ),
+    );
+  }
   const candidates = new Map<
     string,
     { id: string; name: string; online: boolean; capabilities: string[] }
   >();
   if (actor.origin.kind === "member") {
     for (const device of await listVisibleDevices(db, actor.origin.memberId)) {
-      if (device.paused || !device.enabled.length) continue;
+      const capabilities = device.enabled.filter((value) => value !== "computer");
+      if (device.paused || !capabilities.length) continue;
       candidates.set(device.id, {
         id: device.id,
         name: device.name,
         online: online(device.id),
-        capabilities: device.enabled,
+        capabilities,
       });
     }
   } else {

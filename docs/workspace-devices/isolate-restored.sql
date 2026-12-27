@@ -1,4 +1,4 @@
--- 仅用于停机后在隔离实例中恢复的协议 4 副本。用 psql -X -v restore_database=副本库名 执行。
+-- 仅用于停机后在隔离实例中恢复的协议 4 或 5 副本。用 psql -X -v restore_database=副本库名 执行。
 -- 撤销备份里的设备身份、授权及登录入口，防止恢复到撤权前的状态。工作文件、消息和操作历史保留。
 \set ON_ERROR_STOP on
 BEGIN;

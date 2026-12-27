@@ -2,6 +2,12 @@
  * 一条回复只有一次任务计时。把散在正文中的执行步骤按顺序收在一起，交给 `components/chat/work-log.tsx` 展示。
  * 事件、成果卡片和 Bot 分派留在正文里，判断规则和 `components/chat/part-kinds.tsx` 里 `tool` 那一行一致。
  */
+import {
+  isDeviceTool,
+  isOfficeWorkAction,
+  toolVisibility,
+  type OfficeWorkAction,
+} from "@minibot/protocol";
 import { type Message, messageText, type Part, type Run } from "@minibot/protocol/api";
 import { connectionEventText, hidesToolLine, toolArgs } from "#lib/connections/connections.ts";
 import { routineEventText } from "#lib/routines/routines.ts";
@@ -21,7 +27,7 @@ export type ToolPart = Extract<Part, { kind: "tool" }>;
 function isWorkStep(part: Part, parts: readonly Part[]): part is ToolPart {
   if (
     part.kind !== "tool" ||
-    part.tool === "device" ||
+    isDeviceTool(part.tool) ||
     part.tool === "delegate_task" ||
     hidesToolLine(part)
   )
@@ -128,11 +134,38 @@ const TOOL_ACTIONS: Record<string, { done: string; doing: string; failed: string
   source_check: { done: "已核查", doing: "正在核查", failed: "核查" },
 };
 
+const OFFICE_ACTIONS: Record<OfficeWorkAction, string> = {
+  capabilities: "检查办公文档能力",
+  read: "读取办公文档",
+  create: "创建办公文档",
+  edit: "编辑办公文档",
+  convert: "转换办公文档",
+  render: "渲染办公文档",
+  recalculate: "重算工作簿",
+};
+
+function progressText(part: ToolPart): string {
+  const action =
+    part.tool === "office" && isOfficeWorkAction(part.target)
+      ? OFFICE_ACTIONS[part.target]
+      : part.tool === "office"
+        ? "处理办公文档"
+        : part.tool === "browser"
+          ? "操作浏览器"
+          : part.tool === "computer"
+            ? "操作电脑"
+            : "操作设备";
+  if (part.state === "running") return `正在${action}`;
+  if (part.state === "error") return `${action}失败`;
+  return `已${action}`;
+}
+
 /**
  * 一步在列表里的那行字和展开后的完整内容。
  * @returns `label`：一行里显示的，超长由界面省略；`full`：展开后放在输出上面的完整命令或参数，连接工具没有参数时是空字符串
  */
 export function stepText(part: ToolPart): { label: string; full: string } {
+  if (toolVisibility(part.tool) !== "public") return { label: progressText(part), full: "" };
   if (part.tool.startsWith("pi__")) {
     const name = part.tool.slice(4);
     return { label: `Pi · ${name}`, full: name };

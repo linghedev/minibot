@@ -13,6 +13,43 @@ permissions:
   contents: read
 
 jobs:
+  computer:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:computer
+      - run: pnpm build:computer
+      - run: pnpm build:runner darwin-arm64
+      - name: 验证开发签名归档和两种 Runner 入口
+        run: |
+          set -euo pipefail
+          node --test apps/runner/src/{cli/computer-*.test.ts,capabilities/computer/*.test.ts}
+          root="$PWD"
+          zip="$root/apps/computer-use/macos/dist/minibot-computer-use-darwin-arm64.zip"
+          check_install() {
+            MINIBOT_HOME="$(mktemp -d "$RUNNER_TEMP/minibot.XXXXXXXX")"
+            export MINIBOT_HOME
+            "$@" components install computer --archive "$zip"
+            "$@" components enable computer
+            "$@" components status | grep -F 'computer：托管组件已启用'
+            "$@" components disable computer
+            "$@" components remove computer
+            test -z "$(ls -A "$MINIBOT_HOME/components")"
+          }
+          cd "$RUNNER_TEMP"
+          check_install node "$root/apps/cli/src/cli.ts" runner
+          check_install "$root/apps/runner/dist/minibot-runner-darwin-arm64"
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20

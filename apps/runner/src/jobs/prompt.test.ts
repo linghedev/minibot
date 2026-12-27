@@ -20,17 +20,25 @@ const job: Job = {
   sessionId: "s1",
   token: "t",
   bot: { id: "b1", name: "编辑", prompt: "## 职责\n整理会议纪要" },
-  model: { provider: "p", id: "m", contextWindow: 1000 },
+  model: { provider: "p", id: "m", contextWindow: 1000, input: ["text", "image"] },
   teamMemory: "## 团队约定\n- 日期写明年份",
   botMemory: "## 偏好\n- 用中文",
   skills: [{ name: "meeting-notes", description: "整理会议记录", owner: "team" }],
   mcpTools: [],
   devices: true,
+  computer: true,
   teammates: [{ id: "b2", name: "校对" }],
   attachments: [],
   prompt: "hi",
 };
 const ctx = { job, serverUrl: "http://s", call: async () => ({ content: "" }) };
+const unexpected = async (): Promise<never> => {
+  throw new Error("声明工具时不能启动任何引擎");
+};
+const capabilities = {
+  office: { execute: unexpected },
+  browser: { execute: unexpected, close: unexpected },
+};
 
 const input = {
   machineName: "studio",
@@ -47,7 +55,7 @@ const LENGTH_MAX = 3400;
 
 test("模型看到的全部固定文字和快照一致：改了提示词或工具说明，用 UPDATE_PROMPT=1 重写快照，和代码一起提交", () => {
   const tools = [
-    ...jobTools(ctx),
+    ...jobTools({ ...ctx, capabilities }),
     ...webTools({
       history: [],
       save: () => {
@@ -78,6 +86,19 @@ test("模型看到的全部固定文字和快照一致：改了提示词或工�
     },
   );
   assert.equal(now, limited);
+});
+
+test("普通工作环境不声明可选工具，已启用时才向模型公开", () => {
+  const names = new Set(["office", "browser", "computer"]);
+  const enabled = jobTools({ ...ctx, capabilities }).filter((t) => names.has(t.name));
+  assert.deepEqual(new Set(enabled.map((t) => t.name)), names);
+  for (const tool of enabled) {
+    assert.equal(tool.policy?.execution, "sequential");
+    assert.equal(tool.policy?.replay, "never");
+    assert.equal(tool.policy?.visibility, tool.name === "office" ? "summary" : "private");
+  }
+  const plain = jobTools({ ...ctx, job: { ...job, computer: false } });
+  assert.ok(plain.every((t) => !names.has(t.name)));
 });
 
 test("固定的说明不超过长度预算：要加规则先看能不能删，不要直接调高", () => {

@@ -9,6 +9,7 @@ import {
   deviceCommand,
   validCommandOutput,
   devicePolicySchema,
+  type ComputerAction,
   type DeviceAction,
   type DeviceCapability,
   type DeviceOutcome,
@@ -18,6 +19,7 @@ import { runDeviceCommand, runWorker } from "./process.ts";
 
 type ErrorCode = Extract<DeviceOutcome, { kind: "error" }>["code"];
 type RootIdentity = [number, number, number, number, string][];
+type FileAction = Exclude<DeviceAction, ComputerAction>;
 
 const knownErrors = new Set([
   "denied",
@@ -181,6 +183,7 @@ export async function createDevicePolicy(
   root: string,
   capabilities: DeviceCapability[],
   deviceId: string,
+  computerApps?: string[],
 ) {
   if (capabilities.length && (process.platform !== "darwin" || !process.getuid?.())) {
     throw new DeviceSetupError(
@@ -194,9 +197,17 @@ export async function createDevicePolicy(
   const rootIdentity = inspected.rootIdentity as RootIdentity;
   if (capabilities.includes("command")) await runDeviceCommand(root, AbortSignal.timeout(10_000));
   const policy = devicePolicySchema.parse({
-    version: deviceDigest([2, deviceId, root, rootIdentity, capabilities]),
+    version: deviceDigest([
+      2,
+      deviceId,
+      root,
+      rootIdentity,
+      capabilities,
+      ...(computerApps ? [computerApps] : []),
+    ]),
     root,
     capabilities,
+    ...(computerApps && { computerApps }),
   });
   return { policy, rootIdentity };
 }
@@ -204,7 +215,7 @@ export async function createDevicePolicy(
 /** 由启动时实际探测得到，只由设备进程构造。 */
 export type LocalPolicy = { policy: DevicePolicy; rootIdentity: RootIdentity };
 
-function actionTarget(operation: DeviceAction): string | undefined {
+function actionTarget(operation: FileAction): string | undefined {
   if (operation.action === "disk") return undefined;
   if (operation.action === "command") {
     if (!deviceCommand(operation)) throw new DeviceFailure("denied");
@@ -213,7 +224,7 @@ function actionTarget(operation: DeviceAction): string | undefined {
   return operation.path;
 }
 
-function workerInput(local: LocalPolicy, operation: DeviceAction) {
+function workerInput(local: LocalPolicy, operation: FileAction) {
   if (!local.policy.capabilities.includes(operation.action)) throw new DeviceFailure("denied");
   const relative = actionTarget(operation);
   if (relative?.split("/").some((part) => reservedNames.test(part)))
@@ -231,7 +242,7 @@ function workerInput(local: LocalPolicy, operation: DeviceAction) {
 /** 只读取文件系统元数据。预检返回的指纹绑定目录、目标和文件状态。 */
 export async function prepareDeviceOperation(
   local: LocalPolicy,
-  operation: DeviceAction,
+  operation: FileAction,
   signal: AbortSignal,
 ) {
   const reply = getWorkerResult(
@@ -249,7 +260,7 @@ export async function prepareDeviceOperation(
 /** 复核指纹后执行，文件字节仅通过单独的上传函数传出。 */
 export async function executeDeviceOperation(
   local: LocalPolicy,
-  operation: DeviceAction,
+  operation: FileAction,
   fingerprint: string,
   deadline: number,
   signal: AbortSignal,

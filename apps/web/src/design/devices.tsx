@@ -32,8 +32,9 @@ const laptop: OwnedDevice = {
   owner: {
     root: "/Users/demo/minibot-device",
     version: 1,
-    capabilities: ["read", "create", "update", "delete", "disk"],
-    enabled: ["read", "create", "update", "delete", "disk"],
+    capabilities: ["read", "create", "update", "delete", "disk", "computer"],
+    enabled: ["read", "create", "update", "delete", "disk", "computer"],
+    computerApps: ["com.apple.TextEdit"],
   },
 };
 const buildServer: OwnedDevice = {
@@ -61,6 +62,34 @@ const teamDisk: Device = {
 const weeklyDirectory =
   "inventory/archive/production-server-disk-inventory-and-capacity-review/weekly/本周各项目构建产物与归档备份占用情况";
 const requests: DeviceRequest[] = [
+  {
+    id: "demo-computer",
+    version: "d".repeat(64),
+    deviceId: laptop.id,
+    deviceName: laptop.name,
+    botId: "bot-host-35",
+    botName: "团队助手",
+    machineId: "host",
+    machineName: "主机",
+    chatId: "c-bot-host-35",
+    chatName: "团队助手的对话",
+    memberId: "wang",
+    memberName: "Linghe",
+    memberEmail: "linghe@example.com",
+    model: "openai-codex/gpt-5.5",
+    target: "会议大纲.txt",
+    operation: {
+      action: "computer",
+      appId: "com.apple.TextEdit",
+      window: "会议大纲.txt",
+      step: {
+        kind: "screenshot",
+        windowId: "6b93bbfb-fa76-4aa9-a53c-1e005072fa8a",
+        destination: "model",
+      },
+    },
+    expiresAt: loadedAt + 60_000,
+  },
   {
     id: "demo-read",
     version: "a".repeat(64),
@@ -256,7 +285,7 @@ export function useDesignDeviceMessages(chatId: string | undefined): Message[] {
           {
             kind: "tool",
             id: `call-${request.id}`,
-            tool: "device",
+            tool: request.operation.action === "computer" ? "computer" : "device",
             target: "",
             state:
               current === "succeeded"

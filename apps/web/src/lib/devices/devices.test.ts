@@ -61,13 +61,57 @@ test("设备操作留在正文位置，不进入能展开工具参数和输出�
 
 test("配对命令引用服务器地址，配对码与终端命令独立", () => {
   assert.equal(
-    pairingCommand("https://mini.example.org"),
+    pairingCommand("https://mini.example.org").command,
     "minibot runner device --server https://mini.example.org --root /专用绝对目录 --allow read,disk --name 我的Mac",
   );
   assert.equal(
-    pairingCommand("https://mini.example.org/sub-path?q='team'"),
+    pairingCommand("https://mini.example.org/sub-path?q='team'").command,
     `minibot runner device --server 'https://mini.example.org/sub-path?q='"'"'team'"'"'' --root /专用绝对目录 --allow read,disk --name 我的Mac`,
   );
+});
+
+test("安装组件时先核对应用范围，没有配对地址时不显示设备命令", () => {
+  assert.deepEqual(pairingCommand(undefined), {});
+  assert.deepEqual(pairingCommand(undefined, "computer", "com.apple.TextEdit"), {});
+  assert.ok(pairingCommand(undefined, "computer", "TextEdit").error);
+});
+
+test("切换配对范围时，仅生成当前范围的参数", () => {
+  const serverUrl = "https://mini.example.org";
+  const apps = " com.apple.TextEdit \r\n\r\ncom.microsoft.Word";
+  const computer = pairingCommand(serverUrl, "computer", apps);
+  assert.equal(
+    computer.command,
+    "minibot runner device --server https://mini.example.org --root /专用绝对目录 --allow computer --computer-app com.apple.TextEdit --computer-app com.microsoft.Word --name 我的Mac",
+  );
+  assert.equal(
+    pairingCommand(serverUrl, "read,disk", apps).command,
+    pairingCommand(serverUrl).command,
+  );
+  const fiveApps = Array.from({ length: 5 }, (_, index) => `org.example.App${index}`);
+  assert.ok(pairingCommand(serverUrl, "computer", fiveApps.join("\n")).command);
+  assert.match(
+    pairingCommand(serverUrl, "computer", "-example.App").command ?? "",
+    /--computer-app=-example\.App/,
+  );
+});
+
+test("空列表、重复、超限和非法应用标识均无可复制命令", () => {
+  const invalid = [
+    "",
+    "  \n",
+    "com.apple.TextEdit\n com.apple.TextEdit",
+    Array.from({ length: 6 }, (_, index) => `org.example.App${index}`).join("\n"),
+    "TextEdit",
+    "com.apple.TextEdit; open Calculator",
+    "com.apple.TextEdit\n--allow command",
+    "org.example." + "a".repeat(128),
+  ];
+  for (const apps of invalid) {
+    const result = pairingCommand("https://mini.example.org", "computer", apps);
+    assert.equal(result.command, undefined);
+    assert.ok(result.error);
+  }
 });
 
 test("例行任务只可选择存在的触发方式，手动授权不依赖启停", () => {

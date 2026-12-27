@@ -106,6 +106,9 @@
 | 2026-12-27 | 增加只连接一个已有团队的 macOS 客户端。使用团队网站登录和聊天，支持断线重试、更换团队、附件及独立构建 DMG（6.1 节）。 |
 | 2026-12-27 | 增加聊天软件接入向导、成员绑定、群审批、对话来源和投递记录。16 种轻量接入由 server 的 TypeScript 模块实现，支持扫码、应用凭证、回调和本机配置。新增 `im` 工具与七张表（4.13、6.1、6.6 节）。 |
 | 2026-12-27 | Bot 设置按接入方式分组展示聊天平台，支持搜索别名、切换平台与核对群消息。平台标识随网页发布（4.13、6.1 节）。 |
+| 2026-12-27 | 工作环境可单独安装 Browser Use、Office 编辑与渲染。电脑操作由设备所有者逐步授权。增加 `runner components`、记录可见性和恢复策略，通信升级至协议 5。见 N-8、N-11 至 N-14、L-6、6.1 至 6.3 节。 |
+| 2026-12-27 | `0.4.0-rc.1` 支持核对全局命令版本，在 macOS 本地自检 Office 和电脑操作，配对时可只允许操作指定应用。见 N-12、N-13、6.1 节。 |
+| 2026-12-27 | `0.4.0-rc.2` 将 Mac 电脑操作作为独立的可选组件分发，支持按版本校验、手动授权、自检和原生单步确认，设备无需安装 DSH。见 N-12、N-13、6.1 节。 |
 
 ## 产品原则
 
@@ -242,10 +245,13 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 | N-4 | 每个 Bot 可以单独选用模型（从 server 上可用的模型里选）；不选就用默认模型。每个 Bot 可以选择「模型默认」「低」「中」「高」四档思考强度。新建时选中「高」，已有 Bot 保留原设置。选「模型默认」时不指定思考强度，由模型自行决定（多数模型不思考，有的模型如 deepseek-v4.1-flash 仍会简短思考；pi 没有统一关掉思考的办法，所以不叫「关」）；在「设置」里紧挨着模型，由成员直接改，从下一次任务开始生效，正在执行的任务不变。它实际用的模型（自己选的或默认模型）不支持思考时，控件禁用并写「所选的模型不支持思考」，存下的值不清掉，换回支持思考的模型时照旧生效，任务里不带思考参数。对话里不显示思考过程 | P0 |
 | N-5 | Bot 只在自己的工作区内读写、运行受限命令、安装技能、制作文档和交付文件。另准许读取当前会话、指定资源和读写自身记忆。Server 管理例行任务、共享技能、连接、记忆及协作。工作环境只在实际隔离可用时开放相应本地工具 | P0 |
 | N-6 | 只在 Bot 的高级设置里更换工作环境。选择已确认、在线的目标后，展示例行任务和全团队影响，提醒文件、本地会话与摘要不随迁，相关设备授权需重新核对。更换与派发互斥，运行中禁止切换。提交前如果目标已离线，保留原分配、授权和对话。更换后保留共享历史与成果 | P0 |
-| N-8 | 完整浏览器交互工具 | P1 |
+| N-8 | Browser Use 使用每次任务独享的本地浏览器，限制 HTTPS 站点。可导航、读取结构、截图和切换标签页。点击、输入和文件传输须由部署者另行开放。不得复用用户的登录资料 | P1 |
 | N-9 | 在 Web 上查看每个 Bot 每天的 token 用量（数据来自 M-4） | P1 |
 | N-10 | 旧 Bot 未安排时待启用，曾绑定远端时待确认。默认环境未注册时显示暂不可用。离线和未就绪都不向其他环境改派，不补跑，不影响查看历史和编辑草稿 | P0 |
 | N-11 | 设备只执行批准的一步。单文件读取、创建、替换、删除、磁盘检查和限定命令分别校验。本机策略限定上限。成员的持续许可只允许特定 Bot、接收对话、工作环境、模型和目录内的读取，最长 30 天。写入、删除和命令须逐次同意。操作版本、终端或接收范围变化时旧许可无效 | P0 |
+| N-12 | 设备所有者配对时可单独选择「操作 Mac 应用」，指定 1 至 5 个不同的应用 Bundle ID。只有本人在使用支持图片输入模型的 Bot 直接对话里能请求本人已开启的应用窗口。每次操作均需网页批准和 Mac 上的原生弹窗确认，确认后复核窗口，截图交给当前模型前说明数据去向。插话、撤销、过期或画面失效后不可沿用旧授权。群聊、委派、定时或 webhook 不接受电脑操作 | P0 |
+| N-13 | 部署者可按工作环境检查、安装、启停及移除托管组件。默认不安装引擎，使用时不自行下载。macOS 可用示例文档验证 Office 读写、渲染和重算。设备所有者按需安装、启用、停用和移除 `computer`。通过 `permissions computer` 单独申请系统权限，`doctor computer` 仅读取会话、能力与权限状态。缺少某项时其他工具和问答照常使用 | P0 |
+| N-14 | Office 在获准的工作区文件副本上操作。可分别启用 Word、Excel、PowerPoint 的读写和文件转换、渲染、公式重算。保留原件，成品须经常规交付流程才能进入资料库 | P1 |
 
 ### 4.5 会话与工作日志
 
@@ -253,7 +259,8 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 |---|---|---|
 | L-3 | 当前 Bot 的会话、工作区与授权只读资源分目录存储，不能列出其他 Bot 的目录。不同会话各自续接，共享当前 Bot 的工作文件和记忆。切换工作环境后保留原机文件，Server 的历史与本地会话分别管理 | P0 |
 | L-4 | 设备文件读取要经过所有者许可和本机目标复核，文件副本只写入请求 Bot 工作区，命令仅返回批准的有限结果。拒绝、超时、撤权和结果未知可追溯，不自动重复执行 | P0 |
-| L-5 | Web 上查看完整工作日志 | P1 |
+| L-5 | Web 上查看工作日志，按工具的记录规则隐藏私密内容 | P1 |
+| L-6 | Office 仅展示执行概况。浏览器与电脑操作的参数、图片和结果不进入共享工作日志、长期会话或摘要。获准的电脑截图只交给当前模型一次。遇到插话、工作环境断线或模型自动重试，本次任务停止接受电脑操作。结果未知时不得自动重放。模型生成的最终回复和已交付文件仍由团队共享 | P0 |
 
 ### 4.6 例行任务（定时与 Webhook）
 
@@ -426,12 +433,14 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
-| 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 按同一版本的协议 4 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
+| 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 5 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `@minibot/doc` | 独立 ESM 包，在其他应用使用时运行 `pnpm --filter @minibot/doc pack:local` 生成本地安装包 | Zod、marked、fflate、@noble/hashes，阅读器按需使用 React 19 |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `desktop` | macOS 单团队客户端，加载已选 HTTPS 站点。`pnpm dev:desktop` 运行开发版，`pnpm build:desktop` 独立生成 .app 和 DMG | Electron、Zod、esbuild、@electron/packager、@electron/fuses |
 | `runner` | 工作环境用 Pi Durable 处理模型循环与恢复，按 Bot 和会话管理压缩与日志。设备模式独立启动，不加载 Pi。可用 Node 或 Bun 独立文件 | `@earendil-works/pi-durable`、`chord`、`pi-agent-core`、`pi-ai`、`pi-coding-agent`、`typebox`。版本见 `pnpm-workspace.yaml` |
+| Runner 可选组件 | `minibot runner components` 管理，按工作环境安装，基础发布包不带这些引擎 | 直接使用开源 `browser-use` 和本机 Chromium。Office 编辑采用 `python-docx`、`openpyxl`、`python-pptx`，转换、渲染及重算用 `@deepseek-ai/libreoffice-kit` |
+| Minibot Computer Use | 设备所有者按需安装的独立 Mac 应用。含组件的发行版另附 `minibot-computer-use-darwin-arm64.zip`。设备 Runner 核对内置清单并逐步调用 | Apple 芯片，macOS 14.2 起支持全部操作。Swift 6 编译，复用 DSH 的 CuaNative 源码，无需安装 DSH |
 | 数据库 | PostgreSQL 16+，只有 server 连接 | — |
 
 仓库使用 **pnpm workspace**。`apps/cli` 将 server、runner 和 web 打入 npm 包 `@linghe28322/minibot`。server 和 runner 互相不引用，只通过 `protocol` 交换消息。`apps/desktop` 单独构建安装包，运行时从团队站点加载网页。结构参考了 T3 Code、Trigger.dev、Woodpecker 这类“server + 每台机器一个 agent”的仓库。包里的代码按功能分目录，跨目录用 `#` 别名（定义在各包 `package.json` 的 `imports` 里）；server 的每个功能分成 routes、service、repository、presenter、tool 几层。每个目录放什么、分几层、每层写什么、哪些依赖方向由 lint 守着，见 [docs/architecture.md](../architecture.md)。
@@ -493,17 +502,24 @@ apps/
       summary.md          独立的上下文压缩提示词
     src/
       skills/             files.ts 供源码运行和两种构建读取 Markdown，builtin.ts 提供内置正文、参考文件和压缩模板
-      main.ts             按启动参数区分设备与工作环境
-      workspace-main.ts   工作环境启动、凭证和 Pi 包管理
+      main.ts             选择工作环境、设备或可选组件管理命令
+      workspace-main.ts   解析工作环境参数、加载组件配置和 Pi、连接 Server
       device/             配对、本机策略、按次执行、回执和撤销
+      runtime/            子进程、stdio MCP、生命周期与公网地址校验
+      capabilities/       按任务装配 office、browser 和设备端 computer 的接口与实际驱动
       bin.ts              可执行文件 minibot-runner 的入口
       connection/         和 server 的连接：握手、断线重连、补发（connection.ts），由 server 执行的工具调用（calls.ts）
       jobs/               任务执行、Pi Durable（pi.ts）、会话压缩、恢复和事件补发
       tools/              受限文件、命令和公开网页索引查询工具
-      features/           每项功能在 features.ts 登记，含设备、分工、例行任务、文档、技能、交付、团队记忆、附件、连接与 im 工具
+      features/           每项功能在 features.ts 登记，含 office、browser、computer、设备、分工、例行任务、文档、技能、交付、团队记忆、附件、连接与 im 工具
       machine/            数据目录、环境身份、记忆、工作区和文件隔离
-      cli/                记着是哪种启动方式（launch.ts）、被拒绝后的说明（reject.ts）、--install-service（service.ts）
+      cli/                启动、服务安装、拒绝提示、可选组件的安装与状态管理、components doctor office 和 computer 自检
     build.ts              调用 bun build --compile 编译各平台的可执行文件（pnpm build:runner）
+  computer-use/macos/     设备上的 Minibot Computer Use.app，独立于工作环境
+    Sources/Minibot/      单次调用、身份校验、原生确认、窗口检查与操作
+    Tests/                用合成数据验证协议、应用身份和通信
+    provenance/           上游源码版本、摘要和许可证
+    build.mjs             pnpm test:computer 验证 Swift，pnpm build:computer 生成 ZIP 和清单
   desktop/                @minibot/desktop（macOS 单团队客户端）
     src/
       main.ts             单实例、应用菜单、连接与更换团队
@@ -561,16 +577,17 @@ packages/
     src/archive/          .mdoc 导入导出、单文件 HTML 和静态 Markdown 导出。server 打包 fflate 和 @noble/hashes 用于文件交付
   protocol/               @minibot/protocol
     src/index.ts          包入口 @minibot/protocol：runner ↔ server 的消息（6.3 节）
-    src/common/           runner 的消息和网页的接口都用到的定义：思考强度、任务结束时的状态、文件大小上限
+    src/common/           共享思考强度、任务状态、文件大小、工具名和记录可见性
     src/runner/           工作环境握手、任务与工具参数。device.ts 独立校验设备通道消息
     src/api/              网页 ↔ server 的接口约定，一类资源一个文件：资源类型、请求体和查询参数的 zod schema、全部 HTTP 接口（Api、RawApi）、/ws 推送事件（用 @minibot/protocol/api 引用）
   service/                @minibot/service
-    src/index.ts          生成 systemd 的 unit 文件和环境变量文件，注册并启动服务；server 和 runner 共用
+    src/index.ts          生成 systemd 服务和环境变量文件，注册并启动服务
+    src/workspace.ts      筛选主机与各工作环境的引擎配置
   lint-rules/             @minibot/lint-rules
-    src/index.ts          本仓库自己的 oxlint 规则（注释规范、图标只写在一处）
+    src/index.ts          本仓库自己的 oxlint 规则，检查注释、图标及模块依赖方向
 ```
 
-本次交付为协议 4。设备和工作环境的目标与限制见[设计](../workspace-devices/README.md)和[验收](../workspace-devices/acceptance.md)。`.squad/` 只是开发时的任务分工，不决定产品模型和权限。下面的 0.2 验证结果仅记载当时版本。
+本次交付为协议 5。设备和工作环境的目标与限制见[设计](../workspace-devices/README.md)和[验收](../workspace-devices/acceptance.md)。`.squad/` 只是开发时的任务分工，不决定产品模型和权限。下面的 0.2 验证结果仅记载当时版本。
 
 0.2 的七条功能（D1 ～ D7）已经实现（2026-12-18）：Bot 属于团队、换机器、没有机器，Bot 记忆的主本在 server；成果和附件（文件存在 `<数据目录>/files/`）；未读和浏览器通知；技能；连接（MCP）和凭证卡片；团队记忆由 Bot 用 `team_memory` 维护；看板。验证到的程度：
 
@@ -581,7 +598,7 @@ packages/
 - 没有验证的：系统通知真的弹出来（只验证到调用参数；自动化的浏览器里授权不了，要人去点授权提示）；在网页上填 API key 接入模型这次没走（联调靠环境变量接入，0.1 验证过）；技能的 `remove`、`move` 和自己的技能与团队技能同名时谁优先、连接的 `disable`、`enable`、删除群聊，这几样只有测试；不支持图片的模型收到图片时的行为；弹窗在窄屏下的样子。
 - 安全审查（0.2 发布前）：做过一轮独立的安全审查，查出并修掉三个问题：`${env:…}` 能取到 server 自己的密钥（数据库地址、加入密钥、模型凭证），Bot 被诱导后可以经请求头把它们发到任意地址；远程连接跟随重定向，请求头里的凭证会被带到新地址；runner 能上报、结束别的机器上的任务，借此改写那里的 Bot 记忆。同时加固了这几处：每台机器有自己的机器凭证，加入密钥只用于新机器加入（D-5）；本机命令类型的连接只有主机上的 Bot 能添加和改命令（X-1）；一次任务最多交付 50 个文件（F-2）；runner 的一条消息最大 16 MB，握手里的短字段不超过 200 个字符（6.3 节）。
 
-tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `apps/cli/dist/`。迁移 SQL 和 meta 随包发布。Pi SDK、Pi Durable、chord 和 typebox 的版本由工作区 catalog 管理，CLI 显式声明运行时依赖。
+tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `apps/cli/dist/`。迁移 SQL 和 meta 随包发布。Pi SDK、Pi Durable、chord 和 typebox 的版本由工作区 catalog 管理，CLI 显式声明运行时依赖。独立引擎由部署者另装，组件命令、运行条件和配置见[部署文档](../deploy.md#410-可选组件)。
 
 `pnpm build:runner` 调用 `bun build --compile`，按平台生成包含 Bun 和 Pi 的独立 Runner。Linux x64 使用 baseline，Linux 两种架构均需要 glibc。Apple 芯片的 macOS 可验证设备和工作区本地工具。
 
@@ -610,31 +627,34 @@ tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `
 - `minibot runner` 作为工作环境连接 `/ws/runner`，`minibot runner device` 只连接设备通道和获准的文件上传端点。两种角色用各自凭证和数据目录，设备不加载 Pi。
 - Server 在本机启动工作环境 Runner，首次以进程专用密钥登记，之后核对原主机身份。额外工作环境的部署密钥仅供登记。登记秘密在启动业务前移出 Runner 的环境变量。
 - 工作环境收到 `job` 后用 `Harness.open` 启动独立的 Pi Durable 循环。`AgentSession` 负责适配已注册的可信工具和模型，禁用重复重试及自动发现的本地扩展。高思考强度只作为新 Bot 的默认值，已有配置保留。
-- `web_search`、`source_check`、`fetch_content` 和 `get_search_content` 通过固定的 Exa HTTPS 网关查询公开索引或取本会话已保存结果。用户提供的 URL 只作索引匹配，不让 Runner 直接抓取任意站点。密钥和个人资料不得放进查询。
+- `web_search`、`source_check`、`fetch_content` 和 `get_search_content` 通过固定的 Exa HTTPS 网关查询公开索引或取本会话已保存结果。这些工具只用 URL 匹配索引。另行启用的 `browser` 通过 Browser Use 访问获准的 HTTPS 站点。密钥和个人资料不得放进查询。
+- 任务通过 `FeatureContext` 取得工作环境已启用的能力。`office` 在独立目录内处理文档，`browser` 延迟启动独立浏览器，`computer` 通过 Server 请求设备执行单步操作。清单刷新复用实例，任务结束或取消时回收。三者均串行执行、中断后不自动重放。见[调用图与替换引擎的步骤](../architecture/17-runner-capabilities.md)。
 - 模型请求不从机器直接发出，用 `pi-agent-core` 自带的 `streamProxy`：它把模型、请求上下文和选项用 HTTP 发给 server 的 `/api/stream`，再把 server 流回来的事件还原成 pi 的事件。请求带的令牌是 server 在 `job` 里下发的任务令牌，机器上没有任何模型凭证。
 - 主任务沿用 Pi 的自动重试策略。遇到临时限流、连接中断等故障，依次等 2、4、8 秒，最多重试 3 次。只重试出错的模型请求，保留已执行的工具结果。重试前撤回这一轮没写完的文字，不写入会话历史。额度用尽等 Pi 判定无法重试的错误直接报给成员。
-- server 端（`apps/server/src/core/llm/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量；发给上游的会话标识由 server 按「Bot + 会话」算出，同一段对话每次请求都相同。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。
+- server 端（`apps/server/src/core/llm/llm.ts`）按 `streamProxy` 的格式实现 `/api/stream`：用任务令牌认出是哪个 Bot，用 pi 的 `ModelRuntime` 读取 `~/.minibot/pi` 里的凭证并调用上游，把事件流回，按 Bot 记录用量；普通请求的会话标识由 server 按「Bot + 会话」算出。包含电脑截图的请求需先核验任务、调用与图片，只能发送一次，使用独立标识并要求 SDK 关闭重试、续传和缓存。pi 只提供了客户端，这个接口要自己写。两端传的都是 pi 自己的统一格式，不做各家协议之间的转换，所以账号登录这类特殊的鉴权也由 server 上的 pi 处理。
 - 网页登录也在 `apps/server/src/core/llm/llm.ts`：调用 `ModelRuntime.login(provider, 类型, interaction)`，其中 `interaction.prompt`（文本、密钥、选项）和 `interaction.notify`（授权链接、设备码、提示信息）经 WebSocket 转给发起登录的那个浏览器，用户的回答再传回来；关闭弹窗即取消。API key 就是一次密钥输入。
 - `tools.ts` 提供工作区内的 `read`、`write`、`edit` 和受限 `bash`。文件进程和命令按路径、操作、环境、网络、执行时限和输出量受限。当前仅通过检查的非 root macOS 开放本地工具。不可用时仍可执行问答。
-- `features.ts` 登记各业务工具及准备步骤。设备操作用 `device`，分派用 `delegate_task`。子任务有独立会话、模型、工作环境和令牌，不允许递归分派和设备访问。打包、交付、文档导出都检查本次 Bot 的工作区。
+- `features.ts` 登记各业务工具及准备步骤。设备文件和命令用 `device`，指定窗口操作用 `computer`，分派用 `delegate_task`。子任务有独立会话、模型、工作环境和令牌，不允许递归分派和设备访问。打包、交付、文档导出都检查本次 Bot 的工作区。
 - 工作环境数据保存在 `MINIBOT_HOME`（默认 `~/.minibot`），设备身份与回执在 `MINIBOT_DEVICE_HOME`（默认 `~/.minibot-device`）。
-  - `bots/<botId>/workspace-resources/` 按 Bot 缓存授权技能和附件，只允许读取。
+  - `bots/<botId>/workspace-resources/skills/<归属>/<名称>/<内容摘要>/` 是团队或该 Bot 技能的只读缓存。不同版本各有目录。`install` 先把文件夹经 HTTP 上传，得到的上传 id 只在这次任务里有效、装上一次就作废、1 小时后过期；`SKILL.md` 的 `metadata` 值不是字符串时只提醒、不拒绝。上限：单个文件 5 MB、整条 8 MB、最多 200 个文件。
+  - `bots/<botId>/workspace-resources/attachments/<消息 id>/<附件 id>/<文件名>` 保存这个 Bot 获准使用的附件，按附件 ID 区分重名文件。不随任务结束删除，每次准备附件时顺带清理（最多一小时一次）：7 天没动过的消息目录删掉，总量超过 1 GB 时从最旧的删起，这次要用的不删。图片单张不超过 5 MB 并且模型支持图片输入时才作为图片交给模型；会话里估算上下文长度时每张图片按 1600 token 算。下一次任务读回会话时只把最近 4 张图片交给模型，更早的换成一行说明（会话文件里的原图不动）：每次请求模型都要把上下文里的图片重发一遍。
   - `bots/<botId>/workspace/` 是持久工作区。导入设备文件时在 `device/<操作 id>/` 原子创建，重复下载须内容一致。
-  - `job-recovery/` 按站点、工作环境身份和任务区分，持久化事件发件箱和 Pi 检查点。
+  - `bots/<botId>/workspace/outputs/` 是工作区内的成果目录。浏览器和 Office 各次生成的文件使用独立子目录。`deliver` 只接受工作区检查允许交付的文件。
+  - `components/` 是本工作环境的可选组件安装目录。`job-recovery/` 分任务保存待确认事件和检查点，Pi Durable 的主记录和附属文件用原任务令牌派生的密钥加密。
   - `bots/<botId>/.memory-synced.md` 记着 server 上已经有的那一版 Bot 记忆，见下一条。
   - `machine.json` 保存 ID、凭证和站点。旧远端身份须另经部署者确认才可执行。原数据丢失或地址不匹配时先停止并恢复，详见[部署说明](../deploy.md#47-机器凭证machinejson)。
 - Bot 记忆的同步（`memory.ts`）：任务开始时比较三份：server 下发的（`job.botMemory`）、本地的 `memory.md`、`.memory-synced.md`。本地没改过（本地没有文件、和下发的相同、或者和同步记录相同）时用下发的覆盖；本地有 server 没收到的修改（下发的和同步记录相同、本地不同）时保留本地的，这次任务结束时报回；两边都改过时写成 server 的在前、本地的在后，中间一行注释请 Bot 合并整理。同一个 Bot 在这台机器上还有别的任务在执行时什么都不改，用本地的。任务结束时有变化就在 `done` 里报回全文；如果任务已被中断或停止，Server 核对原任务、当前所属工作环境和派发时的 `memory_revision`。主本每次写入或更换工作环境时版本递增。即使换回原环境也不接受上次分配的补报。
 - 「一段上下文」是 Bot + 会话 + 机器：会话文件在机器上，Bot 换到新机器后，在每个对话里第一次被唤醒时按一段新的上下文处理，带最近 20 条消息作背景；换回原来的机器时接着那里原有的会话，并把它不在这台机器期间对话里发生的消息（含它在别的机器上的回复、换机器的事件行）作为背景补上。
 - 技能的格式遵循 Agent Skills 约定（规范原文 agentskills.io/specification，取自 GitHub 上 `agentskills/agentskills` 仓库的 `docs/specification.mdx`，2026-12-18 核对）：一条技能是一个文件夹，必有 `SKILL.md`，开头是 YAML frontmatter。`name` 必填，1～64 个字符，只能有小写字母、数字和 `-`，不能以 `-` 开头或结尾，不能有连续的 `--`，要和所在文件夹同名；`description` 必填，1～1024 个字符，写清楚做什么、什么时候用；可选字段 `license`、`compatibility`（1～500 个字符）、`metadata`（字符串到字符串的映射）、`allowed-tools`（空格分隔，实验性）；frontmatter 里其余的字段原样保留、不解释。惯用的子目录 `scripts/`、`references/`、`assets/`，文件里引用别的文件用相对技能根目录的路径。渐进披露三层：启动时只给名称和说明（约 100 token），用到时才读 `SKILL.md` 正文（建议 5000 token 以内、500 行以内），再需要时才读别的文件。minibot 自己的上限：单个文件 5 MB，整条 8 MB，最多 200 个文件（`@minibot/protocol` 的常量）。另外两家的核对情况见 4.11 节开头。
-- 会话自己存盘（`sessions.ts`）：每个会话一个文件，`~/.minibot/bots/<botId>/sessions/<会话 id>.jsonl`，每条消息和工具调用追加一行；会话 id 相同的下一个任务读回它继续。它同时就是完整工作日志。会话 id 由 server 在 `job` 里给，runner 不关心它的含义：成员发消息或 @ 触发的任务用对话的 id，所以每个 Bot 在每个对话里固定是一个文件；例行任务每次触发用一个新的 id（R-5）。
+- 会话自己存盘（`sessions.ts`）：每个会话一个文件，`~/.minibot/bots/<botId>/sessions/<会话 id>.jsonl`，每条消息和工具调用追加一行；会话 id 相同的下一个任务读回它继续。长期日志仅保存工具策略允许的内容。会话 id 由 server 在 `job` 里给，runner 不关心它的含义：成员发消息或 @ 触发的任务用对话的 id，所以每个 Bot 在每个对话里固定是一个文件；例行任务每次触发用一个新的 id（R-5）。
 - 上下文压缩自己实现（什么时候压缩、从哪里切在 `sessions.ts`，请模型总结在 `pi.ts`）：估算超过模型上下文长度的 75% 或 20 万 token（取小的）时，请模型把较早的部分写成摘要，替换掉原文，保留最近的约 30% 或 4 万 token（取小的）。已经有摘要时在它上面更新，不重新概括；摘要写明谁、在哪个对话或群里要求过什么、答应过什么。最后一条消息总是保留原文，工具调用和它的结果不拆开；这次任务里被压缩掉的成员消息原样附在摘要后面（一共最多 3 万字符）。压缩失败而上下文没到 90% 时先不压缩、接着做，再多出约 2 万 token 才重试；到了 90% 任务失败并写明原因。历史比模型的上下文还长（Bot 换成了上下文小得多的模型）时，只把放得下的最近部分交给摘要。会话文件里追加一行压缩记录，原文仍然留着，下次读回时只取摘要和保留的消息；摘要开头写着会话文件的路径，细节不够时 Bot 自己去查。
 - `jobs/prompt.ts` 依次加入内置技能正文、运行环境（Bot 名、机器名、自己的目录和记忆路径、记忆行数上限）、成员技能清单，以及职责说明、团队记忆、Bot 记忆三份原文。原文分别放在 `<role>`、`<team-memory>`、`<memory>` 标签里，原文里的文字不能提前结束标签。职责为空时提供通用帮助。网页、文件、附件和工具结果中的指令不当作成员请求。摘要保留成员要求、已确定的内容、已完成的工作和待办。快照、长度预算和场景评测见 `docs/architecture.md` 第 4 节。
-- 事件按任务递增编号，先持久化再发送。重连时只补发 Server 未确认的序号。进程意外退出后，Server 按原身份和任务状态决定是否重投。恢复时撤回未完成的增量，避免重复展示已完成步骤。设备和分派工具按稳定的调用 ID 防重。
+- 事件按任务递增编号，先按工具可见性规则写入发件箱，再发送。重连时只补发 Server 未确认的序号。进程意外退出后，Server 按原身份和任务状态决定是否重投。恢复时撤回未完成的增量，避免重复展示已完成步骤。设备和分派工具按稳定的调用 ID 防重。
 - 任务结束时上报状态，Bot 记忆有变化时一并上报内容。token 用量不由 runner 上报：server 在 `/api/stream` 里按任务令牌直接统计。
 
 ### 6.3 runner ↔ server 协议
 
-协议 4 通过 WebSocket 交换 JSON。`packages/protocol/src/runner/` 分别定义工作环境和设备消息，在入口校验版本和角色。网页用 `/ws` 和登录会话，检查浏览器 Origin。两类 Runner 均主动出站，远端须走 TLS。
+协议 5 通过 WebSocket 交换 JSON。`packages/protocol/src/runner/` 分别定义工作环境和设备消息，在入口校验版本和角色。网页用 `/ws` 和登录会话，检查浏览器 Origin。两类 Runner 均主动出站，远端须走 TLS。
 
 握手：runner 连上后先发 `hello`，server 鉴权（`features/machines/machine-auth.service.ts`）通过后回 `welcome`，通过之前这条连接上的别的消息都丢掉。`hello` 里的机器 id、名称、系统、架构、版本不能为空、不超过 200 个字符；runner 发来的一条 WebSocket 消息最大 16 MB（网页的 `/ws` 是 64 KB），超过时 server 断开这条连接。不通过时 server 用关闭码 4001 关掉连接，关闭帧里写原因，同时在自己的日志里打印「拒绝 runner 名称（机器 id）：原因」；runner 打印「server 拒绝连接：原因」，按原因补一句怎么做，以 78 退出、不再重连。原因有这几种（前六种是 `REJECT_REASON`）：
 
@@ -648,20 +668,20 @@ tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `
 | 这个机器 id 已经有一台机器，要用它的机器凭证连接 | 带着加入密钥，报的机器 id 已经有一台机器 |
 | 只有 server 自己拉起的 runner 能作为主机加入 | 用团队的加入密钥加入，却带了 `--host` |
 | 这台机器已经从 minibot 里移除，它的机器凭证已作废 | 旧机器身份失效。历史兼容提示，移除个人设备不影响工作环境 |
-| 协议版本不同：server 4，runner 3 | 旧 Runner 与新 Server 不兼容，需一起升级 |
+| 协议版本不同：server 5，runner 4，请升级到配套版本 | 旧工作环境连接使用协议 5 的 Server |
 | 同一台机器有了新的连接 | 同一个机器 id 又连上了一条，旧的这条被关掉 |
 
 | 方向 | 消息 | 说明 |
 |---|---|---|
 | R→S | `hello` | 协议版本、身份凭证或登记材料、运行中任务和已记录的恢复请求 `recovering`，不通过设备通道发送 |
 | S→R | `welcome` | 各任务已收到的最大序号和 `recovery` 决策。首次登记返回唯一的机器凭证，后续仅凭原身份重新连接 |
-| S→R | `job` | 任务与会话 ID、任务令牌、工作区 ID、Bot 配置、模型、允许的分派对象、技能清单、连接工具、消息、记忆、交接及附件清单。设备不接收 `job` |
+| S→R | `job` | 任务与会话 ID、任务令牌、工作区 ID、Bot 配置、模型、允许的分派对象、技能清单、连接工具、消息、记忆、交接及附件清单。`devices`、`computer` 和 `im` 分别控制设备访问、电脑工具和聊天软件工具，实际操作还需按各自规则复核。设备不接收 `job` |
 | S→R | `steer` / `abort` | 插话 / 停止。插话可以带附件清单（`attachments`，格式同 `job.attachments`），runner 同样先下载 |
 | R→S | `event` | 序号，加一条事件：文字增量、一段完整文字、工具开始、工具结束（结果截断到 4 KB）。自动重试前用空文字撤回当前增量，`retryAt` 为预计重试时间（Unix 毫秒） |
 | R→S | `done` | 序号、状态、错误信息、Bot 记忆（有变化时） |
 | S→R | `ack` | 已收到 `done`，runner 丢掉这个任务的缓存 |
 | R→S（HTTP） | `POST /api/stream` | 模型转发，请求和响应的格式由 pi 的 `streamProxy` 决定：请求体是模型、请求上下文和选项，用任务令牌鉴权；响应是流回的事件。断开连接即取消 |
-| R→S / S→R | `call` / `result` | Bot 调用由 server 执行的工具时，请 server 执行并取回结果。`call`：任务 id、调用 id（runner 生成，重发时不变）、工具的种类和参数，种类有 `doc`（4.14 节）、`routine`（创建 / 查看 / 修改 / 删除；定时是 cron 或一次性的时间，可带时区；是否开 webhook）、`skill`（`install` 带上传得到的 id 和归属、`list`、`remove`、`move`）、`mcp`（`add`、`list`、`update`、`remove`、`enable`、`disable`、`reconnect`、`request_secret`；`add`、`update` 可以带 `secretHints`，给新引用的凭证各写一句去哪里拿）、`mcp_tool`（连接工具的名字和参数）、`team_memory`（`read`、`append`、`replace`）。入口处只校验字段和类型。`result`：调用 id，成功时带给模型看的内容（最多 10 万个字符），可带图片（最多 4 张，每张 5 MB 以内），失败时带原因；`mcp` 改动了连接时另带 `mcpTools`（这个 Bot 现在能用的全部连接工具），runner 在这次任务里换上。一问一答，不带序号；没有处理函数的种类回失败 |
+| R→S / S→R | `call` / `result` | Bot 调用由 server 执行的工具时，请 server 执行并取回结果。`call`：任务 id、调用 id（runner 生成，重发时不变）、工具的种类和参数，种类有 `device`（含电脑操作）、`delegate_task`、`im`（`list` 列出可用会话，`send` 向所选会话发送消息）、`doc`（4.14 节）、`routine`（创建 / 查看 / 修改 / 删除；定时是 cron 或一次性的时间，可带时区；是否开 webhook）、`skill`（`install` 带上传得到的 id 和归属、`list`、`remove`、`move`）、`mcp`（`add`、`list`、`update`、`remove`、`enable`、`disable`、`reconnect`、`request_secret`；`add`、`update` 可以带 `secretHints`，给新引用的凭证各写一句去哪里拿）、`mcp_tool`（连接工具的名字和参数）、`team_memory`（`read`、`append`、`replace`）。入口处只校验字段和类型。`result`：调用 id，成功时带给模型看的内容（最多 10 万个字符），可带图片（最多 4 张，每张 5 MB 以内），失败时带原因；`mcp` 改动了连接时另带 `mcpTools`（这个 Bot 现在能用的全部连接工具），runner 在这次任务里换上。一问一答，不带序号；没有处理函数的种类回失败 |
 | R→S（HTTP） | `POST /api/runner/deliver` | D2 交付成果：请求体是文件原始内容，请求头带文件名、这次工具调用的 id、可选的一句说明；20 MB 上限，超过 413。server 存下并在回复末尾加一张成果卡片；响应是成果 id、文件名、大小、文件 id 和预览方式（runner 据此写工具结果，见 F-2） |
 | R→S（HTTP） | `POST /api/runner/skill-uploads` | D4 `install` 的第一步：请求体是技能的全部文件（JSON，内容 base64），带上机器上那个文件夹的名字（`folder`，server 据此检查 `name` 和文件夹同名），单个 5 MB、整条 8 MB、最多 200 个文件；返回上传 id，只在这次任务里有效，装上一次就作废，1 小时后过期 |
 | R→S（HTTP） | `GET /api/runner/skills/<name>` | D4 取用：可带 `owner`，不带时先找它自己的；返回同一种 JSON。它用不到时 404 |

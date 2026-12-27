@@ -2,7 +2,7 @@
  * 消息里每种 `Part` 显示成什么，一种一行（`PART_VIEWS`）。`conversation.tsx` 对每一段调用 `renderPart`。
  * 加一种段落：在 `@minibot/protocol/api` 的 `Part` 里加上，写一个组件，在这里登记一行；漏了登记类型检查会报错。
  */
-import { fileIdOfImageSrc } from "@minibot/protocol";
+import { fileIdOfImageSrc, isDeviceTool } from "@minibot/protocol";
 import type { ReactNode } from "react";
 import type { ConversationDirectory } from "./conversation.tsx";
 import { ConversationDeviceOperation } from "#components/devices/requests.tsx";
@@ -15,6 +15,7 @@ import { SecretCard, type SecretFill, SecretFilledLine } from "./secret-card.tsx
 import { SkillEventLine } from "./skill-event.tsx";
 import { MarkdownBlock } from "#components/markdown.tsx";
 import { deliverableOfFile, placeDeliverables } from "#lib/chats/deliverables.ts";
+import { stepText } from "#lib/chats/work-log.ts";
 import { parseBlocks } from "#lib/text/markdown.ts";
 import { connectionEventText, hidesToolLine } from "#lib/connections/connections.ts";
 import { routineEventText } from "#lib/routines/routines.ts";
@@ -77,8 +78,12 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
   ),
   // 普通工具调用已由 `splitWork` 收进工作时间下的步骤。
   tool: (part, _key, { message, group, dir }) => {
-    if (part.tool === "device")
-      return (
+    if (isDeviceTool(part.tool))
+      return part.tool === "computer" && !part.device ? (
+        <EventLine key={part.id} icon="machine">
+          {stepText(part).label}
+        </EventLine>
+      ) : (
         <ConversationDeviceOperation
           key={part.id}
           device={part.device}

@@ -287,6 +287,9 @@ test("内置参考文件只按登记的路径读取，同名成员技能和归�
     tool.execute({ action: "reference", path, name: "minibot", owner: "bot" });
   for (const [path, expected] of [
     ["references/deliver.md", /交付文件/],
+    ["references/office.md", /原件/],
+    ["references/browser.md", /登录/],
+    ["references/computer.md", /设备所有者/],
     ["references/find-skills.md", /skills\.sh/],
     ["references/grill-me.md", /分轮追问/],
   ] as const) {

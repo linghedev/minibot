@@ -88,6 +88,8 @@ test("parseServerMessage 校验 job 的嵌套字段", () => {
     prompt: "看看磁盘",
   };
   assert.deepEqual(parseServerMessage(JSON.stringify(job)), job);
+  const direct = { ...job, devices: true, computer: true };
+  assert.deepEqual(parseServerMessage(JSON.stringify(direct)), direct);
   assert.equal(parseServerMessage(JSON.stringify({ ...job, bot: { id: "b1" } })), undefined);
   for (const bad of [
     { ...job, botMemory: undefined },
@@ -98,6 +100,7 @@ test("parseServerMessage 校验 job 的嵌套字段", () => {
     { ...job, model: { ...job.model, input: "image" } },
     { ...job, thinking: "xhigh" },
     { ...job, thinking: true },
+    { ...job, computer: "true" },
   ])
     assert.equal(parseServerMessage(JSON.stringify(bad)), undefined);
   const thinking = { ...job, thinking: "high" };

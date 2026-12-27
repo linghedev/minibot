@@ -66,17 +66,18 @@ Bot 是团队的成员：每个 Bot 只有一条对话，全团队共用、都�
 
 ## 快速开始
 
-**本次源码使用协议 4。** [查看验收范围与平台限制](docs/workspace-devices/verification.md)。 升级前先运行[只读清单](docs/workspace-devices/pre-upgrade.sql)，停派、收尾并一起备份 PostgreSQL、Server 和每个 Runner 的完整数据目录。按[升级说明](docs/deploy.md#81-升级)一起更新。旧版 Runner 无法接入。恢复协议 4 的备份时先在[隔离库中撤销旧授权](docs/deploy.md#82-备份和恢复)。
+**本次源码为 0.4.0-rc.2，使用协议 5。** [工作环境与设备验收记录（协议 4）](docs/workspace-devices/verification.md)。升级前先运行[只读清单](docs/workspace-devices/pre-upgrade.sql)，停派、收尾并一起备份 PostgreSQL、Server 和每个 Runner 的完整数据目录。按[升级说明](docs/deploy.md#81-升级)一起更新。旧版 Runner 无法接入。恢复协议 4 或 5 的备份时先在[隔离库中撤销旧授权](docs/deploy.md#82-备份和恢复)。
 
 需要 Node.js 22.19 或更新版本、pnpm 和 PostgreSQL 16 或更新版本。使用这份源码构建，按[部署说明](docs/deploy.md)为新安装准备空库，提前把连接串设为 `DATABASE_URL`。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
+node apps/cli/dist/cli.mjs --version
 node apps/cli/dist/cli.mjs server
 ```
 
-以下命令中的 `minibot` 可替换为 `node apps/cli/dist/cli.mjs`。从 [GitHub 发布页](https://github.com/linghedev/minibot/releases) 安装时，核实 Server 与 Runner 标签一致且支持协议 4。安装 systemd 服务时使用专用普通账号。通过受保护的配置导出所需变量，安装提示中的 `sudo --preserve-env` 只传变量名。
+以下命令中的 `minibot` 可替换为 `node apps/cli/dist/cli.mjs`。从 [GitHub 发布页](https://github.com/linghedev/minibot/releases) 安装时，核实 Server 与 Runner 标签一致且支持协议 5。安装 systemd 服务时使用专用普通账号。通过受保护的配置导出所需变量，安装提示中的 `sudo --preserve-env` 只传变量名。
 
 看到 `server: http://localhost:3000…` 和 `runner 已连接：主机（…）` 后，用浏览器打开 `http://localhost:3000`：
 
@@ -89,6 +90,36 @@ server 那台机器的环境变量里已经有模型的 key（如 `OPENCODE_API_
 访问个人电脑时，在「设备 → 接入设备」生成一次性配对码。在目标 Mac 上用非 root 账号准备一个自己独占、权限为 `0700` 的目录，再执行页面命令。只在终端提示时输入配对码，核对站点、账号、目录和操作范围。详见[工作环境和设备](docs/deploy.md#4-工作环境和设备)。
 
 需要额外工作环境时，部署者在 Server 和该 Runner 首次登记时配置相同的独立密钥 `MINIBOT_WORKSPACE_KEY`。旧 `MINIBOT_JOIN_KEY` 无法登记工作环境或配对设备。保留 `machine.json` 和其余本地数据，丢失凭证时从备份恢复。
+
+### 按需安装工具
+
+默认安装不下载 Python、浏览器、Office 引擎或桌面控制程序。用运行工作环境的账号，指定相同的 `MINIBOT_HOME`。例如需要编辑 Excel、Word 和 PowerPoint 文件时，先准备带 `venv` 的 Python 3，再执行
+
+```sh
+minibot runner components install office --python "$(command -v python3)"
+minibot runner components enable office
+minibot runner components status
+minibot runner components doctor office
+```
+
+`status` 只看配置。`doctor office` 在 macOS 的隔离目录中创建并读回三种示例文件。另装并启用 `office-render` 可渲染、转换 PDF 和重算公式，两项都启用时自检会核对重算结果。用普通账号运行，自检通过后重启对应工作环境。主机 Runner 随 Server 重启。
+
+[Browser Use](https://github.com/browser-use/browser-use) 单独安装 `browser`，需要本机 Chromium、Python 3.11+ 和明确允许的 HTTPS 站点。默认只开放浏览，使用每次任务独立的临时配置。
+
+个人电脑使用可选的 **Minibot Computer Use**，无需另装 DSH 或提供 DeepSeek 密钥。完整功能需要 Apple 芯片和 macOS 14.2 或更新版本。使用带电脑组件的正式发行版时，由设备所有者在这台 Mac 的本机终端逐项执行。
+
+```sh
+minibot runner components install computer
+minibot runner components enable computer
+minibot runner components permissions computer
+minibot runner components doctor computer
+```
+
+只有 `permissions computer` 会请求系统授权。请只给 Minibot Computer Use 开放辅助功能和屏幕录制。自检通过后，到「设备 → 接入设备 → 操作 Mac 应用」填写 1 到 5 个应用 Bundle ID，再生成配对码。每步都需在网页批准，并在 Mac 弹窗确认。获准的单个窗口截图会交给当前模型，回复和交付成果对团队可见。
+
+本地开发包使用 `minibot runner components install computer --archive "$PWD/minibot-computer-use-darwin-arm64.zip"` 替换第一条命令。CLI 与 ZIP 必须来自同一次构建。源码编译和升级步骤见[电脑操作](docs/deploy.md#电脑操作)。
+
+[安装、停用、移除和外部引擎配置](docs/deploy.md#410-可选组件) · [Runner 能力架构](docs/architecture/17-runner-capabilities.md) · [离线交互图](docs/architecture/17-runner-capabilities.html)
 
 ## 接入聊天软件
 
@@ -119,7 +150,7 @@ flowchart LR
 - **工作环境 Runner** 使用 Pi Durable，按任务写入恢复记录。上游模型请求遇到可重试的临时错误时最多自动重试 3 次。设备操作用独立的操作 ID 核对结果，传输重试不会重新执行已完成的操作。
 - **设备 Runner** 由 `minibot runner device` 启动。它只接收获准步骤，在本机再次检查策略和实际目标，身份保存在 `~/.minibot-device`。
 - **技能和扩展**。在对话开头输入 `/` 选技能。任务仅加载内置和 Server 提供的技能。部署者用 `minibot runner pi` 管理的本机扩展不会自动载入 Bot。
-- **联网工具** 通过固定的 Exa 服务查询公开索引。查询词和网址会离开工作环境。请勿输入内网地址、机密或带凭证的链接。
+- **联网检索** 通过固定的 Exa 服务查询公开索引。查询词和网址会离开工作环境。请勿输入内网地址、机密或带凭证的链接。
 
 - **模型转发**：runner 不直接访问模型接口，模型请求经 server 的 `/api/stream` 转发，server 用 [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 和存在 server 上的凭证调用上游。所以模型凭证只在 server 上，其他机器不需要能访问模型接口。pi 支持的 provider 都能用。
 - **web**（`apps/web`）：React 页面，构建后打进发布包，由 server 托管。
@@ -139,7 +170,7 @@ flowchart LR
 - 真实浏览器的系统通知、外部 MCP 服务、第三方账号授权和生产反向代理须按部署环境联调。
 - 只在 Node 26 上跑过，没有在 Node 22.19 上实测。
 
-v1 明确不做的事（官方 Docker 镜像、审批和沙箱、角色权限、审计、内置 HTTPS、webhook 签名和限流、多副本等）列在 [PRD 第 5 节](docs/prd/v1-prd.md#5-设计取舍)。
+v1 的功能边界（官方 Docker 镜像、角色权限、内置 HTTPS、webhook 签名和限流、多副本等）列在 [PRD 第 5 节](docs/prd/v1-prd.md#5-设计取舍)。
 
 ## 开发
 

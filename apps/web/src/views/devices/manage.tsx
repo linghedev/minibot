@@ -163,6 +163,21 @@ function PolicyCard({
           ))}
         </div>
       </fieldset>
+      {owner.computerApps?.length ? (
+        <div className="space-y-2">
+          <p className="text-label-md text-muted-foreground">本机允许操作的应用</p>
+          <ul className="space-y-1 text-mono-md">
+            {owner.computerApps.map((app) => (
+              <li className="wrap-anywhere" key={app}>
+                {app}
+              </li>
+            ))}
+          </ul>
+          <FieldHint>
+            只有设备所有者可以在与 Bot 的直接对话中申请，每步还需在 Mac 弹窗里确认。
+          </FieldHint>
+        </div>
+      ) : null}
       {changed && <FieldHint>保存策略会使这台设备的待确认请求和持续授权失效。</FieldHint>}
       {save.error && <FieldHint error>没有保存策略：{save.error}</FieldHint>}
       {save.done && !changed && <FieldHint>设备策略已保存。</FieldHint>}

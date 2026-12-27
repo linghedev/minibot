@@ -9,7 +9,12 @@
  * - 停止或重启时结束本服务的所有进程，避免留下仍在操作工作区的子进程。
  */
 import { resolve } from "node:path";
-import { type ServiceSpec, installService, serviceUser } from "@minibot/service";
+import {
+  type ServiceSpec,
+  installService,
+  serviceUser,
+  workspaceEngineEnv,
+} from "@minibot/service";
 import { isExecutable, runnerArgs, runnerCommand } from "./launch.ts";
 
 const INSTALLED = "/usr/local/bin/minibot-runner";
@@ -29,6 +34,8 @@ type RunnerServiceInput = {
   user: string;
   /** 环境变量 `MINIBOT_HOME` 的值，没设时服务用运行用户的 `~/.minibot`。 */
   home?: string | undefined;
+  /** 只在安装时筛选显式配置，托管组件在服务启动时按运行账号查找。 */
+  env?: NodeJS.ProcessEnv;
   /** 当前进程是可执行文件时是它的路径，否则是 `undefined`。 */
   executable?: string | undefined;
   /** 用 Node 运行时再启动一个 runner 的命令（`runnerCommand()`）。 */
@@ -48,6 +55,7 @@ export function runnerServiceSpec(input: RunnerServiceInput): ServiceSpec {
     keepChildren: false,
     noRestartExitCodes: [REJECTED_EXIT_CODE],
     env: {
+      ...workspaceEngineEnv(input.env ?? {}),
       MINIBOT_WORKSPACE_KEY: input.workspaceKey,
       MINIBOT_HOME: input.home ? resolve(input.home) : undefined,
     },
@@ -75,6 +83,7 @@ export function installRunnerService(options: {
     name: options.name,
     user: serviceUser(options.user),
     home: process.env.MINIBOT_HOME,
+    env: process.env,
     executable: isExecutable() ? process.execPath : undefined,
     command: runnerCommand(),
     rerun: [...runnerCommand(), ...runnerArgs()],

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
-import { chineseComments, exportJsdoc, moduleComment, noRawSvg } from "./index.ts";
+import { chineseComments, exportJsdoc, moduleComment, noRawSvg, runnerLayers } from "./index.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -46,4 +46,28 @@ tester.run("export-jsdoc", exportJsdoc, {
 tester.run("no-raw-svg", noRawSvg, {
   valid: [{ code: "const a = <Icon name='check' />;", filename: "a.tsx" }],
   invalid: [{ code: "const a = <svg viewBox='0 0 16 16' />;", filename: "a.tsx", errors: 1 }],
+});
+
+const runtime = "apps/runner/src/runtime/local-mcp.ts";
+const browser = "apps/runner/src/capabilities/browser/service.ts";
+const feature = "apps/runner/src/features/browser.ts";
+const server = "apps/server/src/main.ts";
+tester.run("runner-layers", runnerLayers, {
+  valid: [
+    { filename: runtime, code: "import { startProcess } from './process.ts';" },
+    { filename: runtime, code: "import { once } from 'node:events';" },
+    { filename: browser, code: "import { driver } from './adapters/engine.ts';" },
+    { filename: browser, code: "import { open } from '#capabilities/python/index.ts';" },
+    { filename: feature, code: "import type { Browser } from '#capabilities/browser/index.ts';" },
+    { filename: server, code: "import { PROTOCOL_VERSION } from '@minibot/protocol';" },
+  ],
+  invalid: [
+    { filename: runtime, code: "import '#capabilities/browser/index.ts';", errors: 1 },
+    { filename: browser, code: "import type { Job } from '#jobs/jobs.ts';", errors: 1 },
+    { filename: browser, code: "export * from '#capabilities/office/commands.ts';", errors: 1 },
+    { filename: feature, code: "import('#capabilities/browser/adapters/engine.ts');", errors: 1 },
+    { filename: feature, code: "export { run } from '#runtime/process.ts';", errors: 1 },
+    { filename: server, code: "import '@minibot/runner/skill-files';", errors: 1 },
+    { filename: feature, code: "import '@minibot/server';", errors: 1 },
+  ],
 });

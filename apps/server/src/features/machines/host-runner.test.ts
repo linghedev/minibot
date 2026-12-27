@@ -28,7 +28,7 @@ test("主机 Runner 的 Node 参数：只继承源映射和数字堆上限", () 
   assert.deepEqual(hostRunnerExecArgv([]), []);
 });
 
-test("主机 runner 的环境变量：只传运行目录和语言设置", () => {
+test("主机 Runner 不继承模型密钥、代理和预加载脚本", () => {
   const env = {
     PATH: "/usr/bin",
     HOME: "/home/minibot",
@@ -57,4 +57,27 @@ test("主机 runner 的环境变量：只传运行目录和语言设置", () => 
   });
   // 不改传进来的对象。
   assert.equal(env.DATABASE_URL, "postgres://minibot:secret@localhost/minibot");
+});
+
+test("主机可继承部署者的组件配置，重名的模型凭证和设备授权仍留在 Server", () => {
+  const allowed = {
+    MINIBOT_OFFICE_PYTHON: "/srv/office/bin/python",
+    MINIBOT_DSOFFICE: "/srv/render/lib/cli.js",
+    MINIBOT_CAPABILITY_NODE: "/usr/bin/node",
+    MINIBOT_BROWSER_PYTHON: "/srv/browser/bin/python",
+    MINIBOT_BROWSER_EXECUTABLE: "/usr/bin/chromium",
+    MINIBOT_BROWSER_ORIGINS: "https://example.org",
+    MINIBOT_BROWSER_ACTIONS: "0",
+  };
+  const input = {
+    ...allowed,
+    MINIBOT_BROWSER_SECRET: "hidden",
+    MINIBOT_OFFICE_EXTRA: "hidden",
+    MINIBOT_DEVICE_HOME: "/device",
+    DSH_CUA_CONSENT: "allow",
+    BROWSER_USE_API_KEY: "hidden",
+    PYTHONPATH: "/foreign",
+  };
+  assert.deepEqual(hostRunnerEnv(input, []), allowed);
+  assert.equal(hostRunnerEnv(input, ["minibot_browser_python"]).MINIBOT_BROWSER_PYTHON, undefined);
 });

@@ -1,6 +1,6 @@
 {
   "name": "@linghe28322/minibot",
-  "version": "0.3.0",
+  "version": "0.4.0-rc.2",
   "description": "面向小团队的通用 Bot 平台，支持多人对话、文件处理、例行任务、技能和 MCP 连接",
   "license": "MIT",
   "repository": {
@@ -15,6 +15,9 @@
     "dist"
   ],
   "type": "module",
+  "imports": {
+    "#package.json": "./package.json"
+  },
   "publishConfig": {
     "access": "public"
   },

@@ -152,6 +152,32 @@ test("坏日志、过期日志和路径穿越不会恢复，别的机器和 serv
   assert.equal(existsSync(target), true);
 });
 
+test("待重发的旧工具事件按工具类型清理后保留原序号", () => {
+  const testHome = join(home, "old-outbox");
+  const journal = openRecovery(testHome, url, machine).create(job);
+  const secret = "用户私有窗口";
+  journal.append(
+    {
+      ...first,
+      event: { kind: "tool_start", id: "window", name: "computer", args: { window: secret } },
+    },
+    undefined,
+  );
+  journal.append(
+    { ...second, event: { kind: "tool_end", id: "window", ok: true, output: secret } },
+    undefined,
+  );
+  const saved = openRecovery(testHome, url, machine).pending.get(job.jobId);
+  assert.deepEqual(saved?.messages, [
+    { ...first, event: { kind: "tool_start", id: "window", name: "computer" } },
+    { ...second, event: { kind: "tool_end", id: "window", ok: true, output: "" } },
+  ]);
+  assert.doesNotMatch(
+    readFileSync(join(dirname(journal.dir), "outbox.jsonl"), "utf8"),
+    new RegExp(secret),
+  );
+});
+
 test("重投含 done 的任务只补发日志，拒绝的任务清理，迟到记忆确认前保留", async () => {
   const testHome = join(home, "welcome");
   const recovery = openRecovery(testHome, url, machine);

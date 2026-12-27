@@ -9,7 +9,7 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
-import { DEVICE_ACTION, deviceTextPreview } from "#lib/devices/devices.ts";
+import { COMPUTER_STEP, DEVICE_ACTION, deviceTextPreview } from "#lib/devices/devices.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { useAction } from "#lib/use-action.ts";
 import { useNow } from "#lib/use-now.ts";
@@ -49,17 +49,58 @@ function FilePreview({ text }: { text: string }) {
   );
 }
 
-function ResultScope({ action }: { action: DeviceRequest["operation"]["action"] }) {
-  switch (action) {
+function ResultScope({ operation }: { operation: DeviceRequest["operation"] }) {
+  switch (operation.action) {
     case "read":
       return "文件内容会送到团队工作环境，可能由所列模型处理。回复对团队可见。";
     case "disk":
       return "仅将可用容量和总容量送到团队工作环境。回复对团队可见。";
     case "command":
       return "命令输出会送到团队工作环境，可能由所列模型处理。回复对团队可见。";
+    case "computer":
+      if (operation.step.kind === "screenshot")
+        return "窗口截图将经过团队服务器和工作环境，发送给所列模型一次。回复对团队可见。请先移除窗口内的敏感信息，再在 Mac 弹窗里确认。";
+      if (operation.step.kind === "observe") return "本次只核对窗口，不截图。请在 Mac 弹窗里确认。";
+      return "操作前会在本机截取窗口核对画面，核对用的图片不上传。操作结果交给所列模型，回复对团队可见。请在 Mac 弹窗里确认。";
     default:
       return "设备会返回操作结果。回复对团队可见。";
   }
+}
+
+function ComputerDetails({
+  operation,
+  target,
+}: {
+  operation: Extract<DeviceRequest["operation"], { action: "computer" }>;
+  target: string;
+}) {
+  const { step } = operation;
+  return (
+    <dl className="grid gap-2 text-body-sm">
+      <DetailsRow label="应用">
+        <code className="text-mono-md">{operation.appId}</code>
+      </DetailsRow>
+      <DetailsRow label="窗口">{target}</DetailsRow>
+      {(step.kind === "click" || step.kind === "scroll") && (
+        <DetailsRow label="坐标">
+          ({step.x}, {step.y})
+        </DetailsRow>
+      )}
+      {step.kind === "scroll" && (
+        <DetailsRow label="滚动">
+          向{step.lines > 0 ? "上" : "下"} {Math.abs(step.lines)} 行
+        </DetailsRow>
+      )}
+      {step.kind === "input" && (
+        <>
+          <DetailsRow label="控件">{step.elementId}</DetailsRow>
+          <DetailsRow label="替换为">
+            <span className="whitespace-pre-wrap">{step.text}</span>
+          </DetailsRow>
+        </>
+      )}
+    </dl>
+  );
 }
 
 /** 显示本次操作的实际参数。有效期结束后仅保留过期提示，隐藏私有目标和按钮。 */
@@ -89,7 +130,11 @@ export function DeviceRequestCard({
       <CardHeader>
         <Icon name="machine" className="shrink-0 text-attention" />
         <CardTitle className="min-w-0 flex-1 wrap-anywhere">
-          允许「{request.botName}」{DEVICE_ACTION[operation.action]}吗？
+          允许「{request.botName}」
+          {operation.action === "computer"
+            ? COMPUTER_STEP[operation.step.kind]
+            : DEVICE_ACTION[operation.action]}
+          吗？
         </CardTitle>
       </CardHeader>
       <dl className="grid gap-2 text-body-sm">
@@ -98,6 +143,12 @@ export function DeviceRequestCard({
           <bdi>{request.memberName}</bdi>{" "}
           <bdi className="text-muted-foreground">{request.memberEmail}</bdi>
         </DetailsRow>
+        {operation.action === "computer" && (
+          <DetailsRow label="所有者">
+            <bdi>{request.memberName}</bdi>
+            <code className="block text-mono-md text-muted-foreground">{request.memberId}</code>
+          </DetailsRow>
+        )}
         <DetailsRow label="对话">「{request.chatName}」</DetailsRow>
         <DetailsRow label="工作环境">
           <bdi>{request.machineName}</bdi>
@@ -108,41 +159,45 @@ export function DeviceRequestCard({
         </DetailsRow>
         <DetailsRow label="有效期">{formatTime(request.expiresAt, now)} 前</DetailsRow>
       </dl>
-      <div className="flex min-w-0 flex-col gap-2">
-        <p className="text-label-md text-muted-foreground">
-          {operation.action === "command"
-            ? "工作目录"
-            : operation.action === "disk"
-              ? "查询位置"
-              : "完整路径"}
-        </p>
-        <CopyField wrap value={request.target} label="复制路径" />
-        {operation.action === "command" && (
-          <>
-            <p className="text-label-md text-muted-foreground">命令</p>
-            <CopyField wrap value={operation.command} label="复制命令" />
-            <p className="text-label-md text-muted-foreground">参数（按传入顺序）</p>
-            <div className="max-h-64 overflow-y-auto">
-              <CopyField
-                multiline
-                wrap
-                value={JSON.stringify(operation.args, null, 2)}
-                label="复制参数"
-              />
-            </div>
-          </>
-        )}
-        {(operation.action === "create" || operation.action === "update") && (
-          <>
-            <p className="text-label-md text-muted-foreground">
-              {operation.action === "update" ? "替换后的完整内容" : "写入的完整内容"}
-            </p>
-            <FilePreview text={operation.text} />
-          </>
-        )}
-      </div>
+      {operation.action === "computer" ? (
+        <ComputerDetails operation={operation} target={request.target} />
+      ) : (
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="text-label-md text-muted-foreground">
+            {operation.action === "command"
+              ? "工作目录"
+              : operation.action === "disk"
+                ? "查询位置"
+                : "完整路径"}
+          </p>
+          <CopyField wrap value={request.target} label="复制路径" />
+          {operation.action === "command" && (
+            <>
+              <p className="text-label-md text-muted-foreground">命令</p>
+              <CopyField wrap value={operation.command} label="复制命令" />
+              <p className="text-label-md text-muted-foreground">参数（按传入顺序）</p>
+              <div className="max-h-64 overflow-y-auto">
+                <CopyField
+                  multiline
+                  wrap
+                  value={JSON.stringify(operation.args, null, 2)}
+                  label="复制参数"
+                />
+              </div>
+            </>
+          )}
+          {(operation.action === "create" || operation.action === "update") && (
+            <>
+              <p className="text-label-md text-muted-foreground">
+                {operation.action === "update" ? "替换后的完整内容" : "写入的完整内容"}
+              </p>
+              <FilePreview text={operation.text} />
+            </>
+          )}
+        </div>
+      )}
       <p className="text-body-sm text-muted-foreground">
-        <ResultScope action={operation.action} />
+        <ResultScope operation={operation} />
         {operation.action === "delete" && "设备上的文件会被删除。"}
       </p>
       {act.error && <FieldHint error>没有提交决定：{act.error}</FieldHint>}

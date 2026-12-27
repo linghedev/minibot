@@ -1,7 +1,8 @@
 /**
  * 主机 runner 的启动参数和环境变量（PRD D-8、M-2）。`main.ts` 用同一个 Node、同一个入口文件把它起成子进程，
- * 子进程只继承定位运行文件及目录所需的环境变量和语言设置。Runner 的工具隔离另行限制文件访问和子进程权限。
+ * 子进程只继承目录、语言和部署者显式指定的引擎配置。Runner 的工具隔离另行限制文件访问和子进程权限。
  */
+import { workspaceEngineEnv } from "@minibot/service";
 
 const RUNNER_ENV = new Set([
   "PATH",
@@ -52,10 +53,11 @@ export function hostRunnerEnv(
   credentials: Iterable<string>,
 ): NodeJS.ProcessEnv {
   const hidden = new Set(Array.from(credentials, (name) => name.toUpperCase()));
+  const engines = workspaceEngineEnv(env);
   return Object.fromEntries(
     Object.entries(env).filter(([name]) => {
       const key = name.toUpperCase();
-      return !hidden.has(key) && RUNNER_ENV.has(key);
+      return !hidden.has(key) && (RUNNER_ENV.has(key) || Object.hasOwn(engines, name));
     }),
   );
 }

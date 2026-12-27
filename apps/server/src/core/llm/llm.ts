@@ -12,6 +12,7 @@
  * - 转发不做协议转换：上游返回的是 pi 的统一事件，这里只去掉每条事件里的 `partial`（runner 会自己拼），
  *   按 `data: <JSON>` 一行一条写回。模型以 server 的目录为准，runner 传来的模型对象只取 `provider` 和 `id`。
  */
+import { createHash, randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type {
@@ -31,7 +32,7 @@ import {
   ModelRuntime,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import type { JobModel } from "@minibot/protocol";
+import { COMPUTER_IMAGE_MAX, type JobModel, singleRequestToolOutput } from "@minibot/protocol";
 import type { AuthMethod, LoginStep, Provider, StartLoginBody } from "@minibot/protocol/api";
 
 // ---- 凭证目录和运行时 ----
@@ -613,8 +614,8 @@ export function findJobModel(models: ModelRuntime, ref: string): JobModel | unde
 }
 
 /**
- * 一个有效的任务令牌对应的内容。`session` 作为 pi 的 `sessionId` 发给上游，同一个 Bot 的同一个会话每次请求都相同：
- * 上游用它做路由和提示词缓存，opencode 没有它会直接拒绝请求。`onUsage` 在一次请求结束时（成功或失败）
+ * 一个有效的任务令牌对应的内容。普通请求使用固定的 `session` 做路由和提示词缓存。
+ * 含个人电脑截图的请求另用一次性编号。`onUsage` 在一次请求结束时（成功或失败）
  * 收到上游报告的用量，由调用方按任务累计。
  */
 export type StreamGrant = {
@@ -623,9 +624,46 @@ export type StreamGrant = {
   onUsage: (usage: Usage) => void;
 };
 
+type ClaimComputerImage = (token: string, call: string, digest: string, mime: string) => boolean;
+
+// 先核对整次请求，再消耗唯一的截图许可。工具结果中的文字占位和成员主动上传的附件不消耗许可。
+function computerImage(messages: Context["messages"]) {
+  let shot: { call: string; digest: string; mime: string } | undefined;
+  for (const message of messages) {
+    if (message?.role !== "toolResult") continue;
+    if (typeof message.toolName !== "string") return false;
+    if (!singleRequestToolOutput(message.toolName)) continue;
+    if (!Array.isArray(message.content)) return false;
+    for (const part of message.content) {
+      if (part?.type !== "image") continue;
+      if (
+        shot ||
+        message.toolName !== "computer" ||
+        message.isError ||
+        !message.toolCallId ||
+        typeof message.toolCallId !== "string" ||
+        (part.mimeType !== "image/png" && part.mimeType !== "image/jpeg") ||
+        typeof part.data !== "string" ||
+        !part.data ||
+        part.data.length > 4 * Math.ceil(COMPUTER_IMAGE_MAX / 3)
+      )
+        return false;
+      const bytes = Buffer.from(part.data, "base64");
+      if (bytes.length > COMPUTER_IMAGE_MAX || bytes.toString("base64") !== part.data) return false;
+      shot = {
+        call: message.toolCallId,
+        mime: part.mimeType,
+        digest: createHash("sha256").update(bytes).digest("hex"),
+      };
+    }
+  }
+  return shot;
+}
+
 /**
  * 生成 `POST /api/stream` 的处理函数。
  * @param authorize 用任务令牌查出这次请求属于哪个会话、用量记在哪；令牌无效或任务已结束时返回 `undefined`，响应 401
+ * @param claimComputerImage 发图前按任务、调用编号及图片摘要领取一次授权。省略时不转发个人电脑截图。
  * @returns 收 `Request` 返回 `Response` 的函数。请求体不对响应 400；模型的 provider 没有接入响应 502；
  *   上游的失败作为流里的 `error` 事件返回。
  *   客户端断开时取消上游请求。
@@ -633,6 +671,7 @@ export type StreamGrant = {
 export function streamHandler(
   models: ModelRuntime,
   authorize: (token: string) => StreamGrant | undefined,
+  claimComputerImage?: ClaimComputerImage,
 ): (req: Request) => Promise<Response> {
   return async (req) => {
     const token = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
@@ -666,13 +705,31 @@ export function streamHandler(
     req.signal.addEventListener("abort", () => abort.abort());
     // 请求体来自 runner 的 pi，context 已经是规范化后的消息列表，不带 systemPrompt 和 tools，再规范化一次不会变。
     const context: Context = { messages: body.context.messages };
+    const shot = computerImage(context.messages);
+    if (
+      shot === false ||
+      (shot &&
+        (req.signal.aborted ||
+          !model.input?.includes("image") ||
+          !claimComputerImage?.(token, shot.call, shot.digest, shot.mime)))
+    )
+      return Response.json({ error: "电脑截图未获授权或已失效，请重新确认" }, { status: 403 });
     let events: AsyncIterator<AssistantMessageEvent>;
     try {
-      const options = {
+      const options: SimpleStreamOptions = {
         ...pickOptions(body.options),
         sessionId: grant.session,
         signal: abort.signal,
       };
+      if (shot) {
+        // 部分上游要求会话编号。单次编号避免把图片带入普通会话的续传或缓存。
+        options.sessionId = randomBytes(16).toString("hex");
+        options.maxRetries = 0;
+        options.disableContinuation = true;
+        options.cacheRetention = "none";
+        options.transport = "sse";
+        delete options.samplingParams;
+      }
       events = models.streamSimple(model, context, options)[Symbol.asyncIterator]();
     } catch (error) {
       // 没有凭证时 pi 同步抛错，这时还没开始写流，可以直接返回错误状态码。

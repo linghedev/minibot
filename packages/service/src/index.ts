@@ -22,6 +22,8 @@ import { userInfo } from "node:os";
 import { dirname, isAbsolute } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+export { workspaceEngineEnv } from "./workspace.ts";
+
 /** 一个服务的全部设置。 */
 export type ServiceSpec = {
   /** unit 的名字，不带 `.service`。同名的服务重复安装时覆盖。 */

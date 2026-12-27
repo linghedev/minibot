@@ -1,4 +1,4 @@
--- 在停掉新派发的旧库上运行。兼容 0011 和 0012，只读，不返回凭证、消息、任务指令或 webhook 地址。
+-- 在停掉新派发的旧库上运行。兼容 0003、0011 和 0012，只读，不返回凭证、消息、任务指令或 webhook 地址。
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '30s';
 

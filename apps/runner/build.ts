@@ -9,6 +9,7 @@ import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { loadComputerRelease } from "#cli/computer-release.ts";
 import { loadFiles } from "#skills/files.ts";
 
 // 平台名对应 `bun build --target` 的值。
@@ -16,7 +17,7 @@ const targets: Record<string, string> = {
   // x64 用 baseline：不要求 CPU 支持 AVX2，老机器和低端的赛扬、凌动也能跑。
   "linux-x64": "bun-linux-x64-baseline",
   "linux-arm64": "bun-linux-arm64",
-  // 开发机上验证用，不属于 v1 要发布的平台（PRD D-7）。
+  // 电脑操作组件只向 Apple 芯片的 Mac 发布。
   "darwin-arm64": "bun-darwin-arm64",
 };
 
@@ -32,12 +33,15 @@ if (unknown.length > 0) {
 const dist = fileURLToPath(new URL("./dist", import.meta.url));
 mkdirSync(dist, { recursive: true });
 const skill = JSON.stringify(loadFiles());
+const computer = wanted.includes("darwin-arm64") ? loadComputerRelease() : null;
 for (const name of wanted) {
   const args = [
     "build",
     "--compile",
     "--define",
     `MINIBOT_BUNDLED_SKILL=${skill}`,
+    "--define",
+    `MINIBOT_BUNDLED_COMPUTER=${JSON.stringify(name === "darwin-arm64" ? computer : null)}`,
     // 可执行文件默认会读取启动目录里的 .env 和 bunfig.toml。runner 在哪个目录启动都应该一样，和用 Node 运行时一致。
     "--no-compile-autoload-dotenv",
     "--no-compile-autoload-bunfig",

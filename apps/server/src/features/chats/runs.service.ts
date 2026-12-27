@@ -46,6 +46,10 @@ export type RunsServiceDeps = {
   /** 校验和存附件、任务的附件清单、能下载哪些附件（`features/files/`）。 */
   attachments: AttachmentsService;
   invalidateDeviceAccess?: (jobId: string) => void;
+  /** 同一成员的插话也会改变电脑操作要达成的目标。 */
+  invalidateComputer?: (jobId: string) => void;
+  /** 仅查询当前成员的设备是否开放电脑操作，派发消息不携带设备标识。 */
+  computerAvailable?: (memberId: string) => boolean;
   /** 成员发了消息之后标成读到了自己这条。 */
   reads: ReadsService;
   /** 取一次任务里由各条功能提供的字段（`app.ts` 交进来的 `job-context.ts`），开始任务时调用一次。 */
@@ -76,6 +80,8 @@ export function createRunsService(deps: RunsServiceDeps) {
     jobContext: deps.jobContext,
     ended: streaming.ended,
     ...(deps.invalidateDeviceAccess && { invalidateDeviceAccess: deps.invalidateDeviceAccess }),
+    ...(deps.invalidateComputer && { invalidateComputer: deps.invalidateComputer }),
+    ...(deps.computerAvailable && { computerAvailable: deps.computerAvailable }),
   });
 
   return {

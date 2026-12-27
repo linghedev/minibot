@@ -17,11 +17,12 @@
 apps/cli         发布的包，只有命令行入口
 apps/server      HTTP、WebSocket、数据库；只有它连数据库
 apps/runner      工作环境和设备两种常驻进程，分别启动并鉴权
+apps/computer-use/macos  可选的 Mac 原生应用，只由设备 Runner 按需调用
 apps/web         React 页面
 apps/desktop     macOS 单团队客户端，使用团队站点的 Web 和登录会话
 packages/doc       独立文档包，提供格式、编译、增量更新、React 阅读器、SDK 和归档
 packages/protocol  runner ↔ server 的消息、网页 ↔ server 的接口：zod schema 和由它得到的类型
-packages/service   把进程注册成 systemd 服务
+packages/service   注册 systemd 服务，筛选工作环境的引擎配置
 packages/lint-rules  本仓库自己的 oxlint 规则
 ```
 
@@ -70,8 +71,9 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 
   | 包 | 别名 |
   |---|---|
+  | cli | `#package.json`（命令行版本） |
   | server | `#core/*`、`#features/*`、`#testing/*`，以及精确别名 `#app.ts` |
-  | runner | `#connection/*`、`#jobs/*`、`#tools/*`、`#features/*`、`#machine/*`、`#cli/*` |
+  | runner | `#connection/*`、`#jobs/*`、`#tools/*`、`#features/*`、`#capabilities/*`、`#runtime/*`、`#machine/*`、`#skills/*`、`#cli/*` |
   | web | `#pages/*`、`#views/*`、`#components/*`、`#lib/*`、`#design/*` |
   | desktop | `#bridge.ts` 指向本地连接页和预加载脚本共用的接口类型 |
   | protocol | `#common/*`、`#runner/*` |
@@ -314,11 +316,13 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 
 ## 4. runner
 
+完整调用图、引擎替换、权限和恢复规则见 [Runner 可选能力架构](architecture/17-runner-capabilities.md)。组件由部署者在运行它的机器上管理，[安装步骤](deploy.md#410-可选组件)与设备配对分开。
+
 ```text
 apps/runner/src/
-├── main.ts          入口，按角色加载工作环境或设备代码
-├── workspace-main.ts 工作环境参数、凭证、Pi 资源和连接，负责正常退出
-├── device/          独立设备进程，握手、本机文件访问、命令与回执
+├── main.ts          按子命令选择工作环境、设备或组件管理入口
+├── workspace-main.ts 读工作环境凭证、装配可选能力、连接 Server，退出前停止任务
+├── device/          设备身份、策略、目标核对、执行与回执
 ├── bin.ts           可执行文件 minibot-runner 的入口
 ├── connection/      和 server 的连接
 │   ├── connection.ts  握手、断线重连、收到 welcome 后补发发件箱、按种类分派 server 发来的消息
@@ -337,20 +341,33 @@ apps/runner/src/
 │   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
 │   └── tools.ts       登记处
 ├── features/        每条功能的工具和开始前的准备，一条功能一个文件；features.ts 是登记处
-│                    routine.ts  deliver.ts  skill.ts  mcp.ts  team-memory.ts  attachments.ts  doc.ts  delegate.ts  device.ts  im.ts
+│                    office.ts  browser.ts  computer.ts  device.ts  doc.ts  deliver.ts  im.ts 等
+├── capabilities/    模型工具和底层引擎之间的接口、操作规则与适配器
+│   ├── index.ts       逐任务创建可用能力
+│   ├── office/         Office 文档编辑、渲染、转换与公式重算
+│   ├── browser/        Browser Use 独立会话、元素引用与站点限制
+│   └── computer/       ComputerDriver 接口、原生程序调用和单窗口结果校验
+├── runtime/         通用子进程、stdio MCP、生命周期和公网地址检查
 ├── machine/         本机的数据：home.ts（数据目录、机器凭证）、
 │                    memory.ts（Bot 记忆同步）、workspace.ts（工作区、授权资源与安全导入）
-└── cli/             launch.ts（两种启动方式）、reject.ts（被拒绝后的说明）、service.ts（--install-service）
+└── cli/             运行入口参数、服务安装、组件管理和启动状态检查
+    ├── component-doctor.ts  只在本机显式调用 Office 或 Mac 设备的自检、授权引导
+    ├── computer-component.ts  安装、验证和定位受管理的 Mac 原生应用
+    └── computer-release.ts    构建时固定可选组件清单
 ```
 
-- 连接、执行、工具、本机数据分开（woodpecker 的 `agent/rpc/`、`runner.go`、`log/`；coder 的 agent 按能力分子包）。`connection/` 和 `jobs/` 互相不 import：`workspace-main.ts` 先建连接，把它的 `send` 和 `calls.request` 交给 `createJobs`，再把建好的任务交给 `connect`。
+- `connection/` 和 `jobs/` 互相不 import。`workspace-main.ts` 先建连接，把 `send`、`calls.request` 和能力工厂交给 `createJobs`，再把任务处理函数交给 `connect`。
 - 并发任务的状态集中写在 `jobs/job-state.ts`（n8n 的 `task-state.ts`）：一个任务从收到 `job` 到收到 `ack` 经过哪几步、发件箱怎么编号和补发，写在这个文件的开头。
 - 一个工具一个文件，导出参数 schema、说明文字和执行函数（合在一个 `ToolDef` 里），再在一处登记（pi 的 `core/tools/`）。
 - `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：它没有单独的工具，由 `jobs/jobs.ts` 在任务开始和结束时直接调用。
-- 正式代码中只有 `tools/bash.ts` 和 `device/process.ts` 能启动受限子进程。`jobs/pi-restart.test.ts` 为进程重启测试单独放行。
+- 可选工具从 `FeatureContext` 取得任务实例。能力的 `index.ts` 实际装配驱动并公开接口，跨能力只引用这个入口。具体引擎的 SDK 与参数只出现在适配器中。不要把模型参数当成本地程序、启动选项或脚本。
+- `ToolDef.policy` 声明顺序、重放和可见性。默认不自动重放。共享记录的可见性还受协议包中 `tool-metadata.ts` 的约束。新增工具同时测试正向流程、无权限、取消、恢复和清理。
+- 工作区隔离进程由 `tools/bash.ts` 启动，设备文件和命令使用 `device/process.ts`，可选组件使用 `runtime/process.ts`。本地 MCP 只接收已选定的程序与参数，团队远程 MCP 连接仍归 Server 管理。
 - 文件、交付、技能打包、文档、命令及附件要遵循同一工作区范围。不可用时禁用需要本地隔离的工具。设备只接收指定操作，执行前复核本机策略与实际目标，无法确认结果时查询回执，禁止自动重做。
 - Server 在派发和每次设备操作时校验当前来源、工作环境、模型和接收对话。成员、例行任务和分派分别处理。共享消息只存可公开的设备状态，审批详情按所有者查询。文件内容使用独立的受限上传和任务下载接口。
-- 版本号由 `workspace-main.ts` 从本包的 `package.json` 读：`import pkg from "#package.json" with { type: "json" }`。`#package.json` 是 `package.json` 的 `imports` 里目录别名以外唯一的一项，Node、tsc、tsdown 和 Bun 都认，这样不用写 `../package.json`。
+- 电脑工具从工作环境经 Server 到成员设备。只有设备端能调用 `ComputerDriver`。`apps/computer-use/macos` 自己构建 Minibot Computer Use.app，负责单窗口检查、系统授权与每步弹窗。Swift 不读团队凭证和设备配对信息。原生程序与 Runner 只交换一条请求和一条回执。完整过程见[电脑操作](architecture/17-runner-capabilities.md#computer-use)。
+- 开发版按 `pnpm test:computer`、`pnpm build:computer`、`pnpm build`、`pnpm build:runner darwin-arm64` 的顺序构建。前两步仅需要电脑组件时执行。CLI 和独立 Runner 编译时读取同一份清单，启动后不信任外部传入的清单。正式分发步骤见[原生构建和公证](../apps/computer-use/macos/README.md)。
+- 版本号由 `workspace-main.ts` 从 `#package.json` 读取，Node、tsc、tsdown 和 Bun 都支持。
 
 ### 提示词
 
@@ -422,6 +439,7 @@ packages/protocol/src/
 ├── common/              runner 的消息和网页的接口都用到的定义
 │   ├── thinking.ts      思考强度
 │   ├── job-status.ts    任务结束时的状态
+│   ├── tool-metadata.ts 内置工具及共享记录可见范围
 │   ├── files.ts         单个文件的大小上限、一条消息最多几个附件
 │   └── fields.ts        各个 schema 共用的写法：looseObject、有内容的字符串、非负整数。只在本包里用
 ├── runner/              runner ↔ server
@@ -429,6 +447,8 @@ packages/protocol/src/
 │   ├── job.ts           job、steer、abort
 │   ├── events.ts        event、done、ack
 │   ├── call.ts          call、result
+│   ├── office.ts  browser.ts    本地工具参数
+│   ├── device.ts        设备通道、策略及电脑操作
 │   ├── routine.ts  skill.ts  mcp.ts  team-memory.ts  im.ts
 │   │                    由 server 执行的工具各自的参数；mcp.ts 里还有连接工具交给模型时的名字
 │   ├── http.ts          任务令牌的 HTTP 接口：交付成果、上传和取用技能、下载附件
@@ -444,7 +464,7 @@ packages/protocol/src/
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
 - 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`api/` 里的文件只引用同目录的文件和 `common/`，所以没有 `#api/*` 别名。
-- 当前协议 4。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
+- 当前协议 5。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
 
 ### 什么写成 schema
 
@@ -518,7 +538,9 @@ packages/protocol/src/
 | server | 正式代码里，pi 的包只能在 `core/llm/**` 里 import；只引类型的也算 | 原有约定 |
 | runner | pi 的包只能在 `jobs/pi.ts` 里 import | 原有约定 |
 | runner | `features/` 里的功能之间不互相 import | 原有约定 |
-| runner | 只有受限进程入口和进程重启测试能 import `node:child_process` | coder 的 `noExecInAgent` |
+| runner | 正式代码仅 `tools/bash.ts`、`device/process.ts` 和 `runtime/process.ts` 能 import `node:child_process` | coder 的 `noExecInAgent` |
+| runner | `runtime` 只依赖 Node 和自己。`capabilities` 不依赖任务、功能、连接、CLI 或设备身份。跨能力使用公开入口 | `minibot/runner-layers` |
+| server、runner | 两端不能互相导入，包括转出与字面量动态导入 | `minibot/runner-layers` |
 | web | `views/`、`components/` 不能 import 取数据的代码：`lib/api.ts`、`lib/query-client.ts`、各领域的 `queries.ts`、`lib/live/`、`@tanstack/react-query`、会发请求的三个 hook，以及 `pages/` | 保证设计稿能跑 |
 | web | `lib/` 不能 import `components/`、`views/`、`pages/` | bulletproof-react 的单向依赖 |
 | web | 正式代码（`pages/`、`lib/`、`views/`、`components/`）不能 import `design/` | 原有约定 |
@@ -527,7 +549,7 @@ packages/protocol/src/
 能用 oxlint 自带的 `no-restricted-imports` 按文件分组（`overrides`）实现的就用它，做不到的写进 `packages/lint-rules`（注释的三条和 `<svg>` 那条）。
 
 - `overrides` 里的同名规则会整个替换前面的配置，后面的段落盖过前面的。所以一个文件落在几段里时，最后那一段要把它该有的限制全部写上，包括全局那条「跨包引用请用包名」。
-- runner 分四段：`apps/runner/src/**` 全部文件；`features/` 里的功能（`excludeFiles` 去掉登记处 `features.ts` 和测试）多一条不互相引用；`jobs/pi.ts` 去掉 pi 那条；起子进程的名单（`tools/bash.ts`、`device/process.ts`、`jobs/pi-restart.test.ts`）去掉 `node:child_process` 那条。
+- Runner 的 `no-restricted-imports` 依次匹配全部文件、功能、Pi 入口与进程启动文件。允许 `jobs/pi-restart.test.ts` 启动独立 Runner 做恢复测试。`minibot/runner-layers` 另行比较导入双方的目录，检查同一能力的内部引用和跨能力调用。
 - 「功能之间不互相引用」写成 `["./**", "!./features.ts", "#features/**", "!#features/features.ts"]`：`!` 开头的是例外。测试不在这一段里：功能的测试要引用被测的那个文件（如 `mcp.test.ts` 引用 `./mcp.ts`），这个写法分不出引用的是自己还是别的功能。
 - 包名的写法用 `**`，例如 `@earendil-works/**`：`@earendil-works/*` 拦不住 `@earendil-works/pi-ai/oauth` 这样的深层导入。
 - web 分四段：`apps/web/src/**` 全部文件；`pages/` 多一条不引用 `design/`；`lib/` 再多一条不引用界面；`views/`、`components/` 多一条不取数据。

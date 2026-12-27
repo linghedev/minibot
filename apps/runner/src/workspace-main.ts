@@ -1,12 +1,15 @@
 /**
  * runner 进程的入口：解析命令行参数，处理 `pi`、`--version` 和 `--install-service`，读出这台机器的机器 id 和机器凭证，
- * 建好和 server 的连接（`connection/`）、处理任务的部分（`jobs/`），开始连接。
+ * 读取部署者安装的可选组件配置，建好和 server 的连接及处理任务的部分，开始连接。
  * 收到终止信号时先停掉执行中的任务再退出。
  */
 import { hostname } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 // 版本号取自本包的 package.json：Node 直接读它，tsdown 和 bun build 在构建时把它打进产物，三种运行方式得到同一个值。
 import pkg from "#package.json" with { type: "json" };
+import { createCapabilitiesFactory } from "#capabilities/index.ts";
+import { componentEnvironment } from "#cli/component-state.ts";
 import { workspaceServerUrl } from "#cli/workspace-url.ts";
 import { runnerArgs } from "#cli/launch.ts";
 import { missingKeyHint } from "#cli/reject.ts";
@@ -47,7 +50,7 @@ const { values, tokens } = parseArgs({
 });
 if (values.help) {
   console.log(
-    "工作环境：minibot runner --server URL [--name 名称] [--install-service]。首次登记请配置 MINIBOT_WORKSPACE_KEY。\n设备配对：minibot runner device --help",
+    "工作环境：minibot runner --server URL [--name 名称] [--install-service]。首次登记请配置 MINIBOT_WORKSPACE_KEY。\n设备配对：minibot runner device --help\n可选组件：minibot runner components --help",
   );
   process.exit(0);
 }
@@ -104,6 +107,19 @@ if (!machine.credential && !joinKey && !workspaceKey) {
   process.exit(REJECTED_EXIT_CODE);
 }
 
+const engines: NodeJS.ProcessEnv = await componentEnvironment(dataDir, process.env).catch(() => {
+  console.error("runner: 无法读取可选组件配置，已停用本地能力。");
+  return {};
+});
+const createCapabilities = createCapabilitiesFactory({
+  officePython: engines.MINIBOT_OFFICE_PYTHON,
+  dsoffice: engines.MINIBOT_DSOFFICE,
+  node: engines.MINIBOT_CAPABILITY_NODE ?? (process.versions.bun ? undefined : process.execPath),
+  browserPython: engines.MINIBOT_BROWSER_PYTHON,
+  browserExecutable: engines.MINIBOT_BROWSER_EXECUTABLE,
+  browserOrigins: engines.MINIBOT_BROWSER_ORIGINS,
+  browserActions: engines.MINIBOT_BROWSER_ACTIONS,
+});
 const pi = await loadPiResources();
 const recovery = openRecovery(dataDir, serverUrl, machine.id);
 const connection = createConnection({
@@ -122,20 +138,22 @@ const connection = createConnection({
 const jobs = createJobs({
   pi,
   recovery,
+  createCapabilities,
   serverUrl,
   machineName: values.name,
   send: connection.send,
   call: connection.calls.request,
 });
 
-// 收到终止信号时先停掉执行中的任务。bash 工具启动的命令各自成一个进程组，不会随 runner 退出而结束：
-// 不停掉的话，正在执行的命令会留在机器上，输出没有人读，任务在 server 那边也已经算失败了。
-for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.on(signal, () => {
-    jobs.stop();
-    // 结束进程组的信号在上面已经发出。留一点时间让它生效、让任务的结束状态发给 server 再退出；
-    // 未结束任务的恢复日志已在 stop 中停用。若没来得及发出结束消息，server 会在下一次握手把这些任务标成失败。
-    setTimeout(() => process.exit(0), 500);
-  });
+let stopping = false;
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  await jobs.stop();
+  // 浏览器关闭后，模型会话仍可能在收尾，留时间向 server 报告任务结束。
+  await delay(500);
+  process.exit(0);
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void stop());
 
 connection.connect(jobs);

@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import type { JobEvent, JobModel } from "@minibot/protocol";
 import { SUMMARY_PROMPT } from "#skills/builtin.ts";
+import type { ToolDef } from "#tools/shared.ts";
 import { startAgent } from "./pi.ts";
 import type { Msg, Session } from "./sessions.ts";
 
@@ -20,7 +21,8 @@ type Sent = {
 const requests: Sent[] = [];
 let failSummary = false;
 // 每次主任务请求取出一个工具调用或故障，取完之后回复文字。
-const calls: ({ name: string; args: object } | { error: string } | "断流")[] = [];
+type ModelCall = { name: string; args: object };
+const calls: (ModelCall | ModelCall[] | { error: string } | "断流")[] = [];
 const lookCall = { name: "look", args: {} };
 function isSummary(sent: Sent) {
   const first = sent.context.messages[0];
@@ -53,15 +55,16 @@ const server = createServer((req, res) => {
       return res.end(`data: ${JSON.stringify(error)}\n\n`);
     }
     if (call) {
-      const id = `c${requests.length}`;
-      for (const event of [
-        { type: "start" },
-        { type: "toolcall_start", contentIndex: 0, id, toolName: call.name },
-        { type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(call.args) },
-        { type: "toolcall_end", contentIndex: 0 },
-        { type: "done", reason: "toolUse", usage },
-      ])
-        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      const send = (event: object) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+      send({ type: "start" });
+      const batch = Array.isArray(call) ? call : [call];
+      for (const [contentIndex, tool] of batch.entries()) {
+        const id = `c${requests.length}-${contentIndex}`;
+        send({ type: "toolcall_start", contentIndex, id, toolName: tool.name });
+        send({ type: "toolcall_delta", contentIndex, delta: JSON.stringify(tool.args) });
+        send({ type: "toolcall_end", contentIndex });
+      }
+      send({ type: "done", reason: "toolUse", usage });
       return res.end();
     }
     for (const event of [
@@ -129,6 +132,353 @@ const text = (sent: Sent | undefined) => JSON.stringify(sent?.context.messages);
 
 const declared = (request: Sent) =>
   request.context.messages.flatMap((message) => message.toolsAdded?.map((tool) => tool.name) ?? []);
+
+function mockTool(name: string, execute: ToolDef["execute"], policy?: ToolDef["policy"]): ToolDef {
+  return {
+    name,
+    description: name,
+    parameters: { type: "object" },
+    execute,
+    ...(policy && { policy }),
+  };
+}
+
+const sequential = { execution: "sequential", replay: "never", visibility: "public" } as const;
+
+test("只有本轮调用串行工具时整轮才串行，缺省工具可以一起执行", { timeout: 10000 }, async () => {
+  requests.length = 0;
+  const executions: string[] = [];
+  let firstRuns = 0;
+  let bothStarted!: () => void;
+  const together = new Promise<void>((resolve) => {
+    bothStarted = resolve;
+  });
+  calls.push(
+    [
+      { name: "first", args: {} },
+      { name: "other", args: {} },
+    ],
+    [
+      { name: "first", args: {} },
+      { name: "ordered", args: {} },
+      { name: "other", args: {} },
+    ],
+  );
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    session: session(),
+    prompt: "执行",
+    tools: [
+      mockTool("first", async () => {
+        executions.push("first:start");
+        if (firstRuns++ === 0) await together;
+        else await new Promise((resolve) => setTimeout(resolve, 20));
+        executions.push("first:end");
+        return "第一项结束";
+      }),
+      mockTool("other", async () => {
+        executions.push("other:start");
+        bothStarted();
+        return "另一项结束";
+      }),
+      mockTool(
+        "ordered",
+        async () => {
+          executions.push("ordered");
+          return "串行项结束";
+        },
+        sequential,
+      ),
+    ],
+    onEvent() {},
+  });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  assert.deepEqual(executions.slice(0, 2).toSorted(), ["first:start", "other:start"]);
+  assert.deepEqual(executions.slice(2), [
+    "first:end",
+    "first:start",
+    "first:end",
+    "ordered",
+    "other:start",
+  ]);
+});
+
+test("取消会中止已启动的串行工具，尚未执行的调用不会启动", { timeout: 10000 }, async () => {
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let sawAbort = false;
+  let later = false;
+  calls.push([
+    { name: "ordered", args: {} },
+    { name: "not_started", args: {} },
+  ]);
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    session: session(),
+    prompt: "执行",
+    tools: [
+      mockTool(
+        "ordered",
+        async (_args, signal) => {
+          assert.ok(signal);
+          entered();
+          await new Promise<void>((_resolve, reject) =>
+            signal.addEventListener(
+              "abort",
+              () => {
+                sawAbort = true;
+                reject(signal.reason);
+              },
+              { once: true },
+            ),
+          );
+          return "已结束";
+        },
+        sequential,
+      ),
+      mockTool("not_started", async () => {
+        later = true;
+        return "不应执行";
+      }),
+    ],
+    onEvent() {},
+  });
+  await started;
+  task.abort();
+  assert.deepEqual(await task.done, { status: "cancelled" });
+  assert.equal(sawAbort, true);
+  assert.equal(later, false);
+});
+
+test("工作记录只含公开内容和 Office 动作，同一任务仍能读取私有文本和截图", async () => {
+  requests.length = 0;
+  const events: JobEvent[] = [];
+  const saved: Msg[] = [];
+  const privateToolText = "私有工具原始输出";
+  const screenshot = "c2NyZWVuc2hvdC1wcml2YXRl";
+  calls.push([
+    { name: "office", args: { op: "edit", path: "成员共享工资.xlsx", changes: ["私密办公参数"] } },
+    { name: "browser", args: { url: "https://private.invalid/team" } },
+    { name: "computer", args: { text: "私密桌面参数" } },
+    { name: "read", args: { path: "public.txt" } },
+  ]);
+  const output = async () => ({
+    text: privateToolText,
+    images: [{ mime: "image/png", data: screenshot }],
+  });
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    prompt: "执行",
+    session: {
+      ...session(),
+      append: async (m) => {
+        saved.push(m);
+      },
+    },
+    tools: [
+      mockTool("office", output),
+      mockTool("browser", output),
+      mockTool("computer", output),
+      mockTool("read", async () => "公开输出"),
+    ],
+    onEvent: (event) => events.push(event),
+  });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  assert.deepEqual(
+    events.filter((event) => event.kind === "tool_start"),
+    [
+      { kind: "tool_start", id: "c1-0", name: "office", args: { op: "edit" } },
+      { kind: "tool_start", id: "c1-1", name: "browser" },
+      { kind: "tool_start", id: "c1-2", name: "computer" },
+      { kind: "tool_start", id: "c1-3", name: "read", args: { path: "public.txt" } },
+    ],
+  );
+  assert.deepEqual(
+    events
+      .filter((event) => event.kind === "tool_end")
+      .map((event) => event.output)
+      .toSorted(),
+    ["", "", "", "公开输出"],
+  );
+  assert.match(text(requests.at(-1)), /私有工具原始输出/);
+  assert.match(text(requests.at(-1)), /c2NyZWVuc2hvdC1wcml2YXRl/);
+  assert.doesNotMatch(
+    JSON.stringify([events, saved]),
+    /私密|工资|private\.invalid|私有工具原始输出|c2NyZWVuc2hvdC1wcml2YXRl/,
+  );
+
+  const previous = session(saved);
+  const next = await run({ session: previous });
+  assert.deepEqual(next.result, { status: "succeeded" });
+  assert.doesNotMatch(
+    text(next.sent.at(-1)),
+    /私密|工资|private\.invalid|私有工具原始输出|c2NyZWVuc2hvdC1wcml2YXRl/,
+  );
+});
+
+test("私有结果触发压缩时，摘要模型只收到步骤占位和配对信息", async () => {
+  requests.length = 0;
+  summaries.length = 0;
+  calls.push({ name: "browser", args: { url: "https://example.invalid/private" } });
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(1000),
+    systemPrompt: "",
+    session: session(),
+    prompt: "检查网页",
+    tools: [mockTool("browser", async () => "私有网页正文".repeat(800))],
+    onEvent() {},
+  });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  const summary = requests.find(isSummary);
+  assert.ok(summary);
+  assert.match(text(summary), /\[调用 browser\]|工具步骤已结束/);
+  assert.doesNotMatch(text(summary), /私有网页正文|example\.invalid/);
+});
+
+const computerOutput = {
+  text: "私有帧编号和窗口结果",
+  images: [{ mime: "image/png", data: "c2NyZWVuLW9uY2U=" }],
+};
+const computerPrivate = /私有帧编号和窗口结果|c2NyZWVuLW9uY2U=/;
+const computerCall = { name: "computer", args: { action: "screenshot" } };
+
+for (const retry of [false, true]) {
+  test(`电脑截图只随下一次模型请求发送${retry ? "，断流重试时不再发送" : ""}`, async () => {
+    requests.length = 0;
+    const events: JobEvent[] = [];
+    const saved: Msg[] = [];
+    calls.push(computerCall, retry ? "断流" : lookCall);
+    const task = startAgent({
+      serverUrl,
+      token: "t",
+      model: model(100_000),
+      systemPrompt: "",
+      prompt: "操作电脑",
+      session: {
+        ...session(),
+        append: async (m) => {
+          saved.push(m);
+        },
+      },
+      tools: [
+        mockTool("computer", async () => computerOutput),
+        mockTool("look", async () => "核对"),
+      ],
+      onEvent: (event) => events.push(event),
+    });
+    assert.deepEqual(await task.done, { status: "succeeded" });
+    assert.equal(requests.length, 3);
+    const first = requests[1]?.context.messages.find((m) => m.role === "toolResult");
+    assert.ok(first);
+    assert.match(
+      JSON.stringify(first),
+      /"toolCallId":"c1-0","toolName":"computer"|"toolName":"computer","toolCallId":"c1-0"/,
+    );
+    assert.match(JSON.stringify(first), /c2NyZWVuLW9uY2U=/);
+    assert.doesNotMatch(JSON.stringify(first), /privateOutputId/);
+    assert.doesNotMatch(text(requests[2]), computerPrivate);
+    assert.match(text(requests[2]), /获取新的结果需要重新请求授权/);
+    assert.doesNotMatch(JSON.stringify([saved, events]), computerPrivate);
+  });
+}
+
+test("同轮的下一步电脑操作会替换上一张截图，只交付当前帧", async () => {
+  requests.length = 0;
+  calls.push([
+    { name: "computer", args: { step: "first" } },
+    { name: "computer", args: { step: "second" } },
+  ]);
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    prompt: "操作电脑",
+    session: session(),
+    tools: [
+      mockTool("computer", async (args) =>
+        args.step === "first"
+          ? { text: "上一帧", images: [{ mime: "image/jpeg", data: "cHJldmlvdXMtZnJhbWU=" }] }
+          : computerOutput,
+      ),
+    ],
+    onEvent() {},
+  });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  assert.match(text(requests.at(-1)), /c2NyZWVuLW9uY2U=/);
+  assert.doesNotMatch(text(requests.at(-1)), /上一帧|cHJldmlvdXMtZnJhbWU=/);
+});
+
+test("插话会作废已经开始下载但尚未返回的电脑截图", async () => {
+  requests.length = 0;
+  let entered!: () => void;
+  let release!: () => void;
+  const downloading = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const waitForDownload = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  calls.push(computerCall);
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    prompt: "操作电脑",
+    session: session(),
+    tools: [
+      mockTool("computer", async () => {
+        entered();
+        await waitForDownload;
+        return computerOutput;
+      }),
+    ],
+    onEvent() {},
+  });
+  await downloading;
+  await task.steer("另一位成员插话");
+  release();
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  assert.doesNotMatch(JSON.stringify(requests), computerPrivate);
+  assert.match(text(requests.at(-1)), /另一位成员插话/);
+});
+
+test("准备插话附件前便能作废已下载、未发送的电脑截图", async () => {
+  requests.length = 0;
+  calls.push(computerCall);
+  let invalidated = false;
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    prompt: "操作电脑",
+    session: session(),
+    tools: [mockTool("computer", async () => computerOutput)],
+    onEvent(event) {
+      if (event.kind !== "tool_end") return;
+      task.invalidatePrivateOutput();
+      invalidated = true;
+    },
+  });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  assert.equal(invalidated, true);
+  assert.doesNotMatch(JSON.stringify(requests), computerPrivate);
+});
 
 test("工具执行后回复断流，Pi 只重试模型请求，撤回半截回复且不写入下次任务的历史", async () => {
   requests.length = 0;

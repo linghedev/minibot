@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Message, Part, RunStatus } from "@minibot/protocol/api";
+import type { DeviceRequest, Message, Part, RunStatus } from "@minibot/protocol/api";
+import { requestForPart } from "#lib/devices/devices.ts";
 import {
   delegationOfReply,
   delegationResult,
@@ -24,6 +25,65 @@ test("联网步骤显示中文动作，展开后能看到工具名和查询对�
   assert.deepEqual(stepText(search), { label: "正在搜索 天气", full: "web_search 天气" });
   const page = tool("b", { tool: "fetch_content", target: "https://example.org", state: "error" });
   assert.equal(stepText(page).label, "抓取网页 https://example.org 失败");
+});
+
+test("办公文档和浏览器只显示固定的中文进度，旧目标和输出不能进入显示内容", () => {
+  const raw = "私密网页或办公内容";
+  const office = tool("office", {
+    tool: "office",
+    state: "running",
+    target: "render",
+    output: raw,
+  });
+  const browser = tool("browser", { tool: "browser", state: "error", target: raw, output: raw });
+  const computer = tool("computer", { tool: "computer", state: "ok", target: raw, output: raw });
+  assert.deepEqual(stepText(office), { label: "正在渲染办公文档", full: "" });
+  assert.deepEqual(stepText({ ...office, target: raw }), { label: "正在处理办公文档", full: "" });
+  assert.deepEqual(stepText(browser), { label: "操作浏览器失败", full: "" });
+  assert.deepEqual(stepText(computer), { label: "已操作电脑", full: "" });
+  assert.deepEqual(splitWork([office, browser, computer]), {
+    steps: [office, browser],
+    body: [{ index: 2, part: computer }],
+  });
+});
+
+test("电脑步骤在各端使用相同审批编号，只有持有本对话私有请求的客户端能取得审批详情", () => {
+  const request: DeviceRequest = {
+    id: "approval",
+    version: "v",
+    chatId: "chat",
+    chatName: "对话",
+    deviceId: "personal",
+    deviceName: "个人电脑",
+    memberId: "owner",
+    memberName: "成员",
+    memberEmail: "owner@example.com",
+    machineId: "host",
+    machineName: "主机",
+    botId: "b",
+    botName: "助手",
+    target: "私有窗口",
+    model: "model",
+    expiresAt: 1,
+    operation: {
+      action: "computer",
+      appId: "com.example.App",
+      window: "私有窗口",
+      step: { kind: "observe" },
+    },
+  };
+  const computer = tool("computer", {
+    tool: "computer",
+    target: "",
+    state: "running",
+    device: { id: request.id, status: "waiting" },
+  });
+  const body = splitWork([computer]).body;
+  assert.deepEqual(body, [{ index: 0, part: computer }]);
+  assert.doesNotMatch(JSON.stringify(body), /私有窗口|个人电脑|com\.example|owner@example|主机/);
+  assert.equal(requestForPart([request], computer.device, "chat"), request);
+  assert.equal(requestForPart([], computer.device, "chat"), undefined);
+  assert.equal(requestForPart([request], computer.device, "another-chat"), undefined);
 });
 
 test("同一次任务只有一组步骤，穿插的正文保留原下标和顺序", () => {

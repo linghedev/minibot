@@ -59,10 +59,13 @@ function writePrivate(path: string, value: unknown): void {
   }
 }
 
+class UnlinkedStateFile extends Error {}
+
 function readPrivate(path: string): unknown {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | privateFlags);
   try {
     const stat = fstatSync(fd);
+    if (stat.nlink === 0) throw new UnlinkedStateFile("设备状态文件已删除。");
     if (
       !stat.isFile() ||
       stat.nlink !== 1 ||
@@ -209,7 +212,8 @@ export function deviceState(home: string) {
         unlinkSync(identityFile());
         syncDirectory(home);
       } catch (error) {
-        if (!missing(error)) throw error;
+        // 常驻进程和 --revoke 可能同时收到确认，另一个进程可以在打开和检查之间删掉凭证。
+        if (!missing(error) && !(error instanceof UnlinkedStateFile)) throw error;
       }
     },
     receipt(deviceId: string, operationId: string): Receipt | undefined {

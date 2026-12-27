@@ -5,9 +5,15 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { deviceCommand } from "@minibot/protocol";
+import {
+  COMPUTER_EXECUTE_MS,
+  COMPUTER_IMAGE_NAME,
+  computerAccessSchema,
+  deviceCommand,
+} from "@minibot/protocol";
 import type {
   CallArgs,
+  ComputerAccess,
   DeviceAction,
   DeviceClientMessage,
   DeviceOutcome,
@@ -27,6 +33,7 @@ import {
   principal,
   type Principal,
 } from "./access.service.ts";
+import { createComputerScopes, type ComputerScope } from "./computer.service.ts";
 import {
   activeDevice,
   associateCall,
@@ -66,7 +73,9 @@ type Operation = {
   timer?: NodeJS.Timeout;
   prepared?: Prepared;
   grantId?: string;
+  computer?: { scope: ComputerScope; access: ComputerAccess };
   sent: boolean;
+  deadline?: number;
   disconnected?: boolean;
   cancelled?: string;
   finished?: boolean;
@@ -93,6 +102,7 @@ function immutable(
   device: DeviceRow,
   requestHash: string,
   toolId: string,
+  context?: string,
 ) {
   return digest([
     source.jobId,
@@ -114,6 +124,7 @@ function immutable(
     device.version,
     device.policy.version,
     requestHash,
+    ...(context ? [context] : []),
   ]);
 }
 
@@ -127,6 +138,10 @@ function instruction(op: Operation): Extract<DeviceServerMessage, { type: "devic
     scope,
     expiresAt: expiresAt.getTime(),
     operation: op.operation,
+    ...(op.computer && {
+      computerContext: op.computer.scope.id,
+      computerAccess: op.computer.access,
+    }),
   };
 }
 
@@ -143,11 +158,25 @@ function queue<T>(table: Map<string, Promise<unknown>>, key: string, work: () =>
 /** 由应用创建一次。call 只可从鉴权的 Hub 进入，决定和私有查询只使用登录成员身份。 */
 export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; events: Events }) {
   const active = new Map<string, Operation>();
-  const completed = new Map<string, Map<string, { row: OperationRow; result: CallResult }>>();
+  const completed = new Map<
+    string,
+    Map<string, { row: OperationRow; result: CallResult; computer?: ComputerScope }>
+  >();
   const transfers = createTransfers();
   const invalidated = new Set<string>();
   const operations = new Map<string, Promise<unknown>>();
   const byJob = new Map<string, Promise<unknown>>();
+  const computerBlocked = new Set<string>();
+  const computer = createComputerScopes((scope) => {
+    identity.send(scope.deviceId, { type: "device.computer.close", computerContext: scope.id });
+    for (const op of active.values()) if (op.computer?.scope === scope) cancel(op, "interrupted");
+    const entries = completed.get(scope.jobId);
+    for (const [id, item] of entries ?? [])
+      if (item.computer === scope) {
+        transfers.discard(id);
+        entries?.delete(id);
+      }
+  });
 
   function revokeMatching(matches: (row: OperationRow) => boolean, reason: string) {
     for (const op of active.values()) if (matches(op.row)) cancel(op, reason);
@@ -169,6 +198,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     events,
     onDisconnect(deviceId) {
       refresh(deviceId);
+      computer.clear((scope) => scope.deviceId === deviceId);
       for (const op of active.values()) {
         if (op.row.deviceId !== deviceId) continue;
         if (op.sent) op.disconnected = true;
@@ -178,7 +208,13 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     onConnect(deviceId) {
       refresh(deviceId);
       for (const op of active.values())
-        if (op.row.deviceId === deviceId && op.sent && op.disconnected && !op.cancelled)
+        if (
+          op.row.deviceId === deviceId &&
+          op.sent &&
+          op.disconnected &&
+          !op.cancelled &&
+          !op.computer
+        )
           identity.send(deviceId, {
             type: "device.query",
             operationId: op.row.id,
@@ -186,6 +222,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
           });
     },
     onPolicy(deviceId) {
+      computer.clear((scope) => scope.deviceId === deviceId);
       revokeMatching((row) => row.deviceId === deviceId, "policy");
       refresh(deviceId);
     },
@@ -212,7 +249,11 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       !op.finished &&
       !op.source.signal?.aborted &&
       !invalidated.has(op.row.jobId) &&
-      !!hub.job(op.row.jobId)
+      !!hub.job(op.row.jobId) &&
+      (!op.computer ||
+        (computer.current(op.computer.scope) &&
+          Date.now() < (op.deadline ?? op.row.expiresAt.getTime()) &&
+          workInProgress(op.source, op.row.toolCallId, "computer")))
     );
   }
 
@@ -226,7 +267,10 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     const job = hub.job(jobId);
     const index =
       job?.parts.findLastIndex(
-        (p) => p.kind === "tool" && p.tool === "device" && p.id === toolCallId,
+        (p) =>
+          p.kind === "tool" &&
+          p.tool === (op.computer ? "computer" : "device") &&
+          p.id === toolCallId,
       ) ?? -1;
     const part = job?.parts[index];
     if (part?.kind === "tool" && part.state === "running")
@@ -241,12 +285,22 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     op.finished = true;
     clearTimeout(op.timer);
     active.delete(op.row.id);
-    if (result instanceof AppError) transfers.discard(op.row.id);
+    if (result instanceof AppError) {
+      transfers.discard(op.row.id);
+      if (op.computer) computer.discard(op.computer.scope);
+    }
     const key = op.row.jobId;
-    if (hub.job(key) && !invalidated.has(key)) {
-      const map =
-        completed.get(key) ?? new Map<string, { row: OperationRow; result: CallResult }>();
-      map.set(op.row.id, { row: op.row, result });
+    if (
+      hub.job(key) &&
+      !invalidated.has(key) &&
+      (!op.computer || (!(result instanceof AppError) && result.deviceFile))
+    ) {
+      const map = completed.get(key) ?? new Map();
+      map.set(op.row.id, {
+        row: op.row,
+        result,
+        ...(op.computer && { computer: op.computer.scope }),
+      });
       completed.set(key, map);
     }
     announce(op);
@@ -259,6 +313,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     clearTimeout(op.timer);
     transfers.discard(op.row.id);
     identity.send(op.row.deviceId, { type: "device.cancel", operationId: op.row.id });
+    if (op.computer) computer.discard(op.computer.scope);
     const state: DeviceStatus = op.sent
       ? "unknown"
       : op.row.expiresAt.getTime() <= Date.now()
@@ -275,9 +330,19 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
 
   function invalidate(jobId: string) {
     if (hub.job(jobId)) invalidated.add(jobId);
+    computer.clear((scope) => scope.jobId === jobId);
     for (const op of active.values()) if (op.row.jobId === jobId) cancel(op, "interrupted");
     completed.delete(jobId);
     transfers.end(jobId);
+  }
+
+  function invalidateComputer(jobId: string) {
+    if (hub.job(jobId)) computerBlocked.add(jobId);
+    computer.clear((scope) => scope.jobId === jobId);
+  }
+
+  function interruptMachineComputers(machineId: string) {
+    for (const job of hub.running()) if (job.machineId === machineId) invalidateComputer(job.id);
   }
 
   hub.listen({
@@ -285,12 +350,35 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       invalidate(job.id);
     },
     onDisconnect(machineId) {
+      interruptMachineComputers(machineId);
       for (const op of active.values())
         if (op.source.machineId === machineId && !op.sent) cancel(op, "offline");
+    },
+    onConnect(hello) {
+      interruptMachineComputers(hello.machineId);
+    },
+    onRetryChange(job) {
+      if (job.retryAt !== undefined) invalidateComputer(job.id);
+    },
+    onPart(job, change) {
+      if (!("part" in change)) return;
+      const { part } = change;
+      if (part.kind !== "tool" || part.tool !== "computer" || part.state === "running") return;
+      if (part.state === "error")
+        computer.clear((scope) => scope.jobId === job.id && scope.toolCallId === part.id);
+      for (const op of active.values())
+        if (op.row.jobId === job.id && op.row.toolCallId === part.id) cancel(op, "interrupted");
+      for (const [id, item] of completed.get(job.id) ?? [])
+        if (item.computer && item.row.toolCallId === part.id) {
+          if (!item.computer.frame?.delivery) computer.discard(item.computer);
+          transfers.discard(id);
+          completed.get(job.id)?.delete(id);
+        }
     },
     onJobEnd(job) {
       invalidate(job.id);
       invalidated.delete(job.id);
+      computerBlocked.delete(job.id);
     },
   });
 
@@ -301,7 +389,15 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       !device ||
       !allowed(device, actor, op.operation) ||
       !open(op) ||
-      op.row.scope !== immutable(op.source, actor, device, op.row.requestHash, op.row.toolCallId)
+      op.row.scope !==
+        immutable(
+          op.source,
+          actor,
+          device,
+          op.row.requestHash,
+          op.row.toolCallId,
+          op.computer?.scope.id,
+        )
     )
       throw stale();
     if (
@@ -312,7 +408,13 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     return device;
   }
 
-  async function finish(op: Operation, status: DeviceStatus, reason?: string, reply?: CallReply) {
+  async function finish(
+    op: Operation,
+    status: DeviceStatus,
+    reason?: string,
+    reply?: CallReply,
+    outcome?: DeviceOutcome,
+  ) {
     if (!open(op)) return;
     const row = await db.transaction(async (tx) => {
       if (status === "succeeded") await recheck(tx, op);
@@ -322,12 +424,54 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     });
     if (!row || !open(op)) return cancel(op, "stale");
     op.row = row;
+    if (op.computer && outcome) computer.advance(op.computer.scope, outcome);
     settle(op, reply ?? operationError(status, reason));
   }
 
   async function receive(op: Operation, outcome: DeviceOutcome) {
-    if (outcome.kind === "error") return finish(op, "failed", outcome.code);
+    if (outcome.kind === "error")
+      return finish(
+        op,
+        op.computer && (outcome.code === "denied" || outcome.code === "expired")
+          ? outcome.code
+          : "failed",
+        outcome.code,
+      );
     if (outcome.kind === "unknown") return finish(op, "unknown", "unconfirmed");
+    if (op.operation.action === "computer") {
+      const { step } = op.operation;
+      if (step.kind === "observe" && outcome.kind === "computer-window")
+        return finish(
+          op,
+          "succeeded",
+          undefined,
+          { content: JSON.stringify({ windowId: outcome.windowId }) },
+          outcome,
+        );
+      if (step.kind === "screenshot" && outcome.kind === "computer-image") {
+        const { mime, size, frameId, width, height, inputs } = outcome;
+        const file = transfers.commit(op.row.id, COMPUTER_IMAGE_NAME[mime], size, outcome);
+        return finish(
+          op,
+          "succeeded",
+          undefined,
+          {
+            content: JSON.stringify({ frameId, width, height, inputs }),
+            deviceFile: file,
+          },
+          outcome,
+        );
+      }
+      if (step.kind !== "observe" && step.kind !== "screenshot" && outcome.kind === "ok")
+        return finish(
+          op,
+          "succeeded",
+          undefined,
+          { content: "设备已发出获准的窗口操作。请重新核对窗口后再操作。" },
+          outcome,
+        );
+      return finish(op, "unknown", "invalid");
+    }
     if (outcome.kind === "file" && op.operation.action === "read") {
       const file = transfers.commit(op.row.id, posix.basename(op.operation.path), outcome.size);
       return finish(op, "succeeded", undefined, {
@@ -365,10 +509,18 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       settle(op, operationError("denied"));
       return;
     }
-    const deadline = Math.min(Date.now() + timeLimit, row.expiresAt.getTime());
+    const deadline = Math.min(
+      Date.now() + (op.computer ? COMPUTER_EXECUTE_MS : timeLimit),
+      row.expiresAt.getTime(),
+    );
     if (deadline <= Date.now()) return finish(op, "expired", "expired");
+    op.deadline = deadline;
+    const screenshot =
+      op.operation.action === "computer" && op.operation.step.kind === "screenshot";
     const uploadToken =
-      op.operation.action === "read" ? transfers.reserve(row.id, row.jobId, deadline) : undefined;
+      op.operation.action === "read" || screenshot
+        ? transfers.reserve(row.id, row.jobId, deadline, screenshot)
+        : undefined;
     op.sent = identity.send(row.deviceId, {
       ...instruction(op),
       type: "device.execute",
@@ -392,13 +544,19 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     ]);
     const row = await db.transaction(async (tx) => {
       const device = await recheck(tx, op);
-      const path =
-        op.operation.action === "disk"
-          ? "."
-          : op.operation.action === "command"
-            ? op.operation.cwd
-            : op.operation.path;
-      if (reply.target !== posix.join(device.policy.root, path)) throw stale();
+      const action = op.operation;
+      const target =
+        action.action === "computer"
+          ? action.window
+          : posix.join(
+              device.policy.root,
+              action.action === "disk"
+                ? "."
+                : action.action === "command"
+                  ? action.cwd
+                  : action.path,
+            );
+      if (reply.target !== target) throw stale();
       return transition(tx, op.row.id, "preparing", "waiting", {
         checkTime: true,
         changes: { version },
@@ -436,7 +594,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       )
         throw inaccessible();
     }
-    watch(source, row.toolCallId);
+    watch(source, row.toolCallId, "device");
     if (!completed.get(row.jobId)?.has(row.id)) throw inaccessible();
   }
 
@@ -448,50 +606,99 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       throw new AppError("invalid", "设备只支持 df -h .、uname -m 和 true，参数必须完整匹配");
     const requestHash = digest([deviceId, operation]);
     const actor = await principal(db, hub, source);
-    const result = await db.transaction(async (tx) => {
-      const device = await lockDevice(tx, deviceId);
-      if (!device || device.revokedAt) throw inaccessible();
-      const previous = await lookupOperations(tx, jobId, callId, toolCallId);
-      const [prior] = previous;
-      if (prior) {
-        if (
-          previous.length !== 1 ||
-          prior.requestHash !== requestHash ||
-          prior.toolCallId !== toolCallId ||
-          prior.scope !== immutable(source, actor, device, requestHash, toolCallId)
-        )
-          throw stale();
-        if (!(await associateCall(tx, jobId, callId, prior.id))) throw stale();
-        return { prior };
-      }
-      if (!allowed(device, actor, operation)) throw inaccessible();
-      const grant = await permission(tx, device, actor, operation);
-      if (!grant && actor.origin.kind === "routine") throw inaccessible();
-      if (await unresolved(tx, jobId, requestHash)) throw operationError("unknown");
-      const scope = immutable(source, actor, device, requestHash, toolCallId);
-      const row = await newOperation(tx, {
-        id: randomUUID(),
-        jobId,
-        toolCallId,
-        deviceId,
-        ownerId: device.ownerId,
-        botId: source.botId,
-        ...(actor.origin.kind === "member"
-          ? { memberId: actor.origin.memberId }
-          : { routineId: actor.origin.routineId, via: actor.origin.via }),
-        action: operation.action,
-        requestHash,
-        scope,
-        deviceVersion: device.version,
-        policyVersion: device.policy.version,
-        ...(grant && { grantId: grant.id }),
-        status: "preparing",
-        // 自动批准时设备端的执行期限也必须受原授权限制，包括准备和文件上传时间。
-        expiresAt: new Date(Math.min(Date.now() + expires, grant?.expiresAt.getTime() ?? Infinity)),
+    const toolName = operation.action === "computer" ? "computer" : "device";
+    let binding: Operation["computer"];
+    const result = await db
+      .transaction(async (tx) => {
+        watch(source, toolCallId, toolName);
+        const device = await lockDevice(tx, deviceId);
+        if (!device || device.revokedAt) throw inaccessible();
+        const previous = await lookupOperations(tx, jobId, callId, toolCallId);
+        const [prior] = previous;
+        if (prior) {
+          const live = active.get(prior.id);
+          if (toolName === "computer" || prior.action === "computer") {
+            // 同一连接重复送达的调用可等原步骤结束。新传输编号或已经结束的调用不能再领取结果。
+            if (
+              previous.length === 1 &&
+              toolName === "computer" &&
+              prior.action === "computer" &&
+              prior.toolCallId === toolCallId &&
+              prior.requestHash === requestHash &&
+              live?.computer &&
+              live.source.callId === callId &&
+              open(live) &&
+              prior.scope ===
+                immutable(source, actor, device, requestHash, toolCallId, live.computer.scope.id)
+            )
+              return { prior };
+            throw new AppError("conflict", "这次电脑操作已处理，请核对后发起新的申请");
+          }
+          if (
+            previous.length !== 1 ||
+            prior.requestHash !== requestHash ||
+            prior.toolCallId !== toolCallId ||
+            prior.scope !== immutable(source, actor, device, requestHash, toolCallId)
+          )
+            throw stale();
+          if (!(await associateCall(tx, jobId, callId, prior.id))) throw stale();
+          return { prior };
+        }
+        if (!allowed(device, actor, operation)) throw inaccessible();
+        const grant = await permission(tx, device, actor, operation);
+        if (!grant && actor.origin.kind === "routine") throw inaccessible();
+        if (await unresolved(tx, jobId, requestHash)) throw operationError("unknown");
+        let computerExpiresAt = Infinity;
+        if (operation.action === "computer") {
+          watch(source, toolCallId, "computer");
+          if (!identity.online(deviceId)) throw inaccessible();
+          const access = computerAccessSchema.safeParse({
+            ownerId: device.ownerId,
+            memberId: actor.person?.id,
+            memberName: actor.person?.name,
+            botName: actor.botName,
+            chatName: actor.chatName,
+            model: actor.model,
+          });
+          if (!access.success) throw inaccessible();
+          const claim = computer.claim(source, deviceId, device.ownerId, operation, toolCallId);
+          computerExpiresAt = claim.expiresAt;
+          binding = { scope: claim.scope, access: access.data };
+        }
+        const scope = immutable(source, actor, device, requestHash, toolCallId, binding?.scope.id);
+        const row = await newOperation(tx, {
+          id: randomUUID(),
+          jobId,
+          toolCallId,
+          deviceId,
+          ownerId: device.ownerId,
+          botId: source.botId,
+          ...(actor.origin.kind === "member"
+            ? { memberId: actor.origin.memberId }
+            : { routineId: actor.origin.routineId, via: actor.origin.via }),
+          action: operation.action,
+          requestHash,
+          scope,
+          deviceVersion: device.version,
+          policyVersion: device.policy.version,
+          ...(grant && { grantId: grant.id }),
+          status: "preparing",
+          // 自动批准时设备端的执行期限也必须受原授权限制，包括准备和文件上传时间。
+          expiresAt: new Date(
+            Math.min(
+              Date.now() + expires,
+              grant?.expiresAt.getTime() ?? Infinity,
+              computerExpiresAt,
+            ),
+          ),
+        });
+        if (!row || !(await associateCall(tx, jobId, callId, row.id))) throw stale();
+        return { row, device, grant };
+      })
+      .catch((error: unknown) => {
+        if (binding) computer.discard(binding.scope);
+        throw error;
       });
-      if (!row || !(await associateCall(tx, jobId, callId, row.id))) throw stale();
-      return { row, device, grant };
-    });
     if (result.prior) {
       const row = result.prior;
       const running = active.get(row.id);
@@ -527,9 +734,17 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       settle: settleResult,
       sent: false,
       ...(grant && { grantId: grant.id }),
+      ...(binding && { computer: binding }),
     };
     active.set(row.id, op);
-    source.signal?.addEventListener("abort", () => cancel(op, "interrupted"), { once: true });
+    source.signal?.addEventListener(
+      "abort",
+      () => {
+        if (op.finished && op.computer) computer.discard(op.computer.scope);
+        else cancel(op, "interrupted");
+      },
+      { once: true },
+    );
     if (!open(op) || !hub.isOnline(source.machineId)) cancel(op, "interrupted");
     else {
       announce(op);
@@ -554,17 +769,55 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     return presentRequest(row, actor, op.deviceName, prepared.target, op.operation);
   }
 
-  function watch(source: CallSource, toolCallId: string) {
+  function workInProgress(source: CallSource, toolCallId: string, tool: "device" | "computer") {
     const job = hub.job(source.jobId);
-    if (
-      !job ||
-      invalidated.has(source.jobId) ||
-      source.signal?.aborted ||
-      !job.parts.some(
-        (part) => part.kind === "tool" && part.tool === "device" && part.id === toolCallId,
+    return (
+      job &&
+      !invalidated.has(source.jobId) &&
+      !source.signal?.aborted &&
+      (tool !== "computer" ||
+        (!computerBlocked.has(source.jobId) &&
+          hub.acceptsWork(source.jobId) &&
+          hub.isOnline(source.machineId))) &&
+      job.parts.some(
+        (part) =>
+          part.kind === "tool" &&
+          part.tool === tool &&
+          part.id === toolCallId &&
+          (tool === "device" || part.state === "running"),
       )
+    );
+  }
+
+  function watch(source: CallSource, toolCallId: string, tool: "device" | "computer") {
+    if (!workInProgress(source, toolCallId, tool)) throw inaccessible();
+  }
+
+  async function takeScreenshot(
+    source: CallSource,
+    row: OperationRow,
+    scope: ComputerScope,
+    imageDigest: string,
+  ) {
+    const { jobId } = source;
+    watch(source, row.toolCallId, "computer");
+    const actor = await principal(db, hub, source);
+    const device = await activeDevice(db, row.deviceId);
+    if (
+      !device ||
+      !identity.online(device.id) ||
+      !allowed(device, actor, {
+        action: "computer",
+        appId: scope.appId,
+        window: scope.window,
+        step: { kind: "observe" },
+      }) ||
+      row.scope !== immutable(source, actor, device, row.requestHash, row.toolCallId, scope.id) ||
+      !completed.get(jobId)?.has(row.id)
     )
       throw inaccessible();
+    watch(source, row.toolCallId, "computer");
+    return computer.deliver(scope, imageDigest, () => transfers.takeScreenshot(row.id, jobId));
   }
 
   return {
@@ -574,26 +827,65 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     async file(jobId: string, id: string) {
       const job = hub.job(jobId);
       const item = completed.get(jobId)?.get(id);
-      if (!job || !item || item.row.status !== "succeeded" || item.row.action !== "read")
+      if (!job || !item || item.row.status !== "succeeded")
         throw new AppError("not-found", "没有可用的设备文件");
-      await checkReceived(
-        { jobId, machineId: job.machineId, botId: job.botId, sessionId: job.sessionId },
-        item.row,
-      );
+      const source = {
+        jobId,
+        machineId: job.machineId,
+        botId: job.botId,
+        sessionId: job.sessionId,
+      };
+      if (item.computer && !(item.result instanceof AppError) && item.result.deviceFile)
+        return takeScreenshot(source, item.row, item.computer, item.result.deviceFile.digest);
+      if (item.row.action !== "read") throw new AppError("not-found", "没有可用的设备文件");
+      await checkReceived(source, item.row);
       return transfers.get(id, jobId);
     },
+    /** 模型转发前同步核对同一个任务、工具调用和已领取的图片摘要。通过后不能再投递。 */
+    claimComputerImage(
+      jobId: string,
+      toolCallId: string,
+      imageDigest: string,
+      mime: string,
+    ): boolean {
+      const job = hub.job(jobId);
+      if (
+        !job ||
+        !hub.acceptsWork(jobId) ||
+        !hub.isOnline(job.machineId) ||
+        invalidated.has(jobId) ||
+        computerBlocked.has(jobId) ||
+        !job.parts.some(
+          (part) =>
+            part.kind === "tool" &&
+            part.tool === "computer" &&
+            part.id === toolCallId &&
+            part.state !== "error" &&
+            part.device?.status === "succeeded",
+        )
+      )
+        return false;
+      return computer.claimImage(jobId, toolCallId, imageDigest, mime, identity.online);
+    },
     async call(source: CallSource, input: CallArgs["device"]): Promise<CallReply> {
-      watch(source, input.toolCallId);
+      const toolName = (
+        input.action === "list"
+          ? input.capability === "computer"
+          : input.operation.action === "computer"
+      )
+        ? "computer"
+        : "device";
+      watch(source, input.toolCallId, toolName);
       if (input.action === "list") {
         const actor = await principal(db, hub, source);
-        const content = await choices(db, actor, identity.online);
-        watch(source, input.toolCallId);
+        const content = await choices(db, actor, identity.online, input.capability);
+        watch(source, input.toolCallId, toolName);
         return { content };
       }
       const { response } = await queue(byJob, source.jobId, () => register(source, input));
       const result = await response;
       if (result instanceof AppError) throw result;
-      watch(source, input.toolCallId);
+      watch(source, input.toolCallId, toolName);
       return result;
     },
     pending(memberId: string) {
@@ -631,17 +923,21 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       return (await history(db, deviceId, memberId)).map(presentRecord);
     },
     invalidate,
+    /** 插话送出前收回当前任务的全部电脑权限。 */
+    invalidateComputer,
     routineChanged(id: string) {
       revokeMatching((row) => row.routineId === id, "changed");
     },
     removeMember(memberId: string) {
       revokeMatching((row) => row.memberId === memberId || row.ownerId === memberId, "removed");
+      computer.clear((scope) => scope.ownerId === memberId);
       identity.disconnectOwner(memberId);
     },
     async recover() {
       await closeAbandoned(db);
     },
     async shutdown() {
+      computer.clear(() => true);
       for (const op of active.values()) cancel(op, "restart");
       await Promise.all(byJob.values());
       for (const op of active.values()) cancel(op, "restart");

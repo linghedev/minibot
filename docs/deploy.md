@@ -2,11 +2,11 @@
 
 本文依次介绍安装、首次配置、登记工作环境、接入设备、服务管理、HTTPS 代理、升级与恢复。
 
-当前源码使用协议 4。已有安装先读[升级和备份](#8-升级备份卸载)。从 0.1.0 升级涉及不同的数据结构，务必另存完整备份。
+当前源码使用协议 5。已有安装先读[升级和备份](#8-升级备份卸载)。从 0.1.0 升级涉及不同的数据结构，务必另存完整备份。
 
 ## 先看现状
 
-- **版本要配套。** 用本次源码构建 Server 和 Runner，或使用明确标注协议 4 的同一版发布物。文中的 `node apps/cli/dist/cli.mjs` 在全局安装后可写成 `minibot`。
+- **版本要配套。** 用本次源码构建 Server 和 Runner，或使用明确标注协议 5 的同一版发布物。文中的 `node apps/cli/dist/cli.mjs` 在全局安装后可写成 `minibot`。
 - **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/linghedev/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
 - **可用平台。** 本次在 Apple 芯片的 macOS 上验证了工作区文件、命令和设备操作。Linux 构建可用于问答等无需本地文件的任务，相关本地工具保持关闭。systemd 服务文件和参数有测试，未实际安装到 Linux 主机。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
@@ -230,10 +230,14 @@ node apps/cli/dist/cli.mjs server
 
 ```sh
 cd apps/cli
-pnpm pack                                   # 生成 linghe28322-minibot-0.0.0.tgz
-npm install -g ./linghe28322-minibot-0.0.0.tgz
-minibot                                     # 打印用法
+pnpm pack
+version=$(node -p 'require("./package.json").version')
+npm install -g "./linghe28322-minibot-$version.tgz"
+minibot --version
+minibot runner --version
 ```
+
+本次源码构建后，两条版本命令应都显示 `0.4.0-rc.2`。若不一致，用 `type -a minibot` 核对当前终端、服务和 Node 版本管理器实际指向的安装路径。替换全局命令不会自动升级正在运行的服务、其他机器或数据库。
 
 npm 可能提示 `protobufjs` 的安装脚本被拦下了，这个脚本只做版本检查，不需要运行。
 
@@ -245,7 +249,7 @@ npm 可能提示 `protobufjs` 的安装脚本被拦下了，这个脚本只做�
 
 ### 2.2 用 npm 安装
 
-若 [GitHub 发布页](https://github.com/linghedev/minibot/releases) 已提供含协议 4 的版本，先把对应完整标签设为 `MINIBOT_TAG`，例如 `v` 开头的版本标签。请使用和 Runner 一致的标签。找不到时按上一节直接构建。
+若 [GitHub 发布页](https://github.com/linghedev/minibot/releases) 已提供含协议 5 的版本，先把对应完整标签设为 `MINIBOT_TAG`，例如 `v` 开头的版本标签。请使用和 Runner 一致的标签。找不到时按上一节直接构建。
 
 ```sh
 curl -fL -o minibot.tgz "https://github.com/linghedev/minibot/releases/download/${MINIBOT_TAG:?请设置完整版本标签}/minibot.tgz"
@@ -312,7 +316,7 @@ server（`minibot server`）读的：
 | `MINIBOT_WORKSPACE_KEY` | 部署者登记额外工作环境的独立随机密钥，不能与团队旧密钥相同。只在 Server 和待登记的 Runner 上配置 | 不开放额外登记 | 新增或首次确认远端工作环境时 |
 | 模型的环境变量 | pi 认的 provider 环境变量，例如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`OPENROUTER_API_KEY`。设了的 provider 自动算「已接入」 | 不设 | 想用环境变量而不是网页接入模型时（[3.2](#32-接入模型)） |
 
-主机 Runner 只继承运行路径、语言、临时目录和 `MINIBOT_HOME` 等必要变量。Server 不向它转发数据库地址、模型密钥、部署者密钥或 Node 预加载参数。
+主机 Runner 只继承运行路径、语言、临时目录和 `MINIBOT_HOME` 等必要变量，以及[可选组件](#410-可选组件)列明的七个配置项。Server 不向它转发数据库地址、模型密钥、部署者密钥或 Node 预加载参数。
 
 runner（`minibot runner` 或 `minibot-runner`）读的：
 
@@ -517,7 +521,7 @@ chmod +x minibot-runner
 
 ### 4.4 参数
 
-工作环境用 `minibot runner --help` 查看参数，设备用 `minibot runner device --help`。独立可执行文件省略 `runner`。
+工作环境用 `minibot runner --help` 查看参数，设备用 `minibot runner device --help`，组件管理用 `minibot runner components --help`。独立可执行文件省略 `runner`。
 
 | 参数 | 用法 |
 | --- | --- |
@@ -526,7 +530,7 @@ chmod +x minibot-runner
 | `--version` | 工作环境命令打印版本后退出 |
 | `--install-service`、`--service-user` | Linux systemd 工作环境安装选项，见[第 5 节](#5-注册成系统服务linux-systemd) |
 | `--host` | 仅由 Server 拉起主机 Runner 时内部使用 |
-| `--root`、`--allow`、`--revoke` | 设备专用，见[4.8](#48-设备配对和撤销) |
+| `--root`、`--allow`、`--computer-app`、`--revoke` | 设备专用，见[4.8](#48-设备配对和撤销) |
 
 旧参数 `--key` 和环境变量 `MINIBOT_JOIN_KEY` 无法授予额外工作环境或设备权限。
 
@@ -542,9 +546,10 @@ runner 的数据目录是 `MINIBOT_HOME`，默认 `~/.minibot`（运行 runner �
 | `bots/<botId>/sessions/<会话 id>.jsonl` | 该对话的工作日志和压缩摘要。设备操作的私有参数、原始工具结果不进入共享日志。普通消息和批准带回的内容仍可能含敏感信息 |
 | `bots/<botId>/workspace-resources/` | 该 Bot 获准使用的只读附件和技能资源 |
 | `bots/<botId>/workspace/` | 持久工作目录，交付后的文件仍在本地。设备读取的副本位于 `device/<操作 id>/<文件名>` |
+| `components/` | 工作环境的托管组件、安装记录和启用标记。按[组件管理说明](#410-可选组件)重装，Python 环境不能直接换位置使用 |
 | `builtin-skills/<名称>/` | runner 启动时写入的内置技能，重启时覆盖 |
 | `pi/` | 默认的 Pi 目录，见 [4.9](#49-在机器上管理-pi-包和技能)。设置了 `PI_CODING_AGENT_DIR` 时 runner 用指定的目录 |
-| `job-recovery/` | 按环境和任务分开的本地恢复记录，包括 Pi Durable 检查点和待确认事件。与会话、凭证同等保护 |
+| `job-recovery/` | 按环境和任务分开的本地恢复记录。Pi Durable 的主记录和附属文件用原任务令牌派生的密钥加密。待确认事件、普通消息和记忆另行保存，整个目录仍须保护 |
 
 server 的数据目录（同样是 `MINIBOT_HOME`，默认 `~/.minibot`）里另有 `pi/`：`auth.json`（存下的模型凭证）、`models.json`（自定义模型，可选）、`models-store.json`；以及 `files/`：成果和附件的内容（`files/<id 的前两个字符>/<id>`，文件名只存在数据库里）。`files/` 不设总量上限，网页「设置」→「团队配置」里显示它一共占了多大；删除 Bot 或对话后，团队仍能在资料库里预览和下载已交付的成果，这些文件继续占用磁盘。单独删除成果时，server 同时删除对应文件。没有被成果或消息引用的文件由 server 每小时清一次，附件上传满 24 小时才会被清理。主机 runner 和 server 用同一个数据目录，所以上表的内容也在这里。
 
@@ -566,7 +571,7 @@ Server 只保存机器凭证的摘要。工作环境重启时读取本地文件�
 
 ### 4.8 设备配对和撤销
 
-1. 用设备所有者账号打开侧栏「设备 → 接入设备」，生成五分钟有效的一次性配对码。远端先配置 `MINIBOT_URL` 和 HTTPS。不要把配对码发到团队对话。
+1. 用设备所有者账号打开侧栏「设备 → 接入设备」。默认选中「读取文件和检查磁盘」。要操作应用，先选择「操作 Mac 应用」，按[电脑操作](#电脑操作)安装组件并填写允许的应用，再生成五分钟有效的一次性配对码。远端先配置 `MINIBOT_URL` 和 HTTPS。不要把配对码发到团队对话。
 2. 在目标 Mac 上以普通账号创建专用目录，不能复用家目录、程序、凭证或工作环境目录。只放允许 Bot 请求的资料。使用真实绝对路径，避免软链接、硬链接和共享写权限。
 
 ```sh
@@ -584,10 +589,11 @@ minibot runner device --server https://bot.example.com \
 | `disk` | 返回设备根目录所在卷的总容量和可用容量 |
 | `create`、`update`、`delete` | 分别授权新建、替换和删除单个文件。写入为完整文本，最多 65,536 个 UTF-16 码元，禁止递归删除 |
 | `command` | 单次核对工作目录、原始命令和每个参数。仅支持 `df -h .`、`uname -m`、`true` 及对应的固定系统路径。磁盘输出只保留容量和使用率 |
+| `computer` | 仅允许本人从 Bot 直接对话请求操作已列出的应用窗口。需要本机交互终端、已启用的 `computer` 组件和每一步确认，见[电脑操作](#电脑操作) |
 
 省略 `--allow` 时不开放任何操作。每次请求要核对实际文件、内容或命令和结果去向。五分钟未决定自动失效。批准后执行有独立时限。文件只在 Server 内存短时中转，取走或过期即清除。已进入工作区、模型和团队对话的资料不随撤权消失。
 
-「添加授权」最长 30 天。给成员只开放指定 Bot、接收对话、工作环境和模型的文件读取。范围包括所选目录的所有子目录，填 `.` 表示整个设备根目录。策略变化、成员移除、更换接收环境或模型、解绑后原许可不能继续使用。写入、删除和命令始终逐次确认。
+「添加授权」最长 30 天。给成员只开放指定 Bot、接收对话、工作环境和模型的文件读取。范围包括所选目录的所有子目录，填 `.` 表示整个设备根目录。策略变化、成员移除、更换接收环境或模型、解绑后原许可不能继续使用。写入、删除、命令和电脑操作始终逐次确认。
 
 例行任务只可读固定文件或检查磁盘。核对任务指令、维护文档、接收对话和触发方式。定时、手动和 webhook 分别授权。手动触发可由任意团队成员发起，webhook 可由链接持有人触发。改动任务、切换启停状态、改绑维护文档后，需要重新授权。修改团队默认时区会使跟随它的周期任务换版，已指定时区的任务不受影响。
 
@@ -614,6 +620,144 @@ minibot runner pi remove ./my-package    # 移除这个包的配置
 
 
 在对话开头输入 `/` 选择技能，或直接发送 `/grill-me 帮我梳理需求`。也支持 Pi 的 `/skill:grill-me` 写法。群聊用 `@团队助手 /find-skills 找 PDF 工具`，同时提及多个 Bot 时菜单只列出它们都能用的技能。Bot 自己的技能优先于团队共享的，再依次是内置和这台机器的技能。成员技能仍由 server 按归属管理，安装和更新不需要重启。
+
+### 4.10 可选组件
+
+工作环境按需安装 `office`、`office-render` 和 `browser`，可分别开关。它们对该工作环境上的所有 Bot 生效。设备上的 `computer` 由设备所有者单独开通。普通对话无需安装任何一项。
+
+用启动目标工作环境的系统账号和同一个 `MINIBOT_HOME` 执行以下命令。主机 Runner 使用 Server 的配置，额外工作环境使用自己的配置。源码安装可将 `minibot` 换成 `node apps/cli/dist/cli.mjs`。使用独立可执行文件时将 `minibot runner` 换成 `minibot-runner`。
+
+```sh
+minibot runner components --help
+minibot runner components status
+```
+
+`status` 只检查本机路径、配置和安装记录，不会下载依赖、启动引擎或申请桌面权限。只有 `install` 会联网安装。它从 PyPI、npm 或本版本的 GitHub 发布页获取组件，安装到 `MINIBOT_HOME/components/` 的独立目录。安装 Python 组件时还会试着导入所需的库。若提示「组件包无法在此 Python 中导入。请用 --python 指定独立安装的 Python。」，请换用独立解释器，避免用其他应用打包的 Python。选择可信的 Python、Node 和浏览器，程序文件不能允许组或其他用户写入。部署者应核对软件来源与依赖，限制服务账号和主机的访问范围。
+
+#### Office 编辑和渲染
+
+两项都需要[支持隔离的工作环境](#41-默认工作环境)。编辑需要带 `venv` 和 `pip` 的 Python 3，建议使用 3.11 或 3.12。渲染需要 Node 22.19 或更新版本以及 npm，即使 Runner 使用 Bun 独立可执行文件也是如此。`--npm` 指向 `npm-cli.js` 或它的符号链接。只安装需要的部分。
+
+```sh
+minibot runner components install office --python "$(command -v python3)"
+minibot runner components enable office
+
+minibot runner components install office-render --node "$(command -v node)" --npm "$(command -v npm)"
+minibot runner components enable office-render
+minibot runner components status
+minibot runner components doctor office
+```
+
+`doctor office` 只测试当前选用的引擎。它在一次性隔离目录中读写 DOCX、XLSX、PPTX 或渲染示例文档。两项都通过时还要重算单元格，确认输出「Office 公式重算通过（21 × 2 = 42）。」。只启用渲染引擎也可以自检，无需提供个人文件。某个已配置引擎失效时，其他引擎的通过结果会保留，整次检查仍会失败。
+
+- `office` 使用 `python-docx==1.2.0`、`openpyxl==3.1.5` 和 `python-pptx==1.0.2` 读写 DOCX、XLSX 和 PPTX。修改产生新副本，核对实际返回的路径再交付。
+- `office-render` 使用 [DeepSeek LibreOffice Kit](https://github.com/deepseek-ai/dsh-libreoffice-kit/blob/master/packages/entry/README.zh.md) 的 `@deepseek-ai/libreoffice-kit@0.2.5` 转换、渲染和重算。复杂样式、字体和公式应核对输出。写入公式后如需最新结果，单独重算。
+
+#### Browser Use
+
+准备 Python 3.11 或更新的 Python 3，以及可运行的本地 Chromium 或 Chrome。以下示例只允许 `https://example.org`，请换成业务所需的准确站点和本机可执行路径。保留这些配置供工作环境启动时读取。
+
+```sh
+export MINIBOT_BROWSER_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+export MINIBOT_BROWSER_ORIGINS="https://example.org"
+minibot runner components install browser --python "$(command -v python3)"
+minibot runner components enable browser
+minibot runner components status
+```
+
+使用 [browser-use 1.0.12](https://pypi.org/project/browser-use/1.0.12/) 连接专用 Chromium。每次任务新建临时用户目录，不连接个人浏览器或继承登录状态。仅浏览时只放行 `GET`、`HEAD` 和 `OPTIONS` 请求，禁用点击、输入和文件传输。确需这些操作时配置 `MINIBOT_BROWSER_ACTIONS=1` 并重启。上传可能把工作区文件发给网页，下载只写入获准的工作区。文件操作仍受工作区隔离条件限制。
+
+站点填规范的 HTTPS 来源，多个用英文逗号分隔，例如 `https://example.org,https://static.example.org:8443`。域名小写，不带路径、末尾斜线、查询、账号、通配符或默认端口。子域、跨站跳转、资源域名和非标准端口要逐个列出。任一项无效时整组不可用。代理拒绝非公网地址、明文 HTTP 和 WebSocket。仅开放可信站点并在网络侧限制出口，即使浏览操作也能触发网页请求和脚本。不要在团队消息或网址里包含凭证。
+
+#### 外部引擎和停用
+
+已经维护独立安装时，直接配置下表中的绝对路径即可。显式配置优先，配置错误时该项关闭，启动诊断只报告缺项。托管组件仍需要配置浏览器程序和站点。
+
+| 工作环境变量 | 用途 |
+| --- | --- |
+| `MINIBOT_OFFICE_PYTHON` | 能导入上述三个 Office 包的 Python 解释器 |
+| `MINIBOT_DSOFFICE` | LibreOffice Kit 的 `lib/cli.js` 文件 |
+| `MINIBOT_CAPABILITY_NODE` | 运行该文件的 Node 可执行程序，托管安装可使用安装时的 Node |
+| `MINIBOT_BROWSER_PYTHON` | 安装了指定版本 `browser-use` 的 Python 解释器 |
+| `MINIBOT_BROWSER_EXECUTABLE` | 专用 Chromium 或 Chrome 的可执行文件 |
+| `MINIBOT_BROWSER_ORIGINS` | 允许访问的公网 HTTPS 站点，无默认值 |
+| `MINIBOT_BROWSER_ACTIONS` | `0` 或省略为仅浏览，`1` 允许页面交互和受限文件传输 |
+
+变更后重启对应的工作环境，主机 Runner 随 Server 一起重启。systemd 服务要在服务环境中保留所需变量，安装服务时如使用 `sudo --preserve-env` 只传所需变量名。托管组件启用状态保存在本机。先用无敏感信息的文件或网页试用，核对结果再交付。
+
+先等在途任务结束。临时停用只运行 `disable`，需要删除托管文件时再运行 `remove`。使用外部引擎时还须移除对应的显式环境变量。两条命令都不会修改外部安装、撤回已提交的表单或删除已交付的成果。
+
+```sh
+minibot runner components disable browser
+minibot runner components remove browser
+minibot runner components status
+```
+
+#### 电脑操作
+
+由设备所有者在 Apple 芯片的 Mac 上安装可选组件 **Minibot Computer Use**。完整功能需要 macOS 14.2 或更新版本。14.0 和 14.1 只支持权限检查、申请和核对窗口，无法安全排除子窗口时会拒绝截图、点击、滚动和输入。无需安装 DSH、配置 DeepSeek 密钥或运行额外的模型服务。
+
+解锁 Mac，在本机交互终端用普通账号操作。安装、启用、自检和 `runner device` 要使用同一账号和同一份 `MINIBOT_HOME`。组件默认装在 `~/.minibot/components`，设备凭证仍在 `MINIBOT_DEVICE_HOME`。SSH 和后台服务不能代替本机确认。
+
+**正式版安装。** 先确认当前版本发布页包含 `minibot-computer-use-darwin-arm64.zip`。下面的命令按 CLI 内置的仓库与版本下载，校验归档、应用签名、公证和可执行文件。安装完成时默认停用。
+
+```sh
+minibot runner components install computer
+```
+
+**离线安装或本地开发。** 将同一次构建的 ZIP 放到当前目录，用下面的命令替代在线安装。开发签名版仅接受显式指定的归档。请勿解压重打包或移除 macOS 的安全标记。
+
+```sh
+minibot runner components install computer --archive "$PWD/minibot-computer-use-darwin-arm64.zip"
+```
+
+**从源码生成配套文件。** 在 Apple 芯片的 Mac 上安装支持 Swift 6 的 Xcode 工具链和 arm64 Node。在仓库根目录完成 `pnpm install --frozen-lockfile` 后运行以下命令。只有编译原生应用时才需要 Swift。开发签名仅供本机验证，向其他用户分发须按[原生组件构建说明](../apps/computer-use/macos/README.md)签名并公证。
+
+```sh
+pnpm test:computer
+pnpm build:computer
+pnpm build
+# 如需不依赖 Node 的设备 Runner，安装 Bun 后再执行
+pnpm build:runner darwin-arm64
+node apps/cli/dist/cli.mjs runner components install computer \
+  --archive "$PWD/apps/computer-use/macos/dist/minibot-computer-use-darwin-arm64.zip"
+```
+
+`pnpm build:computer` 会更新 `apps/runner/dist/computer-release.json`。先生成它，再构建 CLI 和独立 Runner，确保两者都带有这份清单。重复构建可能产生不同的摘要。基础构建允许省略此组件，此时会提示「当前 CLI 缺少有效的 computer 发布清单。请安装包含该清单的 CLI。」。拿到配套的 CLI 前无法用单独下载的 ZIP 启用组件。看到「computer 安装归档的 SHA256 与 CLI 发布清单不一致。」时请重新核对这两个文件的来源。
+
+**启用和授权。** 完成上述一种安装方式后逐项执行。用独立 Runner 时把 `minibot runner` 换成它的路径。
+
+```sh
+minibot runner components enable computer
+minibot runner components permissions computer
+minibot runner components doctor computer
+```
+
+`enable` 只启用托管安装。只有手动运行 `permissions computer` 才会触发系统授权。在「系统设置 → 隐私与安全性」中核对 Minibot Computer Use 的辅助功能和屏幕录制权限。已有的 DSH 权限不会转移。若系统显示其他程序名称，请取消并检查安装。授权可能在下一次启动组件时生效。关闭系统提示后重新运行 `doctor computer`。
+
+`doctor computer` 只检查已启用的组件、图形会话、系统版本与权限，不配对、不列出窗口、不截图、不申请授权。`doctor office` 和 `doctor computer` 都以退出码 `0` 表示通过，`1` 表示未配置或未通过，`130` 表示检查已取消。
+
+**配对与使用。** 按 [4.8](#48-设备配对和撤销) 准备专用目录。在「操作 Mac 应用」里每行填写一个不同的应用 Bundle ID，共 1 到 5 个。网页生成的命令只允许 `computer`。把示例目录换成专用目录，执行后再按终端提示输入配对码。手动填写命令时，`--computer-app` 可以重复传入。下面只允许「文本编辑」
+
+```sh
+minibot runner device --server https://bot.example.com --root "$HOME/minibot-sales" \
+  --allow computer --computer-app com.apple.TextEdit
+```
+
+首次配对时核对终端信息后输入 `yes`。设备所有者在网页核对已启用的能力，打开目标窗口，选择支持图片输入的模型，从本人的 Bot 直接对话中发起请求。每一步都要在网页核对目标和数据去向，再到这台 Mac 的 Minibot Computer Use 弹窗核对发起人、模型、应用、窗口、具体操作和接收方。选择「仅允许此次」才执行，回车默认拒绝。未在网页上批准过的操作请直接拒绝。
+
+支持核对窗口、截图、单击、滚动和替换普通文本控件的内容。先从目标窗口移除敏感内容。其他窗口挡住目标窗口仍可能截到内容。不要授权输入密码或验证码。每张获准的窗口截图最多 2 MiB，经过团队 Server 和工作环境，只向当前模型发送一次。单击、滚动和替换文本前还会在 Mac 本机重新截图核对画面，核对用的图片不上传。工具记录隐藏私密参数和图片，最终回复和交付的文件仍供团队查看。
+
+插话、工作环境断线或模型自动重试后，本次任务停止接受电脑操作。遇到中断或结果未知，先核对窗口状态，确需继续时发起新任务。停用时先在设备页关闭相应权限，退出设备进程，再按需执行以下命令。重新启动设备时去掉 `computer` 和应用参数。
+
+```sh
+minibot runner components disable computer
+minibot runner components remove computer
+```
+
+停用后新的步骤无法派发。移除组件不会解除设备配对或清除 macOS 权限。彻底关闭时在系统设置中撤销两项授权。升级组件时先结束进行中的操作，停用并移除旧包，再用新版 CLI 安装、启用、自检并重启设备。
+
+实现、调用顺序与故障恢复见 [Runner 可选能力架构](architecture/17-runner-capabilities.md)。
 
 ## 5. 注册成系统服务（Linux systemd）
 
@@ -908,16 +1052,18 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 
 迁移 `0016` 为 Bot 记忆和新任务记录版本。已有记忆与任务历史保留。升级前应先让运行中的任务结束并完成回传。旧任务没有派发时的版本，升级后补发的记忆无法核对，不会覆盖主本。
 
-这份源码使用协议 4，需要同时更新 Server、网页和全部 Runner。先在测试副本上演练。旧的 0.1.0 使用另一套库结构，不支持按本节原地升级，请保留原安装并单独安排数据迁移。
+从 `0.4.0-rc.1` 升级时，电脑操作改用 [Minibot Computer Use](#电脑操作)。新设备 Runner 不会查找 DSH。保持原有设备凭证和配对关系，按新流程安装、启用和授权。其他工具无需安装电脑组件。
 
-1. **清点与停派**。核对当前迁移、旧程序、启动账号、数据目录、模型凭证和每个 Runner 的版本。限制网页和 webhook 入口，记录各任务的启用状态，选好无定时触发的维护窗口。对 0011、0012 的库运行[只读清单](workspace-devices/pre-upgrade.sql)，确认受影响的 Bot、例行任务和工作环境。等待在途任务结束，确认外部写入情况，再停所有进程。实际使用的数据库连接通过 PostgreSQL 的 `PGHOST`、`PGPORT`、`PGUSER`、`PGDATABASE` 和受保护的密码文件设置，先核对指向。
+这份源码为 `0.4.0-rc.2`，使用协议 5，需要同时更新 Server、网页和全部 Runner。先在测试副本上演练。升级前保留旧版安装包或备份原程序、全局命令链接和依赖。程序备份不能替代数据库和数据目录备份。旧的 0.1.0 使用另一套库结构，不支持按本节原地升级，请保留原安装并单独安排数据迁移。
+
+1. **清点与停派**。核对当前迁移、旧程序、启动账号、数据目录、模型凭证和每个 Runner 的版本。限制网页和 webhook 入口，记录各任务的启用状态，选好无定时触发的维护窗口。对迁移记录止于 0003、0011 或 0012 的库运行[只读清单](workspace-devices/pre-upgrade.sql)，确认受影响的 Bot、例行任务和工作环境。等待在途任务结束，确认外部写入情况，再停所有进程。实际使用的数据库连接通过 PostgreSQL 的 `PGHOST`、`PGPORT`、`PGUSER`、`PGDATABASE` 和受保护的密码文件设置，先核对指向。
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 -f docs/workspace-devices/pre-upgrade.sql
    ```
 
 2. **备份与演练**。按 [8.2](#82-备份和恢复) 同时备份数据库和全部目录。测试副本使用独立的库、目录、服务地址和端口，禁止访问真实设备、模型、连接、webhook 和生产网络。含在用凭证、计划任务的副本也有执行能力，绝不能直接把它连到正式服务。先在副本里验证升级前后清单、资料及恢复步骤，确认没有重复启动例行任务。
-3. **升级程序**。按 [2.1](#21-从源码安装) 从同一份源码构建，或安装同一版已确认包含协议 4 的发布包及对应 Runner。原地保留数据目录、权限和服务账号。检查旧脚本与 systemd 环境，去掉用于登记的 `--key` 和过时的加入密钥，按[第 5 节](#5-注册成系统服务linux-systemd) 重新生成服务，防止沿用旧的后台进程设置。Server 启动时按序自动执行尚未应用的 Drizzle 迁移，包括群聊成员、工作环境、设备授权和成员范围。先启动 Server，检查主机 Runner，再逐一确认额外的工作环境。
+3. **升级程序**。按 [2.1](#21-从源码安装) 从同一份源码构建，或安装同一版已确认包含协议 5 的发布包及对应 Runner。原地保留数据目录、权限和服务账号。检查旧脚本与 systemd 环境，去掉用于登记的 `--key` 和过时的加入密钥，按[第 5 节](#5-注册成系统服务linux-systemd) 重新生成服务，防止沿用旧的后台进程设置。Server 启动时按序自动执行尚未应用的 Drizzle 迁移，包括群聊成员、工作环境、设备授权和成员范围。先启动 Server，检查主机 Runner，再逐一确认额外的工作环境。
 4. **核验归属**。刷新网页，检查 Bot 详情、工作环境、例行任务状态、历史对话、记忆、技能、连接、附件与交付。对照清单，检查本地工作文件、会话和摘要。重启一次，确认没有新增第二个团队助手或重复关联。确认无误才恢复入口和维护前的任务状态。
 
 | 原有 Bot | 升级后的操作 |
@@ -953,7 +1099,7 @@ pg_restore --exit-on-error --no-owner --no-privileges -d minibot_restore_test mi
 
 **回退**时封闭入口并停止所有新旧 Runner 和 Server。单独留存未决操作和最新回执，核验设备和外部系统是否已经发生写入。数据库恢复不会撤销外部操作。用同一备份点的程序、配置、数据库和各工作环境目录恢复，先隔离验证再开放访问。不要让旧程序直接读新库。回到协议 4 以前的版本会恢复旧版宽泛的系统权限，保留隔离并重新评估可访问的文件、身份与网络。
 
-**恢复协议 4 的库**时，保持设备和外部入口断开。在新建的 `minibot_restore_` 开头的副本库上，启动程序前执行[授权清理脚本](workspace-devices/isolate-restored.sql)。它会撤销配对码、设备和持续授权，清理已登录会话，让未用的邀请和密码重置链接失效，并将未完成的设备操作标成已取消或结果未知。仅限恢复演练或正式恢复所用的新副本，不能对在线库执行。
+**恢复协议 4 或 5 的库**时，保持设备和外部入口断开。在新建的 `minibot_restore_` 开头的副本库上，启动程序前执行[授权清理脚本](workspace-devices/isolate-restored.sql)。它会撤销配对码、设备和持续授权，清理已登录会话，让未用的邀请和密码重置链接失效，并将未完成的设备操作标成已取消或结果未知。仅限恢复演练或正式恢复所用的新副本，不能对在线库执行。
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -d minibot_restore_test -v restore_database=minibot_restore_test \

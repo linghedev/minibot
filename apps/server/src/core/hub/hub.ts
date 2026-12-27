@@ -44,9 +44,12 @@ import {
   type ResultImage,
   type RunnerMessage,
   type ServerMessage,
+  isBuiltinTool,
   parseRunnerMessage,
+  toolSummaryArgs,
+  toolVisibility,
 } from "@minibot/protocol";
-import type { BuiltinTool, Owner, Part, ToolName } from "@minibot/protocol/api";
+import type { Owner, Part, ToolName } from "@minibot/protocol/api";
 import type { WebSocket } from "ws";
 import { AppError } from "#core/errors.ts";
 import type { StreamGrant } from "#core/llm/llm.ts";
@@ -216,28 +219,11 @@ type Outcome =
 
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
 
-const TOOLS: readonly string[] = [
-  "bash",
-  "read",
-  "write",
-  "edit",
-  "web_search",
-  "fetch_content",
-  "get_search_content",
-  "source_check",
-  "delegate_task",
-  "device",
-  "routine",
-  "deliver",
-  "doc",
-  "skill",
-  "mcp",
-  "team_memory",
-  "im",
-] satisfies BuiltinTool[];
-// 内置工具，或者这次任务下发过的连接工具。
+// Pi 扩展不能用同名别名绕过内置工具的记录规则。
 const isToolName = (job: JobState, name: string): name is ToolName =>
-  TOOLS.includes(name) || job.mcpTools.has(name) || /^pi__[a-zA-Z0-9_.-]{1,128}$/.test(name);
+  isBuiltinTool(name) ||
+  job.mcpTools.has(name) ||
+  (/^pi__[a-zA-Z0-9_.-]{1,128}$/.test(name) && toolVisibility(name) === "public");
 
 // `mcp` 工具调用对上它的 `call`：两边的参数里都有动作和连接的名称（runner 去掉了名称两端的空白）。
 function mcpKey(args: unknown): string | undefined {
@@ -303,8 +289,11 @@ function skillRef(args: unknown): SkillRef | undefined {
 // （没有名称的操作用 id），skill、mcp 是动作加名称（内置参考文件用路径），team_memory 是动作，连接工具是参数的 JSON。
 // 参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
+  const visibility = toolVisibility(tool);
+  if (visibility === "private") return "";
+  if (visibility === "summary") return toolSummaryArgs(tool, args)?.op ?? "";
   // 机器上安装的扩展没有统一的参数格式，不把未知字段中的凭证等内容写进工作记录。
-  if (tool === "device" || tool.startsWith("pi__")) return "";
+  if (tool.startsWith("pi__")) return "";
   const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
   const pick = (...keys: string[]) =>
     keys.map((key) => a[key]).find((v): v is string => typeof v === "string");
@@ -454,7 +443,20 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       changed(job, { index, part });
     } else if (event.kind === "tool_start") {
       closeText(job);
+      if (!event.id || storable(event.id) !== event.id) return;
+      const index = job.parts.findIndex((p) => p.kind === "tool" && p.id === event.id);
+      const existing = job.parts[index];
+      if (existing?.kind === "tool") {
+        // 同一编号的工具身份有冲突时，结束事件已无法归属。停止更新该步骤，避免把私有结果当成公开结果。
+        if (existing.state === "running" && existing.tool !== event.name) {
+          const part = interruptedPart(existing);
+          job.parts[index] = part;
+          changed(job, { index, part });
+        }
+        return;
+      }
       if (!isToolName(job, event.name)) return;
+      if (event.name === "computer" && dispatches.get(job.id)?.message.computer !== true) return;
       const key = event.name === "mcp" ? mcpKey(event.args) : undefined;
       if (key) {
         const refs = mcpRefs.get(job.id) ?? new Map<string, string>();
@@ -489,7 +491,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     } else {
       const index = job.parts.findIndex((p) => p.kind === "tool" && p.id === event.id);
       const started = job.parts[index];
-      if (started?.kind !== "tool") return;
+      if (started?.kind !== "tool" || started.state !== "running") return;
       const ref = routineRefs.get(job.id)?.get(event.id);
       routineRefs.get(job.id)?.delete(event.id);
       // 创建时 id 是 server 生成的，参数里没有，名称就用参数里的（server 不改写名称，只检查）。
@@ -503,13 +505,15 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       mcpRefs.get(job.id)?.delete(event.id);
       const connection = key ? mcpChanges.get(job.id)?.get(key) : undefined;
       if (key) mcpChanges.get(job.id)?.delete(key);
+      const publicOutput = toolVisibility(started.tool) === "public";
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",
-        output: started.tool === "device" ? "" : storable(event.output),
-        ...(started.tool !== "device" &&
-          event.output.length > OUTPUT_LIMIT &&
-          TRUNCATION_MARK.test(event.output) && { truncated: true }),
+        ...(publicOutput && {
+          output: storable(event.output),
+          ...(event.output.length > OUTPUT_LIMIT &&
+            TRUNCATION_MARK.test(event.output) && { truncated: true }),
+        }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
         ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
         ...(event.ok && connection && { connection }),
@@ -657,7 +661,16 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       outcome = { ok: false, error: "当前任务没有聊天软件发送权限" };
     else if (msg.tool === "device") {
       const dispatch = dispatches.get(job.id);
-      if (!dispatch?.message.devices || dispatch.stopping || calls.get(job.id)?.has(msg.callId))
+      const computer =
+        msg.args.action === "list"
+          ? msg.args.capability === "computer"
+          : msg.args.operation.action === "computer";
+      if (
+        !dispatch?.message.devices ||
+        dispatch.stopping ||
+        calls.get(job.id)?.has(msg.callId) ||
+        (computer && dispatch.message.computer !== true)
+      )
         return send(ws, {
           type: "result",
           callId: msg.callId,
