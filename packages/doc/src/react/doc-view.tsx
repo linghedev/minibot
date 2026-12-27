@@ -23,7 +23,7 @@ import {
 } from "#sdk/index";
 import { Markdown } from "./content.tsx";
 import { Command, Field, Receipts } from "./controls.tsx";
-import { items, display, type Props } from "./data.ts";
+import { items, display, interpolate, metricValue, type Props } from "#runtime/data";
 import { Chart } from "./chart.tsx";
 import { Graph } from "./graph.tsx";
 import { Badge, Repeat, Table } from "./records.tsx";
@@ -224,12 +224,6 @@ function Value({ props: p }: { props: Props }) {
         <Badge value={p.value ?? ""} />
       </div>
     );
-  const value =
-    p.digits !== undefined && Number.isFinite(Number(p.value))
-      ? Number(p.value).toLocaleString("zh-CN", {
-          maximumFractionDigits: Math.max(0, Math.min(10, Number(p.digits) || 0)),
-        })
-      : p.value;
   return (
     <div className="mdoc-value" data-tone={p.tone} data-kind={p.variant}>
       {p.label && <span>{p.label}</span>}
@@ -237,7 +231,7 @@ function Value({ props: p }: { props: Props }) {
         <Badge value={p.value ?? ""} />
       ) : (
         <strong>
-          {value || "—"}
+          {metricValue(p)}
           {p.unit && <small>{p.unit}</small>}
         </strong>
       )}
@@ -284,8 +278,7 @@ function Render({ id, row }: NodeProps) {
       </div>
     );
   const evaluate = (expr: string) => view.evaluate(expr, row);
-  const fill = (text: string) =>
-    text.replace(/\{\{([^{}]+)\}\}/g, (_all, expr: string) => String(evaluate(expr) ?? ""));
+  const fill = (text: string) => interpolate(view, text, row);
   if (node.props.visible && !evaluate(node.props.visible)) return null;
   if (type === "Markdown") return <Markdown text={node.props.text ?? ""} fill={fill} />;
   const p = Object.fromEntries(Object.entries(node.props).map(([k, v]) => [k, fill(v)]));

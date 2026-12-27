@@ -39,7 +39,7 @@ packages/doc/
     runtime/                  依赖索引、派生值、订阅、视图和资源释放
     react/                    DocView、组件分发、内置组件、主题
     sdk/                      自定义组件的输入、输出、清单和测试工具
-    archive/                  快照导入、导出与单文件 HTML
+    archive/                  快照导入导出、单文件 HTML 与静态 Markdown
 ```
 
 | 入口 | 主要调用者 | 对外提供 |
@@ -48,7 +48,7 @@ packages/doc/
 | `@minibot/doc` | Node、浏览器、其他宿主 | `compileDoc`、`planPatch`、`createDocRuntime`，不从这里转出 React 组件 |
 | `@minibot/doc/react` | minibot web、独立阅读器 | `DocView`，样式由宿主引入 `@minibot/doc/style.css`。React 为可选 peer |
 | `@minibot/doc/sdk` | 写组件的 Bot、预览工具 | `defineComponent`、输入与事件契约、测试用的模拟上下文。无宿主权限 |
-| `@minibot/doc/archive` | 导入导出工具 | `packDoc`、`unpackDoc`、`offlineHtml`，按需加载归档依赖 |
+| `@minibot/doc/archive` | 导入导出工具 | `packDoc`、`unpackDoc`、`offlineHtml`、`markdownDoc`，按需加载归档依赖 |
 
 依赖方向只向下。`authoring` 和 `runtime` 可以用 `model`，`model` 只用 `schema`。`react` 依赖运行时与 SDK，`sdk` 使用格式定义和字段投影。`archive` 使用快照校验和可移交副本逻辑。入口之间不经根入口互相转引。包内跨目录沿用 `#model/*` 等别名，包外只用公开入口。
 
@@ -276,6 +276,7 @@ runtime.dispose();
 | 在线文档链接 | 宿主位置、稳定 ID，可指定发布版本 | 原宿主处理身份、实时数据、写入与回执 |
 | `.mdoc` 快照 | 清单、规范化结构、完整数据、组件锁、声明式组件与静态后备内容 | 可导入、局部查询、交互或创建副本。接入新宿主后可继续维护 |
 | 单文件 HTML | 自包含阅读器、允许导出的数据、固定主题、内置及声明式组件、代码组件后备内容 | 无网可读，可对内含数据筛选和钻取，不执行外部动作 |
+| Markdown | 当前版本的静态正文、公式结果、数据表、任务清单和图中关系 | 通用阅读器可打开。按文档初始条件筛选和汇总，展开所有标签页，不携带个人输入、回执和执行指令 |
 
 `.mdoc` v1 使用无压缩 ZIP，`manifest.json` 记录格式版本、提交位置和条目摘要，`document.json` 保存结构，`datasets/`、`components.lock.json`、`components/` 存放数据和组件。只能导出完整快照，传入部分行或窗口标记会报错。移除历史日志、对话、运行规则、执行目标、外部绑定和待执行请求。操作保留输入描述，但一律停用。
 

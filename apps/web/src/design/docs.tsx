@@ -20,7 +20,7 @@ import type { DocPage, DocSummary, DocRevision, RevisionInfo } from "@minibot/pr
 import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { NotFound } from "#components/layout/layout.tsx";
-import { DocumentView } from "#views/docs/reader.tsx";
+import { DocPlaceholder, DocumentView } from "#views/docs/reader.tsx";
 import { Share } from "#views/docs/share.tsx";
 import { useHistoryPanel } from "#lib/docs/history.ts";
 import { HistoryView } from "#views/docs/history.tsx";
@@ -348,6 +348,11 @@ export function DesignDoc() {
   const [params] = useSearchParams();
   const info = designDocs(useNow(false)).find((item) => item.id === id);
   const seq = params.has("seq") ? Number(params.get("seq")) : undefined;
-  if (!info || (seq !== undefined && seq !== 1)) return <NotFound what="文档" />;
+  if (!info || (seq !== undefined && seq !== 1))
+    return (
+      <DocPlaceholder>
+        <NotFound what="文档" />
+      </DocPlaceholder>
+    );
   return <Example key={info.id + "-" + seq} info={info} seq={seq} />;
 }

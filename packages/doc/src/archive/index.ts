@@ -9,6 +9,9 @@ import { keySchema, type DocSnapshot } from "#schema/index";
 import { randomKey } from "#model/id";
 import { portableDoc } from "#model/portable";
 
+/** 从完整快照导出可在普通 Markdown 阅读器打开的正文。 */
+export { markdownDoc } from "./markdown.ts";
+
 const maxBytes = 16 * 1024 * 1024;
 const maxFiles = 256;
 const checksum = z.string().regex(/^[a-f0-9]{64}$/);

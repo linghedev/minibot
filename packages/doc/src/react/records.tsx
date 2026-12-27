@@ -3,7 +3,6 @@
  * 重复器给插槽传入当前行，用行 ID 维持展开、字段和交互状态。
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { summaryPlan, summarize } from "#model/summary";
 import type { ReadingView, TableReader } from "#runtime/view";
 import type { Values, TableQuery, TablePage } from "#schema/index";
 import {
@@ -11,13 +10,13 @@ import {
   highlightedRow,
   selection,
   sortItems,
-  split,
+  tableData,
   status,
   conditions,
   items,
   type Props,
   type Item,
-} from "./data.ts";
+} from "#runtime/data";
 
 type RecordsProps = {
   view: ReadingView;
@@ -93,13 +92,7 @@ export function Table({ view, props, row, readTable, focusRow, fields }: TablePr
   const [sort, order] = useState<{ key: string; desc: boolean }>();
   const dataset = props.rows!;
   const data = view.doc.datasets[dataset]!;
-  const summary = summaryPlan("Table", props, data.columns);
-  const columns = props.columns
-    ? split(props.columns)
-    : summary
-      ? [summary.x, ...summary.fields]
-      : Object.keys(data.columns);
-  const labels = split(props.labels);
+  const { summary, columns, labels, project } = tableData(props, data.columns);
   const pick = selection(view, props, props.group ?? "_id");
   const where = conditions(view, props, row);
   const size = Math.max(1, Math.min(200, Math.trunc(Number(props.pageSize)) || 12));
@@ -127,13 +120,7 @@ export function Table({ view, props, row, readTable, focusRow, fields }: TablePr
     data.window === undefined
       ? items(view, props, row)
       : (remote.data?.rows ?? []).map(({ id, values }) => ({ id, values: { ...values, _id: id } }));
-  const rows = summary
-    ? summarize(
-        summary,
-        raw.map((item) => item.values),
-      )
-    : raw;
-  if (summary && props.sort) sortItems(rows, props.sort, props.descending === "true");
+  const rows = project(raw);
   const filtered =
     search && data.window === undefined
       ? rows.filter((r) =>

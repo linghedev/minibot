@@ -17,7 +17,7 @@ import {
   visitorKey,
 } from "#lib/docs/queries.ts";
 import { ApiFailure, errorText } from "#lib/errors.ts";
-import { DocumentView, Reader } from "#views/docs/reader.tsx";
+import { DocPlaceholder, DocumentView, Reader } from "#views/docs/reader.tsx";
 import { Share } from "#views/docs/share.tsx";
 import { HistoryView } from "#views/docs/history.tsx";
 import { useHistoryPanel } from "#lib/docs/history.ts";
@@ -30,7 +30,11 @@ export function DocPage() {
   const [params] = useSearchParams();
   const seq = params.has("seq") ? Number(params.get("seq")) : undefined;
   if (seq !== undefined && (!Number.isSafeInteger(seq) || seq <= 0))
-    return <NotFound what="留档版本" />;
+    return (
+      <DocPlaceholder>
+        <NotFound what="留档版本" />
+      </DocPlaceholder>
+    );
   return <TeamDoc key={id + "-" + seq} id={id} seq={seq} />;
 }
 
@@ -94,16 +98,24 @@ function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
   const links = useQuery({ ...docQueries.shares(id), enabled: sharing });
   const actions = docMutations(client, id);
   if (result.error instanceof ApiFailure && [404, 410].includes(result.error.status))
-    return <NotFound what="文档" />;
+    return (
+      <DocPlaceholder>
+        <NotFound what="文档" />
+      </DocPlaceholder>
+    );
   if (!result.data)
-    return result.error ? (
-      <LoadError
-        what="文档"
-        error={errorText(result.error)}
-        onRetry={() => void result.refetch()}
-      />
-    ) : (
-      <Loading />
+    return (
+      <DocPlaceholder>
+        {result.error ? (
+          <LoadError
+            what="文档"
+            error={errorText(result.error)}
+            onRetry={() => void result.refetch()}
+          />
+        ) : (
+          <Loading />
+        )}
+      </DocPlaceholder>
     );
   return (
     <DocumentView

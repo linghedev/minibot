@@ -4,8 +4,14 @@
  */
 import { useId, useState } from "react";
 import type { ReadingView } from "#runtime/view";
-import { summaryPlan, summarize } from "#model/summary";
-import { display, highlightedRow, selection, split, type Props, type Item } from "./data.ts";
+import {
+  chartData,
+  display,
+  highlightedRow,
+  selection,
+  type Props,
+  type Item,
+} from "#runtime/data";
 
 const color = (i: number) => `var(--mdoc-series-${i % 6})`;
 
@@ -123,21 +129,12 @@ export function Chart({
   const [highlight, hover] = useState<string>(),
     [hidden, hide] = useState<string[]>([]);
   const prefix = useId().replaceAll(":", "_");
-  const plan = summaryPlan("Chart", props, view.doc.datasets[props.rows!]!.columns);
-  const projected = plan
-    ? summarize(
-        plan,
-        rows.map((item) => item.values),
-      )
-    : rows;
-  const x = props.x!,
-    kind = props.kind ?? "line",
-    labels = split(props.labels);
-  const scatter =
-    kind === "scatter" && view.doc.datasets[props.rows!]!.columns[plan?.group ?? x] === "number";
-  const data = scatter ? projected.filter((item) => typeof item.values[x] === "number") : projected;
+  const { plan, x, kind, scatter, data, fields } = chartData(
+    props,
+    view.doc.datasets[props.rows!]!.columns,
+    rows,
+  );
   const horizontal = scatter ? bounds(data.map((item) => Number(item.values[x]))) : undefined;
-  const fields = split(props.y).map((name, i) => ({ name, i, label: labels[i] ?? name }));
   const active = fields.filter((f) => !hidden.includes(f.name));
   const pick = selection(view, props, x);
   const values = active.flatMap(({ name }) =>

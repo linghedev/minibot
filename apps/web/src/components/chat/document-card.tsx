@@ -4,6 +4,7 @@
 import type { Part } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { Icon } from "#components/graphics/icon.tsx";
+import { docEntry } from "#lib/docs/history.ts";
 import { usePaths } from "#lib/paths.ts";
 
 /** 标题和摘要取自交付当时，点开在线版后才显示最新内容。 */
@@ -13,6 +14,7 @@ export function DocumentCard({ part }: { part: Extract<Part, { kind: "doc" }> })
     <Link
       className="flex w-full max-w-md items-start gap-3 rounded-lg border border-border bg-card p-4 hover:bg-accent"
       to={paths.doc(part.docId, part.seq)}
+      state={docEntry}
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-brand-container text-brand">
         <Icon name="file" />

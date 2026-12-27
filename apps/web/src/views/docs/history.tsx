@@ -21,6 +21,7 @@ import { Loading, LoadError } from "#components/layout/layout.tsx";
 import { useAction } from "#lib/use-action.ts";
 import { randomId } from "#lib/id.ts";
 import { usePaths } from "#lib/paths.ts";
+import { useNextDocState } from "#lib/docs/history.ts";
 import { cn } from "#lib/utils.ts";
 import { Reader } from "./reader.tsx";
 import { revisionEdits, revisionGroups, type RevisionEdit } from "./history.logic.ts";
@@ -53,6 +54,7 @@ const time = new Intl.DateTimeFormat("zh-CN", {
 
 function Timeline({ items, extra, latest, selected, onSelect, more, docId }: HistoryProps) {
   const paths = usePaths();
+  const nextState = useNextDocState();
   const active = useRef<HTMLButtonElement>(null);
   const groups = revisionGroups(items);
   if (extra) groups.unshift([extra]);
@@ -153,6 +155,7 @@ function Timeline({ items, extra, latest, selected, onSelect, more, docId }: His
                 <Link
                   className="block px-5 pb-3 text-label-md text-brand hover:underline"
                   to={paths.doc(docId, item.seq)}
+                  state={nextState}
                 >
                   查看留档版本
                 </Link>

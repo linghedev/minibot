@@ -5,6 +5,7 @@
 import type { Bot } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
+import { docEntry } from "#lib/docs/history.ts";
 import { docMutations, docQueries, importDoc } from "#lib/docs/queries.ts";
 import { usePaths } from "#lib/paths.ts";
 import { LoadError, Loading } from "#components/layout/layout.tsx";
@@ -108,7 +109,7 @@ export function LibraryPage({ bot }: { bot?: Bot }) {
       bot={bot}
       onImport={async (file) => {
         const { id } = await importDoc(client, file);
-        void navigate(paths.doc(id));
+        void navigate(paths.doc(id), { state: docEntry });
       }}
     >
       {(filter) => <Results bot={bot} filter={filter} />}

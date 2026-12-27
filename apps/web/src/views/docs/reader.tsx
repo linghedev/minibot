@@ -16,6 +16,7 @@ import type { DocPage } from "@minibot/protocol/api";
 import { useLayoutEffect, useState, useRef, type ReactNode } from "react";
 import { Link } from "react-router";
 import { componentDriver } from "#lib/docs/driver.ts";
+import { useCloseDoc, useNextDocState } from "#lib/docs/history.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useTheme } from "#lib/theme.ts";
 import { zh } from "#lib/text/spacing.ts";
@@ -154,6 +155,27 @@ function HistoryMenu({
   );
 }
 
+function CloseDoc() {
+  const close = useCloseDoc();
+  return (
+    <Button variant="ghost" size="icon" aria-label="关闭文档" title="关闭文档" onClick={close}>
+      <Icon name="close" />
+    </Button>
+  );
+}
+
+/** 加载时或文档已被移除时，仍可从原入口退出。 */
+export function DocPlaceholder({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto max-w-page px-5 py-3 md:px-10 md:py-12">
+      <div className="flex justify-end">
+        <CloseDoc />
+      </div>
+      {children}
+    </div>
+  );
+}
+
 /** 打开历史时保留当前阅读器，以便返回时恢复原筛选、草稿和阅读位置。 */
 export function DocumentView({
   page,
@@ -173,14 +195,17 @@ export function DocumentView({
   readTable?: TableReader;
 }) {
   const paths = usePaths();
+  const nextState = useNextDocState();
   const { snapshot, info, publication: published } = page;
   const updated = new Date(published?.createdAt ?? info.updatedAt);
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pt-8 pb-24 md:px-10 md:pt-12">
-        <header className="flex items-start justify-between gap-3">
+    <div className="@container h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pb-24 @lg:px-10 @lg:pt-9">
+        <header className="z-10 flex items-start justify-between gap-3 bg-background py-3 @max-lg:contents @lg:sticky @lg:top-0 @lg:-mb-3">
           <div className="min-w-0 space-y-2">
-            <h1 className="text-headline-lg wrap-anywhere">{snapshot.title}</h1>
+            <h1 className="text-headline-lg wrap-anywhere @lg:line-clamp-2" title={snapshot.title}>
+              {snapshot.title}
+            </h1>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-label-md text-muted-foreground">
               <span>{zh`${published?.botName ?? info.botName}交付`}</span>
               <time dateTime={updated.toISOString()}>
@@ -194,7 +219,11 @@ export function DocumentView({
               {seq ? (
                 <>
                   <span>留档版本 · 第 {seq} 版</span>
-                  <Link className="text-brand hover:underline" to={paths.doc(info.id)}>
+                  <Link
+                    className="text-brand hover:underline"
+                    to={paths.doc(info.id)}
+                    state={nextState}
+                  >
                     查看在线文档
                   </Link>
                 </>
@@ -203,13 +232,14 @@ export function DocumentView({
               )}
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
             {share}
             {history && (
               <HistoryMenu open={history.open} toggle={history.toggle}>
                 {history.content}
               </HistoryMenu>
             )}
+            <CloseDoc />
           </div>
         </header>
         {error && (

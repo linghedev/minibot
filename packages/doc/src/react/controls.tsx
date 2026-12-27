@@ -6,7 +6,7 @@ import { createContext, useContext, useId, useRef, useState, type ReactNode } fr
 import type { DocAction, Scalar, Values } from "#schema/index";
 import type { ReadingView, Receipt } from "#runtime/view";
 import { randomKey } from "#model/id";
-import { display, resolve, split, type Props } from "./data.ts";
+import { display, resolve, split, type Props } from "#runtime/data";
 
 type FormState = {
   action: DocAction;

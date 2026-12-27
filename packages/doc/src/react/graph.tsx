@@ -5,7 +5,7 @@
 import { useId, useMemo, useRef, useState } from "react";
 import type { ReadingView } from "#runtime/view";
 import { connector, layout, type Shape } from "./layout.ts";
-import { display, items, selection, status, type Props } from "./data.ts";
+import { display, items, selection, status, type Props } from "#runtime/data";
 
 function Gantt({
   props,

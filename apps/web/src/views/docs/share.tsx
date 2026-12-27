@@ -8,6 +8,13 @@ import { useState } from "react";
 import { Button } from "#components/ui/button.tsx";
 import { Input } from "#components/ui/input.tsx";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "#components/ui/select.tsx";
+import {
   Dialog,
   DialogContent,
   DialogTitle,
@@ -20,7 +27,7 @@ import { CopyField } from "#components/copy-field.tsx";
 import { schemaProblem } from "#lib/form.ts";
 import { useAction } from "#lib/use-action.ts";
 import { usePaths } from "#lib/paths.ts";
-import { downloadDoc } from "#lib/docs/exports.ts";
+import { downloadDoc, type DocFormat } from "#lib/docs/exports.ts";
 
 /** 登录成员可以配置对外链接；演示页面只提供本地交付。 */
 export type ShareControls = {
@@ -50,7 +57,7 @@ function External({
   const [actions, enable] = useState<string[]>([]);
   const [removed, hide] = useState<Record<string, string[]>>({});
   const [password, protect] = useState(""),
-    [expiry, expire] = useState(""),
+    [expiry, expire] = useState<string | null>(null),
     [login, requireLogin] = useState(false);
   const [link, setLink] = useState("");
   const all = [...descendants(doc)].filter((id) => {
@@ -167,11 +174,15 @@ function External({
       {Object.entries(fields).map(
         ([name, { keys, required, labels }]) =>
           keys.length > 0 && (
-            <details key={name}>
-              <summary className="cursor-pointer font-medium">
-                分享的列 · {name}（{selected(name).length}/{keys.length}）
+            <details key={name} className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium [&::-webkit-details-marker]:hidden">
+                <Icon name="chevron-right" className="shrink-0 group-open:rotate-90" />
+                <span className="min-w-0 truncate">分享的列 · {name}</span>
+                <span className="shrink-0 text-label-md tabular-nums text-muted-foreground">
+                  {selected(name).length}/{keys.length}
+                </span>
               </summary>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div className="mt-2 grid gap-2 pl-5.5 sm:grid-cols-2">
                 {keys.map((key) => (
                   <label className="flex items-center gap-2" key={key}>
                     <input
@@ -223,20 +234,37 @@ function External({
             onChange={(e) => protect(e.target.value)}
           />
         </label>
-        <label className="grid gap-1.5">
-          失效时间
-          <Input type="datetime-local" value={expiry} onChange={(e) => expire(e.target.value)} />
-        </label>
+        <div className="grid gap-1.5">
+          <span>有效期</span>
+          <Select
+            value={expiry === null ? "never" : "custom"}
+            onValueChange={(value) => expire(value === "never" ? null : "")}
+          >
+            <SelectTrigger aria-label="有效期">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="never">永不过期</SelectItem>
+              <SelectItem value="custom">指定失效时间</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {expiry !== null && (
+          <label className="grid min-w-0 gap-1.5 sm:col-span-2">
+            失效时间
+            <Input
+              type="datetime-local"
+              required
+              value={expiry}
+              onChange={(e) => expire(e.target.value)}
+            />
+          </label>
+        )}
       </div>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={login} onChange={(e) => requireLogin(e.target.checked)} />
         要求登录团队账号
       </label>
-      <p className="text-label-md text-muted-foreground">
-        {seq
-          ? "分享这个留档版本，不随在线文档更新。"
-          : "已选范围内的内容会持续更新。新增章节、字段和动作需要重新授权。"}
-      </p>
       {make.error && (
         <p role="alert" className="text-destructive">
           {make.error}
@@ -246,6 +274,7 @@ function External({
         disabled={
           make.pending ||
           !label.trim() ||
+          expiry === "" ||
           (partial && (!targets.length || targets.length !== roots.length)) ||
           Object.values(columns).some((keys) => !keys.length)
         }
@@ -269,7 +298,9 @@ function External({
                 {item.seq ? "固定版本" : "实时"} · {item.actions.length ? "可提交" : "只读"}
                 {item.protected ? " · 有口令" : ""}
                 {item.requireLogin ? " · 需登录" : ""}
-                {item.expiresAt ? ` · ${new Date(item.expiresAt).toLocaleString()} 失效` : ""}
+                {item.expiresAt
+                  ? ` · ${new Date(item.expiresAt).toLocaleString()} 失效`
+                  : " · 永不过期"}
               </p>
             </div>
             <Button
@@ -291,7 +322,7 @@ function External({
   );
 }
 
-/** 文档顶栏唯一操作，团队复制、外部授权与离线导出各自独立。 */
+/** 团队复制、外部授权与离线导出各自独立。 */
 export function Share({
   doc,
   seq,
@@ -305,7 +336,7 @@ export function Share({
 }) {
   const paths = usePaths();
   const [external, change] = useState(false);
-  const exporting = useAction(async (format: "mdoc" | "html") => {
+  const exporting = useAction(async (format: DocFormat) => {
     const partial = Object.values(doc.datasets).some((data) => data.window !== undefined);
     const snapshot = partial && controls?.full ? await controls.full(doc.seq) : doc;
     await downloadDoc(snapshot, format);
@@ -333,7 +364,7 @@ export function Share({
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>分享文档</DialogTitle>
-          <DialogDescription>{doc.title}</DialogDescription>
+          <DialogDescription className="wrap-anywhere">{doc.title}</DialogDescription>
         </DialogHeader>
         {controls && (
           <div className="flex gap-1">
@@ -341,6 +372,7 @@ export function Share({
               <Button
                 key={text}
                 size="sm"
+                aria-pressed={external === (i === 1)}
                 variant={external === (i === 1) ? "default" : "ghost"}
                 onClick={() => change(i === 1)}
               >
@@ -353,18 +385,11 @@ export function Share({
           <External doc={doc} seq={seq} controls={controls} />
         ) : (
           <>
-            {url && (
-              <>
-                <CopyField value={url} label="复制链接" />
-                <p className="text-label-md text-muted-foreground">
-                  仅团队成员可以打开{seq ? "这个留档版本" : "在线文档"}。
-                </p>
-              </>
-            )}
+            {url && <CopyField value={url} label="复制链接" />}
             <div className="space-y-3 border-t pt-4">
               <h3 className="text-label-lg font-medium">离线副本</h3>
               <div className="flex flex-wrap gap-2">
-                {(["html", "mdoc"] as const).map((format) => (
+                {(["html", "md", "mdoc"] as const).map((format) => (
                   <Button
                     variant="outline"
                     size="sm"
@@ -372,13 +397,10 @@ export function Share({
                     disabled={exporting.pending}
                     onClick={() => void exporting.run(format)}
                   >
-                    {format === "html" ? "下载 HTML" : "导出 .mdoc"}
+                    {format === "html" ? "下载 HTML" : `导出 .${format}`}
                   </Button>
                 ))}
               </div>
-              <p className="text-label-md text-muted-foreground">
-                包含整份文档的数据，包括筛选后未显示的记录。可以离线筛选，无法提交操作。
-              </p>
               {exporting.error && (
                 <p role="alert" className="text-body-sm text-destructive">
                   {exporting.error}

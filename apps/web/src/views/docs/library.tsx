@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "#components/ui/select.tsx";
 import { usePaths } from "#lib/paths.ts";
+import { docEntry } from "#lib/docs/history.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { useAction } from "#lib/use-action.ts";
@@ -272,7 +273,7 @@ export function DocRow({
   return (
     <li className="flex min-h-14 flex-wrap items-center gap-x-3 border-b px-4 last:border-b-0 hover:bg-accent @max-2xl:pb-2">
       {doc.trashedAt === null ? (
-        <Link className={main} to={paths.doc(doc.id)}>
+        <Link className={main} to={paths.doc(doc.id)} state={docEntry}>
           {body}
         </Link>
       ) : (
@@ -295,7 +296,7 @@ export function DocRow({
           {onManage && <Management doc={doc} bots={bots} onManage={onManage} onAccess={onAccess} />}
           {doc.trashedAt === null && (
             <Button asChild size="icon-sm" variant="ghost">
-              <Link to={paths.doc(doc.id)} aria-label="打开在线文档">
+              <Link to={paths.doc(doc.id)} state={docEntry} aria-label="打开在线文档">
                 <Icon name="chevron-right" />
               </Link>
             </Button>

@@ -1,19 +1,28 @@
 /**
- * 文档导入导出只使用本地文件。HTML 包含完整的离线阅读器，归档可以交给其他宿主验证。
+ * 文档导入导出只使用本地文件。Markdown 固定为可读文本，HTML 包含离线阅读器，归档可导入其他宿主。
  */
 import type { DocSnapshot } from "@minibot/doc";
 import { portableDoc } from "@minibot/doc";
 
-/** 触发一次浏览器下载。在线链接、请求和宿主可执行能力均不附在文件里。 */
-export async function downloadDoc(snapshot: DocSnapshot, format: "mdoc" | "html") {
-  const { packDoc, offlineHtml } = await import("@minibot/doc/archive");
+const contentTypes = {
+  html: "text/html;charset=utf-8",
+  md: "text/markdown;charset=utf-8",
+  mdoc: "application/zip",
+};
+
+/** 格式名也是下载文件的扩展名。 */
+export type DocFormat = keyof typeof contentTypes;
+
+/** 触发一次浏览器下载。只有 HTML 需要加载离线阅读器。 */
+export async function downloadDoc(snapshot: DocSnapshot, format: DocFormat) {
+  const { packDoc, offlineHtml, markdownDoc } = await import("@minibot/doc/archive");
   const data =
-    format === "mdoc"
-      ? await packDoc(snapshot)
-      : offlineHtml(snapshot, (await import("virtual:minibot-doc-reader")).default);
-  const blob = new Blob([data], {
-    type: format === "mdoc" ? "application/zip" : "text/html;charset=utf-8",
-  });
+    format === "md"
+      ? markdownDoc(snapshot)
+      : format === "mdoc"
+        ? await packDoc(snapshot)
+        : offlineHtml(snapshot, (await import("virtual:minibot-doc-reader")).default);
+  const blob = new Blob([data], { type: contentTypes[format] });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

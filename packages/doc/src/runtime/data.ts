@@ -1,8 +1,9 @@
 /**
- * 组件共用的显示值、选择事件和数据投影。每行都用业务 ID 标识，筛选与排序只改变阅读视图。
+ * 阅读器和静态导出共用的显示值、选择事件和数据投影。每行都用业务 ID 标识，筛选与排序只改变阅读视图。
  */
-import type { ReadingView } from "#runtime/view";
-import type { Scalar, Values } from "#schema/index";
+import type { ReadingView } from "./view.ts";
+import type { Columns, Scalar, Values } from "#schema/index";
+import { summaryPlan, summarize } from "#model/summary";
 
 /** 组件属性为纯文字，只有明确声明的插值才读取数据。 */
 export type Props = Record<string, string>;
@@ -32,6 +33,66 @@ export function split(value?: string) {
       .map((t) => t.trim())
       .filter(Boolean) ?? []
   );
+}
+
+/** 明细表和汇总表共用列选择。窗口查询由宿主排序，内存汇总在分组后按汇总值排序。 */
+export function tableData(props: Props, schema: Columns) {
+  const summary = summaryPlan("Table", props, schema);
+  const columns = props.columns
+    ? split(props.columns)
+    : summary
+      ? [summary.x, ...summary.fields]
+      : Object.keys(schema);
+  function project(raw: Item[]) {
+    if (!summary) return raw;
+    const rows = summarize(
+      summary,
+      raw.map((item) => item.values),
+    );
+    if (props.sort) sortItems(rows, props.sort, props.descending === "true");
+    return rows;
+  }
+  return { summary, columns, labels: split(props.labels), project };
+}
+
+/** 图表按系列顺序配对图例。数值横轴的散点图跳过没有横坐标的记录。 */
+export function chartData(props: Props, schema: Columns, rows: Item[]) {
+  const plan = summaryPlan("Chart", props, schema);
+  const projected = plan
+    ? summarize(
+        plan,
+        rows.map((item) => item.values),
+      )
+    : rows;
+  const x = props.x!,
+    kind = props.kind ?? "line",
+    labels = split(props.labels);
+  const scatter = kind === "scatter" && schema[plan?.group ?? x] === "number";
+  const data = scatter ? projected.filter((item) => typeof item.values[x] === "number") : projected;
+  const fields = split(props.y).map((name, i) => ({ name, i, label: labels[i] ?? name }));
+  return { plan, x, kind, scatter, data, fields };
+}
+
+/** 仅替换显式表达式。生成 Markdown 时只转义求值结果，保留作者写的标记。 */
+export function interpolate(
+  view: ReadingView,
+  text: string,
+  row?: Values,
+  encode?: (value: string) => string,
+) {
+  return text.replace(/\{\{([^{}]+)\}\}/g, (_all, expr: string) => {
+    const value = String(view.evaluate(expr, row) ?? "");
+    return encode ? encode(value) : value;
+  });
+}
+
+/** 指标的 digits 只限制最大小数位数，不补零。 */
+export function metricValue(p: Props) {
+  return p.digits !== undefined && Number.isFinite(Number(p.value))
+    ? Number(p.value).toLocaleString("zh-CN", {
+        maximumFractionDigits: Math.max(0, Math.min(10, Number(p.digits) || 0)),
+      })
+    : p.value || "—";
 }
 
 /** 将宿主记录的状态映射为固定的文案和色调。 */
