@@ -233,6 +233,7 @@ const TOOLS: readonly string[] = [
   "skill",
   "mcp",
   "team_memory",
+  "im",
 ] satisfies BuiltinTool[];
 // 内置工具，或者这次任务下发过的连接工具。
 const isToolName = (job: JobState, name: string): name is ToolName =>
@@ -334,7 +335,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
           ? `install ${folderName(a.path)}`
           : tool === "skill" || tool === "mcp"
             ? joined("action", "name")
-            : tool === "team_memory"
+            : tool === "team_memory" || tool === "im"
               ? pick("action")
               : tool.startsWith("mcp__")
                 ? JSON.stringify(a).slice(0, TOOL_ARGS_MAX)
@@ -652,6 +653,8 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     else if (dispatches.get(job.id)?.stopping)
       outcome = { ok: false, error: "任务正在停止，不能再调用工具" };
     else if (!handle) outcome = { ok: false, error: `server 还不支持 ${msg.tool} 工具` };
+    else if (msg.tool === "im" && !dispatches.get(job.id)?.message.im)
+      outcome = { ok: false, error: "当前任务没有聊天软件发送权限" };
     else if (msg.tool === "device") {
       const dispatch = dispatches.get(job.id);
       if (!dispatch?.message.devices || dispatch.stopping || calls.get(job.id)?.has(msg.callId))
@@ -716,7 +719,14 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       if (!outcome) {
         const { id: jobId, botId, sessionId } = job;
         // 放在 async 函数里调用，处理函数同步抛出的错误也变成失败的结果，不会让进程退出。
-        outcome = (async () => handle({ jobId, machineId, botId, sessionId }))().then(
+        outcome = (async () =>
+          handle({
+            jobId,
+            machineId,
+            botId,
+            sessionId,
+            ...(msg.tool === "im" && { callId: msg.callId }),
+          }))().then(
           (reply): Outcome => {
             if (typeof reply === "string") return { ok: true, content: reply };
             // 任务可能已经结束（处理函数还没返回时被停止），这时不再记。

@@ -7,13 +7,19 @@
     "apps/web": { "entry": ["src/design.tsx"] },
     // 可执行文件的入口：只有 build.ts 里的 bun build 命令用到它，knip 看不出来。
     "apps/runner": { "entry": ["src/bin.ts", "eval-sandbox.ts"] },
-    // pi 和工具的 Schema 依赖不打进 bundle，是发布包的运行时依赖。
+    // pi、聊天 SDK 和工具的 Schema 依赖不打进 bundle，是发布包的运行时依赖。
     "apps/cli": {
       "ignoreDependencies": [
         "@earendil-works/chord",
         "@earendil-works/pi-coding-agent",
         "@earendil-works/pi-durable",
         "typebox",
+        "chat",
+        "discord.js",
+        "@chat-adapter/slack",
+        "@chat-adapter/state-memory",
+        "@chat-adapter/whatsapp",
+        "@tencent-connect/qqbot-nodejs",
       ],
     },
   },

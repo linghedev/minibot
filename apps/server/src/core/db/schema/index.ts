@@ -25,3 +25,4 @@ export * from "./skills.ts";
 export * from "./connections.ts";
 export * from "./docs.ts";
 export * from "./devices.ts";
+export * from "./im.ts";

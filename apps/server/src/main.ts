@@ -90,6 +90,7 @@ if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没
 await app.docs.recover();
 await routines.start();
 void connections.start();
+await app.im.start();
 // 删 Bot、删对话、删成果之后没人引用的文件，和一直没发出去的附件，每小时清一次。
 startSweeping(app.files);
 
@@ -153,5 +154,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
       settleCredentials(models),
       connections.close(),
       app.devices.shutdown(),
+      app.im.close(),
     ]).finally(() => process.exit(0));
   });

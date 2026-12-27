@@ -120,6 +120,13 @@
       "when": 1798351270412,
       "tag": "0016_bot_memory_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798353864001,
+      "tag": "0017_im_gateway",
+      "breakpoints": true
     }
   ]
 }

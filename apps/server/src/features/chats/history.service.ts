@@ -6,7 +6,7 @@
  * 只认在它现在这台机器上执行的任务；在别的机器上的回复（同一个会话 id）当作背景带上，这样换回原来的机器时，
  * 接着用那里的会话也不会漏掉中间在别处发生的事。换机器的那条事件行（`machine-changed`）也作为背景带上。
  */
-import { findMentions, type Part } from "@minibot/protocol/api";
+import { findMentions, imLabel, type Part } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import type { ChatRow } from "./chats.repository.ts";
@@ -52,7 +52,11 @@ function whoSaid(
   run?: Pick<RunRow, "sessionId" | "machineId"> | null,
   here?: { sessionId: string; machineId: string },
 ): string {
-  if (row.authorKind === "member") return `成员 ${names.get(row.authorId) ?? "（已删除的成员）"}`;
+  if (row.authorKind === "member")
+    return (
+      `成员 ${names.get(row.authorId) ?? "（已删除的成员）"}` +
+      (row.source ? " · " + imLabel(row.source) : "")
+    );
   if (row.authorKind === "routine") {
     // 例行任务的消息记着它属于哪个 Bot（`authorId`）。
     if (row.authorId === reader.id) return `你的例行任务「${row.routineName ?? ""}」`;
