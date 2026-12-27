@@ -7,6 +7,7 @@
     "dev:server": "node --env-file-if-exists=.env --watch apps/cli/src/cli.ts server",
     "dev:runner": "node --watch apps/cli/src/cli.ts runner",
     "dev:web": "pnpm --filter @minibot/web dev",
+    "dev:desktop": "pnpm --filter @minibot/desktop dev",
     "check": "oxfmt --check && oxlint --deny-warnings && knip --treat-config-hints-as-errors && pnpm typecheck",
     "fix": "oxfmt && oxlint --fix",
     "typecheck": "pnpm -r exec tsc --noEmit",
@@ -14,6 +15,7 @@
     "eval:prompt": "node --env-file-if-exists=.env --test apps/server/src/testing/prompt-eval.ts",
     "build": "pnpm --filter @minibot/web build && pnpm --filter @linghe28322/minibot build",
     "build:runner": "pnpm --filter @minibot/runner build",
+    "build:desktop": "pnpm --filter @minibot/desktop build",
     "icons": "pnpm --filter @minibot/web icons"
   },
   "devDependencies": {

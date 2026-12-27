@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- 团队连接窗口只加载随应用打包的资源。表单由本地脚本交给主进程，不在页面里请求团队站点。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>minibot</title>
+    <link rel="stylesheet" href="./index.css" />
+    <script defer src="./index.js"></script>
+  </head>
+  <body>
+    <main>
+      <img src="./logo.svg" alt="minibot" width="64" height="64" />
+      <h1>连接团队</h1>
+      <form novalidate>
+        <label for="origin">团队地址</label>
+        <input
+          id="origin"
+          type="url"
+          placeholder="https://bot.example.com"
+          dir="ltr"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          aria-describedby="status error"
+          required
+          readonly
+        />
+        <div class="feedback">
+          <p id="status" role="status"></p>
+          <p id="error" role="alert"></p>
+        </div>
+        <div class="actions">
+          <button type="button" id="edit" hidden>修改地址</button>
+          <button type="button" id="forget" hidden>更换团队</button>
+          <button type="submit" id="connect" disabled>连接</button>
+          <button type="button" id="cancel" hidden>取消</button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>
