@@ -131,6 +131,10 @@
     .row { align-items: baseline; gap: 2px 12px; }
     h2 { font-size: 15px; }
     #reason { color: var(--subtle); font-size: 13px; line-height: 1.65; margin-top: 5px; }
+    #platform-guide { padding: 14px 0; border-block: 1px solid var(--line); }
+    #platform-help { font-size: 13px; line-height: 1.65; margin: 10px 0 4px; }
+    #platform-link { font-size: 13px; color: var(--receive); }
+    #platform-key { max-width: 56vw; }
     footer { margin-top: 8px; }
     a { color: inherit; text-underline-offset: 3px; }
     @media (max-width: 560px) {
@@ -162,7 +166,7 @@
   </style>
 </head>
 <body>
-  <main aria-label="minibot 消息网关设计草案">
+  <main aria-label="minibot 消息网关">
     <header>
       <label class="picker">模拟场景
         <select id="scenario">
@@ -192,7 +196,7 @@
           <div class="pipe" aria-hidden="true"><i class="arrow in"></i><i class="arrow out"></i></div>
         </div>
         <div class="port">
-          <button class="node" id="slack"><b>Slack</b><small>HTTP 回调</small></button>
+          <button class="node" id="slack"><b>Slack</b><small>Socket Mode</small></button>
           <div class="pipe" aria-hidden="true"><i class="arrow in"></i><i class="arrow out"></i></div>
         </div>
       </div>
@@ -244,31 +248,73 @@
       <div class="row"><h2 id="title"></h2><code id="ref"></code></div>
       <p id="reason"></p>
     </section>
+    <section id="platform-guide" aria-label="平台接入条件">
+      <div class="row">
+        <label class="picker">接入方式（16）<select id="platform-key"></select></label>
+        <small id="platform-mode"></small>
+      </div>
+      <p id="platform-help" aria-live="polite"></p>
+      <a id="platform-link" target="_blank" rel="noreferrer">打开接入说明</a>
+    </section>
     <footer>
-      <span>设计草案 · 点选模块查看职责和数据</span>
+      <span>接入与投递 · 点选模块查看职责和数据</span>
       <a href="15-im-gateway.md" id="doc" hidden>设计说明与渠道清单</a>
     </footer>
     <noscript>请启用 JavaScript 查看消息流转演示。</noscript>
   </main>
   <script>
     const byId = id => document.getElementById(id);
+    // 离线文档保留平台清单的快照，字段来自 protocol 的 im-platforms.ts。
+    const guide = [
+      ["飞书 / Lark","扫码或填写凭证 · 长连接","飞书可扫码建应用，已有自建应用和 Lark 可填写 App ID 与 App Secret。启用机器人、订阅消息和卡片回调，再发布应用。","https://open.feishu.cn/app"],
+      ["Telegram","BotFather 令牌 · 长轮询","向 BotFather 发送 /newbot，把返回的令牌填入向导。同一账号只交给一个接收端。","https://t.me/BotFather"],
+      ["Discord","网页凭证 · 长连接","在 Developer Portal 创建 Bot，启用 Message Content Intent，邀请它加入内部服务器。向导会询问 Bot Token。","https://discord.com/developers/applications"],
+      ["Slack","网页凭证 · 长连接","创建 Slack 应用并添加读取和发送消息的权限，开启 Socket Mode、订阅消息事件并安装到工作区。准备 xapp 和 xoxb 两个令牌。","https://api.slack.com/apps"],
+      ["钉钉","扫码或填写凭证","创建企业内部应用，启用机器人和 Stream 模式，发布后准备 Client ID 和 Client Secret。","https://open-dev.dingtalk.com/"],
+      ["企业微信","扫码或填写凭证","创建智能机器人，选择长连接方式，准备 Bot ID 和 Secret。","https://work.weixin.qq.com/"],
+      ["企业微信回调","网页凭证 · 签名回调","创建自建应用，准备企业 ID、AgentId、Secret、Token 和 EncodingAESKey，配置可访问的回调地址。","https://developer.work.weixin.qq.com/document/path/90238"],
+      ["微信","扫码接入","在 Bot 的接入向导中使用手机微信扫码确认，按提示验证，随后在微信私聊中绑定。","https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md"],
+      ["QQ","网页凭证 · 长连接","在 QQ 开放平台创建机器人，配置沙箱成员和消息权限，准备 App ID 和 Client Secret。","https://q.qq.com/"],
+      ["LINE","网页凭证 · 签名回调","在 LINE Developers 启用 Messaging API，准备 Channel Secret 和 Access Token，并验证 Webhook 地址。","https://developers.line.biz/en/services/messaging-api/"],
+      ["WhatsApp Cloud API","网页凭证 · 签名回调","在 Meta 开发者后台配置业务号码、访问令牌、应用密钥及 Webhook，订阅 messages。","https://developers.facebook.com/docs/whatsapp/"],
+      ["短信","网页凭证 · 签名回调","准备 Twilio 国际号码、Account SID 和 Auth Token，保存后把回调地址粘贴到该号码的入站消息设置。","https://console.twilio.com/"],
+      ["Mattermost","服务器配置","在工作区创建 Bot，填写站点地址和访问令牌，邀请它加入频道。","https://developers.mattermost.com/integrate/reference/bot-accounts/"],
+      ["Home Assistant","服务器配置 · 只收通知","提供 Home Assistant 服务地址、长期令牌和允许关注的实体编号。事件仅在网页展示。","https://developers.home-assistant.io/docs/api/websocket/"],
+      ["ntfy","服务器配置 · 只收通知","填写服务器地址、私有主题和访问令牌。只有主题身份，通知仅在网页展示。","https://docs.ntfy.sh/subscribe/api/"],
+      ["A2A","服务器配置 · 令牌回调","给每个可信对端分配独立令牌。用一次独立请求提交绑定码，后续请求沿原上下文答复。","https://a2a-protocol.org/latest/specification/"]
+    ];
+    const platformPicker = byId("platform-key");
+    for (const [name] of guide) {
+      const option = document.createElement("option");
+      option.textContent = name;
+      platformPicker.appendChild(option);
+    }
+    function showGuide() {
+      const [name, mode, help, link] = guide[platformPicker.selectedIndex];
+      byId("platform-mode").textContent = mode;
+      byId("platform-help").textContent = help;
+      byId("platform-link").href = link;
+      byId("platform-link").textContent = "查看 " + name + " 的接入入口";
+    }
+    platformPicker.addEventListener("change", showGuide);
+    showGuide();
     const nodes = [...document.querySelectorAll(".node")];
     const descriptions = {
-      feishu: ["飞书 · 企业自建应用", "adapters/feishu",
+      feishu: ["飞书 · 企业自建应用", "feishu.ts",
         "server 主动建立长连接。接到事件后先写收件箱，及时向飞书确认。成员在不同应用里的 open_id 可能不同，只有在可信的共同作用域里才能关联。"],
-      telegram: ["Telegram · 长轮询", "adapters/telegram",
+      telegram: ["Telegram · 长轮询", "telegram.ts",
         "每个 Bot 账号单独保存 update_id。整批事件写入或明确忽略后才推进 offset。群中两个话题共享 chat_id，投递时还要保留 message_thread_id。"],
-      slack: ["Slack · 事件回调", "adapters/slack",
-        "按安装核对工作区、时间戳和原始请求签名，再把事件交给网关。线程回复沿用原频道和线程标识，不能把私下的讨论发到整个频道。"],
+      slack: ["Slack · Socket Mode", "chat-sdk.ts",
+        "server 通过 Chat SDK 使用 Socket Mode 收件，成员绑定和群确认由 minibot 检查。线程回复沿用原频道和线程标识，不能把私下的讨论发到整个频道。"],
       adapter: ["一个平台一套适配器", "im_apps",
-        "按安装维护凭证、连接状态和平台能力。收件时统一事件格式，发件时按平台处理引用、分片和卡片。平台令牌留在 server。"],
+        "16 种接入方式由 server 内的 TypeScript 适配器处理。长连接与轮询由 server 主动发起，回调按 Bot 和平台验签。按安装维护凭证、连接状态和平台能力。收件时统一事件格式，发件时按平台处理引用、分片和卡片。平台令牌留在 server。"],
       inbox: ["先持久化，再确认", "im_inbound",
         "账号和事件键联合去重。新消息还要核对所在会话和平台消息号。重复推送只需确认，不能让 Bot 多执行一次。"],
       identity: ["发言人和目的地分开核对", "im_accounts · im_places",
         "先用绑定关系认出成员，再检查群和提及规则。目的地由接入账号、会话类型、会话和话题共同确定。未绑定的人只能收到绑定指引。"],
       database: ["服务端的持久记录", "PostgreSQL",
         "账号、绑定、收发地址和收件记录由网关维护。聊天服务记录每次任务的输入来源。最终答复、任务状态和待发记录在同一事务提交，重启后按记录恢复。"],
-      chats: ["沿用同一个 Bot 的团队对话", "runs.dispatch · run_inputs",
+      chats: ["沿用同一个 Bot 的团队对话", "runs.dispatch · im_inputs",
         "新消息和插话都记录来源，再交给工作环境。授权看发起人，回发看全部来源。换了群但没换人时，仍要关闭自动回发正文。"],
       policy: ["决定哪些内容可以发到哪里", "delivery.service.ts",
         "单一可信来源可以收到最终答复。出现多个来源时，各处默认只收状态。主动发送须单独指定获准的目标。凭证、审批和详细日志只留在网页。"],

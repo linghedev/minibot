@@ -11,6 +11,7 @@
  */
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
+import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
 import { MessageAttachments } from "./attachments.tsx";
 import { DelegationMessages, DelegationReference } from "./delegation.tsx";
 import { renderPart } from "./part-kinds.tsx";
@@ -38,6 +39,7 @@ import { replyIssue } from "#lib/chats/run-result.ts";
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  im?: ImConversation;
   providers: readonly Provider[];
   defaultModel: string | undefined;
   onRetry: (request: { id: string; body: RetryMessageBody }) => Promise<unknown> | void;
@@ -94,6 +96,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
       authorKey(last.author) === authorKey(m.author) &&
       prev &&
       prev.fireId === m.fireId &&
+      prev.source?.placeId === m.source?.placeId &&
       m.createdAt - prev.createdAt < 5 * MINUTE
     )
       last.messages.push(m);
@@ -186,6 +189,7 @@ const MessageBody = memo(function MessageBody({
       )}
     >
       {out}
+      {dir.im && <ImReceipts id={message.id} im={dir.im} />}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}
         <MessageActions
@@ -261,6 +265,12 @@ export function Conversation({
           if (self)
             return (
               <div key={item.key} className="flex flex-col items-end gap-1">
+                {item.messages[0]!.source && (
+                  <div className="flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-label-sm text-muted-foreground">
+                    我 <ImOrigin message={item.messages[0]!} im={dir.im} />{" "}
+                    {formatTime(item.messages[0]!.createdAt, now)}
+                  </div>
+                )}
                 {body}
               </div>
             );
@@ -285,8 +295,9 @@ export function Conversation({
                 <MemberAvatar member={member} />
               )}
               <div className="flex min-w-0 flex-col items-start gap-1">
-                <div className="flex h-7 items-center gap-2 px-1 text-label-sm text-muted-foreground">
+                <div className="flex min-h-7 flex-wrap items-center gap-2 px-1 text-label-sm text-muted-foreground">
                   {botId ? (bot?.name ?? "已删除的 Bot") : (member?.name ?? "已离开的成员")}
+                  <ImOrigin message={item.messages[0]!} im={dir.im} />
                   {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
                 </div>
                 {body}

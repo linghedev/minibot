@@ -42,7 +42,7 @@ import {
   type MessageRow,
   retryReply,
 } from "./messages.repository.ts";
-import type { MessagesService } from "./messages.service.ts";
+import type { MessagesService, StoreInput } from "./messages.service.ts";
 import {
   buildPrompt,
   noModelNotice,
@@ -68,6 +68,7 @@ import { presentRun } from "./runs.presenter.ts";
  * 作者是例行任务时只是它所属的那个 Bot；例行任务的指令里另外 `@` 到的 Bot 和被成员 `@` 时一样，用对话的 id 作会话、允许插话、没有交接。
  */
 export type DispatchInput = {
+  external?: StoreInput["external"];
   chatId: string;
   /** 谁发的：成员，或例行任务（这时它所属的 Bot 一定被唤醒，不用在文字里 `@`）。 */
   author: Exclude<Author, { kind: "bot" }>;
@@ -141,6 +142,7 @@ type Wake = {
 export type Launch = {
   chatId: string;
   reference: MessageReference;
+  placeId?: string;
   fireId?: string | undefined;
   retry?: Wake["retry"];
   skillCommand?: string | undefined;
@@ -201,6 +203,7 @@ function memberGroupTargets(
  *   开始任务时调用一次，出错时这个 Bot 按「server 出错了，未执行」处理；`ended` 是任务没发出去时按结束收尾（`streaming.service.ts`）
  */
 export function createDispatcher(deps: {
+  routing: typeof import("#features/im/delivery.service.ts").routing;
   db: Db;
   hub: Hub;
   models: Models;
@@ -224,15 +227,23 @@ export function createDispatcher(deps: {
   }
 
   // 首次派发失败用提示回复成员。重试失败时保留原回复，让网页就地显示原因。
-  function say(wake: Wake, botId: string, text: string) {
+  async function say(wake: Wake, botId: string, text: string) {
     if (wake.retry) throw new AppError("conflict", text);
-    return messages.say({
+    const note = {
       chatId: wake.chat.id,
       botId,
       fireId: wake.input.fireId,
       reference: messageReference(wake.message),
-      part: { kind: "notice", text },
+      part: { kind: "notice" as const, text },
+    };
+    if (!wake.input.external) return messages.say(note);
+    const message = await db.transaction(async (tx) => {
+      const reply = await messages.write(tx, note);
+      await deps.routing.notice(tx, wake.trigger.id, reply.id);
+      return reply;
     });
+    messages.publish(message);
+    return message;
   }
 
   // 先让网页知道任务对应哪条回复，再交给 runner，避免第一段输出找不到位置。
@@ -248,7 +259,7 @@ export function createDispatcher(deps: {
     const fireId = task.fireId ?? null;
     const context = await jobContext({ bot, triggerId: task.reference.id });
     const machineName = await findMachineName(db, machineId);
-    const { run, message } = await db.transaction(async (tx) => {
+    const { run, message, im } = await db.transaction(async (tx) => {
       const runRow = await insertRun(tx, {
         id,
         channelId: task.chatId,
@@ -272,7 +283,12 @@ export function createDispatcher(deps: {
             reference: task.reference,
             parts: [],
           });
-      return { run: runRow, message: reply };
+      await deps.routing.start(tx, id, task.reference.id, reply.id, task.placeId);
+      return {
+        run: runRow,
+        message: reply,
+        im: !task.parentId && (await deps.routing.available(tx, bot.id)),
+      };
     });
     if (task.retry) {
       events.publish({
@@ -302,6 +318,7 @@ export function createDispatcher(deps: {
             : {}),
           ...(thinking && { thinking }),
           teamMemory: task.teamMemory,
+          ...(im && { im: true }),
           ...context,
           ...(task.teammates?.length && { teammates: task.teammates }),
           ...(task.skillCommand && { skillCommand: task.skillCommand }),
@@ -397,9 +414,22 @@ export function createDispatcher(deps: {
           deps.invalidateDeviceAccess?.(busy.id);
           await markMixed(db, busy.id);
         }
-        attachments.grant(busy.id, wake.attachments);
-        if (hub.steer(busy.id, steerText(said, wake.timezone), wake.attachments, wake.skillCommand))
-          return { botId: bot.id, outcome: "steered" };
+        const recorded = await db.transaction((tx) =>
+          deps.routing.record(
+            tx,
+            busy.id,
+            wake.trigger.id,
+            input.external?.source.placeId ?? null,
+            true,
+          ),
+        );
+        if (recorded) {
+          attachments.grant(busy.id, wake.attachments);
+          if (
+            hub.steer(busy.id, steerText(said, wake.timezone), wake.attachments, wake.skillCommand)
+          )
+            return { botId: bot.id, outcome: "steered", runId: busy.id };
+        }
       }
     }
 
@@ -438,6 +468,7 @@ export function createDispatcher(deps: {
       {
         chatId: chat.id,
         reference: messageReference(wake.message),
+        ...(input.external && { placeId: input.external.source.placeId }),
         origin:
           author.kind === "member"
             ? { kind: "member", memberId: author.id }
@@ -601,7 +632,8 @@ export function createDispatcher(deps: {
           pending = error;
         }
       }
-      if (pending) throw pending;
+      // 外部事件已经确认收件。先保存到团队对话，再由派发时的复核写入离线通知。
+      if (pending && !input.external) throw pending;
     } else if (chat.botId === null && !chatAllowsBot(chat, author.botId)) {
       throw new AppError("conflict", "例行任务所属 Bot 不在这个群聊里");
     }
@@ -611,6 +643,7 @@ export function createDispatcher(deps: {
       text,
       fireId: input.fireId,
       attachments: fileIds,
+      external: input.external,
       replyTo: input.replyTo,
       clientMessageId: input.clientMessageId,
     });

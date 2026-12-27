@@ -19,6 +19,8 @@ import { routineTool } from "#features/routines/routine.tool.ts";
 import type { RoutinesService } from "#features/routines/routines.service.ts";
 import { skillTool } from "#features/skills/skill.tool.ts";
 import type { SkillsService } from "#features/skills/skills.service.ts";
+import type { ImService } from "#features/im/im.service.ts";
+import { imTool } from "#features/im/im.tool.ts";
 import { teamMemoryTool } from "#features/team-memory/team-memory.tool.ts";
 import type { TeamMemoryService } from "#features/team-memory/team-memory.service.ts";
 
@@ -26,6 +28,7 @@ import type { TeamMemoryService } from "#features/team-memory/team-memory.servic
 export type CallDeps = {
   runs: RunsService;
   devices: DeviceOperations;
+  im: ImService;
   docs: DocsService;
   routines: RoutinesService;
   skills: SkillsService;
@@ -41,6 +44,7 @@ export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
     device: (source, args) => deps().devices.call(source, args),
     delegate_task: (source, args) => deps().runs.delegate(source, args),
+    im: (source, args) => imTool(deps().im)(source, args),
     doc: (source, args) => docTool(deps().docs)(source, args),
     routine: (source, args) => routineTool(deps().routines)(source, args),
     skill: (source, args) => skillTool(deps().skills)(source, args),

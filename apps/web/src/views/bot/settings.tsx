@@ -60,6 +60,7 @@ const THINKING_LABELS: Record<Thinking, string> = {
  * @param props.onDelete 删除，约定同 `onSave`；成功后由外层跳走
  */
 export function BotSettingsView({
+  im,
   bot,
   machine,
   machines,
@@ -78,6 +79,7 @@ export function BotSettingsView({
   defaultModel: string | undefined;
   takenNames: ReadonlySet<string>;
   routines: WorkspaceData<Routine>;
+  im?: React.ReactNode;
   onSave: (draft: BotDraft) => Promise<unknown> | void;
   onMove: (machineId: string) => Promise<unknown> | void;
   onDelete: () => Promise<unknown> | void;
@@ -124,6 +126,7 @@ export function BotSettingsView({
 
   return (
     <div className="flex flex-col gap-4">
+      {im}
       <Card>
         <form onSubmit={submit} className="flex flex-col gap-5">
           <div className="flex items-center gap-4">

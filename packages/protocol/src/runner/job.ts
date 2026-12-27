@@ -98,6 +98,7 @@ export const jobSchema = looseObject({
   skills: z.array(jobSkillSchema),
   mcpTools: z.array(jobMcpToolSchema),
   attachments: z.array(jobAttachmentSchema),
+  im: z.boolean().optional(),
   prompt: z.string(),
   // 只识别成员本次输入的命令，不解析背景、引用和附件里的指令。
   skillCommand: skillNameSchema.optional(),

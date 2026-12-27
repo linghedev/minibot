@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { filled, looseObject } from "#common/fields.ts";
 import { deviceArgsSchema, DEVICE_FILE_MAX } from "./device.ts";
+import { imArgsSchema } from "./im.ts";
 import { docArgsSchema } from "./doc.ts";
 import { jobMcpToolSchema } from "./job.ts";
 import { mcpArgsSchema, mcpToolArgsSchema } from "./mcp.ts";
@@ -46,6 +47,7 @@ export const callSchema = z.discriminatedUnion("tool", [
     "delegate_task",
     looseObject({ toolCallId: filled, botId: filled, task: filled.max(4000) }),
   ),
+  callOf("im", imArgsSchema),
   callOf("doc", docArgsSchema),
   callOf("routine", routineArgsSchema),
   callOf("skill", skillArgsSchema),

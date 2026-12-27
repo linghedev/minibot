@@ -17,6 +17,10 @@
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
  *   每个功能的 routes 只收自己的 service。
  */
+import type { Connect } from "#features/im/adapter.ts";
+import { createImHooks, createImRoutes } from "#features/im/im.routes.ts";
+import { createImService, type ImService } from "#features/im/im.service.ts";
+import { routing } from "#features/im/delivery.service.ts";
 import { Hono } from "hono";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
@@ -106,6 +110,7 @@ import { callHandlers } from "./tools.ts";
 
 /** `assemble` 的输入：`main.ts` 从环境变量和数据库里读出来，测试换成固定的值。 */
 export type AppConfig = {
+  imConnect?: Connect;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
   /** pi 的模型运行时。 */
@@ -131,6 +136,7 @@ export type AppConfig = {
  * 每个功能的 routes 只拿到自己的 service。
  */
 type Modules = {
+  im: ImService;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
   /** runner 的连接和执行中的任务。 */
@@ -226,7 +232,16 @@ export function assemble(config: AppConfig): App {
     },
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
-    calls: callHandlers(() => ({ runs, routines, skills, connections, teamMemory, docs, devices })),
+    calls: callHandlers(() => ({
+      runs,
+      routines,
+      skills,
+      connections,
+      teamMemory,
+      docs,
+      devices,
+      im,
+    })),
   });
   const devices = createDeviceOperations({ db, hub, events });
   const files = createFilesService({ db, dir: config.filesDir });
@@ -235,6 +250,7 @@ export function assemble(config: AppConfig): App {
   const messages = createMessagesService({ db, events, live, attachments });
   const reads = createReadsService({ db, events, settled: live.settled });
   const runs = createRunsService({
+    routing,
     db,
     hub,
     models,
@@ -245,6 +261,14 @@ export function assemble(config: AppConfig): App {
     reads,
     invalidateDeviceAccess: devices.invalidate,
     jobContext: (input) => jobContext({ skills, connections, attachments }, input),
+  });
+  const im: ImService = createImService({
+    db,
+    runs,
+    files,
+    attachments,
+    messages,
+    connect: config.imConnect,
   });
   const deliverables = createDeliverablesService({ db, hub, events, files });
   const docs = createDocsService({
@@ -304,7 +328,10 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     memorySettled: persist.settled,
     pruneConnections: () => connections.prune(),
-    onRemoved: docs.botRemoved,
+    onRemoved: async (id) => {
+      im.removed(id);
+      await docs.botRemoved(id);
+    },
   });
   const account = createAccountService({ db, events, hostBot, removed: devices.removeMember });
   const settings = createSettingsService({
@@ -325,6 +352,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    im,
     db,
     hub,
     events,
@@ -391,8 +419,8 @@ const PUBLIC: [method: string, path: RegExp][] = [
 ];
 
 /**
- * 创建网页用的全部 HTTP 接口：`/api/*`（路径里已经带 `/api`），和例行任务的 webhook 入口 `/hook/:token`
- * （不在 `/api` 下，不用登录）。接口的路径、请求体和响应体以 `@minibot/protocol/api` 里的 `Api` 为准。
+ * 创建网页用的全部 HTTP 接口：`/api/*`（路径里已经带 `/api`），例行任务 `/hook/:token` 和聊天软件 `/im-hook/:bot/:platform`。
+ * 后两者由各自的处理函数校验调用方。接口的路径、请求体和响应体以 `@minibot/protocol/api` 里的 `Api` 为准。
  * `assemble` 建 `App.http` 时调用一次；测试要换几项依赖时用 `testing/app.ts` 的 `testDeps` 重新装配一套。
  *
  * - 每个 `/api/*` 请求先按 cookie 认登录会话，当前成员放进 `ApiEnv`；只有 `PUBLIC` 里的接口不用登录，其余的没登录一律 401。
@@ -441,10 +469,12 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createReadsRoutes(deps.reads),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
+    createImRoutes(deps.im),
     createUploadsRoutes(deps.attachments, deps.hub),
   ];
   for (const route of routes) api.route("/api", route);
 
+  api.route("/", createImHooks(deps.im));
   api.route("/", createHookRoutes(deps.routines));
 
   api.all("/api/*", () => {

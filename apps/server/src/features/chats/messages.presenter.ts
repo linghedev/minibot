@@ -35,6 +35,7 @@ export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Messa
     chatId: row.channelId,
     ...(row.fireId !== null && { fireId: row.fireId }),
     author: authorOf(row),
+    ...(row.source && { source: row.source }),
     createdAt: row.createdAt.getTime(),
     parts: extra.parts ?? row.parts,
     ...(row.reference && { reference: row.reference }),

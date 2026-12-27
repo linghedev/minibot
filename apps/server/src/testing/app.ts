@@ -30,7 +30,13 @@ export type TestDeps = App;
  */
 export async function testDeps(
   db: Db,
-  over: { models?: Models; joinKey?: JoinKeyService; serverUrl?: string; clock?: Clock } = {},
+  over: {
+    imConnect?: import("#features/im/adapter.ts").Connect;
+    models?: Models;
+    joinKey?: JoinKeyService;
+    serverUrl?: string;
+    clock?: Clock;
+  } = {},
 ): Promise<TestDeps> {
   await loadSettings(db);
   const app = assemble({
@@ -42,6 +48,7 @@ export async function testDeps(
     serverUrl: over.serverUrl,
     fallbackUrl: "http://localhost:3000",
     filesDir: mkdtempSync(join(tmpdir(), "minibot-test-files-")),
+    ...(over.imConnect && { imConnect: over.imConnect }),
     ...(over.clock && { clock: over.clock }),
   });
   shareCredentials(app.hub, db);

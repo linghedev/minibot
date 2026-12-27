@@ -25,7 +25,11 @@ export type EndedRun = {
  * 创建任务结束时落库这一部分。由 `runs.service.ts` 建一次。
  * @param deps `live` 是执行中的任务，写完库之后从里面删掉
  */
-export function createRunFinish(deps: { db: Db; live: LiveRuns }) {
+export function createRunFinish(deps: {
+  db: Db;
+  live: LiveRuns;
+  routing: typeof import("#features/im/delivery.service.ts").routing;
+}) {
   const { db, live } = deps;
   const listeners: ((run: EndedRun) => void)[] = [];
 
@@ -49,6 +53,7 @@ export function createRunFinish(deps: { db: Db; live: LiveRuns }) {
         await db.transaction(async (tx) => {
           await updateMessageParts(tx, run.messageId, job.parts);
           await finishRun(tx, run.id, ending);
+          await deps.routing.finish(tx, run.id, run.messageId, job.parts, job.status);
         });
       } catch (error) {
         console.error(`保存任务 ${run.id} 的回复失败，只保存它的状态：`, error);

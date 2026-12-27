@@ -52,6 +52,7 @@ import type { Provider, StartLoginBody } from "./providers.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type { Skill, SkillDetail, SkillFileContent, SkillFileQuery } from "./skills.ts";
+import type { ImApi } from "./im.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -60,12 +61,14 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
+type ExtensionApi = ImApi & DocApi;
+
 /**
  * v1 的全部 HTTP 接口：键是「方法 路径」，`body` 是请求体（没有这个字段就是不带请求体），`query` 是查询参数，
  * `response` 是成功时的响应体。成功一律 200。路径里 `:xxx` 是对应资源的 id。
  * 除注明「不用登录」的以外都要登录。模型转发 `POST /api/stream` 给 runner 用，格式由 pi 决定，不在这里。
  */
-export type Api = DocApi &
+export type Api = ExtensionApi &
   DeviceApi & {
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };

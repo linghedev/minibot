@@ -31,6 +31,7 @@ const RESTART_ERROR = "server 重启，任务中断";
 
 /** 消息和任务这一层要用的东西。 */
 export type RunsServiceDeps = {
+  routing: typeof import("#features/im/delivery.service.ts").routing;
   db: Db;
   /** runner 的连接：下发、插话、停止任务，回复的变化从它的回调来。 */
   hub: Hub;
@@ -59,10 +60,11 @@ export type RunsService = ReturnType<typeof createRunsService>;
  */
 export function createRunsService(deps: RunsServiceDeps) {
   const { db, hub, events, live, attachments, reads } = deps;
-  const finish = createRunFinish({ db, live });
+  const finish = createRunFinish({ db, live, routing: deps.routing });
   const streaming = createRunStreaming({ db, hub, events, live, finish: finish.save });
   const history = createHistory({ db, live, attachments });
   const dispatcher = createDispatcher({
+    routing: deps.routing,
     db,
     hub,
     models: deps.models,

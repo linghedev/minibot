@@ -25,6 +25,7 @@ const TOOL_ICONS: Partial<Record<string, IconName>> = {
   skill: "skill",
   mcp: "plug",
   team_memory: "memory",
+  im: "plug",
   doc: "file",
 };
 

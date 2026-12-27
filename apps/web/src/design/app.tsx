@@ -22,6 +22,7 @@ import { useDesignSidebar } from "./sidebar.ts";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
 import { designTeamMemory } from "./team-memory.ts";
+import { DesignIm, useDesignImHistory } from "./im.tsx";
 import { designUpload } from "./attachments.tsx";
 import { designDeliverables, designDeliverMessage, designFileText } from "./deliverables.ts";
 import { DESIGN_CONNECTIONS, designFillSecret } from "./connections.tsx";
@@ -187,6 +188,7 @@ function DesignBot({ tab }: { tab: BotTab }) {
   const candidates = useCandidates();
   const now = useNow(false);
   const navigate = useNavigate();
+  const history = useDesignImHistory(now);
   const { botId } = useParams();
   const bot = s.bots.find((b) => b.id === botId);
   const deviceMessages = useDesignDeviceMessages(bot?.chatId);
@@ -206,6 +208,7 @@ function DesignBot({ tab }: { tab: BotTab }) {
           : p,
       ),
     });
+    messages.push(...history.messages(bot.id, bot.chatId, dir.meId));
   }
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
@@ -214,17 +217,20 @@ function DesignBot({ tab }: { tab: BotTab }) {
       bot={bot}
       active={tab}
       chat={
-        <BotChatView
-          bot={bot}
-          candidates={candidates}
-          running={messages.some((m) => m.run?.status === "running")}
-          messages={messages}
-          dir={dir}
-          now={now}
-          onSend={(text, _files, replyTo) => actions.send(bot.chatId, text, replyTo)}
-          onFillSecret={designFillSecret}
-          upload={designUpload}
-        />
+        <>
+          <BotChatView
+            bot={bot}
+            candidates={candidates}
+            running={messages.some((m) => m.run?.status === "running")}
+            messages={messages}
+            dir={{ ...dir, im: history.im }}
+            now={now}
+            onSend={(text, _files, replyTo) => actions.send(bot.chatId, text, replyTo)}
+            onFillSecret={designFillSecret}
+            upload={designUpload}
+          />
+          {history.sheet}
+        </>
       }
     >
       {tab === "details" && (
@@ -259,6 +265,7 @@ function DesignBot({ tab }: { tab: BotTab }) {
       {tab === "library" && <DesignLibrary bot={bot} />}
       {tab === "settings" && (
         <BotSettingsView
+          im={<DesignIm bot={bot} bots={s.bots} />}
           bot={bot}
           machine={machine}
           machines={{ data: s.machines }}
@@ -477,6 +484,7 @@ function DesignSettings({ section }: { section: SettingsSection }) {
   const [updatedAt, setUpdatedAt] = useState(Date.now);
   return (
     <SettingsView
+      im={<DesignIm bots={s.bots} />}
       section={section}
       models={{
         data: {

@@ -2,6 +2,7 @@
  * Bot 页的对话常驻，按地址在旁边打开详情、例行任务、资料库或设置（PRD P-2）。
  * 工作环境状态来自 Bot；Runner 名称和高级设置的备选环境单独读取。
  */
+import { useMemo } from "react";
 import type { Bot, Machine, Owner } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
@@ -31,26 +32,32 @@ import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
 import { LibraryPage } from "./library.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
+import { ImPanel, useImConversation } from "./im.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 
 function BotConversation({ bot }: { bot: Bot }) {
   const now = useNow(false);
   const c = useConversation(bot.chatId);
+  const { im, sheet } = useImConversation(bot.id, c.messages, now);
+  const dir = useMemo(() => ({ ...c.dir, im }), [c.dir, im]);
   if (c.loading)
     return c.error ? <LoadError what="对话" error={c.error} onRetry={c.retry} /> : <Loading />;
   return (
-    <BotChatView
-      bot={bot}
-      candidates={c.candidates}
-      running={c.messages.some((m) => isRunning(m, bot.id))}
-      messages={c.messages}
-      older={c.older}
-      dir={c.dir}
-      now={now}
-      onSend={c.onSend}
-      onFillSecret={c.onFillSecret}
-      upload={c.upload}
-    />
+    <>
+      <BotChatView
+        bot={bot}
+        candidates={c.candidates}
+        running={c.messages.some((m) => isRunning(m, bot.id))}
+        messages={c.messages}
+        older={c.older}
+        dir={dir}
+        now={now}
+        onSend={c.onSend}
+        onFillSecret={c.onFillSecret}
+        upload={c.upload}
+      />
+      {sheet}
+    </>
   );
 }
 
@@ -156,6 +163,7 @@ function SettingsTab({ bot, machine }: { bot: Bot; machine: Machine | undefined 
   }
   return (
     <BotSettingsView
+      im={<ImPanel key={bot.id} bot={bot} />}
       bot={bot}
       machine={machine}
       machines={{

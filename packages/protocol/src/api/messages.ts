@@ -45,6 +45,7 @@ export type BuiltinTool =
   | "deliver"
   | "skill"
   | "mcp"
+  | "im"
   | "team_memory";
 
 /**
@@ -222,6 +223,8 @@ export function messageReference(message: Message): MessageReference {
  * 这时从接口取到的 `parts` 是到当时为止的内容。
  */
 export type Message = {
+  /** 外部输入的来源，由 server 从已验证的接入账号生成。 */
+  source?: import("./im.ts").ImSource;
   id: string;
   chatId: string;
   /** 例行任务的触发标记：同一次触发发出的指令和各个 Bot 的回复带同一个值（PRD R-5）。成员触发的没有。 */

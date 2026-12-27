@@ -53,6 +53,12 @@ export type BotNote = {
  * `attachments` 是附件的文件 id（D7），按显示的顺序，已经校验过。
  */
 export type StoreInput = {
+  external?:
+    | {
+        source: NonNullable<Message["source"]>;
+        stored: (tx: Executor, id: string) => Promise<void>;
+      }
+    | undefined;
   chatId: string;
   author: Exclude<Author, { kind: "bot" }>;
   text: string;
@@ -139,6 +145,7 @@ export function createMessagesService(deps: {
           channelId: input.chatId,
           authorKind: author.kind,
           clientMessageId: input.clientMessageId,
+          source: input.external?.source,
           authorId: author.kind === "routine" ? author.botId : author.id,
           ...(author.kind === "routine" && {
             routineId: author.id,
@@ -150,6 +157,7 @@ export function createMessagesService(deps: {
           parts: [{ kind: "text", text: input.text }],
         });
         await attachments.attach(tx, inserted.id, input.attachments);
+        await input.external?.stored(tx, inserted.id);
         return inserted;
       });
       const attached =

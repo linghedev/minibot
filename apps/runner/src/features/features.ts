@@ -15,6 +15,7 @@ import { deliverFeature } from "./deliver.ts";
 import { mcpFeature } from "./mcp.ts";
 import { routineFeature } from "./routine.ts";
 import { skillFeature } from "./skill.ts";
+import { imFeature } from "./im.ts";
 import { teamMemoryFeature } from "./team-memory.ts";
 import type { ToolDef } from "#tools/shared.ts";
 import { workspaceTools } from "#tools/tools.ts";
@@ -50,6 +51,7 @@ const FEATURES: Feature[] = [
   skillFeature,
   mcpFeature,
   teamMemoryFeature,
+  imFeature,
   attachmentsFeature,
 ];
 
