@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>minibot · 合盖后 Bot 还能工作吗</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: var(--foreground, light-dark(#19222b, #e6eaf1));
+      --detail: color-mix(in srgb, var(--ink) 72%, transparent);
+      --line: var(--border, light-dark(#d7dce3, #444c59));
+      --surface: var(--card, light-dark(#fff, #21252a));
+      --quiet: color-mix(in srgb, var(--ink) 5%, transparent);
+      --sea: var(--chart-2, light-dark(#00745c, #57d9b5));
+      --sky: var(--chart-1, light-dark(#1756b7, #93bdfb));
+      --amber: var(--chart-4, light-dark(#a66805, #fec573));
+      --corner: var(--radius, 12px);
+      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.55; }
+    main { max-width: 850px; margin-inline: auto; }
+    button, select { color: inherit; font: inherit; background: transparent; border: none; cursor: pointer; }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--ring, var(--sky)); outline-offset: 3px; }
+    p, h2, h3 { margin: 0; }
+    h2, h3, b { font-size: 14px; font-weight: 610; }
+    header, .split, .switch, .signal, .tabs, .line, .row { display: flex; align-items: center; }
+    header, .split, .row { justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    header { margin-bottom: 17px; }
+    .tabs { background: var(--quiet); padding: 3px; border-radius: 10px; gap: 2px; }
+    .tabs button { font-size: 13px; padding: 6px 14px; color: var(--detail); border-radius: 8px; }
+    .tabs button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px #0002; font-weight: 560; }
+    .switch { gap: 9px; font-size: 13px; padding: 4px 0; }
+    .switch i { display: block; border-radius: 20px; padding: 3px; width: 34px; background: color-mix(in srgb, var(--ink) 40%, transparent); }
+    .switch i::after { display: block; width: 14px; height: 14px; background: white; border-radius: 50%; content: ""; }
+    .switch[aria-checked="true"] i { background: var(--sky); }
+    .switch[aria-checked="true"] i::after { margin-left: auto; }
+    .zone { --tone: var(--sea); padding: 16px; border-radius: var(--corner); border: 1px solid color-mix(in srgb,var(--tone) 29%,var(--line)); background: color-mix(in srgb, var(--tone) 5%, var(--surface)); }
+    .computer { --tone: var(--sky); }
+    .zone.off { --tone: var(--detail); background: var(--quiet); border-color: var(--line); }
+    .signal { gap: 6px; font-size: 12px; white-space: nowrap; }
+    .signal::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+    .split { margin-bottom: 11px; }
+    .parts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .part { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--corner); padding: 16px; }
+    .part p { color: var(--detail); font-size: 12px; margin-top: 3px; }
+    .volume { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; gap: 4px 16px; border-top: 1px solid color-mix(in srgb,var(--tone) 14%,var(--line)); padding-top: 10px; margin-top: 12px; }
+    .volume b { font-size: 13px; }
+    .volume span { font-size: 12px; color: var(--detail); }
+    .link { display: grid; grid-template-columns: 1fr 1fr; padding-inline: 16px; gap: 10px; }
+    .line { gap: 8px; color: var(--detail); font-size: 12px; padding-left: 16px; min-height: 40px; }
+    .line::before { content: ""; align-self: stretch; border-left: 2px solid var(--sky); opacity: .75; }
+    .line.inactive::before { border-left: 2px dashed var(--detail); opacity: .5; }
+    .report { margin-top: 18px; }
+    .row h2 { font-size: 15px; }
+    .row label { font-size: 12px; color: var(--detail); }
+    select { color: var(--ink); font-size: 13px; padding: 5px 9px; max-width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; margin-left: 4px; }
+    .answer { --tone: var(--sea); margin-top: 11px; padding-left: 13px; border-left: 3px solid var(--tone); }
+    .answer.wait { --tone: var(--amber); }
+    .answer p { color: var(--detail); font-size: 13px; margin-top: 2px; }
+    @media (max-width: 520px) {
+      .tabs button { padding: 6px 10px; }
+      .volume { grid-template-columns: 1fr; gap: 3px; }
+      .parts, .link { gap: 7px; }
+      .line { padding-left: 9px; font-size: 11px; }
+      .part b { font-size: 13px; }
+      header { gap: 8px; }
+      .switch { font-size: 12px; gap: 5px; }
+      .row { gap: 6px; }
+    }
+    @media (max-width: 335px) {
+      .parts { grid-template-columns: 1fr; }
+      .part { padding: 12px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main aria-label="运行位置与设备在线状态模拟">
+    <header>
+      <div class="tabs" role="group" aria-label="运行方式">
+        <button id="remote" aria-pressed="true">连接主机</button>
+        <button id="solo" aria-pressed="false">只在本机</button>
+      </div>
+      <button id="sleep" class="switch" role="switch" aria-checked="true">模拟 Mac 合盖<i aria-hidden="true"></i></button>
+    </header>
+    <section class="zone" id="host">
+      <div class="split">
+        <h2 id="hostTitle">常在线主机</h2>
+        <span id="hostStatus" class="signal">运行中</span>
+      </div>
+      <div class="parts">
+        <div class="part">
+          <b>空间服务 · Host</b>
+          <p>接收消息、定时调度、授权和记录</p>
+        </div>
+        <div class="part">
+          <b>工作进程 · Worker</b>
+          <p>内置引擎 / Codex / Claude Code</p>
+        </div>
+      </div>
+      <div class="volume">
+        <b>Bot 持久工作区</b>
+        <span>文件、浏览器配置和工作成果随工作区保留，可用于下一次任务</span>
+      </div>
+    </section>
+    <div class="link">
+      <div class="line" id="channel">消息与审批</div>
+      <div class="line" id="operation">按需请求单步操作</div>
+    </div>
+    <section class="zone computer" id="mac">
+      <div class="split">
+        <h2 id="macTitle">我的 Mac</h2>
+        <span class="signal" id="macStatus">休眠中</span>
+      </div>
+      <div class="parts">
+        <div class="part">
+          <b>桌面客户端</b>
+          <p>对话、选择模型、查看并确认操作</p>
+        </div>
+        <div class="part">
+          <b id="device">设备端 · 可选</b>
+          <p id="scope">只执行已授权的本机操作</p>
+        </div>
+      </div>
+    </section>
+    <section class="report">
+      <div class="row">
+        <h2>09:00 更新销售日报</h2>
+        <label>数据来源
+          <select id="source">
+            <option value="service">在线业务系统</option>
+            <option value="copy">昨天导入的副本</option>
+            <option value="live">Mac 上的最新文件</option>
+          </select>
+        </label>
+      </div>
+      <div class="answer" id="answer" role="status" aria-atomic="true">
+        <h3 id="result"></h3>
+        <p id="reason"></p>
+      </div>
+    </section>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const label = (id, value) => { byId(id).textContent = value; };
+    let local = false;
+    let asleep = true;
+    function update() {
+      const source = byId("source").value;
+      const paused = local && asleep;
+      const needsMac = source === "live";
+      byId("remote").setAttribute("aria-pressed", String(!local));
+      byId("solo").setAttribute("aria-pressed", String(local));
+      byId("sleep").setAttribute("aria-checked", String(asleep));
+      byId("host").classList.toggle("off", paused);
+      byId("mac").classList.toggle("off", asleep);
+      byId("channel").classList.toggle("inactive", asleep);
+      byId("operation").classList.toggle("inactive", asleep || !needsMac);
+      label("hostTitle", local ? "这台 Mac 上的后台服务" : "常在线主机 · 办公室或云端");
+      label("hostStatus", paused ? "已暂停" : "运行中");
+      label("macTitle", local ? "同一台 Mac 上的桌面" : "我的 Mac");
+      label("macStatus", asleep ? "休眠中" : "已连接");
+      label("channel", asleep ? "客户端离线" : "消息与审批");
+      label("operation", !needsMac ? "本次无需读取原件" : asleep ? "暂时无法读取" : "授权后读取");
+      label("device", local ? "本机文件授权" : "设备端 · 可选");
+      label("scope", local ? "工作区以外的文件单独授权" : "只执行已授权的本机操作");
+      const [result, reason, wait] = (() => {
+        if (paused) return [
+          "本机休眠，定时任务暂停",
+          "主机服务和工作进程也在这台 Mac 上。唤醒后按补跑策略处理，无法保证在 09:00 准时更新。", true];
+        if (needsMac && asleep) return [
+          "主机准时启动任务，正在等 Mac 上线",
+          "日报需要这台 Mac 上的最新文件。到期仍未取得文件时，报告数据缺失，保留上次成功的版本。", true];
+        if (needsMac) return [
+          "文件可达，按授权执行",
+          "有效的只读授权可以覆盖这次读取。若缺少授权，先请文件所有者确认，批准后再更新文档。", true];
+        if (source === "copy") return [
+          "可以生成，注明数据截至昨天",
+          "使用已获准导入工作区的副本。若日报要求今天的实时数据，必须更换数据源或等待最新版本。", false];
+        return [
+          "可以按时更新同一份文档",
+          (local ? "Mac 保持唤醒，" : "即使关闭所有桌面客户端，") +
+            "只要后台能访问业务系统并使用获准的引擎，Bot 就能独立取数和更新日报。", false];
+      })();
+      label("result", result);
+      label("reason", reason);
+      byId("answer").classList.toggle("wait", wait);
+    }
+    byId("remote").addEventListener("click", () => { local = false; update(); });
+    byId("solo").addEventListener("click", () => { local = true; update(); });
+    byId("sleep").addEventListener("click", () => { asleep = !asleep; update(); });
+    byId("source").addEventListener("change", update);
+    update();
+  </script>
+</body>
+</html>

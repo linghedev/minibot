@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>minibot · 进程与任务的代码拆分</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: var(--foreground, light-dark(#1c2532, #e4eaf0));
+      --detail: color-mix(in srgb, var(--ink) 71%, transparent);
+      --line: var(--border, light-dark(#d7dce2, #3d4856));
+      --fill: var(--card, light-dark(#fff, #1f242c));
+      --blue: var(--chart-1, light-dark(#1657b6, #95c3ff));
+      --green: var(--chart-2, light-dark(#08725b, #62d6be));
+      --curve: var(--radius, 12px);
+      --mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
+      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.55; }
+    main { max-width: 880px; margin-inline: auto; }
+    p, h2, h3, dl, dd { margin: 0; }
+    b, h2, h3 { font-weight: 610; }
+    code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+    .map { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: clamp(10px, 2.8%, 26px); }
+    .boot { --hue: var(--blue); }
+    .run { --hue: var(--green); }
+    h2 { font-size: 15px; display: flex; gap: 8px; align-items: center; }
+    h2::before { content: ""; width: 4px; height: 14px; border-radius: 2px; background: var(--hue); }
+    .lead { color: var(--detail); font-size: 12px; margin: 3px 0 12px; }
+    .flow { display: grid; grid-template-rows: auto 28px auto 28px auto 28px auto; }
+    .node {
+      display: block; width: 100%; text-align: left; color: inherit; font: inherit;
+      background: var(--fill); border: 1px solid var(--line); border-radius: var(--curve);
+      padding: 16px; cursor: pointer; position: relative; min-width: 0;
+    }
+    .node:hover { border-color: var(--hue); }
+    button:focus-visible { outline: 2px solid var(--ring, var(--hue)); outline-offset: 3px; }
+    .node[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--hue) 7%, var(--fill));
+      border-color: var(--hue); box-shadow: inset 0 0 0 .5px var(--hue);
+    }
+    .top { display: flex; align-items: center; gap: 9px; justify-content: space-between; }
+    .node b { font-size: 14px; }
+    .tag { color: var(--detail); font-size: 11px; flex-shrink: 0; }
+    .node[aria-pressed="true"] .tag { color: var(--ink); font-weight: 590; }
+    .node code { color: var(--detail); display: block; margin-top: 3px; }
+    .edge { display: flex; align-items: center; gap: 8px; color: var(--detail); font-size: 12px; padding-left: 19px; }
+    .edge::before { content: ""; border-left: 1px solid var(--hue); height: 100%; opacity: .6; }
+    .explain { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 13px; }
+    .choose { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .choose h3 { font-size: 15px; }
+    small { font-size: 12px; color: var(--detail); }
+    dl { display: grid; grid-template-columns: max-content 1fr; margin-top: 9px; gap: 6px 16px; font-size: 13px; }
+    dt { color: var(--detail); }
+    dd { overflow-wrap: anywhere; }
+    @media (max-width: 540px) {
+      .map { gap: 10px; }
+      .node { display: flex; flex-direction: column; gap: 2px; }
+      .top { flex-direction: column-reverse; align-items: start; gap: 1px; }
+      .lead { min-height: 38px; }
+      .node code { font-size: 11px; line-height: 1.35; min-height: 30px; }
+      .edge { padding-left: 12px; font-size: 11px; }
+      dl { gap: 7px 10px; }
+    }
+    @media (max-width: 315px) {
+      .map { grid-template-columns: 1fr; gap: 18px; }
+      .top { flex-direction: row; gap: 6px; align-items: center; width: 100%; }
+      .lead, .node code { min-height: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main aria-label="minibot 架构拆分建议">
+    <div class="map">
+      <section class="boot">
+        <h2>桌面如何启动</h2>
+        <p class="lead">本机由桌面管进程，团队直接连已有服务</p>
+        <div class="flow">
+          <button class="node" data-id="desktop" aria-pressed="false">
+            <span class="top"><b>选择本机或团队</b><span class="tag">新增</span></span>
+            <code>apps/desktop</code>
+          </button>
+          <div class="edge">仅本机启动后台</div>
+          <button class="node" data-id="server" aria-pressed="false">
+            <span class="top"><b>启动本机服务</b><span class="tag">拆出</span></span>
+            <code>server/<wbr>runtime.ts</code>
+          </button>
+          <div class="edge">注入 PGlite 连接</div>
+          <button class="node" data-id="assembly" aria-pressed="false">
+            <span class="top"><b>装配业务和路由</b><span class="tag">复用</span></span>
+            <code>server/<wbr>app.ts · assemble</code>
+          </button>
+          <div class="edge">主进程取得监听地址</div>
+          <button class="node" data-id="workspace" aria-pressed="false">
+            <span class="top"><b>启动工作环境</b><span class="tag">拆出</span></span>
+            <code>runner/<wbr>workspace-runtime.ts</code>
+          </button>
+        </div>
+      </section>
+      <section class="run">
+        <h2>一条消息如何执行</h2>
+        <p class="lead">在同一空间切换引擎，保留同一个 Bot</p>
+        <div class="flow">
+          <button class="node" data-id="web" aria-pressed="false">
+            <span class="top"><b>提交本次选择</b><span class="tag">复用</span></span>
+            <code>apps/web</code>
+          </button>
+          <div class="edge">同源 /api 与 /ws</div>
+          <button class="node" data-id="execution" aria-pressed="true">
+            <span class="top"><b>选实例，核对权限</b><span class="tag">新增</span></span>
+            <code>server/<wbr>features/<wbr>execution/</code>
+          </button>
+          <div class="edge">锁定本次执行配置</div>
+          <button class="node" data-id="dispatch" aria-pressed="false">
+            <span class="top"><b>绑定会话并派发</b><span class="tag">调整</span></span>
+            <code>server/<wbr>features/<wbr>chats/</code>
+          </button>
+          <div class="edge">/ws/runner · Job ↓ 事件 ↑</div>
+          <button class="node" data-id="engine" aria-pressed="false">
+            <span class="top"><b>启动所选引擎</b><span class="tag">拆出</span></span>
+            <code>runner/<wbr>jobs/<wbr>engine.ts</code>
+          </button>
+        </div>
+      </section>
+    </div>
+    <section class="explain">
+      <div class="choose"><h3 id="title">统一选模型的入口</h3><small>点选任一模块查看改动</small></div>
+      <dl aria-live="polite" aria-atomic="true">
+        <dt>现状</dt><dd id="current"></dd>
+        <dt>拆法</dt><dd id="change"></dd>
+        <dt>验收</dt><dd id="test"></dd>
+      </dl>
+    </section>
+  </main>
+  <script>
+    const notes = {
+      desktop: [
+        "只新增一个桌面应用",
+        "CLI 负责启动后台，Web 在浏览器里访问 server。团队已有现成的登录和对话。",
+        "桌面主进程管理窗口、独立分区和进程。本机独占数据目录，团队打开对应站点，远端页面没有本机命令入口。",
+        "仅连接团队时本机没有数据库和 runner 进程。开两个本机窗口也只启动一套后台。"
+      ],
+      server: [
+        "让 server 可以被启动和关闭",
+        "main.ts 同时读环境、开数据库、监听、拉起主机 runner，退出时直接结束进程。",
+        "抽出 startServer，返回实际监听地址和关闭句柄。CLI 与桌面各自负责启动主机 runner。共用的 server 入口不派生进程。",
+        "本机使用动态端口，重启后链接和连接都有效。启动中途失败能关闭数据库、连接和定时器。"
+      ],
+      assembly: [
+        "保留 assemble 和业务分层",
+        "app.ts 已把业务装配和端口监听分开。数据库类型及少量原生 SQL 依赖 postgres.js。",
+        "本机用 PGlite，团队用 PostgreSQL。驱动层统一返回行与二进制数据，业务共用同一套表、迁移、服务和 HTTP 路由。",
+        "同一组测试分别通过两个驱动，覆盖事务回滚、未读状态、技能文件内容和重开后的记录。"
+      ],
+      workspace: [
+        "让工作环境独立启动",
+        "workspace-main.ts 直接加载 Pi。恢复日志按服务地址与机器 ID 查找，动态端口会改变地址。",
+        "抽出 startWorkspace，注册可用引擎。桌面本机用稳定空间和服务实例标识定位日志。个人设备保持独立的单步操作通道。",
+        "换端口后能找到正确的日志。登录团队不会把本机注册为团队工作环境。"
+      ],
+      web: [
+        "选择器共用服务端目录",
+        "首次设置依赖默认 API 模型，多个页面各自从提供方清单推断可用性。",
+        "Web 查询当前 Bot 获准的实例，发送时只交实例、模型和可选强度。设置默认值走单独的更新请求。",
+        "只有 Agent 也能完成首次设置。临时选择不改 Bot 默认，选择过期时保留原草稿。"
+      ],
+      execution: [
+        "统一选模型的入口",
+        "普通聊天和 Bot 委派分别选模型，设备授权还会从默认模型推导接收方。",
+        "由 resolveForRun 统一决定实例、账号版本、模型与权限。聊天、重试、委派和例行任务共用，明确选择失效时停止派发。",
+        "委派用接收方的配置。同名模型换账号，旧设备授权失效。"
+      ],
+      dispatch: [
+        "对话保留，底层会话可以更换",
+        "dispatch 会先尝试插话，history 按机器和逻辑会话判断哪些消息已读。",
+        "先检查目标与在途任务是否一致。新任务把绑定、执行快照和回复关系一起写入，提交后再发给 runner。",
+        "Pi → Codex → Pi 保持一个 Bot 和对话，创建三次绑定。最后一轮看得到脚本的最新改动。"
+      ],
+      engine: [
+        "把引擎从任务管理里拆出来",
+        "jobs.ts 在启动引擎前已经打开 Pi 会话。任务状态、附件和插话也引用 Pi 类型或模型字段。",
+        "jobs 管任务、取消和事件补发。适配器管会话、工具和原生事件。Pi 走 server 转发，Codex 和 Claude Code 使用自己的授权。",
+        "原生任务不打开 Pi 会话，不能调用模型转发。断线后补发消息不会再次执行文件写入。"
+      ]
+    };
+    const nodes = document.querySelectorAll(".node");
+    function choose(key) {
+      const [title, current, change, test] = notes[key];
+      nodes.forEach(node => node.setAttribute("aria-pressed", String(node.dataset.id === key)));
+      for (const [id, text] of Object.entries({ title, current, change, test })) {
+        document.getElementById(id).textContent = text;
+      }
+    }
+    nodes.forEach(node => node.addEventListener("click", () => choose(node.dataset.id)));
+    choose("execution");
+  </script>
+</body>
+</html>

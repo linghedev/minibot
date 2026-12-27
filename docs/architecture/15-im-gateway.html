@@ -1,0 +1,501 @@
+<!doctype html>
+<!-- 消息网关的交互示意。仅用本页的模拟事件演示消息经过的模块，离线打开也能逐步查看。 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>minibot · 消息网关与回复路由</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: var(--foreground, light-dark(#1c1c1c, #f5f5f5));
+      --subtle: color-mix(in srgb, var(--ink) 71%, transparent);
+      --line: var(--border, light-dark(#d8dce2, #41474d));
+      --paper: var(--card, light-dark(#fff, #1f1f1f));
+      --area: color-mix(in srgb, var(--ink) 4%, var(--paper));
+      --receive: var(--chart-1, light-dark(#1759b7, #86c9fa));
+      --deliver: var(--chart-2, light-dark(#08725b, #59d7b8));
+      --turn: color-mix(in srgb, var(--ink) 63%, var(--paper));
+      --corner: var(--radius, 12px);
+      --mono: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
+      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.5; }
+    main { max-width: 850px; margin-inline: auto; }
+    p, h2, figure { margin: 0; }
+    b, h2 { font-weight: 600; }
+    small, footer, .legend { font-size: 12px; color: var(--subtle); }
+    code { font: 12px/1.45 var(--mono); color: var(--subtle); overflow-wrap: anywhere; }
+    button, select { font: inherit; color: inherit; cursor: pointer; }
+    button { background: none; padding: 0; border: 0; }
+    button:disabled { opacity: .45; cursor: default; }
+    :is(button, select, a):focus-visible { outline: 2px solid var(--ring, var(--receive)); outline-offset: 3px; }
+    header, nav, .actions, .legend, .legend span, .picker, .row, footer {
+      display: flex; align-items: center; gap: 8px;
+    }
+    header, nav, .row, footer { justify-content: space-between; flex-wrap: wrap; }
+    .picker { font-size: 13px; }
+    select {
+      border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px;
+      background: var(--paper); font-weight: 550; min-height: 34px;
+    }
+    .legend { gap: 16px; }
+    .legend span { gap: 5px; }
+    .legend i { display: block; width: 17px; border-top: 2px solid var(--tone); }
+    .legend .skip { border-top: 1px dashed var(--turn); }
+    .in { --tone: var(--receive); }
+    .out { --tone: var(--deliver); }
+    #example { margin: 11px 0 15px; line-height: 1.6; }
+    .platforms, .clients { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .clients { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .port { display: grid; grid-template-rows: 1fr 31px; justify-items: center; }
+    .clients .port { grid-template-rows: 31px 1fr; }
+    .node {
+      --tone: var(--turn);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      width: 100%; min-width: 0; min-height: 58px; padding: 8px 6px; position: relative;
+      background: var(--paper); border: 1px solid var(--line); border-radius: var(--corner);
+      line-height: 1.45; gap: 2px;
+    }
+    .node.in { --tone: var(--receive); }
+    .node.out { --tone: var(--deliver); }
+    .node:where(:not(.idle):is(.in, .out)) { border-color: color-mix(in srgb, var(--tone) 42%, var(--line)); }
+    .node:not(.idle):is(.in, .out) b { color: var(--tone); }
+    .node.idle { border-style: dashed; color: var(--subtle); background: transparent; }
+    .node:hover, .node[aria-pressed="true"] {
+      border-color: var(--tone);
+      background: color-mix(in srgb, var(--tone) 7%, var(--paper));
+    }
+    .node[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--tone); }
+    .node[aria-current="step"] { --tone: var(--step-color); }
+    .server {
+      position: relative; border: 1px solid var(--line); border-radius: calc(var(--corner) + 5px);
+      background: var(--area); padding: 16px;
+    }
+    .boundary {
+      position: absolute; top: 0; left: 12px; transform: translateY(-50%); padding: 0 6px;
+      color: var(--subtle); background: var(--paper); border-radius: 4px; font: 12px/1.55 var(--mono);
+    }
+    .wide { min-height: 48px; flex-direction: row; flex-wrap: wrap; gap: 2px 14px; }
+    .gateway {
+      display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.86fr) minmax(0,1fr);
+      grid-template-rows: 27px auto 25px auto 27px; align-items: stretch;
+    }
+    #inbox { grid-area: 2 / 1; }
+    #identity { grid-area: 4 / 1; }
+    #policy { grid-area: 4 / 3; }
+    #outbox { grid-area: 2 / 3; }
+    .gateway .arrow { justify-self: center; }
+    .gateway .in.arrow { grid-column: 1; }
+    .gateway .out.arrow { grid-column: 3; }
+    .top { grid-row: 1; }
+    .middle { grid-row: 3; }
+    .bottom { grid-row: 5; }
+    .store {
+      grid-area: 2 / 2 / 5 / 3; display: flex; justify-content: center; align-items: center;
+      min-width: 0; position: relative;
+    }
+    .store::before, .store::after {
+      position: absolute; content: ""; border-color: color-mix(in srgb, var(--turn) 54%, transparent);
+    }
+    .store::before { width: 100%; height: 60%; border-block-width: 1px; border-block-style: solid; }
+    .store::after { height: calc(100% + 54px); border-left-width: 1px; border-left-style: solid; }
+    #database { width: 76%; min-height: 72%; border-radius: 8px; z-index: 1; }
+    #database b { font: 600 13px/1.5 var(--mono); }
+    .pipe { display: flex; gap: 10px; position: relative; z-index: 1; pointer-events: none; }
+    .platforms .pipe { margin-bottom: -17px; }
+    .clients .pipe { margin-top: -17px; }
+    .arrow {
+      display: block; position: relative; background: var(--tone); width: 2px; color: var(--tone);
+    }
+    .arrow::after {
+      content: ""; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+      border-top: 6px solid; border-inline: 4px solid transparent;
+    }
+    .arrow.out, .arrow.up { transform: rotate(180deg); }
+    .arrow:not(.idle) { background: linear-gradient(var(--tone), var(--tone)) top / 100% calc(100% - 4px) no-repeat; }
+    .arrow.idle {
+      width: 0; border-left: 1px dashed var(--turn); opacity: .58; background: none;
+    }
+    .arrow.idle::after { display: none; }
+    .pipe .arrow.idle + .arrow.idle, .pipe:has(.arrow:not(.idle)) .arrow.idle { display: none; }
+    .pipe .neutral { --tone: var(--turn); }
+    nav { margin-top: 17px; border-top: 1px solid var(--line); padding-top: 13px; }
+    nav button { padding: 6px 11px; min-height: 34px; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; }
+    nav button:hover:enabled { background: var(--area); }
+    #play { background: var(--primary, var(--ink)); border-color: transparent; color: var(--primary-foreground, var(--paper)); }
+    #play:hover { opacity: .82; }
+    #position { min-width: 3em; text-align: center; font: 12px/1.4 var(--mono); color: var(--subtle); }
+    #notes { margin-top: 12px; min-height: 80px; }
+    .row { align-items: baseline; gap: 2px 12px; }
+    h2 { font-size: 15px; }
+    #reason { color: var(--subtle); font-size: 13px; line-height: 1.65; margin-top: 5px; }
+    footer { margin-top: 8px; }
+    a { color: inherit; text-underline-offset: 3px; }
+    @media (max-width: 560px) {
+      body { font-size: 13px; }
+      .legend { gap: 10px; }
+      .legend i { width: 12px; }
+      .platforms, .clients { gap: 6px; }
+      .gateway { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); }
+      .node { padding-inline: 3px; }
+      .node small { font-size: 11.5px; }
+      #database { width: 87%; min-height: 74%; }
+      #database b { font: 600 12px/1.5 var(--font-sans, system-ui, sans-serif); }
+      .boundary { font-size: 11px; left: 7px; transform: translateY(-95%); padding-inline: 2px; background: none; }
+      .platforms .port:first-child .pipe { left: 9px; }
+      .wide { gap: 2px 8px; }
+      .actions { gap: 6px; }
+      nav button { padding-inline: 9px; }
+      #notes { min-height: 118px; }
+    }
+    @media (max-width: 385px) {
+      .server { padding-inline: 9px; }
+      .platforms .port:first-child .pipe { left: 17px; }
+      .node b { font-size: 12.5px; }
+      #database b { font-size: 11px; }
+      .wide { flex-direction: column; }
+      nav button { font-size: 12px; padding-inline: 7px; }
+      .actions { gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <main aria-label="minibot 消息网关设计草案">
+    <header>
+      <label class="picker">模拟场景
+        <select id="scenario">
+          <option value="direct">飞书群原路回复</option>
+          <option value="mixed" selected>跨平台插话</option>
+          <option value="members">同一个群里换人说话</option>
+          <option value="topics">同一个群的两个话题</option>
+          <option value="web">从网页插话</option>
+          <option value="duplicate">平台重复推送</option>
+          <option value="retry">限流后补发</option>
+          <option value="routine">定时推送周报</option>
+        </select>
+      </label>
+      <div class="legend" aria-hidden="true">
+        <span class="in"><i></i>收件</span><span class="out"><i></i>回发</span><span><i class="skip"></i>未经过</span>
+      </div>
+    </header>
+    <p id="example"></p>
+    <figure aria-label="消息流向。左边接收消息，中间由 server 写库，右边通过原适配器投递。点选模块查看职责。">
+      <div class="platforms">
+        <div class="port">
+          <button class="node" id="feishu"><b>飞书</b><small>长连接</small></button>
+          <div class="pipe" aria-hidden="true"><i class="arrow in"></i><i class="arrow out"></i></div>
+        </div>
+        <div class="port">
+          <button class="node" id="telegram"><b>Telegram</b><small>长轮询</small></button>
+          <div class="pipe" aria-hidden="true"><i class="arrow in"></i><i class="arrow out"></i></div>
+        </div>
+        <div class="port">
+          <button class="node" id="slack"><b>Slack</b><small>HTTP 回调</small></button>
+          <div class="pipe" aria-hidden="true"><i class="arrow in"></i><i class="arrow out"></i></div>
+        </div>
+      </div>
+      <section class="server" aria-label="minibot server">
+        <span class="boundary">server</span>
+        <button class="node wide" id="adapter">
+          <b>消息网关 · 平台适配器</b><code>features/im</code>
+        </button>
+        <div class="gateway">
+          <i class="arrow in top" aria-hidden="true"></i>
+          <button class="node in" id="inbox"><b>收件箱</b><small></small></button>
+          <i class="arrow in middle" aria-hidden="true"></i>
+          <button class="node in" id="identity"><b>成员与地点</b><small></small></button>
+          <i class="arrow in bottom" aria-hidden="true"></i>
+          <div class="store">
+            <button class="node" id="database"><b>PostgreSQL</b><small>仅服务端读写</small></button>
+          </div>
+          <i class="arrow out bottom" aria-hidden="true"></i>
+          <button class="node out" id="policy"><b>投递规则</b><small></small></button>
+          <i class="arrow out middle" aria-hidden="true"></i>
+          <button class="node out" id="outbox"><b>发件箱</b><small></small></button>
+          <i class="arrow out top" aria-hidden="true"></i>
+        </div>
+        <button class="node wide" id="chats">
+          <b>对话与任务</b><code>features/chats</code><small></small>
+        </button>
+      </section>
+      <div class="clients">
+        <div class="port">
+          <div class="pipe" aria-hidden="true"><i class="arrow in up"></i><i class="arrow neutral"></i></div>
+          <button class="node" id="browser"><b>minibot 网页</b><small></small></button>
+        </div>
+        <div class="port">
+          <div class="pipe" aria-hidden="true"><i class="arrow neutral"></i><i class="arrow neutral up"></i></div>
+          <button class="node" id="runner"><b>工作环境 · runner</b><small></small></button>
+        </div>
+      </div>
+    </figure>
+    <nav aria-label="流程演示">
+      <button id="overview">总览</button>
+      <div class="actions">
+        <button id="prev">上一步</button>
+        <span id="position"></span>
+        <button id="next">下一步</button>
+        <button id="play">播放</button>
+      </div>
+    </nav>
+    <section id="notes" aria-live="polite" aria-atomic="true">
+      <div class="row"><h2 id="title"></h2><code id="ref"></code></div>
+      <p id="reason"></p>
+    </section>
+    <footer>
+      <span>设计草案 · 点选模块查看职责和数据</span>
+      <a href="15-im-gateway.md" id="doc" hidden>设计说明与渠道清单</a>
+    </footer>
+    <noscript>请启用 JavaScript 查看消息流转演示。</noscript>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const nodes = [...document.querySelectorAll(".node")];
+    const descriptions = {
+      feishu: ["飞书 · 企业自建应用", "adapters/feishu",
+        "server 主动建立长连接。接到事件后先写收件箱，及时向飞书确认。成员在不同应用里的 open_id 可能不同，只有在可信的共同作用域里才能关联。"],
+      telegram: ["Telegram · 长轮询", "adapters/telegram",
+        "每个 Bot 账号单独保存 update_id。整批事件写入或明确忽略后才推进 offset。群中两个话题共享 chat_id，投递时还要保留 message_thread_id。"],
+      slack: ["Slack · 事件回调", "adapters/slack",
+        "按安装核对工作区、时间戳和原始请求签名，再把事件交给网关。线程回复沿用原频道和线程标识，不能把私下的讨论发到整个频道。"],
+      adapter: ["一个平台一套适配器", "im_apps",
+        "按安装维护凭证、连接状态和平台能力。收件时统一事件格式，发件时按平台处理引用、分片和卡片。平台令牌留在 server。"],
+      inbox: ["先持久化，再确认", "im_inbound",
+        "账号和事件键联合去重。新消息还要核对所在会话和平台消息号。重复推送只需确认，不能让 Bot 多执行一次。"],
+      identity: ["发言人和目的地分开核对", "im_accounts · im_places",
+        "先用绑定关系认出成员，再检查群和提及规则。目的地由接入账号、会话类型、会话和话题共同确定。未绑定的人只能收到绑定指引。"],
+      database: ["服务端的持久记录", "PostgreSQL",
+        "账号、绑定、收发地址和收件记录由网关维护。聊天服务记录每次任务的输入来源。最终答复、任务状态和待发记录在同一事务提交，重启后按记录恢复。"],
+      chats: ["沿用同一个 Bot 的团队对话", "runs.dispatch · run_inputs",
+        "新消息和插话都记录来源，再交给工作环境。授权看发起人，回发看全部来源。换了群但没换人时，仍要关闭自动回发正文。"],
+      policy: ["决定哪些内容可以发到哪里", "delivery.service.ts",
+        "单一可信来源可以收到最终答复。出现多个来源时，各处默认只收状态。主动发送须单独指定获准的目标。凭证、审批和详细日志只留在网页。"],
+      outbox: ["每个目标和分片各记一条回执", "im_deliveries",
+        "按平台限流要求等待，重试时复用原内容和幂等键。领取待发记录后还要核对账号与目标。无法判断对方是否已收到且不能安全重试时，标为送达未知。"],
+      browser: ["网页 · 全团队共享", "/api · /ws",
+        "外部输入会标出发言人和来源。网页直接进入对话服务，不通过平台适配器。网页插话同样计入来源，完整结果保留在团队对话中。"],
+      runner: ["工作环境负责执行任务", "/ws/runner",
+        "runner 取得任务或插话，把进度、成果和执行结果交回 server。网关负责投递。工作环境无需平台凭证，也不直接读写数据库。"]
+    };
+
+    const group = { channel: "feishu", placeId: "project", place: "飞书项目群", memberId: "wang" };
+    const members = { wang: "小王", li: "小李" };
+    const cases = {
+      direct: {
+        example: "小王在飞书项目群里 @团队助手，请它整理今天的进展。",
+        inputs: [group],
+        title: "答复发回飞书项目群",
+        reason: "小王已绑定账号，项目群已确认是内部群。任务只有一个来源，网页保存完整结果，群里收到可分享的最终答复。"
+      },
+      mixed: {
+        example: "小王在飞书项目群里说「整理今天的进展」，又在 Telegram 私聊补充「报价先别发群里」。",
+        inputs: [group, { channel: "telegram", placeId: "dm", place: "Telegram 私聊", memberId: "wang" }],
+        title: "完整结果留在网页，两处只收到处理状态",
+        reason: "两条消息都是小王发的，但群成员和私聊的收件人不同。即使最后一条又来自飞书，也不会把合并后的答复自动发到群里。"
+      },
+      members: {
+        example: "小王在飞书项目群里请 Bot 整理进展，小李在同一处补充「再加上明天的排期」。",
+        inputs: [group, { ...group, memberId: "li" }],
+        title: "同一个群只收到一份可分享的答复",
+        reason: "两位成员在同一处发言，投递地点仍然唯一。任务改为混合主体，不能继续使用小王的个人设备授权。"
+      },
+      topics: {
+        example: "小王在 Telegram 项目群的「交付」话题发起任务，又在「预算」话题补充了成本数据。",
+        inputs: [
+          { channel: "telegram", placeId: "topic1", place: "交付话题", memberId: "wang" },
+          { channel: "telegram", placeId: "topic2", place: "预算话题", memberId: "wang" }
+        ],
+        title: "两个话题分别收到状态",
+        reason: "即使平台账号和群都相同，话题仍是不同的目的地。原话题无法定位时，停止对应投递，不改发到群里。"
+      },
+      web: {
+        example: "小王在飞书项目群里发起任务，随后在 minibot 网页上追加了一份内部材料。",
+        inputs: [group, { channel: "browser", placeId: "web", place: "minibot 网页", memberId: "wang" }],
+        title: "网页插话也会改变回复范围",
+        reason: "新增的网页消息直接进入当前任务，完整答复只保存在团队对话中。飞书群只收到处理状态，设备授权也要按新的接收范围复核。"
+      },
+      duplicate: {
+        example: "飞书再次推送一条已经确认过的消息。这次只查看重复事件的处理过程。",
+        inputs: [group],
+        title: "收件箱已见过这条消息",
+        reason: "网关确认收到重复事件后就结束处理。不会追加第二条对话消息、启动新任务或重复发送答复。"
+      },
+      retry: {
+        example: "Slack 已确认收到周报的第一段，第二段遇到限流。server 重启后到了允许重试的时间。",
+        inputs: [], target: "slack",
+        title: "只补发周报的第二段",
+        reason: "发件箱已有完整的内容版本、原线程和第一段的回执。补发前核对目标，保留第一段的成功记录，Bot 不重新生成周报。"
+      },
+      routine: {
+        example: "周五 17:00，例行任务生成本周进展，按预先指定的目标推送到飞书项目群。",
+        inputs: [], target: "feishu",
+        title: "定时任务只发给预设的群",
+        reason: "调度器用独立会话启动任务。发送前重新核对例行任务的版本、应用和目标群。上一次找 Bot 聊天的人不会收到这份周报。"
+      }
+    };
+
+    // 授权看成员集合，自动回复看目的地集合。网页参与判断，但不生成外部投递。
+    function route(key) {
+      const item = cases[key];
+      const { inputs, target } = item;
+      const senders = new Set(inputs.map(input => input.memberId));
+      const places = new Set(inputs.map(input => input.placeId));
+      const external = inputs.filter(input => input.channel !== "browser");
+      const incoming = new Set(inputs.map(input => input.channel));
+      const destinations = new Set(external.map(input => input.placeId));
+      const duplicate = key === "duplicate";
+      const retry = key === "retry";
+      const routine = key === "routine";
+      const runs = !duplicate && !retry;
+      const outgoing = new Set(duplicate ? [] : target ? [target] : external.map(input => input.channel));
+      const statusOnly = places.size > 1;
+      const policy = routine ? "指定项目群" : statusOnly ? "仅回发状态" : "原处回复";
+      const routeText = senders.size + " 人 · " + places.size + " 处";
+      const delivery = retry ? "只补第 2 段" : routine ? "1 份周报" :
+        statusOnly ? destinations.size + " 份状态通知" : "1 份答复";
+      const labels = {
+        inbox: duplicate ? "重复事件" : external.length ? external.length + " 条新消息" : "接收与去重",
+        identity: runs && !routine ? routeText : "核对来源",
+        chats: duplicate ? "没有新消息" : retry ? "保留原结果" : routine ? "例行任务" : inputs.length + " 条输入 · 1 次任务",
+        policy: runs ? policy : "检查目的地",
+        outbox: duplicate ? "没有新投递" : delivery,
+        browser: duplicate ? "保留原消息" : retry ? "更新投递状态" : "完整结果 · 团队可见",
+        runner: duplicate ? "不启动任务" : retry ? "不重复执行" : routine ? "独立会话" : "团队助手 · 同一会话"
+      };
+      return { ...item, incoming, outgoing, duplicate, retry, routine, statusOnly, labels };
+    }
+
+    function trace(flow) {
+      const steps = [];
+      function step(ids, title, reason) {
+        steps.push({ ids: ids.split(" "), title, reason });
+      }
+      if (flow.retry) {
+        step("database outbox", "恢复待发记录", "server 从持久发件箱读到第一段已成功，第二段正在等待重试。原回复和目标线程都已确定。");
+        step("outbox", "检查是否可以补发", "限流时间已过，Slack 账号和目标线程仍可用。发送器只领取第二段，复用原内容版本。");
+        step("adapter slack", "补发到 Slack 原线程", "适配器发送第二段并保存平台回执。无需重新经过收件箱、派发或模型调用。");
+        step("outbox browser", flow.title, flow.reason);
+        return steps;
+      }
+      if (flow.routine) {
+        step("chats", "周五 17:00 触发例行任务", "server 的调度器把指令交给对话服务，记录任务版本和预设的飞书项目群。无须等待平台发来消息。");
+      }
+      for (const [index, input] of flow.inputs.entries()) {
+        const { channel, memberId, place } = input;
+        if (channel === "browser") {
+          step("browser chats", "从网页加入当前任务", "网页已经验证成员身份，新增输入可直接交给对话服务。网页也算一个独立来源。");
+        } else {
+          step(channel + " adapter", "收到来自" + place + "的" + (index ? "插话" : "消息"),
+            "适配器核对接入账号，保留发言人、会话、话题和消息编号，转换成统一事件。");
+          if (flow.duplicate) {
+            step("inbox database", flow.title, flow.reason);
+            return steps;
+          }
+          step("inbox", "先写收件箱，再确认", channel === "telegram"
+            ? "按安装和 update_id 去重。整批更新都已写入或明确忽略后，才在下一次长轮询推进 offset。"
+            : "按账号和事件键去重，写入后就可以向飞书确认。处理附件和等待模型不会占用平台的应答时间。");
+          step("identity", "核对" + members[memberId] + "与" + place, "由绑定关系确定作者。保留「" + place + "」作为独立的回复目的地，消息进入团队助手的主对话。");
+        }
+        if (index === 0) {
+          step("chats", "创建一次任务", "保存输入消息、附件和来源的关联。任务、回复与首条输入的关系一起写入，再把任务交给 runner。");
+          step("runner", "在工作环境里执行", "团队助手延续自己的共享上下文。runner 接收任务，无须持有飞书、Telegram 或 Slack 凭证。");
+        } else {
+          step("chats runner", "登记插话，继续原任务", flow.statusOnly
+            ? "先记录新增的回复目的地，再让执行中的 Bot 处理插话。身份没有变，自动回发正文的条件已经改变。"
+            : "先撤销原来的个人设备授权，再交给 runner 处理。小李和小王在同一处发言，仍然只有一个回发目的地。");
+        }
+      }
+      if (flow.routine) step("runner", "使用独立会话生成周报", "例行任务采用自己的指令和上下文，不继承最近一次聊天的位置或个人授权。");
+      step("chats policy", "确定回复范围", flow.reason);
+      step("database outbox browser", "保存结果和待发记录", "在同一事务内写入最终答复、任务状态和待发记录。提交后网页可查看完整结果，发件箱将投递" + flow.labels.outbox + "。");
+      step("adapter " + [...flow.outgoing].join(" "), flow.title,
+        flow.statusOnly ? "原消息来自多个地方。各外部来源只收到「已处理，详情见 minibot」，不附带正文、文件或审批详情。"
+          : "适配器按获准的目标发送，记录平台回执。若原地点已失效，停止投递，不自动换群。");
+      return steps;
+    }
+
+    const picker = byId("scenario");
+    let steps;
+    let flow;
+    let position = -1;
+    let timer;
+
+    function pause() {
+      clearInterval(timer);
+      timer = undefined;
+      byId("play").textContent = "播放";
+    }
+
+    function show(index, moduleId) {
+      position = index;
+      const current = steps[index];
+      const selected = moduleId ? [moduleId] : current?.ids ?? [];
+      const sending = flow.retry || selected.includes("outbox") || selected.includes("policy") || index === steps.length - 1 && !flow.duplicate;
+      document.documentElement.style.setProperty("--step-color", sending ? "var(--deliver)" : "var(--receive)");
+      for (const node of nodes) {
+        const active = selected.includes(node.id);
+        node.setAttribute("aria-pressed", String(active));
+        if (active && current) node.setAttribute("aria-current", "step");
+        else node.removeAttribute("aria-current");
+      }
+      const [title, ref, reason] = descriptions[moduleId] ?? [
+        current?.title ?? flow.title, current ? descriptions[selected[0]][1] : "", current?.reason ?? flow.reason
+      ];
+      byId("title").textContent = title;
+      byId("ref").textContent = ref;
+      byId("reason").textContent = reason;
+      byId("position").textContent = index + 1 + "/" + steps.length;
+      byId("overview").disabled = !moduleId && !current;
+      byId("prev").disabled = index < 0;
+      byId("next").disabled = index === steps.length - 1;
+      if (byId("next").disabled) pause();
+    }
+
+    function choose() {
+      pause();
+      flow = route(picker.value);
+      steps = trace(flow);
+      byId("example").textContent = flow.example;
+      for (const [id, label] of Object.entries(flow.labels)) byId(id).querySelector("small").textContent = label;
+      const used = new Set(steps.flatMap(step => step.ids));
+      for (const node of nodes) node.classList.toggle("idle", !used.has(node.id));
+      for (const port of document.querySelectorAll(".platforms .port")) {
+        const id = port.querySelector("button").id;
+        port.querySelector(".in").classList.toggle("idle", !flow.incoming.has(id));
+        port.querySelector(".out").classList.toggle("idle", !flow.outgoing.has(id));
+      }
+      for (const edge of document.querySelectorAll(".gateway .arrow")) {
+        const source = edge.classList.contains("in") ? "inbox" : "outbox";
+        const middle = source === "inbox" ? "identity" : "policy";
+        edge.classList.toggle("idle", !used.has(edge.classList.contains("top") ? source : middle));
+      }
+      for (const edge of document.querySelectorAll(".clients .arrow")) {
+        const id = edge.closest(".port").querySelector("button").id;
+        edge.classList.toggle("idle", !used.has(id) || (edge.classList.contains("in") && !flow.incoming.has("browser")));
+      }
+      show(-1);
+    }
+
+    function jump(index, id) {
+      pause();
+      show(index, id);
+    }
+    picker.addEventListener("change", choose);
+    for (const node of nodes) node.addEventListener("click", () => jump(-1, node.id));
+    byId("overview").addEventListener("click", () => jump(-1));
+    byId("prev").addEventListener("click", () => jump(position - 1));
+    byId("next").addEventListener("click", () => jump(position + 1));
+    byId("play").addEventListener("click", () => {
+      if (timer !== undefined) return pause();
+      if (position < 0 || position === steps.length - 1) show(0);
+      byId("play").textContent = "暂停";
+      timer = setInterval(() => show(position + 1), 3200);
+    });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+    byId("doc").hidden = !location.pathname.endsWith("/15-im-gateway.html");
+    choose();
+  </script>
+</body>
+</html>
