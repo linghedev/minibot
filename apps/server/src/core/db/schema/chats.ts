@@ -77,6 +77,7 @@ export type RunOrigin =
  * 任务：Bot 的一次执行。`id` 就是下发给 runner 的任务 id；`session_id` 决定 runner 接着哪段上下文
  * （成员触发的是对话 id，例行任务每次触发是一个新 id）；`fire_id` 是例行任务的触发标记，成员触发的为空。
  * `machine_id` 是任务在哪台机器上执行的：Bot 会换机器（D1），机器列表里「最近一次任务」按它算；机器被移除时置空。
+ * `memory_revision` 与派发时的记忆全文同时读取。旧任务没有版本，不能用迟到的全文覆盖主本。
  * 四个 `*_tokens` 是这次任务里所有模型请求的用量之和。
  */
 export const runs = pgTable(
@@ -88,6 +89,7 @@ export const runs = pgTable(
       .references(() => channels.id, { onDelete: "cascade" }),
     sessionId: text("session_id").notNull(),
     workspaceId: text("workspace_id"),
+    memoryRevision: integer("memory_revision"),
     modelRef: text("model_ref"),
     origin: jsonb("origin").$type<RunOrigin>(),
     botId: text("bot_id")

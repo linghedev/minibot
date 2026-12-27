@@ -256,6 +256,7 @@ export function createDispatcher(deps: {
         botId: bot.id,
         machineId,
         workspaceId: bot.id,
+        memoryRevision: bot.memoryRevision,
         origin: task.origin,
         modelRef: `${model.provider}/${model.id}`,
         fireId,

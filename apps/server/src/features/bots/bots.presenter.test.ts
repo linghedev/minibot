@@ -12,6 +12,7 @@ const row: BotRow = {
   model: null,
   thinking: "off",
   memory: "",
+  memoryRevision: 0,
   memoryUpdatedAt: null,
   avatarShape: null,
   avatarColor: null,

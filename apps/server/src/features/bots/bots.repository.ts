@@ -119,14 +119,18 @@ export async function insertBotChat(db: Executor, botId: string): Promise<void> 
 }
 
 /**
- * 改一个 Bot 的几列。`changes` 不能是空的（空的 `set` 是一条不合法的 SQL）。
+ * 改一个 Bot 的几列。`changes` 不能为空，只在实际更换工作环境时传 `machineId`。
  * @returns 有没有这个 Bot；没有时什么都没改
  * @throws 同 `insertBot`：改成的名称重名、换到的机器不存在
  */
 export async function updateBot(db: Executor, id: string, changes: BotChanges): Promise<boolean> {
   const updated = await db
     .update(bots)
-    .set(changes)
+    .set({
+      ...changes,
+      // 即使换回同一台机器，也不再接受上一次分配期间的旧任务补报。
+      ...(changes.machineId !== undefined && { memoryRevision: sql`${bots.memoryRevision} + 1` }),
+    })
     .where(eq(bots.id, id))
     .returning({ id: bots.id })
     .catch((error: unknown) => rejected(error, changes.name));

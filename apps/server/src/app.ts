@@ -302,6 +302,7 @@ export function assemble(config: AppConfig): App {
     messages,
     exclusive: runs.exclusive,
     settled: runs.settled,
+    memorySettled: persist.settled,
     pruneConnections: () => connections.prune(),
     onRemoved: docs.botRemoved,
   });

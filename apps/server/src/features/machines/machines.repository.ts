@@ -4,7 +4,7 @@
  * `persist.service.ts`（runner 上报的内容落库）共用。
  */
 import type { RunStatus } from "@minibot/protocol/api";
-import { and, asc, desc, eq, isNotNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { bots, machines, runs } from "#core/db/schema/index.ts";
 
@@ -160,27 +160,29 @@ export async function updateMachine(
   return rows.length > 0;
 }
 
-/**
- * 保存一个 Bot 的记忆全文和改动时间。
- * @returns 有没有这个 Bot
- */
+function memoryChanges(memory: string, at: Date) {
+  return { memory, memoryUpdatedAt: at, memoryRevision: sql`${bots.memoryRevision} + 1` };
+}
+
+/** 同一环境并发执行的任务共用记忆文件，正常结束时按上报顺序保存。已删除或已换环境时返回 false。 */
 export async function saveBotMemory(
   db: Executor,
   botId: string,
+  machineId: string,
   memory: string,
   at: Date,
 ): Promise<boolean> {
   const rows = await db
     .update(bots)
-    .set({ memory, memoryUpdatedAt: at })
-    .where(eq(bots.id, botId))
+    .set(memoryChanges(memory, at))
+    .where(and(eq(bots.id, botId), eq(bots.machineId, machineId)))
     .returning({ id: bots.id });
   return rows.length > 0;
 }
 
 /**
- * 按任务找到它的 Bot，保存记忆全文和改动时间。任务不是在 `machineId` 这台机器上执行的时候不算。
- * @returns 找到并保存了没有：任务或 Bot 已经被删除、机器对不上时是 `false`
+ * 补报只接受派发时的原环境和记忆版本。核对和递增在同一条更新里完成，避免竞争写入或重放。
+ * @returns 任务或 Bot 消失、归属不符、版本未知或已经变化时返回 false
  */
 export async function saveJobBotMemory(
   db: Executor,
@@ -191,14 +193,15 @@ export async function saveJobBotMemory(
 ): Promise<boolean> {
   const rows = await db
     .update(bots)
-    .set({ memory, memoryUpdatedAt: at })
+    .set(memoryChanges(memory, at))
+    .from(runs)
     .where(
-      eq(
-        bots.id,
-        db
-          .select({ id: runs.botId })
-          .from(runs)
-          .where(and(eq(runs.id, jobId), eq(runs.machineId, machineId))),
+      and(
+        eq(runs.id, jobId),
+        eq(runs.machineId, machineId),
+        eq(bots.id, runs.botId),
+        eq(bots.machineId, machineId),
+        eq(bots.memoryRevision, runs.memoryRevision),
       ),
     )
     .returning({ id: bots.id });

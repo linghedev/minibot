@@ -10,7 +10,7 @@ import { machines } from "./machines.ts";
 /**
  * Bot。名称全团队唯一，不区分大小写（`@名称` 要能唯一确定一个 Bot）。`model` 是 `provider/id`，为空时用默认模型；
  * `machine_id` 是已分配的机器。`workspace_assignment` 区分旧版未安排、等待默认主机和曾经分配过环境。
- * `memory` 是 Bot 记忆的主本（D1），
+ * `memory` 是 Bot 记忆的主本。保存主本或更换工作环境时递增 `memory_revision`，使此前派发的任务不能再补写记忆。
  * `memory_updated_at` 是 runner 最近一次报回改动的时间。`avatar_shape`、`avatar_color` 是新建时选的头像，
  * 两列同时有值或同时为空；为空的是加这两列之前建的 Bot，网页按 id 算头像。`thinking` 是思考强度（`THINKING_LEVELS` 之一），
  * 新建时取表的默认值，修改时由接口校验。更改默认值不影响已有 Bot。
@@ -29,6 +29,7 @@ export const bots = pgTable(
     model: text("model"),
     thinking: text("thinking").$type<Thinking>().notNull().default(DEFAULT_BOT_THINKING),
     memory: text("memory").notNull().default(""),
+    memoryRevision: integer("memory_revision").notNull().default(0),
     memoryUpdatedAt: time("memory_updated_at"),
     avatarShape: text("avatar_shape"),
     avatarColor: integer("avatar_color"),

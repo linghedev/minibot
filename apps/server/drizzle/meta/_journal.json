@@ -113,6 +113,13 @@
       "when": 1798344173136,
       "tag": "0015_group_member_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798351270412,
+      "tag": "0016_bot_memory_revision",
+      "breakpoints": true
     }
   ]
 }

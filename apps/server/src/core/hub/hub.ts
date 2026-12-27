@@ -126,10 +126,10 @@ export type HubListener = {
   /** 一台机器的连接断开、而且没有新连接接替它时调用。被 `kick` 断开的不调用。 */
   onDisconnect?: (machineId: string) => void;
   /** runner 在 `done` 里带回 Bot 记忆时调用（这次任务改了它才会带）。 */
-  onMemory?: (botId: string, memory: string) => void;
+  onMemory?: (botId: string, memory: string, machineId: string) => void;
   /**
    * runner 为一个这里已经不认识的任务（server 重启过、被 `stopJobs` 停掉的）报 `done` 并带回 Bot 记忆时调用。
-   * 不知道是哪个 Bot，由调用方按任务 id 去库里查（D1：机器上改过的记忆不丢）。
+   * 由调用方按任务 id 核对当前归属和派发时的记忆版本，过期的补报只确认收到。
    * @param machineId 报 `done` 的那台机器。任务 id 是 runner 报的，调用方要核对这个任务确实是在这台机器上执行的，
    *   不然一台机器能改写别的机器上的 Bot 的记忆
    */
@@ -786,7 +786,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
         job.seq = msg.seq;
         finish(job, msg.status, msg.error);
         const { memory } = msg;
-        if (memory !== undefined) notify((l) => l.onMemory?.(job.botId, memory));
+        if (memory !== undefined) notify((l) => l.onMemory?.(job.botId, memory, machineId));
       }
       return send(ws, { type: "ack", jobId: msg.jobId });
     }

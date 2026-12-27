@@ -61,6 +61,8 @@ export type BotsServiceDeps = {
   exclusive: <T>(work: () => Promise<T>) => Promise<T>;
   /** 等被停掉的任务把回复存完（`runs.settled`）。 */
   settled: () => Promise<void>;
+  /** 已经收到的记忆全部写入主本后才允许切换工作环境。 */
+  memorySettled: () => Promise<void>;
   /** 删 Bot 之后断开它自己的连接（`connections.prune`）。 */
   pruneConnections: () => Promise<void>;
   /** 保留团队文档，移除维护者并标记待核对的执行请求。 */
@@ -145,7 +147,7 @@ export function createBotsService(deps: BotsServiceDeps) {
      * 资料库能按 Bot 现名搜索，改名后另发 `changed: deliverables`。更换工作环境另外发 `message`。
      * @param memberId 发起的成员，记录在工作环境变更消息中
      * @throws 模型或环境不能选时 `invalid`。找不到 Bot 或目标环境时 `not-found`。
-     *   重名或执行期间更换环境时 `conflict`。出错时什么都没改
+     *   重名、执行期间更换环境或目标已离线时 `conflict`。出错时什么都没改
      */
     async update(id: string, body: UpdateBotBody, memberId: string): Promise<Bot> {
       if (body.model !== undefined && body.model !== null) await checkModel(body.model);
@@ -156,12 +158,19 @@ export function createBotsService(deps: BotsServiceDeps) {
         const moving = machineId !== undefined && machineId !== current.machineId;
         if (moving && hub.running().some((job) => job.botId === id))
           throw new AppError("conflict", "它正在执行任务，请等任务结束后再更换工作环境");
+        // 任务可能已经结束，记忆仍在排队写库。先保存它，再使旧分配的补报失效。
+        if (moving) await deps.memorySettled();
+        const checkTarget = () => {
+          if (moving && !hub.isOnline(machineId))
+            throw new AppError("conflict", "目标工作环境已离线，请刷新后重新选择");
+        };
         const changes = moving
           ? { ...rest, machineId, workspaceAssignment: "assigned" as const }
           : rest;
         return db.transaction(async (tx) => {
           const machine =
             machineId === undefined ? undefined : await eligibleMachineName(tx, machineId);
+          checkTarget();
           if (Object.keys(changes).length === 0) return { changed: false };
           if (!(await updateBot(tx, id, changes))) throw new AppError("not-found", "没有这个 Bot");
           if (moving || (rest.model !== undefined && rest.model !== current.model))
@@ -177,6 +186,8 @@ export function createBotsService(deps: BotsServiceDeps) {
                 },
               })
             : undefined;
+          // 写入分配、撤销授权和记录变更消息期间也可能断线。提交前再查一次，失败时整笔回滚。
+          checkTarget();
           return {
             changed: true,
             renamed: rest.name !== undefined && rest.name !== current.name,

@@ -145,6 +145,16 @@ describe("工作环境升级", { skip: skipWithoutDatabase }, () => {
           workspaceKey: TEST_WORKSPACE_KEY,
         });
         await deps.persist.settled();
+        // 历史任务缺少派发时的版本，无法证明补报不会覆盖升级前的主本。
+        remote.receive({
+          type: "done",
+          jobId: "old-run",
+          seq: 1,
+          status: "succeeded",
+          memory: "旧回执",
+        });
+        await deps.persist.settled();
+        assert.equal((await list()).find((bot) => bot.id === "remote-bot")?.memory, "原远端记忆");
         assert.deepEqual(
           (await list()).map((bot) => bot.workspace),
           [

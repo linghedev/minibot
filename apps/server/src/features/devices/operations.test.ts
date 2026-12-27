@@ -1042,6 +1042,50 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
     await finish(nextJob);
   });
 
+  test("更换前或事务中目标离线时，原分配、消息和设备授权都不变", async (t) => {
+    const mac = await pair(false);
+    const subject = (await owner.post<Bot>("/api/bots", { name: "保留授权" })).body;
+    const grant = {
+      ...mac.scope(subject.id, subject.chatId),
+      kind: "member",
+      memberId: lin.id,
+      directory: "日报",
+    };
+    assert.equal((await owner.post(mac.grants, grant)).status, 200);
+    const target = { machineId: "offline-target", host: false };
+    const first = await joinRunner(app.hub, target);
+    first.close();
+    await app.persist.settled();
+    const current = async () =>
+      (await owner.get<Bot[]>("/api/bots")).body.find((b) => b.id === subject.id);
+    const history = async () =>
+      (await owner.get<MessagePage>(`/api/chats/${subject.chatId}/messages`)).body;
+    const prior = await current();
+    assert.equal(prior?.machineId, "m1");
+    const messages = await history();
+    async function move() {
+      const result = await owner.patch("/api/bots/" + subject.id, {
+        machineId: target.machineId,
+        prompt: "应当回滚的职责",
+      });
+      assert.equal(result.status, 409);
+      assert.deepEqual(await current(), prior);
+      assert.deepEqual(await history(), messages);
+      assert.equal((await owner.get<DeviceGrant[]>(mac.grants)).body[0]?.active, true);
+    }
+    await move();
+    const reconnected = await joinRunner(app.hub, target);
+    const writeNote = app.messages.write;
+    t.mock.method(app.messages, "write", async (...args: Parameters<typeof writeNote>) => {
+      const note = await writeNote(...args);
+      reconnected.close();
+      return note;
+    });
+    await move();
+    assert.equal(app.hub.isOnline(target.machineId), false);
+    await app.persist.settled();
+  });
+
   test("更换工作环境、用旧接口移除后重接同名环境，均须重新选择接收方并授权", async () => {
     const mac = await pair(false);
     const remote = await joinRunner(app.hub, {

@@ -81,18 +81,18 @@ export function createPersistService(deps: { db: Db; events: Events; hostBot: Ho
       });
     },
 
-    /** 填给 `HubOptions.onMemory`：保存 Bot 记忆全文和改动时间，发 `changed: bots`。Bot 已经被删除时什么都不做。 */
-    memory(botId: string, memory: string): void {
+    /** 按任务完成顺序保存当前环境的记忆，只在保存成功时发 `changed: bots`。 */
+    memory(botId: string, memory: string, machineId: string): void {
       const at = new Date();
       enqueue(`保存 Bot ${botId} 的记忆`, async () => {
-        if (await saveBotMemory(db, botId, memory, at))
+        if (await saveBotMemory(db, botId, machineId, memory, at))
           events.publish({ type: "changed", resource: "bots" });
       });
     },
 
     /**
      * 填给 `HubOptions.onLateMemory`：按任务 id 找到它的 Bot，保存带回的记忆，同 `memory`。
-     * 任务或 Bot 已经被删除、任务不是在 `machineId` 这台机器上执行的时候什么都不做。
+     * 任务或 Bot 已删除、执行环境不符、分配或记忆已变化时不保存也不发事件。
      */
     lateMemory(jobId: string, memory: string, machineId: string): void {
       const at = new Date();

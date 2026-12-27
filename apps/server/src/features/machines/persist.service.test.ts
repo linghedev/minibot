@@ -150,6 +150,19 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     assert.deepEqual(seen, []);
   });
 
+  test("同一工作环境并发运行的任务，正常报告仍按收到的先后写入", async () => {
+    const deps = await testDeps(t.db);
+    const runner = await joinRunner(deps.hub, { machineId: "m2", host: false });
+    await deps.persist.settled();
+    const first = deps.hub.startJob(job)!;
+    const other = deps.hub.startJob({ ...job, sessionId: "另一个对话" })!;
+    runner.receive({ type: "done", jobId: other, seq: 1, status: "succeeded", memory: "先完成" });
+    runner.receive({ type: "done", jobId: first, seq: 1, status: "succeeded", memory: "后完成" });
+    await deps.persist.settled();
+    const [current] = await t.db.select().from(bots).where(eq(bots.id, job.bot.id));
+    assert.equal(current!.memory, "后完成");
+  });
+
   test("已经结束的任务补报的 Bot 记忆，只认执行这个任务的那台机器", async () => {
     const deps = await testDeps(t.db);
     await t.db.insert(machines).values({
@@ -174,6 +187,7 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     const [chat] = await t.db.insert(channels).values({ botId: "late-bot" }).returning();
     await t.db.insert(runs).values({
       id: "late-run",
+      memoryRevision: 0,
       channelId: chat!.id,
       sessionId: "s",
       botId: "late-bot",
@@ -188,6 +202,13 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     deps.persist.lateMemory("late-run", "自己机器写的", "late-a");
     await deps.persist.settled();
     assert.equal(await memoryOf(), "自己机器写的");
+
+    const restarted = await testDeps(t.db);
+    const seen = watch(restarted);
+    restarted.persist.lateMemory("late-run", "重复的旧补报", "late-a");
+    await restarted.persist.settled();
+    assert.equal(await memoryOf(), "自己机器写的");
+    assert.deepEqual(seen, []);
   });
 
   test("主机数据目录丢失时拒绝新身份，保留原凭证和工作区供恢复", async () => {

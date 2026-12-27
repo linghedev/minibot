@@ -277,6 +277,11 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
       clientMessageId: randomUUID(),
     };
     host.close();
+    const waiting = await web.post<Bot>("/api/bots", { name: "等候主机" });
+    assert.equal(waiting.status, 200);
+    assert.equal(waiting.body.machineId, "m1");
+    assert.equal(waiting.body.workspace?.status, "offline");
+    assert.equal((await move(waiting.body.id, "m1", { prompt: "离线时可改职责" })).status, 200);
     const offline = await web.post(path, body);
     assert.deepEqual(
       [offline.status, offline.body],
@@ -296,5 +301,80 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(jobsSent(other), []);
     onHost.say(lastJob(host).jobId, "已读取。");
     await settle();
+  });
+});
+
+describe("工作环境重连后的记忆补报", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+
+  test("重启后只接纳仍属同一次分配、主本没有更新的补报", async () => {
+    let app = await testDeps(t.db);
+    const web = testClient({ request: (path, init) => app.http.request(path, init) });
+    const original = await joinRunner(app.hub);
+    await app.persist.settled();
+    assert.equal((await web.post("/api/setup", boss)).status, 200);
+    await t.db.update(settings).set({ defaultModel: "faux/m" });
+    async function dispatch(bot: Bot, runner: FakeSocket) {
+      const before = jobsSent(runner).length;
+      const sent = await web.post(`/api/chats/${bot.chatId}/messages`, { text: "核对记忆" });
+      assert.equal(sent.status, 200);
+      assert.equal(jobsSent(runner).length, before + 1);
+      return lastJob(runner);
+    }
+    async function interrupted(name: string) {
+      const bot = (await web.post<Bot>("/api/bots", { name })).body;
+      const { jobId } = await dispatch(bot, original);
+      return { bot, jobId: String(jobId) };
+    }
+    const moved = await interrupted("更换环境");
+    const returned = await interrupted("换回原处");
+    const newer = await interrupted("已有新版");
+    const valid = await interrupted("没有冲突");
+    const pending = [moved, returned, newer, valid];
+    await app.runs.settled();
+    app = await testDeps(t.db);
+    assert.equal(await app.runs.recover(), pending.length);
+    const remote = await joinRunner(app.hub, { machineId: "remote", host: false });
+    async function move(bot: Bot, machineId: string) {
+      const result = await web.patch<Bot>(`/api/bots/${bot.id}`, { machineId });
+      assert.equal(result.status, 200);
+      assert.equal(result.body.machineId, machineId);
+    }
+    await move(moved.bot, "remote");
+    await move(returned.bot, "remote");
+    async function complete(bot: Bot, runner: FakeSocket, memory?: string) {
+      const job = await dispatch(bot, runner);
+      speaker(() => runner).say(job.jobId, "完成", { memory });
+      await app.runs.settled();
+      await app.persist.settled();
+      return job.botMemory;
+    }
+    await complete(moved.bot, remote, "新环境的主本");
+    const recovering = pending.map(({ jobId }) => ({ jobId, seq: 1, done: true }));
+    const host = await joinRunner(app.hub, { recovering });
+    assert.deepEqual(
+      host.sent[0].recovery.late,
+      pending.map(({ jobId }) => jobId),
+    );
+    await move(returned.bot, "m1");
+    await complete(newer.bot, host, "同一环境的新版");
+    await complete(valid.bot, host);
+    const before = (await web.get<Bot[]>("/api/bots")).body;
+    for (const { jobId } of pending) {
+      speaker(() => host).done(jobId, "succeeded", { memory: "断线时的记忆" });
+      assert.deepEqual(host.sent.at(-1), { type: "ack", jobId });
+    }
+    await app.persist.settled();
+    const after = (await web.get<Bot[]>("/api/bots")).body;
+    for (const { bot } of [moved, returned, newer]) {
+      assert.deepEqual(
+        after.find((b) => b.id === bot.id),
+        before.find((b) => b.id === bot.id),
+      );
+    }
+    assert.equal(await complete(moved.bot, remote), "新环境的主本");
+    assert.equal(await complete(returned.bot, host), "");
+    assert.equal(await complete(newer.bot, host), "同一环境的新版");
+    assert.equal(await complete(valid.bot, host), "断线时的记忆");
   });
 });

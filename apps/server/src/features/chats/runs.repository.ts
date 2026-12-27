@@ -21,7 +21,7 @@ export type NewRun = Pick<
   | "workspaceId"
   | "modelRef"
   | "origin"
->;
+> & { memoryRevision: number };
 
 /** 任务结束时写的列：状态、原因、结束时间和四项用量。 */
 export type RunEnding = Pick<
@@ -38,7 +38,15 @@ export type RunEnding = Pick<
 /** 唤醒 Bot 时要用的 Bot 的几列。 */
 export type WakeBot = Pick<
   typeof bots.$inferSelect,
-  "id" | "name" | "machineId" | "workspaceAssignment" | "prompt" | "model" | "thinking" | "memory"
+  | "id"
+  | "name"
+  | "machineId"
+  | "workspaceAssignment"
+  | "prompt"
+  | "model"
+  | "thinking"
+  | "memory"
+  | "memoryRevision"
 >;
 
 /** 唤醒 Bot 时要用的几项设置。 */
@@ -113,6 +121,7 @@ export async function listWakeBots(db: Executor): Promise<WakeBot[]> {
       model: bots.model,
       thinking: bots.thinking,
       memory: bots.memory,
+      memoryRevision: bots.memoryRevision,
     })
     .from(bots);
 }
