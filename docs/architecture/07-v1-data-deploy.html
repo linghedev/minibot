@@ -74,7 +74,7 @@
           <div class="tb"><h4>users</h4><ul><li><b>email</b>, name</li><li>password_hash</li></ul></div>
           <div class="tb"><h4>invites</h4><ul><li><b>token</b></li><li class="fk">→ users（谁发的、谁用了）</li></ul></div>
           <div class="tb"><h4>channels</h4><ul><li><b>name</b></li><li class="fk">→ bots（可空）：为空是群聊，否则是该 Bot 自己的对话</li></ul></div>
-          <div class="tb"><h4>messages</h4><ul><li class="fk">→ channels</li><li><b>thread_id</b></li><li class="fk">作者 → users 或 bots</li><li>parts：文字 + 工具调用（结果截断 4 KB）</li></ul></div>
+          <div class="tb"><h4>messages</h4><ul><li class="fk">→ channels</li><li><b>thread_id</b></li><li class="fk">作者 → users 或 bots</li><li>parts：文字 + 工具调用（保留公开输出）</li></ul></div>
           <div class="tb"><h4>machines</h4><ul><li><b>name</b>, os, runner_version</li><li>status, last_seen</li><li>ledger：台账副本</li></ul></div>
           <div class="tb"><h4>bots</h4><ul><li><b>name</b>（全团队唯一）</li><li class="fk">→ machines</li><li>prompt：职责说明</li><li>model：选用的模型</li></ul></div>
           <div class="tb"><h4>runs</h4><ul><li><b>thread_id</b></li><li class="fk">→ bots</li><li>status, tokens</li><li>started_at, ended_at</li></ul></div>

@@ -180,7 +180,7 @@ function WorkStep({ part, choiceKey }: { part: ToolPart; choiceKey: string }) {
             )}
           >
             {part.output || (part.state === "running" ? "还没有输出" : "没有输出")}
-            {part.truncated && "\n\n输出超过 4 KB，已截断。完整内容在工作环境的日志里。"}
+            {part.truncated && "\n\n这条旧记录只保存了部分输出。"}
           </pre>
         </div>
       )}
