@@ -25,11 +25,16 @@ export function registerWelcome() {
     ["index.css", "text/css; charset=utf-8"],
     ["index.js", "text/javascript; charset=utf-8"],
     ["logo.svg", "image/svg+xml"],
+    ["device.html", "text/html; charset=utf-8"],
+    ["device.css", "text/css; charset=utf-8"],
+    ["device.js", "text/javascript; charset=utf-8"],
   ]);
   local.protocol.handle("minibot-app", async ({ url, method }) => {
-    const name = new URL(url).pathname.slice(1);
+    const target = new URL(url);
+    if (target.hash === "#review" && target.pathname === "/device.html") target.hash = "";
+    const name = target.pathname.slice(1);
     const type = assets.get(name);
-    if (method !== "GET" || !type || url !== "minibot-app://connect/" + name)
+    if (method !== "GET" || !type || target.href !== "minibot-app://connect/" + name)
       return new Response(null, { status: 404 });
     const data = await readFile(join(app.getAppPath(), "shell", name));
     return new Response(data, {

@@ -1,0 +1,101 @@
+/* 配对表单与团队连接页使用同一组系统色。状态与范围保持可读，容纳缩放后的换行。 */
+.device-page {
+  display: block;
+}
+
+.device-page [hidden] {
+  display: none;
+}
+
+.device-page main {
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.device-page h1 {
+  margin: 4px 0 12px;
+  text-align: left;
+}
+
+.device-page h2 {
+  font-size: 15px;
+  line-height: 22px;
+  margin: 0 0 8px;
+}
+
+.device-page section {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.device-page p {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.device-page .actions {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.device-page button {
+  flex: 0 0 auto;
+}
+
+.device-page select {
+  font: inherit;
+  margin: 4px 0 8px;
+  max-width: 100%;
+}
+
+.capabilities {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 12px 0;
+}
+
+.capabilities label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.capabilities input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+
+#apps-section,
+#sites-section {
+  margin-bottom: 12px;
+}
+
+#result {
+  color: var(--accent);
+}
+
+#pair {
+  margin-top: 10px;
+}
+
+.review-details {
+  margin-bottom: 12px;
+}
+
+.review-text {
+  overflow: auto;
+  height: clamp(180px, calc(100vh - 264px), 660px);
+  padding: 12px;
+  margin: 0 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+  font: inherit;
+}

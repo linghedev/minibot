@@ -34,7 +34,8 @@ export function preferences(partition: Session): WebPreferences {
 
 const configured = new WeakSet<Session>();
 
-function teamSession({ id, origin }: Profile) {
+/** 主进程读取该团队独占分区的 Cookie。远程窗口仍没有任何设备接口。 */
+export function teamSession({ id, origin }: Profile) {
   const partition = session.fromPartition("persist:team-" + id);
   // 重连可能沿用同一分区，下载事件不能重复安装。
   if (configured.has(partition)) return partition;

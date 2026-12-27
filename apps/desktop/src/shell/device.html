@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- 本机设备管理页。所有授权和组件管理动作都由主进程核对。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>本机设备</title>
+    <link rel="stylesheet" href="./index.css" />
+    <link rel="stylesheet" href="./device.css" />
+    <script defer src="./device.js"></script>
+  </head>
+  <body class="device-page">
+    <main>
+      <h1>本机设备</h1>
+      <p id="team"></p>
+      <p id="device-status" role="status"></p>
+      <p id="revocation-status"></p>
+      <p id="result" role="status"></p>
+      <section>
+        <h2>操作目录</h2>
+        <p id="root">未选择目录</p>
+        <div class="actions" id="root-actions">
+          <button type="button" id="choose">选择已有目录</button>
+          <button type="button" id="create">新建专用目录</button>
+        </div>
+      </section>
+      <form id="device-form">
+        <section>
+          <h2>本机访问范围</h2>
+          <p id="disabled-components"></p>
+          <label for="device-name">设备名</label>
+          <input id="device-name" name="device-name" value="我的 Mac" maxlength="96" required />
+          <div class="capabilities">
+            <label><input type="checkbox" name="capability" value="read" />读取文件</label>
+            <label><input type="checkbox" name="capability" value="create" />新建文件</label>
+            <label><input type="checkbox" name="capability" value="update" />修改文件</label>
+            <label><input type="checkbox" name="capability" value="delete" />删除文件</label>
+            <label><input type="checkbox" name="capability" value="disk" />磁盘容量</label>
+            <label><input type="checkbox" name="capability" value="command" />受限命令</label>
+            <label><input type="checkbox" name="capability" value="git" />Git</label>
+            <label><input type="checkbox" name="capability" value="office" />Office</label>
+            <label><input type="checkbox" name="capability" value="browser" />Browser Use</label>
+            <label><input type="checkbox" name="capability" value="computer" />Computer Use</label>
+          </div>
+          <div id="apps-section" hidden>
+            <label for="apps">允许的应用 Bundle ID，用逗号分隔</label>
+            <input id="apps" placeholder="com.apple.TextEdit" autocomplete="off" />
+            <p>每步电脑操作都须通过本机原生弹窗确认。</p>
+          </div>
+          <div id="sites-section" hidden>
+            <label for="sites">允许的公网 HTTPS 网站，用逗号分隔</label>
+            <input id="sites" placeholder="https://example.com" autocomplete="off" />
+            <p>
+              仅本人能在直接对话中读取静态页面。每次发送前在这台 Mac
+              上确认摘录。跨站登录和依赖脚本的页面可能无法使用。
+            </p>
+          </div>
+          <div id="sharing-section">
+            <label for="sharing">谁可以发起请求</label>
+            <select id="sharing">
+              <option value="private">仅自己</option>
+              <option value="team">允许团队成员发起请求</option>
+            </select>
+            <p>团队成员的请求仍需你授权。浏览器和电脑操作仅限本人。</p>
+          </div>
+        </section>
+        <button type="submit" id="pair">核对并配对</button>
+      </form>
+      <section id="manage" hidden>
+        <p>在团队窗口的「设备」页管理共享范围和授权。</p>
+        <div class="actions">
+          <button type="button" id="pause">暂停本机访问</button>
+          <button type="button" id="resume">恢复本机访问</button>
+          <button type="button" id="revoke">解除配对</button>
+        </div>
+        <div id="browser-actions" hidden>
+          <label for="site">已授权网站</label>
+          <select id="site"></select>
+          <button type="button" id="login">网站登录</button>
+          <button type="button" id="clear">清除网站登录</button>
+          <p>登录或清除后，设备重新连接时原有授权将失效。</p>
+        </div>
+      </section>
+      <section>
+        <h2>可选组件</h2>
+        <label for="component-name">组件</label>
+        <select id="component-name">
+          <option value="computer">Computer Use</option>
+          <option value="browser">Browser Use</option>
+          <option value="office">Office</option>
+        </select>
+        <div class="actions" id="component-actions">
+          <button type="button" data-action="status">检查状态</button>
+          <button type="button" data-action="install">安装</button>
+          <button type="button" data-action="enable">启用</button>
+          <button type="button" data-action="disable">停用</button>
+          <button type="button" data-action="permissions">系统授权</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -17,6 +17,7 @@
   },
   "exports": {
     ".": "./src/main.ts",
+    "./device": "./src/device/main.ts",
     "./computer-release": "./src/cli/computer-release.ts",
     "./skill-files": "./src/skills/files.ts"
   },

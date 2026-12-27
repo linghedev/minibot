@@ -17,6 +17,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 import { packager } from "@electron/packager";
+import {
+  desktopComputerBytes,
+  desktopComputerZip,
+  loadComputerRelease,
+} from "@minibot/runner/computer-release";
 import checksums from "electron/checksums.json" with { type: "json" };
 import electron from "electron/package.json" with { type: "json" };
 import pkg from "./package.json" with { type: "json" };
@@ -32,6 +37,10 @@ if (identity && !/^Developer ID Application: .+ \([A-Z0-9]{10}\)$/.test(identity
   throw new Error("MINIBOT_MAC_SIGN_IDENTITY 需要完整的 Developer ID Application 证书名称。");
 if (profile && !identity)
   throw new Error("指定 MINIBOT_MAC_NOTARY_PROFILE 时必须同时设置 MINIBOT_MAC_SIGN_IDENTITY。");
+
+const component = loadComputerRelease(new URL("./dist/computer-release.json", import.meta.url));
+const archive = new URL("./dist/" + desktopComputerZip, import.meta.url);
+const includeComputer = Boolean(desktopComputerBytes(component, Boolean(identity), archive));
 
 function makeIcon(temp: string): string {
   const source = join(temp, "minibot.svg");
@@ -139,6 +148,7 @@ try {
     tmpdir: temp,
     icon: makeIcon(temp),
     asar: true,
+    ...(includeComputer && { extraResource: [fileURLToPath(archive)] }),
     prune: false,
     afterExtract: [prepareElectron],
     osxSign: {

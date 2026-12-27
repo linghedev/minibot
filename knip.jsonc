@@ -5,8 +5,16 @@
   "workspaces": {
     // Vite 在设计稿模式下替换 HTML 入口，默认的 index.html 只引用正式应用。
     "apps/web": { "entry": ["src/design.tsx"] },
-    // Electron 主进程、隔离的预加载脚本和本地连接页分别由 esbuild 编译。
-    "apps/desktop": { "entry": ["src/main.ts", "src/preload.ts", "src/shell/index.ts"] },
+    // Electron 主进程、设备进程、预加载脚本和本地页面分别由 esbuild 编译。
+    "apps/desktop": {
+      "entry": [
+        "src/main.ts",
+        "src/device-worker.ts",
+        "src/preload.ts",
+        "src/shell/index.ts",
+        "src/shell/device.ts",
+      ],
+    },
     // 可执行文件的入口：只有 build.ts 里的 bun build 命令用到它，knip 看不出来。
     "apps/runner": { "entry": ["src/bin.ts", "eval-sandbox.ts"] },
     // pi、聊天 SDK 和工具的 Schema 依赖不打进 bundle，是发布包的运行时依赖。

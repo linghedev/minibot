@@ -267,6 +267,12 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@minibot/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@minibot/runner':
+        specifier: workspace:*
+        version: link:../runner
       zod:
         specifier: ^4.6.7
         version: 4.6.7
