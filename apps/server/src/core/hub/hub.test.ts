@@ -661,7 +661,7 @@ test("runner 的事件变成约定里的分段：增量拼成一段文字，写�
   event({ kind: "tool_start", id: "t1", name: "bash", args: { command: "df -h" } });
   event({ kind: "tool_start", id: "t2", name: "read", args: { path: "/etc/fstab" } });
   event({ kind: "tool_end", id: "t2", ok: false, output: "没有这个文件" });
-  const long = `${"a".repeat(1365)}\n…（省略 9000 个字符）…\n${"b".repeat(2731)}`;
+  const long = `${"a".repeat(1365)}\n…（省略 9000 个字符）…\n${"b".repeat(32000)}`;
   event({ kind: "tool_end", id: "t1", ok: true, output: long });
   // 没有增量、直接来的一段文字，加在最后。
   event({ kind: "text", text: "磁盘没满。" });
@@ -670,7 +670,7 @@ test("runner 的事件变成约定里的分段：增量拼成一段文字，写�
   const read = { kind: "tool", id: "t2", tool: "read", target: "/etc/fstab" };
   assert.deepEqual(job.parts, [
     { kind: "text", text: "我先看看磁盘。" },
-    { ...bash, state: "ok", output: long, truncated: true },
+    { ...bash, state: "ok", output: long },
     { ...read, state: "error", output: "没有这个文件" },
     { kind: "text", text: "磁盘没满。" },
   ]);
@@ -681,7 +681,7 @@ test("runner 的事件变成约定里的分段：增量拼成一段文字，写�
     { index: 1, part: { ...bash, state: "running" } },
     { index: 2, part: { ...read, state: "running" } },
     { index: 2, part: { ...read, state: "error", output: "没有这个文件" } },
-    { index: 1, part: { ...bash, state: "ok", output: long, truncated: true } },
+    { index: 1, part: { ...bash, state: "ok", output: long } },
     { index: 3, part: { kind: "text", text: "磁盘没满。" } },
   ]);
 });

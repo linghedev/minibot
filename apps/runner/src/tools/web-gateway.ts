@@ -1,161 +1,122 @@
-/**
- * 网页工具只连接固定的 Exa HTTPS 网关。请求从公开索引取缓存，输入里的网址只参与索引匹配。
- */
-import dns from "node:dns";
-import { addAbortListener } from "node:events";
-import type { IncomingMessage } from "node:http";
-import https from "node:https";
-import { checkServerIdentity, rootCertificates } from "node:tls";
+/** 任务令牌只发给 Server。选择直接获取时由工作环境单独请求原网址，不使用成员的浏览器或登录状态。 */
+import {
+  WEB_TOOL_PATH,
+  webToolResponseSchema,
+  webUrlSchema,
+  type WebToolRequest,
+} from "@minibot/protocol";
+import { Parser } from "htmlparser2";
 
-import { publicAddress, publicWebUrl } from "#runtime/public-network.ts";
+/** 可以直接交给模型的错误，不包含请求头、响应正文或底层网络错误。 */
+export class WebToolError extends Error {}
 
-const exaTool = "web_search_advanced_exa";
-const gatewayHost = "mcp.exa.ai";
-const responseBytes = 256 * 1024;
-async function resolveGateway(signal: AbortSignal): Promise<string> {
-  const addresses = await new Promise<dns.LookupAddress[]>((resolve, reject) => {
-    signal.throwIfAborted();
-    const cancel = addAbortListener(signal, () => reject(signal.reason));
-    dns.lookup(`${gatewayHost}.`, { all: true }, (error, answers) => {
-      cancel[Symbol.dispose]();
-      if (error) reject(error);
-      else resolve(answers);
-    });
-  });
-  const target = publicAddress(addresses);
-  if (!target) throw new Error("网页网关必须使用公网地址");
-  return target.address;
-}
-
-async function requestGateway(body: string, signal: AbortSignal): Promise<IncomingMessage> {
-  const address = await resolveGateway(signal);
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const request = https.request(
-      {
-        hostname: address,
-        servername: gatewayHost,
-        port: 443,
-        path: `/mcp?tools=${exaTool}`,
-        method: "POST",
-        agent: false,
-        rejectUnauthorized: true,
-        checkServerIdentity: (_hostname, cert) => checkServerIdentity(gatewayHost, cert),
-        ca: [...rootCertificates],
-        maxHeaderSize: 8192,
-        signal,
-        headers: {
-          host: gatewayHost,
-          accept: "application/json, text/event-stream",
-          "content-type": "application/json",
-          "content-length": Buffer.byteLength(body),
-        },
-      },
-      resolve,
-    );
-    request.once("error", reject);
-    request.end(body);
-  });
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  if (value && typeof value === "object" && !Array.isArray(value))
-    return value as Record<string, unknown>;
-}
-
-function matchesRequest(value: unknown): boolean {
-  const rpc = record(value);
-  return rpc?.jsonrpc === "2.0" && rpc.id === 1;
-}
-
-function parseReply(body: string, mediaType: string): unknown {
-  if (mediaType === "application/json") return JSON.parse(body) as unknown;
-  for (const event of body.replaceAll("\r\n", "\n").split("\n\n")) {
-    const data = event
-      .split("\n")
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(5))
-      .join("\n");
-    if (!data.trim()) continue;
-    const value: unknown = JSON.parse(data);
-    if (matchesRequest(value)) return value;
-  }
-}
-
-async function responseResults(response: IncomingMessage): Promise<unknown[]> {
-  try {
-    const mediaType = response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
-    if (
-      response.statusCode !== 200 ||
-      (mediaType !== "application/json" && mediaType !== "text/event-stream")
-    )
-      throw new Error("网页网关响应无效");
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    for await (const chunk of response as AsyncIterable<Buffer>) {
-      bytes += chunk.length;
-      if (bytes > responseBytes) throw new Error("网页网关响应过大");
-      chunks.push(chunk);
-    }
-    const reply = record(parseReply(Buffer.concat(chunks, bytes).toString("utf8"), mediaType));
-    const result = record(reply?.result);
-    if (
-      !matchesRequest(reply) ||
-      reply?.error !== undefined ||
-      !result ||
-      (result.isError !== undefined && result.isError !== false) ||
-      !Array.isArray(result.content) ||
-      result.content.length !== 1
-    )
-      throw new Error("网页网关响应无效");
-    const block = record(result.content[0]);
-    if (block?.type !== "text" || typeof block.text !== "string")
-      throw new Error("网页网关响应无效");
-    const data = record(JSON.parse(block.text));
-    if (Array.isArray(data?.results)) return data.results;
-    // Exa 会从结构化响应中省略空结果数组。
-    if (data?.results === undefined && typeof data?.requestId === "string") return [];
-    throw new Error("网页网关响应无效");
-  } finally {
-    response.destroy();
-  }
-}
-
-/** 查询公开索引。仅返回来源、标题和限长正文，失败时由工具统一转换为可展示的错误。 */
-export async function indexedPages(
-  query: string,
-  numResults: number,
-  textMaxCharacters: number,
-  signal: AbortSignal,
-  domain?: string,
-): Promise<{ url: string; title: string; text: string }[]> {
-  const body = JSON.stringify({
-    jsonrpc: "2.0",
-    id: 1,
-    method: "tools/call",
-    params: {
-      name: exaTool,
-      arguments: {
-        // lite 仅读取索引里的内容。网关失败时不能改用可能实时抓取的查询类型。
-        type: "lite",
-        query,
-        numResults,
-        textMaxCharacters,
-        ...(domain ? { includeDomains: [domain] } : {}),
-      },
+function htmlText(source: string): string {
+  const hidden = new Set(["script", "style", "noscript", "template", "svg", "canvas"]);
+  const blocks = new Set([
+    "p",
+    "div",
+    "br",
+    "article",
+    "section",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "li",
+    "tr",
+    "title",
+    "pre",
+    "hr",
+  ]);
+  let depth = 0;
+  const parts: string[] = [];
+  const parser = new Parser({
+    onopentag(name) {
+      if (hidden.has(name)) depth++;
+      if (!depth && blocks.has(name)) parts.push("\n");
+    },
+    onclosetag(name) {
+      if (hidden.has(name)) depth--;
+      if (!depth && blocks.has(name)) parts.push("\n");
+    },
+    ontext(text) {
+      if (!depth) parts.push(text);
     },
   });
-  const entries = await responseResults(await requestGateway(body, signal));
-  return entries.slice(0, numResults).flatMap((value) => {
-    const item = record(value);
-    const url = publicWebUrl(item?.url);
-    if (!url) return [];
-    return [
-      {
-        url: url.href,
-        title: typeof item?.title === "string" ? item.title.slice(0, 200) : url.hostname,
-        text: typeof item?.text === "string" ? item.text.slice(0, textMaxCharacters) : "",
-      },
-    ];
+  parser.end(source);
+  return parts
+    .join("")
+    .split(/\n+/u)
+    .map((line) => line.replace(/\s+/gu, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function readPage(url: string, signal: AbortSignal) {
+  const response = await fetch(url, {
+    signal,
+    headers: { accept: "text/html, text/plain, application/json, application/xml, text/*" },
   });
+  const type = response.headers.get("content-type")?.toLowerCase() ?? "";
+  const media = type.split(";")[0]!.trim();
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new WebToolError(`网页返回 HTTP ${response.status}，无法取得正文。`);
+  }
+  if (media && !media.startsWith("text/") && !/[/+](?:json|xml)$/u.test(media)) {
+    await response.body.cancel();
+    throw new WebToolError("直接获取只支持 HTML 和文本，无法读取此文件。");
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > 4 * 1024 * 1024) throw new WebToolError("网页超过 4 MB，无法直接获取。");
+    chunks.push(chunk);
+  }
+  const charset = /charset\s*=\s*["']?([\w-]+)/iu.exec(type)?.[1];
+  const source = new TextDecoder(charset).decode(Buffer.concat(chunks, size));
+  const text =
+    media === "text/html" || media === "application/xhtml+xml" ? htmlText(source) : source;
+  return text
+    .trim()
+    .slice(0, 20_000)
+    .replace(/[\uD800-\uDBFF]$/u, "");
+}
+
+/** 每次查询从服务端读取当前选择。只有获取网页时可以返回直接读取指令。 */
+export async function queryWeb(
+  options: { serverUrl: string; token: string },
+  input: WebToolRequest,
+  signal: AbortSignal,
+) {
+  const response = await fetch(`${options.serverUrl}${WEB_TOOL_PATH}`, {
+    method: "POST",
+    signal,
+    redirect: "error",
+    headers: { "content-type": "application/json", authorization: `Bearer ${options.token}` },
+    body: JSON.stringify(input),
+  });
+  const body: unknown = await response.json();
+  if (!response.ok) {
+    if (typeof body === "object" && body && "error" in body && typeof body.error === "string")
+      throw new WebToolError(body.error);
+    throw new WebToolError("无法取得网页工具设置。");
+  }
+  const data = webToolResponseSchema.parse(body);
+  if (data.kind === "results") {
+    if (
+      data.results.length !== (input.kind === "search" ? input.queries.length : input.urls.length)
+    )
+      throw new Error("结果数不匹配");
+    return data.results;
+  }
+  if (input.kind !== "fetch") throw new Error("搜索不支持直接获取");
+  return Promise.all(
+    input.urls.map(async (url) => [
+      { url, title: "", text: await readPage(webUrlSchema.parse(url), signal) },
+    ]),
+  );
 }

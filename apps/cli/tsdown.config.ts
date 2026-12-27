@@ -23,6 +23,13 @@ export default defineConfig({
       "drizzle-orm",
       "postgres",
       "croner",
+      // 工作环境直接读取网页时解析 HTML。
+      "htmlparser2",
+      "entities",
+      "domhandler",
+      "domelementtype",
+      "domutils",
+      "dom-serializer",
       // 国内平台与回调解析的依赖。Chat SDK、Discord 和 QQ 的可选模块由 npm 按包解析。
       "@wecom/crypto",
       "fast-xml-parser",

@@ -115,7 +115,7 @@ export function browserUseDriver(
             mkdir(join(root, name), { mode: 0o700 }),
           ),
         );
-        proxy = await runtime.startBrowserProxy(options.origins);
+        if (options.origins.size) proxy = await runtime.startBrowserProxy(options.origins);
         signal.throwIfAborted();
         const startup = new AbortController();
         // 首次调用的取消信号只管握手，后续调用各自传入本轮的信号。
@@ -141,8 +141,10 @@ export function browserUseDriver(
                 ANONYMIZED_TELEMETRY: "false",
                 BROWSER_USE_SETUP_LOGGING: "false",
                 MINIBOT_BROWSER_EXECUTABLE: options.browserExecutable,
-                MINIBOT_BROWSER_PROXY: String(proxy.port),
-                MINIBOT_BROWSER_DENY_PROXY: String(proxy.blockedPort),
+                ...(proxy && {
+                  MINIBOT_BROWSER_PROXY: String(proxy.port),
+                  MINIBOT_BROWSER_DENY_PROXY: String(proxy.blockedPort),
+                }),
                 MINIBOT_BROWSER_ORIGINS: JSON.stringify([...options.origins]),
                 MINIBOT_BROWSER_ACTIONS: options.allowActions ? "1" : "0",
               },

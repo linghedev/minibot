@@ -10,10 +10,6 @@ import {
   type ToolVisibility,
 } from "@minibot/protocol";
 import type { toolPolicies } from "#tools/policy.ts";
-import { truncate } from "#tools/shared.ts";
-
-// 网页上的工具结果最多显示 4 KB，当前模型使用的结果不受这个限制。
-const UI_OUTPUT_LIMIT = 4096;
 
 /** 生成共享的工具事件。私有步骤仍保留调用编号，让 Server 可以关联授权。 */
 export function toolEvents(policies: ReturnType<typeof toolPolicies>) {
@@ -35,8 +31,7 @@ export function toolEvents(policies: ReturnType<typeof toolPolicies>) {
         kind: "tool_end",
         id,
         ok,
-        output:
-          policies.get(name).visibility === "public" ? truncate(output(), UI_OUTPUT_LIMIT) : "",
+        output: policies.get(name).visibility === "public" ? output() : "",
       };
     },
   };

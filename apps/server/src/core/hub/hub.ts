@@ -232,11 +232,6 @@ function mcpKey(args: unknown): string | undefined {
   return typeof a.action === "string" && name ? `${a.action}\n${name}` : undefined;
 }
 
-// runner 把网页上显示的工具结果截到这么多个字符（`apps/runner/src/jobs/pi.ts`），截过的中间有一行「省略 N 个字符」。
-// 协议里没有「是否截断」这个字段，只能从结果本身看出来。
-const OUTPUT_LIMIT = 4096;
-const TRUNCATION_MARK = /\n…（省略 \d+ 个字符）…\n/;
-
 // 连接和联网工具在工作记录中显示的参数最多存这么多个字符。
 const TOOL_ARGS_MAX = 2000;
 
@@ -244,7 +239,7 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 /**
  * 把一段外面来的文字变成数据库存得下的：PostgreSQL 的文本存不了 0 字节，jsonb 还存不了不成对的代理字符
- * （runner 按字符数截断工具结果时，可能把一个表情符号切成两半）。存不进去的话整条回复都落不了库。
+ * （工具按字符数截取文字时，可能把一个表情符号切成两半）。存不进去的话整条回复都落不了库。
  * @returns 去掉 0 字节、把不成对的代理字符换成 U+FFFD 之后的文字
  */
 export function storable(text: string): string {
@@ -509,11 +504,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",
-        ...(publicOutput && {
-          output: storable(event.output),
-          ...(event.output.length > OUTPUT_LIMIT &&
-            TRUNCATION_MARK.test(event.output) && { truncated: true }),
-        }),
+        ...(publicOutput && { output: storable(event.output) }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
         ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
         ...(event.ok && connection && { connection }),

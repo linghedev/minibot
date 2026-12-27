@@ -22,6 +22,11 @@ const items: Record<Section, { label: string; icon: IconName; keywords: string }
     icon: "board",
     keywords: "默认模型 添加 接入 API key 账号登录 provider",
   },
+  web: {
+    label: "网页搜索与获取",
+    icon: "search",
+    keywords: "联网搜索 网页抓取 提供方 工具 Exa DeepSeek Tavily SearXNG API",
+  },
   team: {
     label: "团队配置",
     icon: "machine",
@@ -35,7 +40,10 @@ const items: Record<Section, { label: string; icon: IconName; keywords: string }
 
 const groups: { title?: string; sections: Section[] }[] = [
   { sections: ["general", "account"] },
-  { title: "团队", sections: ["models", "team", "members", "memory", "skills", "connections"] },
+  {
+    title: "团队",
+    sections: ["models", "web", "team", "members", "memory", "skills", "connections"],
+  },
 ];
 
 function SettingsNav({

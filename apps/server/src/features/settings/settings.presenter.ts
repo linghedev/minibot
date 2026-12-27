@@ -15,6 +15,19 @@ export function presentSettings(
 ): Settings {
   return {
     ...(row.defaultModel !== null && { defaultModel: row.defaultModel }),
+    ...(row.webTools && {
+      web: {
+        revision: row.webTools.revision,
+        search: row.webTools.search,
+        fetch: row.webTools.fetch,
+        providers: row.webTools.providers.map(({ id, name, kind, baseUrl }) => ({
+          id,
+          name,
+          kind,
+          baseUrl,
+        })),
+      },
+    }),
     timezone: row.defaultTimezone,
     serverUrl: extra.serverUrl,
     ...(extra.joinKeyFromEnv && { joinKeyFromEnv: true as const }),

@@ -17,13 +17,15 @@ test("只有 Node 路径时能力默认关闭，浏览器的配置也无需 Node
   assert.deepEqual(errors, []);
 });
 
-test("浏览器需要独立 Python、Chromium 路径和准确的 HTTPS 站点", () => {
+test("浏览器需要专用程序，站点可省略或限定到内网 HTTPS 服务", () => {
+  for (const browserOrigins of [undefined, "https://127.0.0.1:8080", "https://test.lan"]) {
+    const factory = createCapabilitiesFactory({ ...browser, browserOrigins });
+    assert.ok(factory?.({ botId: "bot", sessionId: "session" })?.browser);
+  }
   for (const invalid of [
     { browserPython: undefined },
     { browserExecutable: undefined },
-    { browserOrigins: undefined },
     { browserOrigins: "http://one.example.com" },
-    { browserOrigins: "https://127.0.0.1" },
     { browserOrigins: "https://*.example.com" },
     { browserOrigins: "https://one.example.com/private-token" },
     { browserOrigins: "https://one.example.com," },

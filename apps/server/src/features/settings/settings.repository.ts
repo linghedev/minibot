@@ -10,7 +10,11 @@ import { settings } from "#core/db/schema/index.ts";
 export type SettingsRow = typeof settings.$inferSelect;
 
 /** 成员能在设置里改的列，只改写了的。 */
-export type SettingsChanges = { defaultModel?: string; defaultTimezone?: string };
+export type SettingsChanges = {
+  defaultModel?: string;
+  defaultTimezone?: string;
+  webTools?: SettingsRow["webTools"];
+};
 
 /** 插入那一行；已经有了时什么都不做，所以多个进程同时第一次启动也只有一行。 */
 export async function insertSettingsRow(
@@ -30,7 +34,7 @@ export async function findSettingsRow(
   return row;
 }
 
-/** 改默认模型、默认时区。`changes` 不能是空的（空的 `set` 是一条不合法的 SQL）。 */
+/** 只更新传入的团队配置。`changes` 不能是空的（空的 `set` 是一条不合法的 SQL）。 */
 export async function updateSettingsRow(db: Executor, changes: SettingsChanges): Promise<void> {
   await db.update(settings).set(changes);
 }

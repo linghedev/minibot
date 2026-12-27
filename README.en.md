@@ -57,13 +57,14 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 
 ## What you can do
 
-| Goal                         | Start here                                                                                                                                                                              |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Split a task across bots     | [Create a group and choose a lead](docs/guide.en.md#groups-and-delegation). Mention several bots for independent replies or ask the lead to delegate and summarize.                     |
-| Keep a weekly report current | Ask a bot to create a [live document](docs/guide.en.md#files-and-live-documents). Use a [routine](docs/guide.en.md#routines) to update it on a schedule or when a form sends a webhook. |
-| Work from your team's chat   | [Connect a messaging channel](docs/guide.en.md#messaging-channels) such as Feishu, WeChat, Telegram, Slack or Discord. Support for replies varies by channel.                           |
-| Reuse your team's workflows  | Type `/` to choose a skill or use [MCP connections](docs/guide.en.md#skills-and-mcp) to call services your team runs.                                                                   |
-| Work with files and apps     | Enable [Browser Use or Office](docs/deploy.en.md#optional-components) as needed. [Pair a device](docs/deploy.en.md#pair-a-device) to request a file or interact with a Mac app.         |
+| Goal                         | Start here                                                                                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Split a task across bots     | [Create a group and choose a lead](docs/guide.en.md#groups-and-delegation). Mention several bots for independent replies or ask the lead to delegate and summarize.                                                                   |
+| Keep a weekly report current | Ask a bot to create a [live document](docs/guide.en.md#files-and-live-documents). Use a [routine](docs/guide.en.md#routines) to update it on a schedule or when a form sends a webhook.                                               |
+| Work from your team's chat   | [Connect a messaging channel](docs/guide.en.md#messaging-channels) such as Feishu, WeChat, Telegram, Slack or Discord. Support for replies varies by channel.                                                                         |
+| Reuse your team's workflows  | Type `/` to choose a skill or use [MCP connections](docs/guide.en.md#skills-and-mcp) to call services your team runs.                                                                                                                 |
+| Search and read web pages    | Under Settings → Team, open [Web search and page retrieval](docs/deploy.en.md#web-search-and-page-retrieval). The built-in Exa index handles search by default. Direct fetches can reach local and internal sites from the workspace. |
+| Work with files and apps     | Enable [Browser Use or Office](docs/deploy.en.md#optional-components) as needed. [Pair a device](docs/deploy.en.md#pair-a-device) to request a file or interact with a Mac app.                                                       |
 
 ## Architecture
 
@@ -75,8 +76,8 @@ A **workspace Runner** runs bots with Pi Durable. Each bot has its own working d
 
 ## Before you deploy
 
-- **Platforms.** Linux supports ordinary chat. Workspace file tools, shell commands and device operations require a supported macOS sandbox and a non-root account. Browser, Office and Mac app control are optional components.
-- **Data.** The server manages model credentials. Task content, approved files and screenshots may reach your provider. MCP credentials are stored in plaintext in PostgreSQL. Protect the database, logs and backups. Connect only to trusted public HTTPS endpoints.
+- **Platforms.** Linux supports ordinary chat. Workspace file tools, shell commands and device operations require a supported macOS sandbox and a non-root account. Browser, Office and Mac app control are optional components. Set `MINIBOT_BROWSER_ORIGINS` to restrict sites. Without it, the workspace browser may reach local and internal services.
+- **Data.** The server manages model credentials. Task content, approved files and screenshots may reach your provider. MCP credentials and web provider keys are stored in plaintext in PostgreSQL. Protect the database, logs and backups. Connect only to services you trust. For MCP, `localhost` refers to the server. For direct page retrieval, it refers to the workspace.
 - **Access.** Treat webhook URLs as credentials. Sharing a device lets teammates request access. Its owner decides what to authorize. Revoking access cannot recall delivered data or undo completed actions. See [Data and permissions](docs/guide.en.md#data-and-permissions).
 
 ## Contributing

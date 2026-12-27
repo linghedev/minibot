@@ -392,10 +392,9 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     await until(async () => (await find("wrongkey")).status === "connected");
   });
 
-  test("旧内网连接只显示历史配置，连线和填写凭证均失败", async () => {
+  test("旧的明文 HTTP 连接只显示历史配置，连线和填写凭证均失败", async () => {
     const job = await ask("检查旧连接");
     const local = new URL(open.url);
-    local.hostname = "127.0.0.1";
     local.protocol = "http:";
     const marker = "legacy-local-marker";
     local.pathname = `/${marker}`;

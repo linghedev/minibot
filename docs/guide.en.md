@@ -75,7 +75,11 @@ Routines support one-time runs, recurring schedules and webhooks. Each run start
 
 - **Run a skill.** Type `/` at the start of a message, search by name or description and press Enter. Try `/grill-me Help me plan a reading group`. In a group you can mention a bot first, then type `/`.
 - **Install a skill.** Inspect the Agent Skills directory, including `SKILL.md`, scripts and resources. Ask the bot to package a directory already in its workspace for itself or for the team. Workspace shell commands cannot fetch remote repositories. [Local Pi packages](deploy.en.md#optional-components) are managed separately.
-- **Connect an MCP service.** Tell a bot which trusted public HTTPS endpoint to use and which bots should have access. Supply a header template such as `Authorization: Bearer ${secret:GITHUB_TOKEN}` and enter the actual token on the credential card. The server substitutes it at request time. Service responses may appear in chat. [Configure access](deploy.en.md#models-and-mcp).
+- **Connect an MCP service.** Tell a bot which trusted HTTPS endpoint to use and which bots should have access. The server can reach public, internal and server-local addresses. `localhost` means the server host. Supply a header template such as `Authorization: Bearer ${secret:GITHUB_TOKEN}` and enter the actual token on the credential card. The server substitutes it at request time. Service responses may appear in chat. [Configure access](deploy.en.md#models-and-mcp).
+
+### Search and read web pages
+
+Under Settings → Team → [Web search and page retrieval](deploy.en.md#web-search-and-page-retrieval) (设置 → 团队 → 网页搜索与获取), choose the search service and retrieval method separately. External services may receive queries and full URLs. A direct fetch uses the bot's workspace, including any internal sites it can reach. Content may appear in job logs and model requests. Never include credentials in URLs.
 
 ## Messaging channels
 
@@ -91,4 +95,4 @@ Routines support one-time runs, recurring schedules and webhooks. Each run start
 
 - In Devices (设备), review receipts, pause, unpair or revoke ongoing access. Scheduled, manual and webhook runs require separate grants for limited read-only operations. Recheck grants after changing the routine, its linked document or its effective time zone.
 - Revocation cannot undo completed actions or recall delivered data. If a result is unknown (结果未知), inspect the device before repeating a write or command.
-- MCP credentials are stored in plaintext in the database. Restrict access to the server, Runners, database, logs and backups. Anyone who can log in as the workspace account can read its local files. See [Device access](architecture/runtime.en.md#device-access) and [Data and recovery](architecture/runtime.en.md#data-and-recovery).
+- MCP credentials and web provider keys are stored in plaintext in the database. Restrict access to the server, Runners, database, logs and backups. Anyone who can log in as the workspace account can read its local files. See [Device access](architecture/runtime.en.md#device-access) and [Data and recovery](architecture/runtime.en.md#data-and-recovery).

@@ -2,6 +2,7 @@
  * 设置页：接入模型、选默认模型、默认时区、成员和邀请、重置链接和移除成员、修改密码
  * （PRD M-3、M-5、R-3、D-5、A-1、A-2）。
  */
+import { defaultWebSettings } from "@minibot/protocol/api";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorText } from "#lib/errors.ts";
@@ -49,7 +50,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   const withModels = section === "general" || section === "models";
   const settings = useQuery({
     ...settingsQueries.settings(),
-    enabled: withModels || section === "team",
+    enabled: withModels || section === "team" || section === "web",
   });
   const providers = useQuery({ ...settingsQueries.providers(), enabled: withModels });
   const members = useQuery({ ...accountQueries.members(), enabled: section === "members" });
@@ -75,6 +76,22 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
     <SettingsView
       im={<ImPanel bots={bots.data} />}
       section={section}
+      web={
+        settings.data
+          ? {
+              data: {
+                value: settings.data.web ?? defaultWebSettings,
+                onSave: async (web) => {
+                  try {
+                    await update.mutateAsync({ web });
+                  } finally {
+                    update.reset();
+                  }
+                },
+              },
+            }
+          : waiting(settings)
+      }
       models={
         settings.data && providers.data && (section !== "models" || bots.data)
           ? {

@@ -34,6 +34,8 @@ Suppose you write “@Research summarize the feedback. @Review flag claims that 
 
 **Messaging channels have their own delivery rules.** The gateway records which account, group or thread a message came from. A direct message routed into a bot's conversation becomes visible to the team. The server checks the destination again before sending anything back. Routine webhooks use `/hook/:token`. Platform callbacks use `/im-hook/…`. See [messaging setup](../deploy.en.md#messaging-channels).
 
+**Where a web request originates matters.** With [web search and page retrieval](../deploy.en.md#web-search-and-page-retrieval) enabled, the server calls the selected provider. A direct fetch runs on the workspace host. Its network determines which internal sites it can reach. Search terms, URLs and page contents may pass through different services.
+
 ## Device access
 
 ![A file request goes through server checks, a device preflight and owner approval. A temporary transfer delivers a copy to the workspace.](runtime/device.en.svg)

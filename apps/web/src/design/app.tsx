@@ -4,6 +4,7 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import { defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -482,8 +483,25 @@ function DesignSettings({ section }: { section: SettingsSection }) {
   const navigate = useNavigate();
   const now = useNow(false);
   const [updatedAt, setUpdatedAt] = useState(Date.now);
+  const [web, setWeb] = useState(defaultWebSettings);
   return (
     <SettingsView
+      web={{
+        data: {
+          value: web,
+          onSave: (input) =>
+            setWeb({
+              ...input,
+              revision: input.revision + 1,
+              providers: input.providers.map(({ id, kind, name, baseUrl }) => ({
+                id,
+                kind,
+                name,
+                baseUrl,
+              })),
+            }),
+        },
+      }}
       im={<DesignIm bots={s.bots} />}
       section={section}
       models={{

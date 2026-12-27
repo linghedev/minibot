@@ -73,8 +73,16 @@ Model access is shared across the team. Start with an API key. The subscription 
 
 - In the UI, open Settings → Model providers (设置 → 模型提供方), choose Add provider (添加提供方), search by name or model and click Next (下一步). After connecting, explicitly choose Set as default (设为默认).
 - Alternatively provide a supported environment variable such as `ANTHROPIC_API_KEY`, `OPENCODE_API_KEY` or `OPENAI_API_KEY` to the server, or run `minibot auth login` under its OS account with the same `MINIBOT_HOME`. Server-configured access must be removed at its source. The server calls the model on behalf of the Runner.
-- For MCP, ask a bot to add a trusted public HTTPS endpoint. Supply a header such as `Authorization: Bearer ${secret:GITHUB_TOKEN}` and put the token in the credential card. Connections support MCP tools over HTTPS. Services requiring interactive OAuth or local stdio commands are unsupported.
-- **MCP credentials are stored in plaintext in PostgreSQL.** Protect the database and backups. Never put secrets in a prompt or URL.
+- For MCP, ask a bot to add a trusted HTTPS endpoint. Supply a header such as `Authorization: Bearer ${secret:GITHUB_TOKEN}` and put the token in the credential card. Connections support MCP tools over HTTPS. Services requiring interactive OAuth or local stdio commands are unsupported. `localhost` here means the server itself.
+- Authenticate internal services and restrict server egress. The server may reach internal endpoints that individual members cannot. **MCP credentials and configured web provider keys are stored in plaintext in PostgreSQL.** Protect the database and backups. Never put secrets in a prompt or URL.
+
+### Web search and page retrieval
+
+If your build includes Settings → Team → Web search and retrieval (设置 → 团队 → 网页搜索与获取), choose search and retrieval separately. Select Add provider, enter its name, endpoint and key, add it to the list and save. Changes apply to the team's next calls.
+
+- Automatic search uses the first configured provider or the built-in Exa index when the list is empty. A failed query isn't forwarded to a second service. DeepSeek, Tavily and Exa support both operations. SearXNG supports search with JSON enabled.
+- A direct fetch runs on the workspace host. It can reach that host's local and internal HTTP or HTTPS sites and reads text or HTML without browser credentials or JavaScript. The response limit is 4 MB, with up to 20,000 characters kept per URL. Content may reach shared logs and the model.
+- Provider requests run on the server. The selected service can receive the search terms or complete URL. Use trusted endpoints, HTTPS for keys and network restrictions for internal services. Avoid URLs containing credentials. Builds without these settings can have different web access defaults.
 
 ## HTTPS and proxies
 
@@ -212,7 +220,7 @@ minibot runner components doctor office
 
 ### Browser Use
 
-Prepare Python 3.11+, a local Chromium or Chrome executable and a list of trusted HTTPS origins. Replace the example path and origin, and keep the settings in the Runner's startup environment.
+Prepare Python 3.11+, a local Chromium or Chrome executable and a list of trusted HTTPS origins. Replace the example path and origin, and keep the settings in the Runner's startup environment. With some builds, omitting `MINIBOT_BROWSER_ORIGINS` allows the browser to reach local and internal sites. Set it explicitly to limit access.
 
 ```sh
 export MINIBOT_BROWSER_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

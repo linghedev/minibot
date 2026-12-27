@@ -601,7 +601,7 @@
 
 ### browser
 
-用本次任务的浏览器访问已授权的 HTTPS 站点。navigate 打开网址，snapshot 读取可见页面结构，screenshot 查看屏幕，scroll 用 direction 和可选 pixels 滚动。tabs 列出标签页，newTab 打开标签页，switchTab 和 closeTab 用标签页编号，close 结束本次浏览器。获准网页交互后，click、input、upload 和 download 必须使用最新 snapshot 中的 ref。input 传 text，upload 传工作区内的相对 path，download 把链接返回的文件保存到工作区。操作后需要新的元素引用时再取一次 snapshot。
+用本次任务的浏览器访问 HTTP 或 HTTPS 站点，默认支持本机和内网。navigate 打开网址，snapshot 读取可见页面结构，screenshot 查看屏幕，scroll 用 direction 和可选 pixels 滚动。tabs 列出标签页，newTab 打开标签页，switchTab 和 closeTab 用标签页编号，close 结束本次浏览器。获准网页交互后，click、input、upload 和 download 必须使用最新 snapshot 中的 ref。input 传 text，upload 传工作区内的相对 path，download 把链接返回的文件保存到工作区。操作后需要新的元素引用时再取一次 snapshot。
 
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
@@ -629,7 +629,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 2048,
-      "description": "已授权站点的完整 HTTPS 网址"
+      "description": "完整的 HTTP 或 HTTPS 网址"
     },
     "ref": {
       "type": "string",
@@ -966,7 +966,7 @@
 
 ### web_search
 
-在 Exa 公开索引搜索网页，返回来源和摘录。只提交可交给搜索服务的公开关键词。
+通过团队选择的提供方搜索网页，返回来源和摘录。只提交可交给搜索服务的关键词。
 
 {
   "type": "object",
@@ -1031,7 +1031,7 @@
 
 ### fetch_content
 
-从 Exa 公开索引读取与给定 HTTPS 网址匹配的缓存正文。只接受无查询参数的网址。
+读取 HTTP 或 HTTPS 网页正文，支持查询参数。默认从工作环境直接访问，可读取本机和内网。团队可改用第三方获取，不要提交凭证。
 
 {
   "type": "object",
