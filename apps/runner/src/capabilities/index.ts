@@ -4,7 +4,7 @@
  */
 import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { publicHttpsOrigins } from "#runtime/public-network.ts";
+import { workspaceBrowserOrigins } from "#runtime/browser-origins.ts";
 import { createBrowser, type Browser } from "./browser/index.ts";
 import { createOffice, type Office } from "./office/index.ts";
 
@@ -48,7 +48,7 @@ function browserOptions(config: Configuration, report: (text: string) => void) {
   } = config;
   if ([python, browserExecutable, allowed, browserActions].every((value) => value === undefined))
     return;
-  const origins = publicHttpsOrigins(allowed?.split(",").map((origin) => origin.trim()) ?? []);
+  const origins = workspaceBrowserOrigins(allowed?.split(",").map((origin) => origin.trim()) ?? []);
   if (
     !usableFile(python, constants.X_OK) ||
     !usableFile(browserExecutable, constants.X_OK) ||

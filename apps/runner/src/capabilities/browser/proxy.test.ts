@@ -5,7 +5,7 @@ import { connect, createServer } from "node:net";
 import { test } from "node:test";
 import { startBrowserProxy } from "./proxy.ts";
 
-test("代理拒绝明文、跨 origin 和混有内网的 DNS，应答变化时会重新核对", async (t) => {
+test("设备代理拒绝明文、跨 origin 和混有内网的 DNS，应答变化时会重新核对", async (t) => {
   const peer = createServer((socket) => socket.pipe(socket));
   t.after(() => new Promise<void>((resolve) => peer.close(() => resolve())));
   peer.listen(0, "127.0.0.1");
@@ -14,21 +14,25 @@ test("代理拒绝明文、跨 origin 和混有内网的 DNS，应答变化时�
   assert.ok(address && typeof address !== "string");
   const resolved: string[] = [];
   const dialed: { address: string; port: number }[] = [];
-  const proxy = await startBrowserProxy(new Set(["https://browser-fixture.example.com:8443"]), {
-    async resolve(hostname) {
-      resolved.push(hostname);
-      return resolved.length === 2
-        ? [{ address: "93.184.216.34", family: 4 }]
-        : [
-            { address: "93.184.216.34", family: 4 },
-            { address: "::1", family: 6 },
-          ];
+  const proxy = await startBrowserProxy(
+    new Set(["https://browser-fixture.example.com:8443"]),
+    {
+      async resolve(hostname) {
+        resolved.push(hostname);
+        return resolved.length === 2
+          ? [{ address: "93.184.216.34", family: 4 }]
+          : [
+              { address: "93.184.216.34", family: 4 },
+              { address: "::1", family: 6 },
+            ];
+      },
+      connect(target, port) {
+        dialed.push({ address: target.address, port });
+        return connect({ host: "127.0.0.1", port: address.port });
+      },
     },
-    connect(target, port) {
-      dialed.push({ address: target.address, port });
-      return connect({ host: "127.0.0.1", port: address.port });
-    },
-  });
+    true,
+  );
   t.after(() => proxy.close());
   const host = "browser-fixture.example.com";
 

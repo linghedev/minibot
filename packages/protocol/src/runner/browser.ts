@@ -1,7 +1,7 @@
 /** 浏览器工具的参数给模型和 runner 共用。元素引用只在产生它的最近一次结构快照中有效。 */
 import { z } from "zod";
 
-const url = z.string().min(1).max(2048).describe("已授权站点的完整 HTTPS 网址");
+const url = z.string().min(1).max(2048).describe("完整的 HTTP 或 HTTPS 网址");
 const ref = z.string().regex(/^[a-f0-9]{16}-[1-9]\d{0,2}$/u, "请使用最新结构快照中的元素引用");
 const tab = z.int().min(1).max(100_000).describe("tabs 返回的标签页编号");
 const text = z.string().max(4000).describe("替换输入框内容，空字符串清空");

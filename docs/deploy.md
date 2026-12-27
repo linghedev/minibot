@@ -668,11 +668,10 @@ minibot runner components doctor office
 
 #### Browser Use
 
-准备 Python 3.11 或更新的 Python 3，以及可运行的本地 Chromium 或 Chrome。以下示例只允许 `https://example.org`，请换成业务所需的准确站点和本机可执行路径。保留这些配置供工作环境启动时读取。
+准备 Python 3.11 或更新的 Python 3，以及可运行的本地 Chromium 或 Chrome。把下面的程序路径改成本机路径，保留配置供工作环境启动时读取。
 
 ```sh
 export MINIBOT_BROWSER_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-export MINIBOT_BROWSER_ORIGINS="https://example.org"
 minibot runner components install browser --python "$(command -v python3)"
 minibot runner components enable browser
 minibot runner components status
@@ -680,11 +679,11 @@ minibot runner components status
 
 使用 [browser-use 1.0.12](https://pypi.org/project/browser-use/1.0.12/) 连接专用 Chromium。每次任务新建临时用户目录，不连接个人浏览器或继承登录状态。仅浏览时只放行 `GET`、`HEAD` 和 `OPTIONS` 请求，禁用点击、输入和文件传输。确需这些操作时配置 `MINIBOT_BROWSER_ACTIONS=1` 并重启。上传可能把工作区文件发给网页，下载只写入获准的工作区。文件操作仍受工作区隔离条件限制。
 
-站点填规范的 HTTPS 来源，多个用英文逗号分隔，例如 `https://example.org,https://static.example.org:8443`。域名小写，不带路径、末尾斜线、查询、账号、通配符或默认端口。子域、跨站跳转、资源域名和非标准端口要逐个列出。任一项无效时整组不可用。代理拒绝非公网地址、明文 HTTP 和 WebSocket。仅开放可信站点并在网络侧限制出口，即使浏览操作也能触发网页请求和脚本。不要在团队消息或网址里包含凭证。
+默认由 Chromium 直接访问 HTTP、HTTPS 和 WebSocket，包括工作环境本机、内网和使用代理的站点。若要限定浏览器访问范围，可设置 `MINIBOT_BROWSER_ORIGINS=https://example.org,https://static.example.org:8443`。显式设置后，浏览器只访问列出的 HTTPS 站点，停用明文 HTTP 和 WebSocket。站点不带路径、末尾斜线、查询、账号、通配符或默认端口。子域、跨站跳转、资源域名和非标准端口要逐个列出。此变量只限定工作环境浏览器，网页直接获取和搜索服务各自使用上述网页设置。
 
 #### 外部引擎和停用
 
-已经维护独立安装时，直接配置下表中的绝对路径即可。显式配置优先，配置错误时该项关闭，启动诊断只报告缺项。托管组件仍需要配置浏览器程序和站点。
+已经维护独立安装时，直接配置下表中的绝对路径即可。显式配置优先，配置错误时该项关闭，启动诊断只报告缺项。托管浏览器组件仍需配置浏览器程序。
 
 | 工作环境变量 | 用途 |
 | --- | --- |
@@ -693,7 +692,7 @@ minibot runner components status
 | `MINIBOT_CAPABILITY_NODE` | 运行该文件的 Node 可执行程序，托管安装可使用安装时的 Node |
 | `MINIBOT_BROWSER_PYTHON` | 安装了指定版本 `browser-use` 的 Python 解释器 |
 | `MINIBOT_BROWSER_EXECUTABLE` | 专用 Chromium 或 Chrome 的可执行文件 |
-| `MINIBOT_BROWSER_ORIGINS` | 允许访问的公网 HTTPS 站点，无默认值 |
+| `MINIBOT_BROWSER_ORIGINS` | 可选。用逗号分隔的 HTTPS 站点列表，省略时不限制站点 |
 | `MINIBOT_BROWSER_ACTIONS` | `0` 或省略为仅浏览，`1` 允许页面交互和受限文件传输 |
 
 变更后重启对应的工作环境，主机 Runner 随 Server 一起重启。systemd 服务要在服务环境中保留所需变量，安装服务时如使用 `sudo --preserve-env` 只传所需变量名。托管组件启用状态保存在本机。先用无敏感信息的文件或网页试用，核对结果再交付。

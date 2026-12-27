@@ -72,7 +72,7 @@ flowchart TD
 
 [浏览器入口](../../apps/runner/src/capabilities/browser/index.ts)通过会话接口提供导航、网页结构、截图、元素操作、滚动、标签页和受限文件传输。驱动直接使用[官方 Browser Use Python 库](https://github.com/browser-use/browser-use)，固定版本为 `1.0.12`，由官方 `Browser` 连接独立的本地 Chromium 进程。点击和输入使用 Browser Use 的 `ax.AxHelpers`，出站检查、文件授权、标签页和元素引用时效由适配器约束。推理和工具选择留在 Pi。不会再启动另一个拿着模型密钥自行规划的 Agent。
 
-- 只允许逐个列出的 HTTPS 站点。对每条出站连接重新解析域名，检查所有地址，并直接连接同一批经检查的 IP。检索工具也使用这套[地址过滤](../../apps/runner/src/runtime/public-network.ts)。依照 [Chromium 代理选择规则](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md)，明文 HTTP 和 WebSocket 走单独的拒绝端口。只浏览模式额外限制请求方法为 `GET`、`HEAD`、`OPTIONS`。部署环境仍需限制网络出口。
+- 工作环境浏览器未设置站点列表时使用 Chromium 的网络配置，可访问本机、内网和公网的 HTTP、HTTPS 和 WebSocket 服务。显式设置列表时通过本地代理将请求限制到指定的 HTTPS 站点。只浏览模式额外限制请求方法为 `GET`、`HEAD`、`OPTIONS`。网页搜索和直接获取独立于浏览器配置。
 - 网页结构里的元素引用只对应最近一次有效的观察。目标页面变化后要重新读取。模型不能注入 JavaScript、Python、调试指令或任意本机文件名。文件操作只接受经工作区检查的路径或工具产生的副本。
 - 独立会话不代表网页无副作用。即使只导航，目标站点也能接收请求、观察来源、运行页面脚本。管理员应仅允许可信目标，避免把带凭证的 URL 放入团队对话。
 

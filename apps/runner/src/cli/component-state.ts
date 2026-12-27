@@ -1,7 +1,7 @@
 /** 工作环境启动和 status 只读组件目录。显式配置优先，任何单项配置损坏时都关闭相应能力。 */
 import { constants } from "node:fs";
 import { workspaceEngineEnv } from "@minibot/service";
-import { publicHttpsOrigins } from "#runtime/public-network.ts";
+import { workspaceBrowserOrigins } from "#runtime/browser-origins.ts";
 import { workspaceIsolationAvailable } from "#tools/bash.ts";
 import {
   componentDirectory,
@@ -103,7 +103,7 @@ export async function componentConfiguration(dataDir: string, input: NodeJS.Proc
           (config.MINIBOT_DSOFFICE === undefined ? render.node : undefined),
       )
     : undefined;
-  const origins = publicHttpsOrigins(
+  const origins = workspaceBrowserOrigins(
     config.MINIBOT_BROWSER_ORIGINS?.split(",").map((entry) => entry.trim()) ?? [],
   );
   const actions = config.MINIBOT_BROWSER_ACTIONS;
@@ -124,7 +124,7 @@ export async function componentConfiguration(dataDir: string, input: NodeJS.Proc
     browserIssues.push(pathIssue("MINIBOT_BROWSER_PYTHON", config.MINIBOT_BROWSER_PYTHON, browser));
   if (!browserExecutable)
     browserIssues.push(pathIssue("MINIBOT_BROWSER_EXECUTABLE", config.MINIBOT_BROWSER_EXECUTABLE));
-  if (!origins) browserIssues.push("MINIBOT_BROWSER_ORIGINS 需要非空的精确公网 HTTPS 站点列表");
+  if (!origins) browserIssues.push("MINIBOT_BROWSER_ORIGINS 只接受逗号分隔的精确 HTTPS 站点");
   if (actions !== undefined && actions !== "0" && actions !== "1")
     browserIssues.push("MINIBOT_BROWSER_ACTIONS 只接受 0 或 1");
 
@@ -137,7 +137,7 @@ export async function componentConfiguration(dataDir: string, input: NodeJS.Proc
   if (browserPython && browserExecutable && origins && !browserIssues.length) {
     environment.MINIBOT_BROWSER_PYTHON = browserPython;
     environment.MINIBOT_BROWSER_EXECUTABLE = browserExecutable;
-    environment.MINIBOT_BROWSER_ORIGINS = [...origins].join(",");
+    if (origins.size) environment.MINIBOT_BROWSER_ORIGINS = [...origins].join(",");
     if (actions !== undefined) environment.MINIBOT_BROWSER_ACTIONS = actions;
   }
   const reports = [

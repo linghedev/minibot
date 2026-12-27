@@ -124,6 +124,10 @@ test("组件安装要显式启用，外部路径独立生效，移除不会追�
     await componentEnvironment(home, { ...browserEnv, MINIBOT_BROWSER_PYTHON: "" }),
     {},
   );
+  assert.deepEqual(await componentEnvironment(home, { MINIBOT_BROWSER_EXECUTABLE: python }), {
+    MINIBOT_BROWSER_PYTHON: managedPython,
+    MINIBOT_BROWSER_EXECUTABLE: python,
+  });
   for (const origin of [
     "",
     "http://example.org",
@@ -131,14 +135,12 @@ test("组件安装要显式启用，外部路径独立生效，移除不会追�
     "https://example.org/",
     "https://secret-user@example.org",
     "https://example.org,",
-    "https://example.test",
-    "https://127.0.0.1",
   ])
     assert.deepEqual(
       await componentEnvironment(home, { ...browserEnv, MINIBOT_BROWSER_ORIGINS: origin }),
       {},
     );
-  assert.match(JSON.stringify(report.mock.calls.map((call) => call.arguments)), /精确公网 HTTPS/);
+  assert.match(JSON.stringify(report.mock.calls.map((call) => call.arguments)), /精确 HTTPS/);
   assert.doesNotMatch(
     JSON.stringify(report.mock.calls.map((call) => call.arguments)),
     /secret-user|test-key|https:\/\//,

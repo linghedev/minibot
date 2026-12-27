@@ -50,7 +50,7 @@ export function browserSessionService(
       throw new Error("本次任务未授权网页交互");
     if ((args.op === "navigate" || args.op === "newTab") && args.url !== undefined) {
       const url = allowedBrowserUrl(args.url, origins);
-      if (!url) throw new Error("只允许访问已授权的 HTTPS 站点");
+      if (!url) throw new Error("只允许访问符合工作环境设置的 HTTP 或 HTTPS 网址");
       args = { ...args, url: url.href };
     }
 

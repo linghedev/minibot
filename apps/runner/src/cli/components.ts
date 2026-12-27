@@ -30,8 +30,8 @@ const help = `用法：
 doctor office 用临时样例检查已启用的读写和渲染引擎。doctor computer 只检查本机组件和权限。permissions computer 显式请求系统授权。
 office-render 需要 Node 22.19 或更新版本。--npm 指向 npm-cli.js 或指向该文件的链接。
 Office 能力需要具备系统隔离的非 root macOS 工作环境。引擎文件须禁止组和其他用户写入。
-browser 需要 Python 3.11 或更新的 Python 3。请设置 MINIBOT_BROWSER_EXECUTABLE 为已安装的 Chromium 或 Chrome 的绝对路径，
-并设置 MINIBOT_BROWSER_ORIGINS 为逗号分隔的精确公网 HTTPS 站点，设置 MINIBOT_BROWSER_ACTIONS=1 才允许交互。
+browser 需要 Python 3.11 或更新的 Python 3。请设置 MINIBOT_BROWSER_EXECUTABLE 为已安装的 Chromium 或 Chrome 的绝对路径。
+默认可访问 HTTP 和 HTTPS，包括本机和内网。可用 MINIBOT_BROWSER_ORIGINS 限定 HTTPS 站点，多个用逗号分隔。设置 MINIBOT_BROWSER_ACTIONS=1 才允许交互。
 显式配置的外部引擎路径优先，可独立启用能力。enable、disable 和 remove 只操作本机托管安装。
 ${computerSetup}`;
 

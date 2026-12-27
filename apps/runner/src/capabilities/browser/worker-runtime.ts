@@ -20,10 +20,13 @@ MAX_DOWNLOAD = 20 * 1024 * 1024
 VIEW_WIDTH, VIEW_HEIGHT = 1280, 800
 GUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
 READ_METHODS = frozenset(('GET', 'HEAD', 'OPTIONS'))
+OPEN_WEB = not ORIGINS
 BLOCKED_SCHEMES = [scheme + ':*' for scheme in (
-    'http', 'ws', 'wss', 'file', 'filesystem', 'ftp', 'data', 'blob', 'chrome',
+    'file', 'filesystem', 'ftp', 'data', 'blob', 'chrome',
     'chrome-extension', 'chrome-untrusted', 'devtools', 'edge', 'view-source',
 )]
+if not OPEN_WEB:
+    BLOCKED_SCHEMES.extend(['http:*', 'ws:*', 'wss:*'])
 
 
 class ActionError(Exception):
@@ -37,6 +40,10 @@ class CdpError(Exception):
 def permitted(url):
     try:
         parsed = urlsplit(url)
+        if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            return False
+        if OPEN_WEB:
+            return parsed.scheme in ('http', 'https', 'ws', 'wss')
         return parsed.scheme == 'https' and 'https://' + parsed.netloc in ORIGINS
     except ValueError:
         return False
@@ -170,7 +177,7 @@ class Cdp:
             result = await self.call('Target.closeTarget', targetId=target)
         except CdpError as error:
             self.closing_tabs.discard(target)
-            if 'No target with given id found' in str(error):
+            if 'No target with given id found' in str(error) or 'No target found for targetId' in str(error):
                 return
             raise
         if not result.get('success'):
@@ -240,18 +247,20 @@ class BrowserRuntime:
         # 本地 MCP 按进程组结束子进程。让官方 daemon 留在同一组，取消启动时也能清理。
         _ipc.spawn_kwargs = lambda: {}
         local.start_watchdog = lambda *args, **kwargs: None
-        proxy = int(os.environ['MINIBOT_BROWSER_PROXY'])
-        deny = int(os.environ['MINIBOT_BROWSER_DENY_PROXY'])
-        # 仅 HTTPS 走授权代理，Chromium 用 socks= 一栏处理 WebSocket 等其他协议。
-        proxies = 'https=http://127.0.0.1:%d;http=http://127.0.0.1:%d;socks=http://127.0.0.1:%d' % (proxy, deny, deny)
+        network_args = []
+        if not OPEN_WEB:
+            proxy = int(os.environ['MINIBOT_BROWSER_PROXY'])
+            deny = int(os.environ['MINIBOT_BROWSER_DENY_PROXY'])
+            proxies = 'https=http://127.0.0.1:%d;http=http://127.0.0.1:%d;socks=http://127.0.0.1:%d' % (proxy, deny, deny)
+            network_args = ['--proxy-server=' + proxies, '--proxy-bypass-list=<-loopback>',
+                            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--disable-quic', '--disable-http2']
         profile = ROOT / 'profile'
         profile.mkdir(mode=0o700)
         self.chrome = subprocess.Popen([
             os.environ['MINIBOT_BROWSER_EXECUTABLE'], '--headless=new',
             '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
             '--user-data-dir=' + str(profile), '--window-size=1280,800',
-            '--proxy-server=' + proxies, '--proxy-bypass-list=<-loopback>',
-            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--disable-quic', '--disable-http2',
+            *network_args,
             '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
             '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
             '--disable-component-update', '--disable-default-apps', '--disable-extensions', '--disable-sync',

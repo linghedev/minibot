@@ -57,7 +57,7 @@ class PageTools:
     async def frame(self, session):
         frame = (await self.cdp.call('Page.getFrameTree', session))['frameTree']['frame']
         if frame.get('unreachableUrl') or not (frame['url'] == 'about:blank' or permitted(frame['url'])):
-            raise ActionError('当前页面不可用，请打开已授权的 HTTPS 网址')
+            raise ActionError('当前页面不可用，请打开可访问的 HTTP 或 HTTPS 网址')
         return (self.active, frame['id'], frame['loaderId'], frame['url'])
 
     async def world(self, session, frame):
@@ -164,7 +164,7 @@ class PageTools:
 
     async def download(self, session, world, node, href):
         if not permitted(href):
-            raise ActionError('请使用指向已授权 HTTPS 站点的下载链接')
+            raise ActionError('请使用允许访问的 HTTP 或 HTTPS 下载链接')
         _, frame, _, _ = await self.frame(session)
         pending = asyncio.get_running_loop().create_future()
         job = {'frame': frame, 'result': pending, 'guid': None}
@@ -218,7 +218,7 @@ class PageTools:
         if op == 'navigate' or (op == 'newTab' and 'url' in args):
             self.refs.clear()
             if not permitted(args['url']):
-                raise ActionError('只允许访问已授权的 HTTPS 站点')
+                raise ActionError('网址不符合浏览器的站点设置')
             result = await self.cdp.call('Page.navigate', session, url=args['url'])
             if result.get('errorText') or result.get('isDownload'):
                 # Chromium 先报告拦截，稍后才把失败站点写进错误页。下一次导航不能沿用将要关闭的目标。
@@ -251,7 +251,7 @@ class PageTools:
         node, element, world = await self.reference(session, args['ref'])
         if op == 'click':
             if element['type'] in ('file', 'password') or (element['href'] and not permitted(element['href'])):
-                raise ActionError('此元素需要专用操作，或链接不属于已授权的 HTTPS 站点')
+                raise ActionError('此元素需要专用操作，或链接不属于允许访问的站点')
             await self.interact(session, world, node)
             return {'message': '已点击元素。'}
         if op == 'input':

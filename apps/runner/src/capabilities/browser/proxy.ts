@@ -1,4 +1,4 @@
-/** Chromium 使用的本地 HTTPS CONNECT 代理。对每条隧道重新解析域名，检查整组地址后连接该次解析得到的 IP。 */
+/** Chromium 使用的本地 HTTPS CONNECT 代理。仅限定站点时启用。使用个人登录资料的设备另行检查公网地址。 */
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
 import http from "node:http";
@@ -10,7 +10,7 @@ type Network = {
   connect(address: LookupAddress, port: number): Socket;
 };
 const network: Network = {
-  resolve: (hostname) => lookup(`${hostname}.`, { all: true }),
+  resolve: (hostname) => lookup(hostname.replace(/^\[|\]$/gu, ""), { all: true }),
   connect: ({ address, family }, port) => connect({ host: address, family, port }),
 };
 
@@ -32,6 +32,7 @@ async function loopback(server: Server) {
 export async function startBrowserProxy(
   origins: ReadonlySet<string>,
   transport: Network = network,
+  device = false,
 ) {
   const targets = new Map<string, { hostname: string; port: number }>();
   for (const origin of origins) {
@@ -61,7 +62,7 @@ export async function startBrowserProxy(
       .resolve(target.hostname)
       .then((answers) => {
         if (client.destroyed) return;
-        const address = publicAddress(answers);
+        const address = device ? publicAddress(answers) : answers[0];
         if (!address) {
           client.end(denied);
           return;

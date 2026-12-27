@@ -231,7 +231,7 @@ test(
     assert.doesNotMatch(initial.text, /"name":"屏幕外按钮"/);
     await assert.rejects(
       write.execute({ op: "click", ref: (await element("本机文件")).ref }),
-      /不属于已授权的 HTTPS 站点/,
+      /不属于允许访问的站点/,
     );
     const click = await element("确认");
     await write.execute({ op: "click", ref: click.ref });

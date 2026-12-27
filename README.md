@@ -104,7 +104,7 @@ minibot runner components doctor office
 
 `status` 只看配置。`doctor office` 在 macOS 的隔离目录中创建并读回三种示例文件。另装并启用 `office-render` 可渲染、转换 PDF 和重算公式，两项都启用时自检会核对重算结果。用普通账号运行，自检通过后重启对应工作环境。主机 Runner 随 Server 重启。
 
-[Browser Use](https://github.com/browser-use/browser-use) 单独安装 `browser`，需要本机 Chromium、Python 3.11+ 和明确允许的 HTTPS 站点。默认只开放浏览，使用每次任务独立的临时配置。
+[Browser Use](https://github.com/browser-use/browser-use) 单独安装 `browser`，需要本机 Chromium 和 Python 3.11+。工作环境浏览器默认可访问本机和内网，可设置 `MINIBOT_BROWSER_ORIGINS` 限定可访问的 HTTPS 站点。默认只开放浏览，使用每次任务独立的临时配置。
 
 个人电脑使用可选的 **Minibot Computer Use**，无需另装 DSH 或提供 DeepSeek 密钥。完整功能需要 Apple 芯片和 macOS 14.2 或更新版本。使用带电脑组件的正式发行版时，由设备所有者在这台 Mac 的本机终端逐项执行。
 
