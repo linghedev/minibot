@@ -28,7 +28,7 @@ export type BotAvatarLook = z.infer<typeof botAvatarSchema>;
 
 /**
  * 团队里的一个 Bot（D1：Bot 先是团队的成员，机器是它的工作环境）。`model` 是 `provider/id`，没有时用团队的默认模型。
- * `machineId` 是它现在在哪台机器上干活，没有这个字段就是「没有机器」：新建时选了「先不安排」，或者它所在的机器被移除了。
+ * `machineId` 保留已选机器的关联。只有 `workspace.status` 为 `ready` 时才能执行任务。
  * `memory` 是 Bot 记忆全文（Markdown），主本在 server 上：任务下发时带给 runner，任务结束时有变化就报回来存下（PRD 6.4）。
  * 网页只读；`memoryUpdatedAt` 是最近一次被 Bot 改动的时间，从没改过时没有。
  * `thinking` 是思考强度，新建的 Bot 是 `high`。它实际用的模型不支持思考时，值照旧保留，只是任务里不带。
@@ -39,6 +39,8 @@ export type Bot = {
   /** 新建时选的头像。没有时（选这个功能之前建的 Bot）网页按 id 算一个，同一个 id 总是同一个头像。 */
   avatar?: BotAvatarLook;
   machineId?: string | undefined;
+  /** `id` 沿用 Bot ID。旧版未安排为 `pending`，需核对旧环境为 `confirm`，等待默认环境为 `unavailable`。 */
+  workspace?: { id: string; status: "ready" | "offline" | "pending" | "confirm" | "unavailable" };
   prompt: string;
   model?: string | undefined;
   thinking: Thinking;
@@ -56,22 +58,24 @@ const botName = textField("名称", { max: 40 }).refine(
   "名称要写在一行里，不能有 @",
 );
 
-// 职责说明最多 20000 个字符，可以是空字符串，但字段要有。
+// 职责说明最多 20000 个字符，新建时可以省略。
 const botPrompt = textField("职责说明", { min: 0, max: 20_000 });
 
-// 机器的 id：不是空字符串。机器在不在由 server 判断。`error` 是没写对时的原因，新建和编辑各有一句。
-const machineRef = (error: string) => z.string({ error }).refine((id) => id !== "", error);
+const WORKSPACE_ERROR = "请指定已授权的工作环境 ID，或刷新页面后重试";
+const workspaceRef = z
+  .string({ error: WORKSPACE_ERROR })
+  .refine((id) => id !== "", WORKSPACE_ERROR);
 
 /**
- * `POST /api/bots` 的请求体（D1）。`prompt` 可以是空字符串（先空着，之后在对话里告诉它）。`model` 不写就用默认模型。
- * `machineId` 是让它在哪台机器上干活，不写就是「先不安排」（网页上默认选主机，由网页填上主机的 id）。
+ * `POST /api/bots` 的请求体（D1）。省略 `prompt` 时创建空的职责说明。`model` 不写就用默认模型。
+ * `machineId` 不写时由 server 分配默认工作环境。显式填写时须是已授权的工作环境。
  * `avatar` 是选的头像，不写时网页按 id 算一个。没列出的字段（包括 `thinking`）忽略。
  * 字段按这里的先后检查，报第一个不合格的字段的原因。
  */
 export const createBotBodySchema = z.object({
-  machineId: machineRef("机器要写成机器的 id，不安排机器时不写这个字段").optional(),
+  machineId: workspaceRef.optional(),
   name: botName,
-  prompt: botPrompt,
+  prompt: botPrompt.optional(),
   model: modelRef.optional(),
   avatar: botAvatarSchema.optional(),
 });
@@ -81,12 +85,12 @@ export type CreateBotBody = z.infer<typeof createBotBodySchema>;
 
 /**
  * `PATCH /api/bots/:id` 的请求体，只写要改的字段。`model` 写 `null` 表示改回用默认模型。
- * `machineId` 是换机器（D1），写 `null` 表示取消安排（变成「没有机器」）。它正在执行任务时不能换，409。
+ * `machineId` 是明确更换工作环境，须是已授权的工作环境。它正在执行任务时不能换，409。
  * `thinking` 只认 `off`、`low`、`medium`、`high`，别的值 400；从它的下一次任务开始生效，正在执行的任务不变。
  * 头像不能改。字段按这里的先后检查，报第一个不合格的字段的原因。
  */
 export const updateBotBodySchema = z.object({
-  machineId: machineRef("机器要写成机器的 id，取消安排时写 null").nullable().optional(),
+  machineId: workspaceRef.optional(),
   name: botName.optional(),
   prompt: botPrompt.optional(),
   model: modelRef.nullable().optional(),

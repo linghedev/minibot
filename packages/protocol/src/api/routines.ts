@@ -9,6 +9,16 @@ import type { RunStatus } from "./messages.ts";
  * 例行任务（PRD 4.6）。`schedule` 和 `webhook` 至少有一个。只能由 Bot 创建和修改，网页只能查看、启用停用、删除、立即触发。
  */
 export type Routine = {
+  /** 更新任务定义后旧授权失效。 */
+  revision?: number;
+  /** 网页核对授权时显示任务实际维护的文档。绑定和解绑都会改变定义版本。 */
+  document?: { id?: string; title: string; paused: boolean };
+  /** 只展示公开设备名称，个人设备仅显示是否缺少授权。 */
+  devices?: {
+    name?: string;
+    status: "authorized" | "offline" | "missing" | "unknown";
+    via: "schedule" | "manual" | "webhook";
+  }[];
   id: string;
   botId: string;
   name: string;

@@ -20,6 +20,11 @@ export const runnerMessageSchema = z.discriminatedUnion("type", [
   eventMessageSchema,
   doneSchema,
   callSchema,
+  z.strictObject({
+    type: z.literal("call.cancel"),
+    jobId: z.string().min(1),
+    callId: z.string().min(1),
+  }),
 ]);
 
 /** runner 发给 server 的消息。 */

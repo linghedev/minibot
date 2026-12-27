@@ -1,10 +1,20 @@
 /**
- * 对话的表：对话、任务、消息、每个成员读到哪里（D3）。对话删除时里面的消息和任务一起删。
+ * 对话的表：对话、群聊成员名单、任务、消息、每个成员读到哪里（D3）。对话删除时里面的消息和任务一起删。
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
 import type { MessageReference, Part } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 import { users } from "./account.ts";
 import { bots } from "./bots.ts";
 import { createdAt, id, time } from "./columns.ts";
@@ -12,7 +22,7 @@ import { machines } from "./machines.ts";
 
 /**
  * 对话。两种，用哪一列有值区分：`bot_id` 有值是这个 Bot 自己的对话（每个 Bot 恰好一个，随 Bot 删除）；
- * `name` 有值是成员建的群聊。两列必须恰好有一列有值。
+ * `name` 有值是成员建的群聊。两列必须恰好有一列有值。默认负责人只用于群聊，Bot 被删时清除负责人。
  */
 export const channels = pgTable(
   "channels",
@@ -22,11 +32,46 @@ export const channels = pgTable(
       .unique()
       .references(() => bots.id, { onDelete: "cascade" }),
     name: text("name"),
+    restrictBots: boolean("restrict_bots").notNull().default(false),
+    leadBotId: text("lead_bot_id").references(() => bots.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [check("channels_kind_check", sql`(${t.botId} is null) <> (${t.name} is null)`)],
+  (t) => [
+    check("channels_kind_check", sql`(${t.botId} is null) <> (${t.name} is null)`),
+    check("channels_group_lead_check", sql`${t.botId} is null or ${t.leadBotId} is null`),
+    index("channels_lead_bot_idx")
+      .on(t.leadBotId)
+      .where(sql`${t.leadBotId} is not null`),
+  ],
 );
+
+/**
+ * 群聊的成员名单，保留编辑时的排列。是否限制成员由对话记录，删除最后一个 Bot 也不会开放给全团队。
+ */
+export const chatMembers = pgTable(
+  "chat_members",
+  {
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.channelId, t.botId] }),
+    index("chat_members_bot_idx").on(t.botId),
+  ],
+);
+
+/** 由派发入口记录的可信来源；不同主体的插话会使这次任务失去设备访问权。 */
+export type RunOrigin =
+  | { kind: "member"; memberId: string }
+  | { kind: "routine"; routineId: string; via: "schedule" | "webhook" | "manual"; revision: number }
+  | { kind: "delegated"; parentId: string }
+  | { kind: "mixed" };
 
 /**
  * 任务：Bot 的一次执行。`id` 就是下发给 runner 的任务 id；`session_id` 决定 runner 接着哪段上下文
@@ -42,6 +87,9 @@ export const runs = pgTable(
       .notNull()
       .references(() => channels.id, { onDelete: "cascade" }),
     sessionId: text("session_id").notNull(),
+    workspaceId: text("workspace_id"),
+    modelRef: text("model_ref"),
+    origin: jsonb("origin").$type<RunOrigin>(),
     botId: text("bot_id")
       .notNull()
       .references(() => bots.id, { onDelete: "cascade" }),
@@ -85,6 +133,7 @@ export const messages = pgTable(
       .references(() => channels.id, { onDelete: "cascade" }),
     authorKind: text("author_kind", { enum: ["member", "bot", "routine"] }).notNull(),
     authorId: text("author_id").notNull(),
+    clientMessageId: text("client_message_id"),
     routineId: text("routine_id"),
     routineName: text("routine_name"),
     routineVia: text("routine_via", { enum: ["schedule", "webhook", "manual"] }),
@@ -104,6 +153,9 @@ export const messages = pgTable(
       sql`(${t.authorKind} = 'routine') = (${t.routineId} is not null and ${t.routineName} is not null and ${t.routineVia} in ('schedule', 'webhook', 'manual'))`,
     ),
     // 按对话分页取消息：同一毫秒里的多条消息用 id 定先后。
+    uniqueIndex("messages_sender_request_idx")
+      .on(t.authorId, t.clientMessageId)
+      .where(sql`${t.clientMessageId} is not null`),
     index("messages_channel_time_idx").on(t.channelId, t.createdAt, t.id),
     index("messages_fire_idx")
       .on(t.fireId)

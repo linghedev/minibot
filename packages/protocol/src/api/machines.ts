@@ -15,6 +15,8 @@ export type Machine = {
   online: boolean;
   /** server 自己那台机器，不能移除（PRD D-8）。 */
   isHost: boolean;
+  /** 部署者已授权它承载 Bot 工作环境。 */
+  workspace?: boolean;
   os: string;
   arch: string;
   runnerVersion: string;

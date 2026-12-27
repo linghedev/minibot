@@ -9,6 +9,7 @@
  */
 import { z } from "zod";
 import { filled, looseObject } from "#common/fields.ts";
+import { deviceArgsSchema, DEVICE_FILE_MAX } from "./device.ts";
 import { docArgsSchema } from "./doc.ts";
 import { jobMcpToolSchema } from "./job.ts";
 import { mcpArgsSchema, mcpToolArgsSchema } from "./mcp.ts";
@@ -40,6 +41,11 @@ const callOf = <T extends string, A extends z.ZodType>(tool: T, args: A) =>
  * `tool` 和 `args` 一一对应：`tool` 不是这几种的，或者 `args` 不合这种工具的参数，整条不通过。
  */
 export const callSchema = z.discriminatedUnion("tool", [
+  callOf("device", deviceArgsSchema),
+  callOf(
+    "delegate_task",
+    looseObject({ toolCallId: filled, botId: filled, task: filled.max(4000) }),
+  ),
   callOf("doc", docArgsSchema),
   callOf("routine", routineArgsSchema),
   callOf("skill", skillArgsSchema),
@@ -77,6 +83,14 @@ export const resultSchema = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     content: z.string(),
     images: z.array(resultImageSchema).optional(),
+    deviceFile: z
+      .strictObject({
+        operationId: z.uuid(),
+        name: z.string().min(1).max(255),
+        size: z.number().int().min(0).max(DEVICE_FILE_MAX),
+        digest: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .optional(),
     mcpTools: z.array(jobMcpToolSchema).optional(),
   }),
   looseObject({

@@ -87,7 +87,11 @@ export const jobSchema = looseObject({
   token: z.string(),
   machineName: z.string().optional(),
   bot: looseObject({ id: z.string(), name: z.string(), prompt: z.string() }),
+  // 只包含这次成员消息允许分派的同事，实际调用时 server 再核对对话成员。
+  teammates: z.array(looseObject({ id: z.string(), name: z.string() })).optional(),
   model: jobModelSchema,
+  /** 仅明确来源的父任务可以请求设备。服务端仍按每次调用重新鉴权。 */
+  devices: z.boolean().optional(),
   thinking: thinkingSchema.optional(),
   teamMemory: z.string(),
   botMemory: z.string(),

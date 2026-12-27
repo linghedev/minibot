@@ -38,6 +38,8 @@ export type BuiltinTool =
   | "fetch_content"
   | "get_search_content"
   | "source_check"
+  | "device"
+  | "delegate_task"
   | "routine"
   | "doc"
   | "deliver"
@@ -72,6 +74,10 @@ export type Part =
        * 联网工具是搜索词、网址、结果编号或要核查的说法；MCP 工具是参数的 JSON，连接信息看 `mcp`。这两类最多 2000 个字符。
        */
       target: string;
+      /** 共享的设备步骤只带操作编号和状态，不带审批详情。 */
+      device?: { id: string; status: import("./devices.ts").DeviceStatus };
+      /** 分派成功后才有。由 server 根据实际承接方和同一对话里新建的回复填写。 */
+      delegation?: { botId: string; name: string; task: string; messageId: string };
       /**
        * 只有连接（MCP）提供的工具才有：哪条连接（id 和调用时的名称）的哪个工具（MCP 服务给的原名）。
        * 由 server 在工具调用开始时按这次任务下发的工具清单填上；连接之后被删了也还留着当时的名称。
@@ -320,6 +326,7 @@ const attachmentId = z
  */
 export const sendMessageBodySchema = z
   .object({
+    clientMessageId: z.uuid().optional(),
     replyTo: messageKey("引用的消息编号").optional(),
     attachments: z
       .array(attachmentId, { error: ATTACHMENTS_ERROR })

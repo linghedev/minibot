@@ -10,6 +10,7 @@ import type { LoginStep } from "./providers.ts";
  * `deliverables` 是成果（全团队的和每个 Bot 的都重新取，D2）；`skills`（D4）、`connections`（D5，含状态和工具清单）。
  */
 export type ChangedResource =
+  | "devices"
   | "machines"
   | "bots"
   | "chats"
@@ -39,6 +40,7 @@ export type ChangedResource =
  *   标记已读的那个浏览器自己也会收到。
  */
 export type ServerEvent =
+  | { type: "device.request"; id: string; status: import("./devices.ts").DeviceStatus }
   | { type: "doc.changed"; docId: string; seq: number; allVersions?: boolean }
   | { type: "message"; message: Message }
   | { type: "part.delta"; chatId: string; messageId: string; index: number; text: string }

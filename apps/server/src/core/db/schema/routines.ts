@@ -21,6 +21,7 @@ export const routines = pgTable(
       .references(() => bots.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     instruction: text("instruction").notNull(),
+    revision: integer("revision").notNull().default(1),
     cron: text("cron"),
     cronText: text("cron_text"),
     onceAt: time("once_at"),

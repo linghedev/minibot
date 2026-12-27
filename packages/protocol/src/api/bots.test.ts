@@ -26,16 +26,16 @@ test("新建：名称和职责说明去掉首尾空白，没列出的字段（�
   });
 });
 
-test("新建：每种不合格的写法报原来的那句话", () => {
+test("新建：报告不合格的字段与原因", () => {
   const cases: [Record<string, unknown>, string][] = [
-    [{ machineId: "", name: "x", prompt: "" }, "机器要写成机器的 id，不安排机器时不写这个字段"],
-    [{ machineId: null, name: "x", prompt: "" }, "机器要写成机器的 id，不安排机器时不写这个字段"],
+    [{ machineId: "", name: "x", prompt: "" }, "请指定已授权的工作环境 ID，或刷新页面后重试"],
+    [{ machineId: null, name: "x", prompt: "" }, "请指定已授权的工作环境 ID，或刷新页面后重试"],
     [{ name: "  ", prompt: "" }, "请填写名称"],
     [{ name: 42, prompt: "" }, "请填写名称"],
     [{ name: "长".repeat(41), prompt: "" }, "名称不能超过 40 个字符"],
     [{ name: "a@b", prompt: "" }, "名称要写在一行里，不能有 @"],
     [{ name: "两行\n名字", prompt: "" }, "名称要写在一行里，不能有 @"],
-    [{ name: "x" }, "请填写职责说明"],
+    [{ name: "x", prompt: null }, "请填写职责说明"],
     [{ name: "x", prompt: "长".repeat(20_001) }, "职责说明不能超过 20000 个字符"],
     [{ name: "x", prompt: "", model: null }, "模型要写成 provider/id 的形式"],
     [{ name: "x", prompt: "", model: "没有斜杠" }, "模型要写成 provider/id 的形式"],
@@ -71,17 +71,14 @@ test("长度按 UTF-16 码元数算，和原来逐个取字段时一样", () => 
 test("几个字段都不合格时，报先检查的那个", () => {
   assert.equal(
     parse(createBotBodySchema, { machineId: 1, name: "", prompt: 2 }),
-    "机器要写成机器的 id，不安排机器时不写这个字段",
+    "请指定已授权的工作环境 ID，或刷新页面后重试",
   );
   assert.equal(parse(updateBotBodySchema, { name: "", thinking: "max" }), "请填写名称");
 });
 
-test("编辑：只留写了的字段，model 和 machineId 可以写 null", () => {
+test("编辑：只留写了的字段，model 可以写 null，工作环境需要指定有效的 ID", () => {
   assert.deepEqual(parse(updateBotBodySchema, {}), {});
-  assert.deepEqual(parse(updateBotBodySchema, { model: null, machineId: null }), {
-    model: null,
-    machineId: null,
-  });
+  assert.deepEqual(parse(updateBotBodySchema, { model: null }), { model: null });
   assert.deepEqual(parse(updateBotBodySchema, { thinking: "low", avatar: "x" }), {
     thinking: "low",
   });
@@ -89,8 +86,9 @@ test("编辑：只留写了的字段，model 和 machineId 可以写 null", () =
   const longest = "x".repeat(198) + "/y";
   assert.deepEqual(parse(updateBotBodySchema, { model: longest }), { model: longest });
   const cases: [Record<string, unknown>, string][] = [
-    [{ machineId: "" }, "机器要写成机器的 id，取消安排时写 null"],
-    [{ machineId: 42 }, "机器要写成机器的 id，取消安排时写 null"],
+    [{ machineId: null }, "请指定已授权的工作环境 ID，或刷新页面后重试"],
+    [{ machineId: "" }, "请指定已授权的工作环境 ID，或刷新页面后重试"],
+    [{ machineId: 42 }, "请指定已授权的工作环境 ID，或刷新页面后重试"],
     [{ name: null }, "请填写名称"],
     [{ prompt: 42 }, "请填写职责说明"],
     [{ model: "x".repeat(199) + "/y" }, "模型不能超过 200 个字符"],

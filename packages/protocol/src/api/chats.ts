@@ -1,5 +1,5 @@
 /**
- * 对话：Bot 自己的对话和群聊、每个成员的已读状态（D3），以及建群聊、删群聊、标记已读的请求和响应。
+ * 对话：Bot 自己的对话和群聊、每个成员的已读状态（D3），以及群聊设置、删除、标记已读的请求和响应。
  * 对话里的消息在 `messages.ts`。请求体写成 zod schema：server 收到时用它校验，报的就是这里写的中文原因。
  */
 import { z } from "zod";
@@ -23,16 +23,44 @@ export type Chat = {
   waiting?: boolean | undefined;
 } & (
   | ({ id: string; kind: "bot"; botId: string; lastMessageAt?: number | undefined } & ReadState)
-  | ({ id: string; kind: "group"; name: string; lastMessageAt?: number | undefined } & ReadState)
+  | ({
+      id: string;
+      kind: "group";
+      name: string;
+      /** 响应省略此字段表示全团队可用。限定名单的 Bot 全被删除时返回空数组，不能唤醒其他 Bot。 */
+      memberBotIds?: string[] | undefined;
+      /** 没有点名或引用某个 Bot 时负责回复的 Bot。 */
+      leadBotId?: string | undefined;
+      lastMessageAt?: number | undefined;
+    } & ReadState)
 );
+
+const memberBotIdError = "群成员要填写 Bot 的 id";
+const leadBotIdError = "负责人要填写 Bot 的 id";
+const botId = (error: string) =>
+  z.string({ error }).refine((id) => id.trim() !== "" && !id.includes("\u0000"), error);
 
 /**
  * `POST /api/chats` 的请求体：建一个群聊。名称 1～40 个字符，去掉首尾空白；可以重名，群聊用 id 区分。没列出的字段去掉。
+ * 群成员为空或省略时允许全团队的 Bot；负责人为空或省略时没有默认负责人。
  */
-export const createChatBodySchema = z.object({ name: textField("名称", { max: 40 }) });
+export const createChatBodySchema = z.object({
+  name: textField("名称", { max: 40 }),
+  memberBotIds: z
+    .array(botId(memberBotIdError), { error: "群成员要填写 Bot id 列表" })
+    .refine((ids) => new Set(ids).size === ids.length, "群成员里的 Bot 不能重复")
+    .optional(),
+  leadBotId: botId(leadBotIdError).nullable().optional(),
+});
 
 /** `POST /api/chats` 的请求体，见 `createChatBodySchema`。 */
 export type CreateChatBody = z.infer<typeof createChatBodySchema>;
+
+/** `PATCH /api/chats/:id` 的请求体：只改传入的字段。成员传空列表时开放给全团队，负责人传 `null` 时清除。 */
+export const updateChatBodySchema = createChatBodySchema.partial();
+
+/** `PATCH /api/chats/:id` 的请求体，见 `updateChatBodySchema`。 */
+export type UpdateChatBody = z.infer<typeof updateChatBodySchema>;
 
 /**
  * `GET /api/chats/:id/impact` 的响应：删除这个群聊会一起删掉什么。`messages` 是里面的消息条数；
