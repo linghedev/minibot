@@ -2,32 +2,58 @@
  * 对话状态的作用域。外框随登录成员挂载，消息区只提供当前对话的展开记录，设计稿里单独展示的零件用自己的状态。
  */
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import type { Machine } from "@minibot/protocol/api";
 import { createChatSession } from "#lib/chats/session.ts";
 
 const Session = createContext<ReturnType<typeof createChatSession> | null>(null);
+type Entry = {
+  onNewBot: () => void;
+  machines: readonly Machine[] | undefined;
+  machineError?: string | undefined;
+  onRetryMachines?: () => void;
+  onMoveBot: (botId: string, machineId: string) => Promise<unknown> | void;
+};
+const Entries = createContext<Entry | null>(null);
 const Expanded = createContext<Map<string, boolean> | null>(null);
 
 /** 放在登录后的外框里，按成员 id 给 key。退出或切换账号时中止未完成的上传并释放预览。 */
 export function ChatSession({
   chats,
   children,
+  ...entry
 }: {
   chats: readonly { id: string }[] | undefined;
   children: ReactNode;
-}) {
+} & Entry) {
   const [session] = useState(createChatSession);
   useEffect(() => {
     if (chats) session.sync(chats);
   }, [chats, session]);
   useEffect(() => session.dispose, [session]);
-  return <Session value={session}>{children}</Session>;
+  return (
+    <Session value={session}>
+      <Entries value={entry}>{children}</Entries>
+    </Session>
+  );
+}
+
+function useSession() {
+  const session = useContext(Session);
+  if (!session) throw new Error("对话需要放在登录后的外框里");
+  return session;
+}
+
+/** 对话和详情共用外框提供的机器选择与草稿。 */
+export function useChatEntry() {
+  const session = useSession();
+  const entry = useContext(Entries);
+  if (!entry) throw new Error("快捷入口需要放在登录后的外框里");
+  return { ...entry, get: session.get };
 }
 
 /** 同一条对话反复打开时取回同一份状态。 */
 export function useChatState(chatId: string) {
-  const session = useContext(Session);
-  if (!session) throw new Error("对话需要放在登录后的外框里");
-  return session.get(chatId);
+  return useSession().get(chatId);
 }
 
 /** 仅消息区内的工作记录和任务详情用，避免把展开选择传到别的对话。 */

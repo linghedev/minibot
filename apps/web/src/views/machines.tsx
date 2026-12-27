@@ -67,7 +67,7 @@ function AddMachineDialog({
           <CopyField value={commands.npm} multiline />
         </div>
         <p className="text-body-sm text-muted-foreground">
-          加入后它出现在机器列表里。上面还没有 Bot，在这一页给它新建一个。runner
+          加入后可以在这里新建 Bot，也可以在已有 Bot 的对话里切换到这台机器。runner
           以执行命令的系统用户身份操作这台机器。
         </p>
       </DialogContent>
@@ -133,7 +133,7 @@ function RemoveText({ machine, bots }: { machine: Machine; bots: readonly Bot[] 
   return (
     <AlertDialogDescription>
       {bots.length > 0
-        ? `它上面的 ${bots.length} 个 Bot（${bots.map((b) => `「${b.name}」`).join("")}）会变成「没有机器」，对话、记忆、例行任务、技能、连接、成果都保留，之后可以在它们的「设置」里换到别的机器。`
+        ? `它上面的 ${bots.length} 个 Bot（${bots.map((b) => `「${b.name}」`).join("")}）会变成「没有机器」，对话、记忆、例行任务、技能、连接、成果都保留，之后可以在各自的对话里选择其他机器。`
         : "它上面没有 Bot。"}
       {machine.online &&
         "它现在在线：server 会断开它，那台机器上的 runner 随即退出，正在执行的任务记为失败。"}
@@ -315,7 +315,8 @@ export function MachinesView({
           </CardHeader>
           {botsOn(selected.id).length === 0 && (
             <p className="text-body-sm text-muted-foreground">
-              这台机器上还没有 Bot 在干活。在这里新建一个，或者在别的 Bot 的「设置」里把它换过来。
+              这台机器上还没有 Bot。
+              {selected.online && bots.length > 0 && "可以在已有 Bot 的对话里选择这台机器。"}
             </p>
           )}
           <ul className="flex flex-col">

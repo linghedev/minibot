@@ -88,7 +88,7 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     const notice = await latest(idle.chatId);
     assert.deepEqual(notice.author, { kind: "bot", id: idle.id });
     assert.deepEqual(notice.parts, [
-      { kind: "notice", text: "还没有安排机器，未执行。到它的「设置」里给它选一台机器。" },
+      { kind: "notice", text: "还没有安排机器，未执行。请在这个 Bot 的对话里选择机器。" },
     ]);
     assert.equal(notice.run, undefined);
 

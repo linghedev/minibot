@@ -1,12 +1,13 @@
 /**
  * 新建 Bot 的弹窗接上 server 的那一层：机器、已有的 Bot、可选的模型从缓存取，创建成功后进到新 Bot 的页面。
- * 侧栏的「+」和机器页的「新建 Bot」共用。
+ * 首页、侧栏的「+」和机器页的「新建 Bot」共用。
  */
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { NewBotDialog } from "#components/bots/create-dialogs.tsx";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries, useCreateBot } from "#lib/bots/queries.ts";
+import { errorText } from "#lib/errors.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 
@@ -24,7 +25,6 @@ export function NewBot({
 }) {
   const paths = usePaths();
   const navigate = useNavigate();
-  // 这几样没取到时弹窗照样能开：机器为空就只能先不安排，模型为空就只能用默认模型，创建时 server 会说明原因。
   const machines = useQuery(machineQueries.list());
   const bots = useQuery(botQueries.list());
   const providers = useQuery(settingsQueries.providers());
@@ -35,7 +35,9 @@ export function NewBot({
       open={open}
       onOpenChange={onOpenChange}
       machineId={machineId}
-      machines={machines.data ?? []}
+      machines={machines.data}
+      machineError={machines.isError ? errorText(machines.error) : undefined}
+      onRetryMachines={() => void machines.refetch()}
       providers={providers.data ?? []}
       defaultModel={settings.data?.defaultModel}
       takenNames={new Set(bots.data?.map((b) => b.name))}

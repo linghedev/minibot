@@ -16,6 +16,20 @@ function deferred<T>() {
 const file = new File(["test"], "test.png", { type: "image/png" });
 const ref = { id: "file-id", name: file.name, size: file.size, mime: file.type };
 
+test("选择机器后只请求一次焦点，保留文字和附件", async () => {
+  const draft = createDraft();
+  draft.change("请继续");
+  draft.attach([file], async () => ref);
+  await Promise.resolve();
+  const before = draft.snapshot();
+  draft.requestFocus();
+  assert.notEqual(draft.snapshot(), before);
+  assert.deepEqual(draft.snapshot(), before);
+  assert.equal(draft.takeFocus(), true);
+  assert.equal(draft.takeFocus(), false);
+  draft.dispose();
+});
+
 test("离开时上传继续，传完再回来可以发送，发送后释放预览", async () => {
   const draft = createDraft();
   const upload = deferred<FileRef>();

@@ -17,8 +17,8 @@ import {
   DialogTitle,
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
-import { MachineSelect } from "./machine-select.tsx";
-import { initialMachine, NO_MACHINE } from "#lib/bots/machine.ts";
+import { MachineLoadStatus, MachineSelect } from "./machine-select.tsx";
+import { newBotMachine, NO_MACHINE } from "#lib/bots/machine.ts";
 import { nameProblem } from "#lib/bots/form.ts";
 import { schemaProblem } from "#lib/form.ts";
 import { useAction } from "#lib/use-action.ts";
@@ -43,6 +43,8 @@ type NewBotDraft = {
 
 function NewBotForm({
   machines,
+  machineError,
+  onRetryMachines,
   machineId,
   providers,
   defaultModel,
@@ -50,7 +52,9 @@ function NewBotForm({
   onCreate,
   onClose,
 }: {
-  machines: readonly Machine[];
+  machines: readonly Machine[] | undefined;
+  machineError?: string | undefined;
+  onRetryMachines?: () => void;
   machineId?: string | undefined;
   providers: readonly Provider[];
   defaultModel: string | undefined;
@@ -63,24 +67,26 @@ function NewBotForm({
     name: "",
     prompt: "",
     model: undefined as string | undefined,
-    machine: initialMachine(machines, machineId),
+    machine: undefined as string | undefined,
     // 没选过时跟着名称变，选过之后固定。
     avatar: undefined as BotAvatarLook | undefined,
   });
   const name = draft.name.trim();
   const previewId = name || "新 Bot";
   const avatar = draft.avatar ?? botLook(previewId);
+  const machine = newBotMachine(machines, draft.machine ?? machineId);
   const problem = nameProblem(takenNames, name);
+  const disabled = Boolean(problem) || !machine.value || create.pending;
   // 还没填名称时不报「请填写名称」，只是不能提交。
   const nameError = name ? problem : undefined;
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
-    if (problem || create.pending) return;
-    const { machine, ...rest } = draft;
+    if (disabled) return;
     const created = await create.run({
-      ...rest,
       name,
-      machineId: machine === NO_MACHINE ? undefined : machine,
+      prompt: draft.prompt,
+      model: draft.model,
+      machineId: machine.value === NO_MACHINE ? undefined : machine.value,
       avatar,
     });
     if (created) onClose();
@@ -131,21 +137,28 @@ function NewBotForm({
           onChange={(model) => setDraft({ ...draft, model })}
         />
       </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="new-bot-machine">在哪台机器上干活</Label>
-        <MachineSelect
-          id="new-bot-machine"
-          machines={machines}
-          value={draft.machine}
-          onChange={(machine) => setDraft({ ...draft, machine })}
-        />
-      </div>
+      {machines && !machine.hidden && (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="new-bot-machine" className="px-3">
+            机器
+          </Label>
+          <MachineSelect
+            id="new-bot-machine"
+            machines={machines}
+            value={machine.value}
+            onChange={(picked) => setDraft({ ...draft, machine: picked })}
+          />
+          {machine.removed && <FieldHint error>所选机器已移除，请重新选择。</FieldHint>}
+          {!machines.length && <FieldHint>还没有机器，可以选「先不安排」。</FieldHint>}
+        </div>
+      )}
+      {!machines && <MachineLoadStatus error={machineError} onRetry={onRetryMachines} />}
       {create.error && <FieldHint error>{create.error}</FieldHint>}
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" disabled={Boolean(problem) || create.pending}>
+        <Button type="submit" disabled={disabled}>
           新建 Bot
         </Button>
       </DialogFooter>

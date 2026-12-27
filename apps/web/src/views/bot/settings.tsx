@@ -63,12 +63,13 @@ function MachineCard({
   // 选的那一项记着选的时候它在哪：之后它被换走了（别的成员换的），选择回到它现在所在的机器。
   const [picked, setPicked] = useState<{ value: string; from: string }>();
   const choice = picked?.from === current ? picked.value : current;
+  const missing = choice !== NO_MACHINE && !machines.some((m) => m.id === choice);
   // 换好后的那句话，只在它还在那台机器上时显示。
   const [moved, setMoved] = useState<{ to: string; text: string }>();
   const move = useAction(onMove);
   const busy = bot.running || move.pending;
   const submit = async () => {
-    if (choice === current || busy) return;
+    if (choice === current || busy || missing) return;
     const target = choice === NO_MACHINE ? null : choice;
     const name = machines.find((m) => m.id === target)?.name;
     if (await move.run(target))
@@ -85,7 +86,7 @@ function MachineCard({
             id="bot-machine"
             machines={machines}
             value={choice}
-            disabled={bot.running}
+            disabled={busy}
             onChange={(value) => {
               setPicked({ value, from: current });
               move.reset();
@@ -94,20 +95,24 @@ function MachineCard({
         </div>
         <Button
           variant="outline"
-          disabled={choice === current || busy}
+          disabled={choice === current || busy || missing}
           onClick={() => void submit()}
         >
-          换过去
+          {move.pending ? "正在更改" : "换过去"}
         </Button>
       </div>
-      {move.error ? (
+      {missing ? (
+        <FieldHint error>所选机器已移除，请重新选择。</FieldHint>
+      ) : move.error ? (
         <FieldHint error>没有换：{move.error}</FieldHint>
+      ) : choice !== current && choice !== NO_MACHINE && bot.machineId ? (
+        <FieldHint>换机对全团队和例行任务生效。原机器上的文件不会转移。</FieldHint>
       ) : moved?.to === current && choice === current ? (
         <FieldHint>{moved.text}</FieldHint>
       ) : null}
       {bot.running && (
         <p className="text-label-sm text-muted-foreground">
-          它正在执行任务，等它做完或者先停止，再换机器。
+          它正在执行任务，等任务结束后再换机器。
         </p>
       )}
     </Card>

@@ -141,7 +141,13 @@ function DesignShell({ children }: { children: ReactNode }) {
     <BotLooksProvider value={looks}>
       <FileTextProvider value={renderDesignFileText}>
         <Shell sidebar={sidebar}>
-          <ChatSession key={s.meId} chats={s.chats}>
+          <ChatSession
+            key={s.meId}
+            chats={s.chats}
+            machines={s.machines}
+            onMoveBot={actions.moveBot}
+            onNewBot={() => setNewBot(true)}
+          >
             {children}
           </ChatSession>
           <NewBotDialog

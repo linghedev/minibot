@@ -18,7 +18,7 @@ import { errorText } from "#lib/errors.ts";
 import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useLogout } from "#lib/account/queries.ts";
-import { botQueries } from "#lib/bots/queries.ts";
+import { botQueries, useUpdateBot } from "#lib/bots/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
@@ -92,6 +92,7 @@ export function AppShell({ me }: { me: Member }) {
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const machines = useQuery(machineQueries.list());
+  const updateBot = useUpdateBot();
   const chats = useQuery(chatQueries.list());
   const side = useSidebar();
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
@@ -141,7 +142,15 @@ export function AppShell({ me }: { me: Member }) {
             "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
           }
         >
-          <ChatSession key={me.id} chats={chats.data}>
+          <ChatSession
+            key={me.id}
+            chats={chats.data}
+            machines={machines.data}
+            machineError={machines.isError ? errorText(machines.error) : undefined}
+            onRetryMachines={() => void machines.refetch()}
+            onMoveBot={(id, machineId) => updateBot.mutateAsync({ id, machineId })}
+            onNewBot={() => setNewBot(true)}
+          >
             <Outlet />
           </ChatSession>
           <NewBot open={newBot} onOpenChange={setNewBot} />

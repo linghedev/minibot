@@ -10,6 +10,7 @@
  */
 import {
   type ClipboardEvent,
+  useContext,
   type KeyboardEvent,
   useEffect,
   useEffectEvent,
@@ -20,9 +21,11 @@ import {
   useState,
 } from "react";
 import { findMentions, skillCommand } from "@minibot/protocol/api";
+import { ChatCovered } from "./chat-pane.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
 import { createPortal } from "react-dom";
 import { AttachmentChip, DropOverlay } from "./attachments.tsx";
+import { MachinePicker } from "#components/bots/machine-picker.tsx";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -90,6 +93,19 @@ export function Composer({
   const area = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
 
+  const covered = useContext(ChatCovered);
+  useEffect(() => {
+    if (covered || !draft.takeFocus()) return;
+    // 等抽屉和下拉菜单归还焦点，再把光标放在刚填入的文字之后。
+    setTimeout(() => {
+      const input = area.current;
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(input.value.length, input.value.length);
+      setCaret(input.value.length);
+    }, 0);
+  });
+
   const text = value.trim();
   const targets = botId
     ? [botId]
@@ -148,13 +164,19 @@ export function Composer({
     attach(images.map((file) => new File([file], pasteName(now, file.type), { type: file.type })));
   };
 
+  const blocked = targets.flatMap((id) => {
+    const bot = dir?.bots.get(id);
+    if (!dir || !bot) return [];
+    if (!bot.machineId || dir.offline.has(id)) return [bot];
+    return [];
+  });
   // 群聊里普通消息可以只说给成员听，技能命令需要明确交给一个 Bot。
   const requested = !botId && !targets.length ? skillCommand(text, candidates) : undefined;
   const needsBot =
     requested &&
     dir?.pi &&
     skillChoices(dir.skills ?? [], dir.pi, []).some((s) => s.name === requested);
-  const ready = !needsBot && canSend(text, attached);
+  const ready = !needsBot && !blocked.length && canSend(text, attached);
   // 写了字才说明哪里不行（如超过 20000 个字符）；什么都没写时不报「请填写消息」，只是不能发送。
   const problem = text ? messageProblem(text, attached) : undefined;
   const send = () => ready && draft.send(onSend);
@@ -220,6 +242,18 @@ export function Composer({
 
   return (
     <div className="relative">
+      {blocked.length > 0 && !open && (
+        <div role="status" className="mb-2 flex max-h-32 flex-col gap-1 overflow-auto">
+          {blocked.map((bot) => (
+            <div
+              key={bot.id}
+              className="flex flex-wrap items-center justify-center gap-x-2 px-2 text-label-md text-muted-foreground"
+            >
+              <MachinePicker bot={bot} location="composer" draft={draft} />
+            </div>
+          ))}
+        </div>
+      )}
       {needsBot && !open && (
         <p role="status" className="px-5 pb-2 text-label-sm text-muted-foreground">
           {candidates.length ? "请在正文里 @ 要处理这条指令的 Bot。" : "请先在侧栏新建一个 Bot。"}

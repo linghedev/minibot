@@ -6,9 +6,16 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalS
 import { Link, NavLink, useNavigate } from "react-router";
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { ChatCovered } from "#components/chat/chat-pane.tsx";
+import { MachinePicker } from "#components/bots/machine-picker.tsx";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#components/ui/dropdown-menu.tsx";
 import { Sheet, SheetContent } from "#components/ui/sheet.tsx";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
@@ -67,7 +74,12 @@ export function BotFrame({
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       // 确认弹窗、文件预览和选择框先处理自己的 Esc。
-      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]',
+        )
+      )
+        return;
       close();
     }
     window.addEventListener("keydown", escape);
@@ -84,7 +96,7 @@ export function BotFrame({
   const panel = (
     <>
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <nav ref={tabs} aria-label="Bot 详情" className="flex gap-0.5 rounded-full bg-muted p-0.75">
+        <nav ref={tabs} aria-label="Bot 详情" className={`min-w-0 overflow-x-auto ${pills}`}>
           {links.map(({ label, to }) => (
             <NavLink key={to} to={to} className={tab}>
               {label}
@@ -107,28 +119,56 @@ export function BotFrame({
   return (
     <div className="flex h-full">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4 md:px-5">
-          <h1 className="min-w-0">
-            <Link
-              ref={trigger}
-              to={open ? back : paths.botDetails(bot.id)}
-              aria-expanded={open}
-              aria-controls={open ? panelId : undefined}
-              title={open ? "收起 Bot 详情" : "查看 Bot 详情"}
-              className="-mx-2 flex min-w-0 items-center gap-3 rounded-md px-2 py-1 hover:bg-accent"
-            >
-              <BotAvatar id={bot.id} size={28} mood={botLook(machine, bot.running).mood} />
-              <span className="truncate text-title">{bot.name}</span>
-            </Link>
-          </h1>
+        <header className="@container flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4 md:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 @lg:gap-3">
+            <h1 className="min-w-0 max-w-full">
+              <Link
+                ref={trigger}
+                to={open ? back : paths.botDetails(bot.id)}
+                aria-expanded={open}
+                aria-controls={open ? panelId : undefined}
+                title={open ? "收起 Bot 详情" : "查看 Bot 详情"}
+                className="-mx-2 flex min-w-0 items-center gap-3 rounded-md px-2 py-1 hover:bg-accent"
+              >
+                <BotAvatar id={bot.id} size={28} mood={botLook(machine, bot.running).mood} />
+                <span className="truncate text-title">{bot.name}</span>
+              </Link>
+            </h1>
+            {machine?.online && (
+              <div className="flex min-w-0 max-w-1/2 items-center">
+                <MachinePicker bot={bot} location="header" />
+              </div>
+            )}
+          </div>
           {(!open || !inline) && (
-            <nav aria-label="Bot 操作" className={`min-w-0 overflow-x-auto ${pills}`}>
-              {links.map(({ label, to }) => (
-                <NavLink key={to} to={to} className={tab}>
-                  {label}
-                </NavLink>
-              ))}
-            </nav>
+            <>
+              <nav aria-label="Bot 操作" className={`@max-lg:hidden ${pills}`}>
+                {links.map(({ label, to }) => (
+                  <NavLink key={to} to={to} className={tab}>
+                    {label}
+                  </NavLink>
+                ))}
+              </nav>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    className="@lg:hidden"
+                    variant="outline-muted"
+                    size="icon"
+                    aria-label="Bot 操作"
+                  >
+                    …
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {links.map(({ label, to }) => (
+                    <DropdownMenuItem key={to} asChild>
+                      <Link to={to}>{label}</Link>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
           )}
         </header>
         <ChatCovered value={open && !inline}>{chat}</ChatCovered>

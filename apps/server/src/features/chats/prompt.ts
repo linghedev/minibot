@@ -115,7 +115,7 @@ export function offlineNotice(lastSeenAt: number, now: number, timezone: string)
 
 /** Bot 没有安排机器时替它说的话（D1）。 */
 export function noMachineNotice(): string {
-  return "还没有安排机器，未执行。到它的「设置」里给它选一台机器。";
+  return "还没有安排机器，未执行。请在这个 Bot 的对话里选择机器。";
 }
 
 /**

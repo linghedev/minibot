@@ -26,6 +26,7 @@ type Send = (text: string, attachments: string[]) => Promise<unknown> | void;
 /** 建一个只在当前页面内存里保存的草稿。设计稿可以传入几份示例附件。 */
 export function createDraft(initial: readonly PendingAttachment[] = []) {
   let state: Snapshot = { value: "", attached: initial, notices: [], pending: false };
+  let focus = false;
   let nextKey = 0;
   let revision = 0;
   const listeners = new Set<() => void>();
@@ -67,6 +68,15 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    takeFocus() {
+      const requested = focus;
+      focus = false;
+      return requested;
+    },
+    requestFocus() {
+      focus = true;
+      update({});
     },
     change(value: string) {
       revision++;

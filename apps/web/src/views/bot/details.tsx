@@ -1,6 +1,7 @@
 /**
- * Bot 详情是只读的。职责和记忆来自 Bot，自有技能和连接由页面按归属筛选，表单操作留在「设置」里。
+ * Bot 详情复用对话里的机器选择。职责和记忆来自 Bot，自有技能和连接由页面按归属筛选。
  */
+import { MachinePicker } from "#components/bots/machine-picker.tsx";
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Markdown } from "#components/markdown.tsx";
@@ -29,6 +30,7 @@ export function BotDetailsView({
       <section className="flex flex-col items-center gap-2 px-2 py-3 text-center">
         <BotAvatar id={bot.id} size={56} mood={botLook(machine, bot.running).mood} />
         <h2 className="text-headline-md">{bot.name}</h2>
+        <MachinePicker bot={bot} location="details" />
         <p className="text-body-sm whitespace-pre-wrap text-muted-foreground">
           {bot.prompt.trim() || "还没有填写职责说明。"}
         </p>
