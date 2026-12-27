@@ -10,7 +10,11 @@ import type { ReadStateRow } from "./reads.repository.ts";
  * @param read 发请求的成员在这条对话上的未读状态
  */
 export function presentChat(row: ChatListRow, read: ReadState): Chat {
-  const last = row.lastMessageAt && { lastMessageAt: row.lastMessageAt.getTime() };
+  const last = row.lastMessageAt && {
+    lastMessageAt: row.lastMessageAt.getTime(),
+    ...(row.preview && { preview: row.preview }),
+    ...(row.waiting && { waiting: true }),
+  };
   // 表上的约束保证 `bot_id` 和 `name` 恰好有一个有值。
   return row.botId === null
     ? { id: row.id, kind: "group", name: row.name ?? "", ...last, ...read }

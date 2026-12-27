@@ -11,7 +11,12 @@ import {
   type StreamFn,
   streamProxy,
 } from "@earendil-works/pi-agent-core";
-import { type Api, InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
+import {
+  type Api,
+  type AssistantMessage,
+  InMemoryCredentialStore,
+  type Model,
+} from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   createAgentSession,
@@ -254,7 +259,7 @@ async function createSession(o: RunOptions, model: Model<Api>) {
   const settingsManager = SettingsManager.inMemory(
     {
       compaction: { enabled: false },
-      retry: { enabled: false },
+      retry: { enabled: true },
       cacheWarming: "off",
       images: { autoResize: false },
     },
@@ -462,6 +467,16 @@ export function startAgent(o: RunOptions): AgentRun {
     return [summary, ...view.slice(cut)];
   }
 
+  async function recordMessage(message: AgentMessage) {
+    await o.session.append(message as Msg);
+    if (message.role === "assistant")
+      for (const block of message.content)
+        if (block.type === "text" && block.text.trim())
+          o.onEvent({ kind: "text", text: block.text });
+  }
+
+  // Pi 在 message_end 之后才决定要不要重试。等它决定后再把最终失败写进会话。
+  let failure: AssistantMessage | undefined;
   async function onAgentEvent(event: AgentEvent) {
     if (event.type === "agent_start" && aborted) {
       session?.agent.abort();
@@ -471,11 +486,9 @@ export function startAgent(o: RunOptions): AgentRun {
     ) {
       o.onEvent({ kind: "delta", text: event.assistantMessageEvent.delta });
     } else if (event.type === "message_end" && event.message.role !== "system") {
-      await o.session.append(event.message as Msg);
-      if (event.message.role === "assistant")
-        for (const block of event.message.content)
-          if (block.type === "text" && block.text.trim())
-            o.onEvent({ kind: "text", text: block.text });
+      if (event.message.role === "assistant" && event.message.stopReason === "error")
+        failure = event.message;
+      else await recordMessage(event.message);
     } else if (event.type === "tool_execution_start") {
       const extension =
         !event.toolName.startsWith("mcp__") &&
@@ -517,6 +530,11 @@ export function startAgent(o: RunOptions): AgentRun {
       };
       // Agent 会等订阅者写完日志再进入下一轮，保证压缩时已经有行号。
       agent.subscribe(onAgentEvent);
+      session.subscribe((event) => {
+        if (event.type !== "auto_retry_start") return;
+        o.onEvent({ kind: "text", text: "", retryAt: Date.now() + Math.ceil(event.delayMs) });
+        failure = undefined;
+      });
       for (const input of early) await steer(session, input);
       early = undefined;
       const images = o.images?.map((image) => ({
@@ -528,6 +546,7 @@ export function startAgent(o: RunOptions): AgentRun {
         expandPromptTemplates: Boolean(o.command),
         ...(images && { images }),
       });
+      if (failure) await recordMessage(failure);
       for (const entry of session.sessionManager.getEntries().slice(firstNewEntry)) {
         if (entry.type === "custom" && entry.customType === WEB_RESULTS)
           await o.session.appendExtension({ customType: entry.customType, data: entry.data });

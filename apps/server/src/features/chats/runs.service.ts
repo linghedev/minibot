@@ -77,6 +77,9 @@ export function createRunsService(deps: RunsServiceDeps) {
     /** 见 `dispatch.service.ts` 的 `dispatch`：在一个对话里发一条消息并唤醒该唤醒的 Bot。 */
     dispatch: dispatcher.dispatch,
 
+    /** 在原回复上重试，不产生新消息或已读事件。 */
+    retry: dispatcher.retry,
+
     /**
      * 成员在对话里发一条消息（PRD C-1 ～ C-3，D7）：确认附件能用，经 `dispatch` 存下并唤醒 Bot，再标成他读到了自己这条（D3）。
      * 返回时被唤醒的 Bot 的任务已经下发，但不等它们做完；Bot 的回复从 `/ws` 来。
@@ -91,6 +94,7 @@ export function createRunsService(deps: RunsServiceDeps) {
         chatId,
         author: { kind: "member", id: memberId },
         text: body.text,
+        replyTo: body.replyTo,
         attachments: ids,
       });
       if (!sent) throw new AppError("not-found", "没有这个对话");

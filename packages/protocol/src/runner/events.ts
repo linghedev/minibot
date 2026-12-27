@@ -12,12 +12,14 @@ import { jobStatusSchema } from "#common/job-status.ts";
 
 /**
  * 任务执行中的一条事件。`delta` 是文字增量，只给网页实时显示；`text` 是一段完整的文字，
- * 与 `tool_start`、`tool_end` 一起组成 server 入库的回复。`tool_end.output` 已截断到 4 KB。
+ * 与 `tool_start`、`tool_end` 一起组成 server 入库的回复。自动重试前用空的 `text` 撤回未写完的增量，
+ * `retryAt` 是 Pi 预计再次请求模型的时间（Unix 毫秒），断线补发时仍沿用原时间。
+ * `tool_end.output` 已截断到 4 KB。
  * `tool_start.args` 是模型填的参数，不校验，原样转交；没有这个字段也通过。
  */
 export const jobEventSchema = z.discriminatedUnion("kind", [
   looseObject({ kind: z.literal("delta"), text: z.string() }),
-  looseObject({ kind: z.literal("text"), text: z.string() }),
+  looseObject({ kind: z.literal("text"), text: z.string(), retryAt: count.optional() }),
   looseObject({
     kind: z.literal("tool_start"),
     id: z.string(),

@@ -42,7 +42,15 @@ export type ServerEvent =
   | { type: "message"; message: Message }
   | { type: "part.delta"; chatId: string; messageId: string; index: number; text: string }
   | { type: "part"; chatId: string; messageId: string; index: number; part: Part }
-  | { type: "run"; chatId: string; messageId: string; botId: string; run: Run }
+  | {
+      type: "run";
+      chatId: string;
+      messageId: string;
+      botId: string;
+      run: Run;
+      /** 只在原地开始重试时带上。替换旧任务和正文，保留只读步骤。 */
+      retry?: { previousRunId: string | null; parts: Part[] };
+    }
   | { type: "machine"; machineId: string; online: boolean; lastSeenAt: number }
   | { type: "changed"; resource: ChangedResource }
   | { type: "changed"; resource: "routines"; botId: string }

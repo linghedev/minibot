@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { ATTACHMENTS_MAX } from "#common/files.ts";
 import type { JobStatus } from "#common/job-status.ts";
-import { limitParam, textField } from "./fields.ts";
+import { limitParam, modelRef, textField } from "./fields.ts";
 import type { FileRef } from "./files.ts";
 import type { Owner } from "./skills.ts";
 
@@ -20,6 +20,8 @@ export type Run = {
   id: string;
   status: RunStatus;
   startedAt: number;
+  /** Pi 自动重试的预计时间（Unix 毫秒），恢复输出或任务结束时清除。 */
+  retryAt?: number;
   endedAt?: number | undefined;
 };
 
@@ -170,6 +172,40 @@ export type Author =
       via: "schedule" | "webhook" | "manual";
     };
 
+/** 成员引用的原文或触发 Bot 的请求。只保留当时的文字和文件名，不能借引用再使用附件。 */
+export type MessageReference = {
+  id: string;
+  author: Author;
+  text: string;
+  hasAttachments?: true;
+};
+
+/** 复制、引用和摘要允许使用的内容，不收集工作记录、凭证卡片或机器事件。 */
+export function messageText(message: Pick<Message, "parts" | "attachments">): string {
+  return [
+    ...message.parts.map((part) => {
+      if (part.kind === "text" || part.kind === "notice") return part.text;
+      if (part.kind === "deliverable" && !part.removed) return "成果「" + part.file.name + "」";
+      return "";
+    }),
+    ...(message.attachments ?? []).map((file) => "附件「" + file.name + "」"),
+  ]
+    .filter((piece) => piece.trim() !== "")
+    .join("\n")
+    .trim();
+}
+
+/** 引用只取第一层，最多保留 1000 个字符。较长的原文可按 id 跳回查看。 */
+export function messageReference(message: Message): MessageReference {
+  const text = messageText(message);
+  return {
+    id: message.id,
+    author: message.author,
+    text: text.length > 1000 ? text.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, "") + "…" : text,
+    ...(message.attachments?.length && { hasAttachments: true }),
+  };
+}
+
 /**
  * 对话里的一条消息。对话是一条按时间排列的消息流，没有线程（PRD C-1）。
  * Bot 的回复在任务开始时就建好（`parts` 为空、`run.status` 是 `running`），执行中由 `/ws` 的事件往里追加；
@@ -183,6 +219,8 @@ export type Message = {
   author: Author;
   createdAt: number;
   parts: Part[];
+  /** 成员消息是主动引用的原文，Bot 消息是触发它的请求。旧消息没有。 */
+  reference?: MessageReference;
   /** D7：成员发消息时附上的文件，按附上的顺序；没有附件时没有这个字段。Bot 的回复没有附件（它交付的文件是 `deliverable` 段）。 */
   attachments?: FileRef[];
   /** Bot 的回复才有：这条回复对应的那次任务。机器离线时的回复没有任务，只有一段 `notice`。 */
@@ -191,6 +229,45 @@ export type Message = {
 
 const messageKey = (label: string) =>
   textField(label, { max: 100 }).refine((id) => !id.includes("\0"), label + "包含无效字符");
+
+/** 重试只指定原回复和看到的任务。没有派发过的提示用 null，临时模型只对这次重试生效。 */
+export const retryMessageBodySchema = z.strictObject({
+  runId: messageKey("任务编号").nullable(),
+  model: modelRef.optional(),
+});
+
+/** `POST /api/messages/:id/retry` 的请求体。 */
+export type RetryMessageBody = z.infer<typeof retryMessageBodySchema>;
+
+/**
+ * 只有原请求的发送者能重试。只读步骤可以保留后重试，其他工具即使报错也可能已经生效，先查看记录。
+ * 旧回复没有关联请求、例行任务和执行中的任务都不能直接重试。
+ */
+export function retryMode(message: Message, memberId: string): "retry" | "review" | undefined {
+  const author = message.reference?.author;
+  if (
+    message.author.kind !== "bot" ||
+    message.fireId ||
+    author?.kind !== "member" ||
+    author.id !== memberId
+  )
+    return undefined;
+  if (!message.run)
+    return message.parts.length === 1 && message.parts[0]?.kind === "notice" ? "retry" : undefined;
+  if (message.run.status !== "failed" && message.run.status !== "cancelled") return undefined;
+  return message.parts.every(
+    (part) =>
+      part.kind === "text" ||
+      part.kind === "notice" ||
+      (part.kind === "tool" &&
+        part.state !== "running" &&
+        ["read", "web_search", "fetch_content", "get_search_content", "source_check"].includes(
+          part.tool,
+        )),
+  )
+    ? "retry"
+    : "review";
+}
 
 /** 按正文检索已保存的消息，默认检索全部对话，指定 chatId 时只查该对话。 */
 export const searchMessagesQuerySchema = z.object({
@@ -239,6 +316,7 @@ const attachmentId = z
  */
 export const sendMessageBodySchema = z
   .object({
+    replyTo: messageKey("引用的消息编号").optional(),
     attachments: z
       .array(attachmentId, { error: ATTACHMENTS_ERROR })
       .refine((ids) => ids.length <= ATTACHMENTS_MAX, `一条消息最多带 ${ATTACHMENTS_MAX} 个附件`)

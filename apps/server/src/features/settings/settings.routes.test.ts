@@ -73,8 +73,8 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     await say(created.body.id, 2000);
     await say(own.id, 5000);
     assert.deepEqual((await web.get<Chat[]>("/api/chats")).body, [
-      { ...own, lastMessageAt: 5000 },
-      { ...created.body, lastMessageAt: 3000 },
+      { ...own, lastMessageAt: 5000, preview: "在吗" },
+      { ...created.body, lastMessageAt: 3000, preview: "在吗" },
       twin.body,
     ]);
   });

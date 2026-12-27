@@ -17,9 +17,14 @@ export type ReadState = { readAt?: number; unread: boolean };
  * 对话：某个 Bot 自己的对话，或成员建的群聊。`lastMessageAt` 是最后一条消息的时间，还没有消息时没有。
  * 未读状态（D3）是发请求的成员自己的。
  */
-export type Chat =
+export type Chat = {
+  /** 最后一条消息的摘要，不含工具输出和凭证内容。 */
+  preview?: string | undefined;
+  waiting?: boolean | undefined;
+} & (
   | ({ id: string; kind: "bot"; botId: string; lastMessageAt?: number | undefined } & ReadState)
-  | ({ id: string; kind: "group"; name: string; lastMessageAt?: number | undefined } & ReadState);
+  | ({ id: string; kind: "group"; name: string; lastMessageAt?: number | undefined } & ReadState)
+);
 
 /**
  * `POST /api/chats` 的请求体：建一个群聊。名称 1～40 个字符，去掉首尾空白；可以重名，群聊用 id 区分。没列出的字段去掉。

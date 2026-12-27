@@ -79,11 +79,13 @@ export async function hasMovedAway(
 
 /**
  * 替这个 Bot 发的最近一条提示（没有任务、第一段是 `notice` 的消息）。
+ * @param before 只看触发消息之前的提示，避免把正在重试的提示当成上次发言
  * @param after 只找排在这条消息之后的；不写就是全部
  */
 export async function lastNotice(
   db: Executor,
   where: BotInChat,
+  before: string,
   after: string | undefined,
 ): Promise<{ id: string } | undefined> {
   const [row] = await db
@@ -94,6 +96,7 @@ export async function lastNotice(
         byBot(where),
         isNull(messages.runId),
         kindIs("notice"),
+        position("<", before),
         after === undefined ? undefined : position(">", after),
       ),
     )

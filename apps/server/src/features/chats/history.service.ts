@@ -6,7 +6,7 @@
  * 只认在它现在这台机器上执行的任务；在别的机器上的回复（同一个会话 id）当作背景带上，这样换回原来的机器时，
  * 接着用那里的会话也不会漏掉中间在别处发生的事。换机器的那条事件行（`machine-changed`）也作为背景带上。
  */
-import type { Part } from "@minibot/protocol/api";
+import { findMentions, type Part } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import type { ChatRow } from "./chats.repository.ts";
@@ -20,7 +20,7 @@ import {
 } from "./history.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import type { MessageRow } from "./messages.repository.ts";
-import { attachmentNote, findMentions, replyText, type Spoken } from "./prompt.ts";
+import { withQuote, attachmentNote, replyText, type Spoken } from "./prompt.ts";
 import type { RunRow, WakeBot } from "./runs.repository.ts";
 
 // Bot 在一段新的上下文里第一次被唤醒时，带上对话里最近的这么多条消息作为背景（和 PRD R-5 给例行任务的交接一样多）。
@@ -115,7 +115,9 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
       // 不看提示：这台机器上没有会话文件，要按一段新的上下文带上最近的消息。例行任务每次用新的会话，不受这些提示影响。
       const moved = !lastHere && (await hasMovedAway(db, where, here));
       const notice =
-        sessionId === chat.id && !moved ? await lastNotice(db, where, lastHere?.id) : undefined;
+        sessionId === chat.id && !moved
+          ? await lastNotice(db, where, trigger.id, lastHere?.id)
+          : undefined;
       const last = notice ? { id: notice.id, endedAt: null } : lastHere;
       const fresh = await messagesBetween(db, chat.id, {
         before: trigger.id,
@@ -167,7 +169,10 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
         const text =
           message.authorKind === "bot"
             ? replyText(shown.parts, shown.run?.status, (id) => names.get(id))
-            : [plainText(shown.parts), attachmentNote(attached.get(message.id) ?? [])]
+            : [
+                withQuote(plainText(shown.parts), shown.reference),
+                attachmentNote(attached.get(message.id) ?? []),
+              ]
                 .filter((piece) => piece.trim() !== "")
                 .join("\n");
         if (text.trim() === "") continue;

@@ -1,6 +1,6 @@
 /**
  * 唤醒 Bot 时用到的文字，全部是不碰数据库的纯函数，由派发（`dispatch.service.ts`）和背景（`history.service.ts`）调用：
- * 从消息里找出被 `@` 的 Bot（PRD C-2）、把对话里的新消息和这次的消息拼成下发给 runner 的提示词（PRD C-6）、
+ * 把对话里的新消息、引用和这次的消息拼成下发给 runner 的提示词（PRD C-6）、
  * 背景里的附件怎么写（PRD C-12）、插话的写法、机器离线和没有模型时替 Bot 说的那句话（PRD C-7）。
  *
  * 提示词分两块，用【背景】和【这次的消息】两个标题隔开：背景是这个 Bot 上次发言之后对话里别人说的话，每条标明是谁、什么时候说的，
@@ -14,6 +14,13 @@ export const BACKGROUND_TEXT_MAX = 2000;
 
 /** 对话里的一条发言。`who` 是给模型看的称呼，如「成员 小王」「Bot db-01」；`at` 是毫秒时间戳。 */
 export type Spoken = { who: string; at: number; text: string };
+
+/** 把成员引用的文字按行标明。唤醒、插话和后续背景都保留引用与当前请求的区别。 */
+export function withQuote(text: string, reference?: { text: string }): string {
+  return reference
+    ? "引用的消息：\n> " + reference.text.replaceAll("\n", "\n> ") + "\n\n" + text
+    : text;
+}
 
 /** `buildPrompt` 的参数。 */
 export type PromptInput = {
@@ -35,41 +42,6 @@ export type PromptInput = {
   /** 团队默认时区（IANA 时区名）。 */
   timezone: string;
 };
-
-const NAME_CHAR = /[A-Za-z0-9_-]/;
-const BEFORE_AT = /[A-Za-z0-9._-]/;
-
-/**
- * 找出一段文字里用 `@Bot名` 提到的 Bot。按现有的 Bot 名匹配，不区分大小写，名称里可以有空格和中文；
- * 一个名称是另一个的开头时取长的那个。名称后面可以紧跟中英文标点或中文，不用留空格。
- * 两种情况不算：`@` 前面紧挨着字母、数字（邮箱地址）；名称以字母、数字结尾，后面又紧跟字母、数字、`-`、`_`
- * （如只有 `db` 时写 `@db-02`，那是另一个名字）。`@` 后面不是任何 Bot 名的（比如 @ 一个成员）不算。
- * @returns 被提到的 Bot 的 id，按第一次出现的先后，同一个 Bot 只出现一次
- */
-export function findMentions(
-  text: string,
-  bots: readonly { id: string; name: string }[],
-): string[] {
-  const byLength = bots
-    .filter((bot) => bot.name !== "")
-    .map((bot) => ({ id: bot.id, name: bot.name, lower: bot.name.toLowerCase() }))
-    .toSorted((a, b) => b.name.length - a.name.length);
-  const found: string[] = [];
-  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
-    if (at > 0 && BEFORE_AT.test(text[at - 1]!)) continue;
-    const start = at + 1;
-    const hit = byLength.find(({ name, lower }) => {
-      const end = start + name.length;
-      if (text.slice(start, end).toLowerCase() !== lower) return false;
-      const next = text[end];
-      return !(next && NAME_CHAR.test(name.at(-1)!) && NAME_CHAR.test(next));
-    });
-    if (!hit) continue;
-    if (!found.includes(hit.id)) found.push(hit.id);
-    at += hit.name.length;
-  }
-  return found;
-}
 
 function clock(at: number, timezone: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {

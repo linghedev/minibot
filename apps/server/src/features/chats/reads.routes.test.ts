@@ -133,6 +133,7 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(await chatOf(b, group.id), {
       ...group,
       lastMessageAt: latest.createdAt,
+      preview: "还在吗",
       readAt: latest.createdAt,
       unread: false,
     });

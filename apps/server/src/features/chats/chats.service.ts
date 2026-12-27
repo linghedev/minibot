@@ -59,6 +59,8 @@ export function createChatsService(deps: ChatsServiceDeps) {
   return {
     /** 全部对话，按新建的先后，带着这个成员的未读状态。 */
     async list(memberId: string): Promise<Chat[]> {
+      // 任务结束事件先于最后一次写库，侧栏收到事件立刻来取时也要能看到最终摘要。
+      await deps.settled();
       const rows = await listChats(db);
       const states = await reads.states(memberId);
       // 两次查询之间新建的对话不在 `states` 里，按还没有消息算。

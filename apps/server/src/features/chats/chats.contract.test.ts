@@ -66,6 +66,37 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     group = (await web.post<Chat>("/api/chats", { name: "值班" })).body;
   });
 
+  test("引用由 server 从同一对话取，原文的 @ 不会唤醒 Bot，重试能找到触发消息", async () => {
+    const path = `/api/chats/${group.id}/messages`;
+    const first = (await web.post<Message>(path, { text: "@团队助手 整理 80%_AB" })).body;
+    assert.equal((await latest(group.id)).reference?.id, first.id);
+    page.sent.length = 0;
+    const reply = (await web.post<Message>(path, { text: "收到了", replyTo: first.id })).body;
+    assert.deepEqual(reply.reference, {
+      id: first.id,
+      author: first.author,
+      text: "@团队助手 整理 80%_AB",
+    });
+    assert.deepEqual(await latest(group.id), reply);
+    assert.deepEqual(typesOf(seen()), ["message", "read"]);
+    const bad = await web.post(`/api/chats/${hostBot.chatId}/messages`, {
+      text: "跨对话",
+      replyTo: first.id,
+    });
+    assert.equal(bad.status, 400);
+    assert.equal((await web.get("/api/chats/search?q=%20")).status, 400);
+    const found = await web.get<MessageSearchPage>("/api/chats/search?q=80%25_ab");
+    assert.deepEqual(
+      found.body.items.map((m) => m.id),
+      [first.id],
+    );
+    assert.deepEqual(
+      (await web.get<MessageSearchPage>(`/api/chats/search?q=80&chatId=${hostBot.chatId}`)).body
+        .items,
+      [],
+    );
+  });
+
   test("搜索正文时百分号和下划线按字面匹配，可以限定对话", async () => {
     const path = `/api/chats/${group.id}/messages`;
     const first = (await web.post<Message>(path, { text: "整理 75%_AB" })).body;
@@ -152,6 +183,9 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     await web.post(`/api/chats/${hostBot.chatId}/messages`, { text: "看看磁盘" });
     const job = host.sent.filter((m) => m.type === "job").at(-1);
     const reply = await latest(hostBot.chatId);
+    const preview = async () =>
+      (await web.get<Chat[]>("/api/chats")).body.find((c) => c.id === hostBot.chatId)?.preview;
+    assert.equal(await preview(), "正在处理");
     page.sent.length = 0;
     host.receive({
       type: "event",
@@ -162,6 +196,7 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     host.receive({ type: "done", jobId: job.jobId, seq: 2, status: "failed", error: "磁盘满了" });
     const at = { chatId: hostBot.chatId, messageId: reply.id };
     const notice = { kind: "notice", text: "任务失败：磁盘满了" };
+    assert.equal(await preview(), "我看看。");
     assert.deepEqual(typesOf(seen()), ["part", "part", "run", "changed:machines", "changed:bots"]);
     assert.deepEqual(seen()[1], { type: "part", ...at, index: 1, part: notice });
     const run = seen()[2];
@@ -176,14 +211,143 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
       notice,
     ]);
 
-    // 没有原因时只写「任务失败。」。
-    await web.post(`/api/chats/${hostBot.chatId}/messages`, { text: "再试一次" });
+    const path = `/api/messages/${reply.id}/retry`;
+    const before = (await web.get<MessagePage>(`/api/chats/${hostBot.chatId}/messages`)).body;
+    assert.equal((await web.post(path, {})).status, 400);
+    assert.equal((await web.post(path, { runId: job.jobId, model: "faux/gone" })).status, 409);
+    assert.deepEqual(await latest(hostBot.chatId), before.messages.at(-1));
+    page.sent.length = 0;
+    const results = await Promise.all(
+      [1, 2].map(() => web.post(path, { runId: job.jobId, model: "faux/m2" })),
+    );
+    assert.deepEqual(results.map((r) => r.status).toSorted(), [200, 409]);
     const again = host.sent.filter((m) => m.type === "job").at(-1);
+    assert.notEqual(again.jobId, job.jobId);
+    assert.equal(again.model.id, "m2");
+    assert.equal(again.sessionId, job.sessionId);
+    assert.match(again.prompt, /对你说：\n\n看看磁盘$/);
+    assert.deepEqual(typesOf(seen()), ["run", "changed:machines", "changed:bots"]);
+    const started = seen()[0];
+    assert.ok(started?.type === "run");
+    assert.deepEqual(started.retry, { previousRunId: job.jobId, parts: [] });
+    assert.equal(started.messageId, reply.id);
+    const after = (await web.get<MessagePage>(`/api/chats/${hostBot.chatId}/messages`)).body;
+    assert.deepEqual(
+      after.messages.map((m) => m.id),
+      before.messages.map((m) => m.id),
+    );
+    assert.deepEqual(after.messages.at(-1), { ...reply, run: started.run, parts: [] });
+    assert.equal((await web.post(path, { runId: again.jobId })).status, 409);
+    // 没有原因时只写「任务失败。」。
     host.receive({ type: "done", jobId: again.jobId, seq: 1, status: "failed" });
     await until(async () => (await latest(hostBot.chatId)).run?.status === "failed");
     assert.deepEqual((await latest(hostBot.chatId)).parts, [
       { kind: "notice", text: "任务失败。" },
     ]);
+  });
+
+  test("自动重试只更新等待时间，首次输出后清除倒计时，原任务继续执行", async () => {
+    await web.post(`/api/chats/${hostBot.chatId}/messages`, { text: "查看本周计划" });
+    const reply = await latest(hostBot.chatId);
+    const jobId = reply.run!.id;
+    page.sent.length = 0;
+    const retryAt = Date.now() + 2000;
+    host.receive({ type: "event", jobId, seq: 1, event: { kind: "text", text: "", retryAt } });
+    assert.deepEqual(await latest(hostBot.chatId), { ...reply, run: { ...reply.run, retryAt } });
+    host.receive({ type: "event", jobId, seq: 2, event: { kind: "text", text: "已经恢复" } });
+    assert.deepEqual(typesOf(seen()), ["run", "run", "part"]);
+    assert.deepEqual(
+      seen().flatMap((e) => (e.type === "run" ? [e.run.retryAt] : [])),
+      [retryAt, undefined],
+    );
+    host.receive({ type: "done", jobId, seq: 3, status: "succeeded" });
+    await deps.runs.settled();
+    const done = await latest(hostBot.chatId);
+    assert.equal(done.run?.id, jobId);
+    assert.equal(done.run?.retryAt, undefined);
+    assert.deepEqual(done.parts, [{ kind: "text", text: "已经恢复" }]);
+  });
+
+  test("重试读取原文和引用，保留只读步骤，写入失败不能直接重放", async () => {
+    const path = `/api/chats/${group.id}/messages`;
+    const note = (await web.post<Message>(path, { text: "只查看本周" })).body;
+    const sent = (
+      await web.post<Message>(path, {
+        text: "@团队助手 " + "长".repeat(1100) + "末尾的要求",
+        replyTo: note.id,
+      })
+    ).body;
+    const reply = await latest(group.id);
+    const jobId = reply.run!.id;
+    const retry = `/api/messages/${reply.id}/retry`;
+    assert.equal(reply.reference?.id, sent.id);
+    assert.doesNotMatch(reply.reference!.text, /末尾的要求/);
+    const job = host.sent.filter((m) => m.type === "job").at(-1);
+    assert.equal(job.model.id, "m");
+    host.receive({
+      type: "event",
+      jobId,
+      seq: 1,
+      event: { kind: "tool_start", id: "t", name: "read", args: { path: "a.txt" } },
+    });
+    host.receive({
+      type: "event",
+      jobId,
+      seq: 2,
+      event: { kind: "tool_end", id: "t", ok: true, output: "内容" },
+    });
+    host.receive({ type: "done", jobId, seq: 3, status: "failed", error: "timeout" });
+    assert.equal((await web.post(retry, { runId: jobId })).status, 200);
+    const again = host.sent.filter((m) => m.type === "job").at(-1);
+    assert.match(again.prompt, /引用的消息：\n> 只查看本周/);
+    assert.match(again.prompt, /末尾的要求$/);
+    assert.equal((await latest(group.id)).parts.length, 1);
+    host.receive({
+      type: "event",
+      jobId: again.jobId,
+      seq: 1,
+      event: { kind: "tool_start", id: "t", name: "write", args: { path: "a.txt" } },
+    });
+    host.receive({
+      type: "event",
+      jobId: again.jobId,
+      seq: 2,
+      event: { kind: "tool_end", id: "t", ok: false, output: "写入中断" },
+    });
+    host.receive({ type: "done", jobId: again.jobId, seq: 3, status: "failed", error: "连接中断" });
+    await deps.runs.settled();
+    const failed = await latest(group.id);
+    assert.deepEqual(
+      failed.parts.map((p) => (p.kind === "tool" ? [p.tool, p.output] : p.kind)),
+      [["read", "内容"], ["write", "写入中断"], "notice"],
+    );
+    expect(await web.post(retry, { runId: again.jobId }), 409, { error: "请先核对已执行的操作" });
+    assert.deepEqual(await latest(group.id), failed);
+  });
+
+  test("未派发的回复可以在配置恢复后重试，不能把重试当成插话", async () => {
+    const path = `/api/chats/${hostBot.chatId}/messages`;
+    await t.db.update(settings).set({ defaultModel: null });
+    await web.post(path, { text: "帮忙整理" });
+    const reply = await latest(hostBot.chatId);
+    assert.equal(reply.run, undefined);
+    const retry = `/api/messages/${reply.id}/retry`;
+    assert.equal((await web.post(retry, { runId: null })).status, 409);
+    assert.deepEqual(await latest(hostBot.chatId), reply);
+    await t.db.update(settings).set({ defaultModel: "faux/m" });
+    await web.post(path, { text: "另一件事" });
+    const other = await latest(hostBot.chatId);
+    expect(await web.post(retry, { runId: null }), 409, { error: "这个 Bot 还在处理当前对话" });
+    assert.notEqual(host.sent.at(-1)?.type, "steer");
+    host.receive({ type: "done", jobId: other.run!.id, seq: 1, status: "succeeded" });
+    await deps.runs.settled();
+    assert.equal((await web.post(retry, { runId: null })).status, 200);
+    const again = host.sent.filter((m) => m.type === "job").at(-1);
+    assert.match(again.prompt, /帮忙整理$/);
+    host.receive({ type: "done", jobId: again.jobId, seq: 1, status: "succeeded" });
+    await deps.runs.settled();
+    assert.equal((await latest(hostBot.chatId)).id, other.id);
+    assert.equal((await web.post(retry, { runId: again.jobId })).status, 409);
   });
 
   test("GET /chats/:id/impact、DELETE /chats/:id：没有这个群聊 404，原文逐字", async () => {

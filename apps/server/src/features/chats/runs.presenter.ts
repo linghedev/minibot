@@ -34,13 +34,16 @@ export function presentLiveRun(
     id: string;
     startedAt: Date;
     endedAt?: Date | undefined;
-    job: { status: Exclude<RunStatus, "lost"> };
+    job: { status: Exclude<RunStatus, "lost">; retryAt?: number | undefined };
   },
   online: boolean,
 ): Run {
   return {
     id: run.id,
     status: shownStatus(run.job.status, online),
+    ...(online &&
+      run.job.status === "running" &&
+      run.job.retryAt !== undefined && { retryAt: run.job.retryAt }),
     startedAt: run.startedAt.getTime(),
     ...(run.endedAt && { endedAt: run.endedAt.getTime() }),
   };

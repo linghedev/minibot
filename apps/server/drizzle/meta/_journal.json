@@ -36,6 +36,13 @@
       "when": 1798250761033,
       "tag": "0004_retire-machine-ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798267806853,
+      "tag": "0005_message_reference",
+      "breakpoints": true
     }
   ]
 }

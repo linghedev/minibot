@@ -10,6 +10,7 @@ import {
   type Message,
   type MessagePage,
   messagesQuerySchema,
+  retryMessageBodySchema,
   searchMessagesQuerySchema,
   type Ok,
   sendMessageBodySchema,
@@ -21,7 +22,7 @@ import { type ApiEnv, currentMember } from "#core/http/env.ts";
 import type { MessagesService } from "./messages.service.ts";
 import type { RunsService } from "./runs.service.ts";
 
-/** 消息搜索、分页、发送和停止任务。 */
+/** 消息搜索、分页、发送、重试和停止任务。 */
 export function createMessagesRoutes(messages: MessagesService, runs: RunsService) {
   return new Hono<ApiEnv>()
     .get("/chats/search", async (c) =>
@@ -35,6 +36,11 @@ export function createMessagesRoutes(messages: MessagesService, runs: RunsServic
       const body = await parseBody(c, sendMessageBodySchema);
       const memberId = currentMember(c).id;
       return c.json((await runs.send(c.req.param("id"), memberId, body)) satisfies Message);
+    })
+    .post("/messages/:id/retry", async (c) => {
+      const body = await parseBody(c, retryMessageBodySchema);
+      await runs.retry(c.req.param("id"), currentMember(c).id, body);
+      return c.json({ ok: true } satisfies Ok);
     })
     .post("/runs/:id/stop", async (c) => {
       if (!(await runs.stop(c.req.param("id")))) throw new AppError("not-found", "没有这个任务");

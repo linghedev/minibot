@@ -62,6 +62,7 @@ export type JobState = {
   error?: string | undefined;
   parts: Part[];
   partial: boolean;
+  retryAt?: number | undefined;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   seq: number;
   token: string;
@@ -112,6 +113,8 @@ export type HubListener = {
   onLateMemory?: (jobId: string, memory: string, machineId: string) => void;
   /** 执行中的任务的回复有变化时调用，`job.parts` 已经是变化之后的。任务结束之后不再调用。 */
   onPart?: (job: JobState, change: PartChange) => void;
+  /** Pi 在等待自动重试，或等待后再次收到模型输出。 */
+  onRetryChange?: (job: JobState) => void;
   /**
    * 任务结束时调用一次，不管是 runner 报的 `done`，还是 `stop`、`stopBot`、`kick`、runner 重启让它结束的。
    * 这时 `job.status` 是结束状态，`job.parts` 是最终内容（还在执行的工具调用已经改成 `error`，并各调用过一次 `onPart`），
@@ -371,6 +374,11 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   }
 
   function onEvent(job: JobState, event: JobEvent) {
+    const retryAt = event.kind === "text" && !event.text ? event.retryAt : undefined;
+    if (job.retryAt !== retryAt) {
+      job.retryAt = retryAt;
+      notify((listener) => listener.onRetryChange?.(job));
+    }
     if (event.kind === "delta") {
       if (!job.partial) job.parts.push({ kind: "text", text: "" });
       job.partial = true;
@@ -384,7 +392,11 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     } else if (event.kind === "text") {
       const part: Part = { kind: "text", text: storable(event.text) };
       const index = job.partial ? job.parts.length - 1 : job.parts.length;
-      job.parts[index] = part;
+      if (event.text === "") {
+        if (!job.partial) return;
+        // 网页用空文字覆盖已显示的增量。下一段复用这个位置，入库时不留空段。
+        job.parts.pop();
+      } else job.parts[index] = part;
       job.partial = false;
       changed(job, { index, part });
     } else if (event.kind === "tool_start") {

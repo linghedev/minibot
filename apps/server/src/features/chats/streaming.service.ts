@@ -102,6 +102,10 @@ export function createRunStreaming(deps: {
 
   hub.listen({
     onPart,
+    onRetryChange(job) {
+      const run = live.get(job.id);
+      if (run && !run.endedAt) publishRun(run);
+    },
     onJobEnd,
     onConnect: (hello) => onMachine(hello.machineId),
     onDisconnect: onMachine,

@@ -15,6 +15,7 @@ const row: MessageRow = {
   fireId: null,
   parts: [{ kind: "notice", text: "还没有安排机器" }],
   runId: null,
+  reference: null,
   createdAt: at,
 };
 

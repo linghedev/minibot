@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
-import type { JobModel } from "@minibot/protocol";
+import type { JobEvent, JobModel } from "@minibot/protocol";
 import { SUMMARY_PROMPT } from "#skills/builtin.ts";
 import { startAgent } from "./pi.ts";
 import type { Msg, Session } from "./sessions.ts";
@@ -19,8 +19,8 @@ type Sent = {
 // 假的 `/api/stream`：记下每次请求，回一段固定的文字；压缩上下文的请求在 `failSummary` 打开时回错误。
 const requests: Sent[] = [];
 let failSummary = false;
-// 每次主任务请求取出一个工具调用，取完之后回复文字。
-const calls: { name: string; args: object }[] = [];
+// 每次主任务请求取出一个工具调用或故障，取完之后回复文字。
+const calls: ({ name: string; args: object } | { error: string } | "断流")[] = [];
 const lookCall = { name: "look", args: {} };
 function isSummary(sent: Sent) {
   const first = sent.context.messages[0];
@@ -39,6 +39,19 @@ const server = createServer((req, res) => {
     const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 };
     res.writeHead(200, { "content-type": "text/event-stream" });
     const call = isSummary(sent) ? undefined : calls.shift();
+    if (call === "断流") {
+      for (const event of [
+        { type: "start" },
+        { type: "text_start", contentIndex: 0 },
+        { type: "text_delta", contentIndex: 0, delta: "半截回复" },
+      ])
+        res.write(`data: ${JSON.stringify(event)}\n\n`);
+      return res.end();
+    }
+    if (call && "error" in call) {
+      const error = { type: "error", reason: "error", errorMessage: call.error, usage };
+      return res.end(`data: ${JSON.stringify(error)}\n\n`);
+    }
     if (call) {
       const id = `c${requests.length}`;
       for (const event of [
@@ -116,6 +129,63 @@ const text = (sent: Sent | undefined) => JSON.stringify(sent?.context.messages);
 
 const declared = (request: Sent) =>
   request.context.messages.flatMap((message) => message.toolsAdded?.map((tool) => tool.name) ?? []);
+
+test("工具执行后回复断流，Pi 只重试模型请求，撤回半截回复且不写入下次任务的历史", async () => {
+  requests.length = 0;
+  calls.push(lookCall, "断流");
+  const messages: Msg[] = [];
+  const events: JobEvent[] = [];
+  let executions = 0;
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    session: { ...session(), append: async (message) => void messages.push(message) },
+    tools: [
+      {
+        name: "look",
+        description: "查询",
+        parameters: { type: "object", properties: {} },
+        execute: async () => {
+          executions++;
+          return "查询结果";
+        },
+      },
+    ],
+    prompt: "查一下",
+    onEvent: (event) => events.push(event),
+  });
+  assert.deepEqual(await task.done, { status: "succeeded" });
+  assert.equal(executions, 1);
+  assert.equal(requests.length, 3);
+  assert.match(text(requests[2]), /查询结果/);
+  assert.doesNotMatch(text(requests[2]), /半截回复/);
+  assert.doesNotMatch(JSON.stringify(messages), /半截回复/);
+  assert.deepEqual(
+    messages.map((m) => m.role),
+    ["user", "assistant", "toolResult", "assistant"],
+  );
+  const withdrawal = events.find((e) => e.kind === "text" && e.text === "");
+  assert.ok(withdrawal?.kind === "text" && withdrawal.retryAt && withdrawal.retryAt <= Date.now());
+  assert.deepEqual(
+    events.filter((e) => e.kind === "delta" || e.kind === "text"),
+    [
+      { kind: "delta", text: "半截回复" },
+      { kind: "text", text: "", retryAt: withdrawal.retryAt },
+      { kind: "delta", text: "好" },
+      { kind: "text", text: "好" },
+    ],
+  );
+});
+
+test("同样是 429，额度耗尽时直接报告失败", async () => {
+  const error = "429 insufficient_quota";
+  calls.push({ error });
+  const { result, sent } = await run();
+  assert.deepEqual(result, { status: "failed", error });
+  assert.equal(sent.length, 1);
+});
 
 test("会话准备期间收到的插话也按 Pi 技能展开，保留任务原文和插话参数", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "minibot-steer-"));

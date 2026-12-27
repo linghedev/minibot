@@ -2,7 +2,7 @@
  * 对话的表：对话、任务、消息、每个成员读到哪里（D3）。对话删除时里面的消息和任务一起删。
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
-import type { Part } from "@minibot/protocol/api";
+import type { MessageReference, Part } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import { check, index, integer, jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { users } from "./account.ts";
@@ -89,6 +89,8 @@ export const messages = pgTable(
     routineName: text("routine_name"),
     routineVia: text("routine_via", { enum: ["schedule", "webhook", "manual"] }),
     fireId: text("fire_id"),
+    // 只在写入时保存一层引用，原消息与引用随同一条对话一起删除。
+    reference: jsonb("reference").$type<MessageReference>(),
     parts: jsonb("parts").$type<Part[]>().notNull().default([]),
     runId: text("run_id")
       .unique()

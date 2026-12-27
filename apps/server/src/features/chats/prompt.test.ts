@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { findMentions } from "@minibot/protocol/api";
 import {
   attachmentNote,
   BACKGROUND_TEXT_MAX,
   buildPrompt,
-  findMentions,
   friendlyTime,
   noModelNotice,
   offlineNotice,

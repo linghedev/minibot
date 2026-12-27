@@ -459,6 +459,27 @@ test("runner 的事件变成约定里的分段：增量拼成一段文字，写�
   ]);
 });
 
+test("模型重试只撤回未写完的增量，下一段沿用原位置", () => {
+  const { changes, onPart } = collectChanges();
+  const hub = createHub(joinKeyOnly("k"), { onPart });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const job = hub.job(jobId)!;
+  let seq = 0;
+  const event = (e: unknown) => ws.receive({ type: "event", jobId, seq: ++seq, event: e });
+
+  event({ kind: "text", text: "已完成第一步。" });
+  event({ kind: "delta", text: "未完成" });
+  event({ kind: "text", text: "" });
+  event({ kind: "text", text: "" });
+  assert.deepEqual(job.parts, [{ kind: "text", text: "已完成第一步。" }]);
+  assert.equal(job.partial, false);
+  assert.deepEqual(changes.at(-1), { index: 1, part: { kind: "text", text: "" } });
+  event({ kind: "delta", text: "最终回复" });
+  assert.deepEqual(changes.at(-1), { index: 1, delta: "最终回复" });
+  assert.deepEqual(job.parts[1], { kind: "text", text: "最终回复" });
+});
+
 test("工具调用显示的对象从参数里取；不是 minibot 的工具不记进回复；只有空白的增量不留下", () => {
   const { changes, onPart } = collectChanges();
   const hub = createHub(joinKeyOnly("k"), { onPart });

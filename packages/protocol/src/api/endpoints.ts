@@ -35,6 +35,7 @@ import type {
   MessagePage,
   MessagesQuery,
   MessageSearchPage,
+  RetryMessageBody,
   SearchMessagesQuery,
   SendMessageBody,
 } from "./messages.ts";
@@ -143,6 +144,9 @@ export type Api = {
    * 附件（D7）：超过 10 个、有不认识的 id、某个 id 已经用在别的消息里时 400，消息不存。发消息的人自己读到了这条（D3）。
    */
   "POST /api/chats/:id/messages": { body: SendMessageBody; response: Message };
+
+  /** 在原回复上重试。任务已更换、正在执行或需要核对操作结果时返回 409。 */
+  "POST /api/messages/:id/retry": { body: RetryMessageBody; response: Ok };
 
   /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */
   "POST /api/runs/:id/stop": { response: Ok };

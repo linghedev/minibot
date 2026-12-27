@@ -5,14 +5,16 @@
  * - 取消息（`page`）：执行中的回复以内存里的为准（`live-runs.ts`）。
  * 写库在 `messages.repository.ts`，转成接口类型在 `messages.presenter.ts`，附件经 `features/files/` 的附件这一层。
  */
-import type {
-  Author,
-  Message,
-  MessagePage,
-  MessagesQuery,
-  Part,
-  SearchMessagesQuery,
-  MessageSearchPage,
+import {
+  messageReference,
+  type MessageReference,
+  type Author,
+  type Message,
+  type MessagePage,
+  type MessagesQuery,
+  type Part,
+  type SearchMessagesQuery,
+  type MessageSearchPage,
 } from "@minibot/protocol/api";
 import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
@@ -38,7 +40,13 @@ const PAGE_DEFAULT = 50;
  * server 替 Bot 发的一条消息：发在哪个对话、替哪个 Bot、唯一的那一段。例行任务触发时带着它的触发标记 `fireId`。
  * 这样的消息没有任务（不是回复），作者是那个 Bot。
  */
-export type BotNote = { chatId: string; botId: string; part: Part; fireId?: string | undefined };
+export type BotNote = {
+  chatId: string;
+  botId: string;
+  part: Part;
+  reference?: MessageReference;
+  fireId?: string | undefined;
+};
 
 /**
  * `store` 的参数：成员或例行任务发的一条消息。`text` 已经去掉了存不下的字符（`storable`）。
@@ -48,6 +56,7 @@ export type StoreInput = {
   chatId: string;
   author: Exclude<Author, { kind: "bot" }>;
   text: string;
+  replyTo?: string | undefined;
   fireId?: string | undefined;
   attachments: readonly string[];
 };
@@ -59,6 +68,7 @@ const values = (note: BotNote): NewMessage => ({
   authorId: note.botId,
   fireId: note.fireId,
   parts: [note.part],
+  reference: note.reference,
 });
 
 /** 消息这一层，见 `createMessagesService`。 */
@@ -111,6 +121,18 @@ export function createMessagesService(deps: {
      */
     async store(input: StoreInput): Promise<{ row: MessageRow; message: Message }> {
       const { author } = input;
+      // 引用从当前对话的原文取，不能由网页代填作者、内容或传入别的对话的消息。
+      let reference: MessageReference | undefined;
+      if (input.replyTo) {
+        const [row] = await messagesByIds(db, [input.replyTo]);
+        if (!row || row.message.channelId !== input.chatId)
+          throw new AppError("invalid", "只能引用当前对话里的消息");
+        const attached = await attachments.of([input.replyTo]);
+        reference = messageReference(
+          live.message(row.message, row.run, attached.get(input.replyTo)),
+        );
+        if (!reference.text) throw new AppError("invalid", "这条消息没有可引用的内容");
+      }
       const row = await db.transaction(async (tx) => {
         const inserted = await insertMessage(tx, {
           channelId: input.chatId,
@@ -122,6 +144,7 @@ export function createMessagesService(deps: {
             routineVia: author.via,
           }),
           fireId: input.fireId,
+          reference,
           parts: [{ kind: "text", text: input.text }],
         });
         await attachments.attach(tx, inserted.id, input.attachments);

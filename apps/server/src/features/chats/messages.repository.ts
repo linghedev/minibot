@@ -7,7 +7,7 @@
  * 取出来再比会把同一毫秒里的消息排错。
  */
 import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
 import { messages, runs } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
@@ -56,6 +56,32 @@ export async function insertMessage(db: Executor, values: NewMessage): Promise<M
   const [row] = await db.insert(messages).values(values).returning().catch(rejected);
   // `insert … returning` 插一行就返回一行。
   return row!;
+}
+
+/**
+ * 和插入新任务放在同一个事务里。原回复只能接手一次，过期的请求连同新任务一起回滚。
+ * 旧步骤的编号只在原任务内唯一，新任务可能复用同一个工具调用编号。
+ */
+export async function retryReply(
+  db: Executor,
+  reply: MessageRow,
+  runId: string,
+): Promise<MessageRow> {
+  const parts = reply.parts.flatMap((part, index) =>
+    part.kind === "tool" ? [{ ...part, id: `previous:${reply.runId}:${index}` }] : [],
+  );
+  const [row] = await db
+    .update(messages)
+    .set({ runId, parts })
+    .where(
+      and(
+        eq(messages.id, reply.id),
+        reply.runId === null ? isNull(messages.runId) : eq(messages.runId, reply.runId),
+      ),
+    )
+    .returning();
+  if (!row) throw new AppError("conflict", "这条回复已经更新");
+  return row;
 }
 
 /** 换掉一条消息的段落。消息已经不在了（随 Bot、对话级联删掉）时什么都不改，不算出错。 */

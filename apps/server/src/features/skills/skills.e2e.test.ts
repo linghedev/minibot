@@ -182,9 +182,9 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
       ["find-skills", "grill-me", "local"],
     );
     assert.ok(machine.pi?.extensions.includes("probe.js"));
-    const send = async (text: string) => {
+    const send = async (text: string, replyTo?: string) => {
       const count = (await messages()).length;
-      await web.post(`/api/chats/${bot.chatId}/messages`, { text });
+      await web.post(`/api/chats/${bot.chatId}/messages`, { text, replyTo });
       await until(async () => idle() && (await messages()).length === count + 2);
       await deps!.runs.settled();
       const response = (await messages()).at(-1)!;
@@ -206,7 +206,8 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
       assert.ok(user.includes(expected));
       assert.match(user, /【这次的消息】/);
     }
-    const plain = await send("帮我改写 /grill-me [原文]");
+    const quote = (await messages()).at(-2)!;
+    const plain = await send("帮我改写 /grill-me [原文]", quote.id);
     assert.doesNotMatch(JSON.stringify(plain.parts), /<skill name=/);
     const plugin = await send("[扩展]");
     assert.ok(
