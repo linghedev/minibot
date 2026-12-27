@@ -1,6 +1,6 @@
 /**
  * 会话存盘与上下文压缩。每个会话一个文件 `bots/<botId>/sessions/<sessionId>.jsonl`（`sessionId` 由 server 在 `job` 里给），
- * 同时就是这个 Bot 的完整工作日志。
+ * 供模型续接对话。公开工具的大结果在这里保存回读编号，成员查看的完整工作记录由 server 另存。
  *
  * 文件里每行一条记录：`{ type: "message", message, source? }` 是一条消息。source 标出它来自哪个任务的哪条 Durable 记录；
  * `{ type: "extension", customType, data }` 供扩展在下次任务时恢复状态，不作为消息发给模型；
@@ -19,6 +19,7 @@ import {
   usesDeviceCopy,
   type ToolVisibility,
 } from "@minibot/protocol";
+import { removeExpiredResults, resultStore, type ResultStore } from "#tools/results.ts";
 import { botDir } from "#machine/home.ts";
 
 /** 会话里的一条消息。完整结构由 Pi 定义，按角色提取需要保留的字段。 */
@@ -28,6 +29,8 @@ type ExtensionEntry = { customType: string; data: unknown };
 
 /** 一个打开的会话文件。 */
 export type Session = {
+  /** 独立的会话原文存储，摘要不会使编号失效。 */
+  results?: ResultStore;
   /** 读回的消息：有压缩时第一条是摘要。直接作为新任务的上下文。 */
   messages: Msg[];
   /** 保留的扩展记录，数据的格式和有效期由对应扩展检查。 */
@@ -45,9 +48,10 @@ export type Session = {
   /**
    * 记录一次压缩。
    * @param firstKept 保留的第一条消息，必须是读回的或 `append` 过的那个对象；到现在为止的消息一条都不保留时不传
+   * @param room 供新摘要使用的 token 数，放不下时不写压缩记录，返回空值
    * @returns 代替被压缩部分的摘要消息
    */
-  compact(summary: string, firstKept: Msg | undefined): Promise<Msg>;
+  compact(summary: string, firstKept: Msg | undefined, room?: number): Promise<Msg | undefined>;
 };
 
 /** 按会话顺序投影工具消息。保留调用与结果的配对，也保护后续回复的思考内容。 */
@@ -140,7 +144,7 @@ function dropOldImages(messages: Msg[]): Msg[] {
 
 // 把摘要包装成一条用户消息，放在保留的消息前面。
 function summaryMessage(summary: string, file: string): Msg {
-  const content = `（以下是这段对话里较早内容的摘要。原文在 ${file}，每行一条 JSON；摘要里没有的细节用 grep 到里面查，不要整个读出来）\n\n${summary}`;
+  const content = `（以下是这段对话里较早内容的摘要。原文在 ${file}，每行一条 JSON；工具原文用 read_result 按编号检索，消息用 session_search 查，必要时用 read 分行读这份日志）\n\n${summary}`;
   return { role: "user", content, timestamp: Date.now() } as Msg;
 }
 
@@ -150,6 +154,10 @@ function summaryMessage(summary: string, file: string): Msg {
  */
 export async function openSession(botId: string, sessionId: string): Promise<Session> {
   const file = join(botDir(botId), "sessions", `${sessionId}.jsonl`);
+  const resultsRoot = join(botDir(botId), "results");
+  void removeExpiredResults(resultsRoot).catch((error: unknown) => {
+    console.warn("runner: 清理过期的工具结果失败", error);
+  });
   const text = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
     return "";
@@ -236,6 +244,7 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
     return queue;
   };
   return {
+    results: resultStore(join(resultsRoot, sessionId)),
     messages: sent,
     recorded,
     sources,
@@ -250,11 +259,13 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
       lineOf.set(message, lines++);
       return write({ type: "message", message: project(message), source });
     },
-    async compact(newSummary, kept) {
+    async compact(newSummary, kept, room) {
+      const preview = summaryMessage(newSummary, file);
+      if (room !== undefined && contextTokens([preview]) > room) return;
       const line = (kept && lineOf.get(kept)) ?? lines;
       lines++;
       await write({ type: "compaction", summary: newSummary, firstKept: line, projected: true });
-      return summaryMessage(newSummary, file);
+      return preview;
     },
   };
 }
@@ -276,7 +287,7 @@ const KEEP_SHARE_MAX = 0.5;
 export const textTokens = (text: string): number => Buffer.byteLength(text) / 4;
 
 /** 估算消息占用的 token：按 JSON 算；图片（D7 的附件、MCP 工具结果里的）每张按 `IMAGE_TOKENS` 算。 */
-function estimate(m: Msg): number {
+function estimate(m: Msg, imageCost?: (tokens: number) => void): number {
   let images = 0;
   const json = JSON.stringify(m, (_key, value: unknown) => {
     if (
@@ -289,7 +300,30 @@ function estimate(m: Msg): number {
     }
     return value;
   });
+  imageCost?.(images * IMAGE_TOKENS);
   return textTokens(json) + images * IMAGE_TOKENS;
+}
+
+/** 按请求拆分系统提示、声明、历史、工具结果和图片。图片从所在项扣除，不重复计数。 */
+export function contextParts(messages: readonly Msg[]) {
+  const parts = { system: 0, tools: 0, history: 0, results: 0, images: 0 };
+  for (const m of messages) {
+    const key = m.role === "system" ? "system" : m.role === "toolResult" ? "results" : "history";
+    if (key === "system" && "toolsAdded" in m && Array.isArray(m.toolsAdded)) {
+      parts.tools += textTokens(JSON.stringify(m.toolsAdded));
+      parts.system += textTokens(JSON.stringify({ ...m, toolsAdded: undefined }));
+    } else {
+      let images = 0;
+      const total = estimate(m, (tokens) => {
+        images = tokens;
+      });
+      parts.images += images;
+      parts[key] += total - images;
+    }
+  }
+  for (const key of Object.keys(parts) as (keyof typeof parts)[])
+    parts[key] = Math.ceil(parts[key]);
+  return parts;
 }
 
 /** 估算一组消息一共占用的 token，不含工具的定义。 */
@@ -299,12 +333,12 @@ export const contextTokens = (messages: Msg[]): number =>
 /**
  * 判断要不要压缩、从哪里切。估算超过上下文长度的 75% 或 20 万 token（取小的）时压缩，保留最近的约 30% 或 4 万 token（取小的）。
  * 最后一条消息总是保留。切点不落在工具结果上：往前挪到发起这批调用的那条回复，让调用和结果留在一起；
- * 这一批大到保留下来会超过上下文长度的一半时，改为往后挪，整批都交给摘要。
+ * 一批结果超过保留预算时改为往后挪。还没有交给模型的最后一批优先保留，为摘要留出四分之一。
  * @param messages 要发给模型的消息，第一条可以是系统消息（不参与压缩）
  * @returns 保留部分的起点下标，等于消息条数时表示一条都不保留；不需要压缩时返回 `undefined`。`messages[起始..返回值)` 是要总结的部分
  */
 export function planCompaction(messages: Msg[], contextWindow: number): number | undefined {
-  const sizes = messages.map(estimate);
+  const sizes = messages.map((m) => estimate(m));
   const total = sizes.reduce((a, b) => a + b, 0);
   if (total <= Math.min(contextWindow * COMPACT_SHARE, COMPACT_TOKENS)) return undefined;
   const start = messages[0]?.role === "system" ? 1 : 0;
@@ -315,6 +349,7 @@ export function planCompaction(messages: Msg[], contextWindow: number): number |
   let after = cut;
   while (messages[after]?.role === "toolResult") after++;
   while (cut > start && messages[cut]?.role === "toolResult") kept += sizes[--cut]!;
-  if (kept > contextWindow * KEEP_SHARE_MAX) cut = after;
+  const latest = after === messages.length;
+  if (kept > contextWindow * (latest ? COMPACT_SHARE : KEEP_SHARE_MAX)) cut = after;
   return cut > start ? cut : undefined;
 }

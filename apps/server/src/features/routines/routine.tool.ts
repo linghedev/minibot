@@ -13,6 +13,7 @@ const STATUS_TEXT: Record<RunStatus, string> = {
   running: "执行中",
   lost: "失联",
   succeeded: "完成",
+  partial: "部分完成",
   failed: "失败",
   cancelled: "已停止",
 };

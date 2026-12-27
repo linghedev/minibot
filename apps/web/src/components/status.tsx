@@ -10,6 +10,7 @@ import { cn } from "#lib/utils.ts";
 const RUN_VARIANT = {
   running: "brand",
   succeeded: "success",
+  partial: "attention",
   failed: "destructive",
   cancelled: "default",
   lost: "attention",

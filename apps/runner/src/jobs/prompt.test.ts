@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import type { Job } from "@minibot/protocol";
 import { loadFiles } from "#skills/files.ts";
 import { workspaceIsolationAvailable } from "#tools/bash.ts";
-import { webTools } from "#tools/web.ts";
 
 // 提示词里有数据目录下的路径，它在模块加载时就定了：先设好再引入，快照才不随机器变。
 process.env.MINIBOT_HOME = "/home/team/.minibot";
+const { webTools } = await import("#tools/web.ts");
 const { buildSystemPrompt, NOTES_LINES_MAX } = await import("./prompt.ts");
 const { builtinSkill, readReference, SUMMARY_PROMPT } = await import("#skills/builtin.ts");
 const { jobTools } = await import("#features/features.ts");

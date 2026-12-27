@@ -29,6 +29,7 @@ export type RunEnding = Pick<
   | "status"
   | "error"
   | "endedAt"
+  | "samples"
   | "inputTokens"
   | "outputTokens"
   | "cacheReadTokens"

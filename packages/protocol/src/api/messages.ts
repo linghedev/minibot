@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { ATTACHMENTS_MAX } from "#common/files.ts";
 import { taskDeviceTargetsSchema } from "#common/device-selection.ts";
+import type { ContextSample } from "#common/context.ts";
 import type { JobStatus } from "#common/job-status.ts";
 import type { BuiltinTool } from "#common/tool-metadata.ts";
 import { limitParam, modelRef, textField } from "./fields.ts";
@@ -24,6 +25,10 @@ export type Run = {
   startedAt: number;
   /** Pi 自动重试的预计时间（Unix 毫秒），恢复输出或任务结束时清除。 */
   retryAt?: number;
+  /** 最近一次正文模型请求的窗口占用，不含未使用的回复预留。 */
+  context?: ContextSample;
+  /** 本次任务接收的补充消息，可回到原消息核对。 */
+  inputs?: { messageId: string; state: "pending" | "accepted" | "applied" }[];
   endedAt?: number | undefined;
 };
 
@@ -251,16 +256,27 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
     return undefined;
   if (!message.run)
     return message.parts.length === 1 && message.parts[0]?.kind === "notice" ? "retry" : undefined;
-  if (message.run.status !== "failed" && message.run.status !== "cancelled") return undefined;
+  if (
+    message.run.status !== "failed" &&
+    message.run.status !== "partial" &&
+    message.run.status !== "cancelled"
+  )
+    return undefined;
   return message.parts.every(
     (part) =>
       part.kind === "text" ||
       part.kind === "notice" ||
       (part.kind === "tool" &&
         part.state !== "running" &&
-        ["read", "web_search", "fetch_content", "get_search_content", "source_check"].includes(
-          part.tool,
-        )),
+        [
+          "read",
+          "web_search",
+          "fetch_content",
+          "get_search_content",
+          "source_check",
+          "tool_search",
+          "read_result",
+        ].includes(part.tool)),
   )
     ? "retry"
     : "review";

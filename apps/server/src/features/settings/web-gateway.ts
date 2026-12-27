@@ -1,5 +1,10 @@
 /** 用团队选择的网页服务执行一批查询。提供方密钥只发给配置的地址，原始响应和错误不传给任务。 */
-import { webUrlSchema, type WebToolRequest, type WebToolResponse } from "@minibot/protocol";
+import {
+  WEB_RESPONSE_BYTES,
+  webUrlSchema,
+  type WebToolRequest,
+  type WebToolResponse,
+} from "@minibot/protocol";
 import { defaultWebSettings, type WebSettingsInput } from "@minibot/protocol/api";
 import { z } from "zod";
 import { AppError } from "#core/errors.ts";
@@ -84,7 +89,7 @@ async function request(
   let size = 0;
   for await (const chunk of response.body) {
     size += chunk.byteLength;
-    if (size > 2 * 1024 * 1024) throw new Error("网页提供方响应过大");
+    if (size > WEB_RESPONSE_BYTES) throw new Error("网页提供方响应过大");
     chunks.push(chunk);
   }
   return { body: Buffer.concat(chunks, size).toString("utf8"), stream };
@@ -111,7 +116,7 @@ async function lookup(
             type: "lite",
             query: input,
             numResults: read ? 5 : count,
-            textMaxCharacters: read ? 20_000 : 1200,
+            textMaxCharacters: read ? WEB_RESPONSE_BYTES : 1200,
             ...(read && { includeDomains: [new URL(input).hostname] }),
           },
         },
@@ -146,7 +151,7 @@ async function lookup(
       case "exa":
         if (read) path = "contents";
         params = read
-          ? { urls: [input], text: { maxCharacters: 20_000 } }
+          ? { urls: [input], text: { maxCharacters: WEB_RESPONSE_BYTES } }
           : { query: input, numResults: count, contents: { text: { maxCharacters: 1200 } } };
         break;
     }
@@ -172,14 +177,9 @@ async function lookup(
     url.hash = "";
     if (!webUrlSchema.safeParse(url.href).success || (read && !provider && url.href !== input))
       continue;
-    const text = (
-      item.raw_content ||
-      item.text ||
-      item.summary ||
-      item.content ||
-      item.snippet ||
-      ""
-    ).slice(0, read ? 20_000 : 1200);
+    const body =
+      item.raw_content || item.text || item.summary || item.content || item.snippet || "";
+    const text = read ? body : body.slice(0, 1200);
     if (read && !text.trim()) continue;
     const page = { url: url.href, title: (item.title || url.hostname).slice(0, 200), text };
     const key = provider?.apiKey;

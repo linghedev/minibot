@@ -190,7 +190,7 @@ export async function markFired(
 export async function setLastStatus(
   db: Executor,
   fireId: string,
-  status: "running" | "succeeded" | "failed" | "cancelled",
+  status: "running" | "succeeded" | "partial" | "failed" | "cancelled",
 ): Promise<string | undefined> {
   const [row] = await db
     .update(routines)

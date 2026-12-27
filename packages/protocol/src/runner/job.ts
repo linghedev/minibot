@@ -5,7 +5,7 @@
  * 所以只有它的类型上也带着其余字段。
  */
 import { z } from "zod";
-import { count, looseObject } from "#common/fields.ts";
+import { count, filled, looseObject } from "#common/fields.ts";
 import { taskDeviceTargetsSchema } from "#common/device-selection.ts";
 import { thinkingSchema } from "#common/thinking.ts";
 import { skillNameSchema } from "#common/pi.ts";
@@ -39,11 +39,12 @@ export type JobSkill = z.infer<typeof jobSkillSchema>;
 /**
  * 这个 Bot 这次任务能用的一个连接（MCP）工具（D5）。`name` 是交给模型的名字（`mcpToolName` 生成，带连接的名称，不和别的工具重名）；
  * `description` 和 `parameters`（JSON Schema）取自 MCP 服务；`connection`、`tool` 是连接的名称和 MCP 服务给的原名，写进说明里给模型看；
- * `connectionId` 是连接的 id，server 用它填工具调用的 `mcp` 字段，runner 不用。
+ * `connectionId` 标识连接，server 用它记录来源，runner 在同一连接里按只读提示安排并发。
  */
 export const jobMcpToolSchema = looseObject({
   name: z.string(),
   connectionId: z.string(),
+  readOnly: z.boolean().optional(),
   description: z.string(),
   parameters: z.record(z.string(), z.unknown()),
   connection: z.string(),
@@ -102,6 +103,8 @@ export const jobSchema = looseObject({
   botMemory: z.string(),
   skills: z.array(jobSkillSchema),
   mcpTools: z.array(jobMcpToolSchema),
+  // 从本次清单选出的首轮候选。成员点名优先，否则最多提供一个明显匹配的只读工具。
+  initialMcpTools: z.array(z.string()).max(3).optional(),
   attachments: z.array(jobAttachmentSchema),
   im: z.boolean().optional(),
   prompt: z.string(),
@@ -113,12 +116,13 @@ export const jobSchema = looseObject({
 export type Job = z.infer<typeof jobSchema>;
 
 /**
- * 插话：把 `text` 作为用户消息插进正在执行的任务。任务已结束时 runner 忽略它。
+ * 插话：把 `text` 作为用户消息插进正在执行的任务。消息编号供重连去重和核对送达。
  * `attachments`（D7）是这条插话的消息里的附件，runner 和 `job.attachments` 一样下载、写明路径；之后这次任务可以用
  * `ATTACHMENT_PATH` 下载它们。没有附件时没有这个字段。
  */
 export const steerSchema = looseObject({
   type: z.literal("steer"),
+  messageId: filled.optional(),
   jobId: z.string(),
   text: z.string(),
   skillCommand: skillNameSchema.optional(),

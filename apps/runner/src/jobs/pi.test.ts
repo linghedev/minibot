@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
-import type { JobEvent, JobModel } from "@minibot/protocol";
+import { WEB_TOOL_PATH, type JobEvent, type JobModel, type ContextSample } from "@minibot/protocol";
+import { jobTools, changedTools, type FeatureContext } from "#features/features.ts";
 import { SUMMARY_PROMPT } from "#skills/builtin.ts";
 import type { ToolDef } from "#tools/shared.ts";
+import { resultStore } from "#tools/results.ts";
 import { startAgent } from "./pi.ts";
 import type { Msg, Session } from "./sessions.ts";
 
@@ -20,6 +22,9 @@ type Sent = {
 // 假的 `/api/stream`：记下每次请求，回一段固定的文字；压缩上下文的请求在 `failSummary` 打开时回错误。
 const requests: Sent[] = [];
 let failSummary = false;
+let cutSummary = false;
+let cutAnswers = 0;
+let cutTool = false;
 // 每次主任务请求取出一个工具调用或故障，取完之后回复文字。
 type ModelCall = { name: string; args: object };
 const calls: (ModelCall | ModelCall[] | { error: string } | "断流")[] = [];
@@ -64,15 +69,17 @@ const server = createServer((req, res) => {
         send({ type: "toolcall_delta", contentIndex, delta: JSON.stringify(tool.args) });
         send({ type: "toolcall_end", contentIndex });
       }
-      send({ type: "done", reason: "toolUse", usage });
+      send({ type: "done", reason: cutTool ? "length" : "toolUse", usage });
       return res.end();
     }
+    const partial = isSummary(sent) ? cutSummary : cutAnswers > 0;
+    if (!isSummary(sent) && partial) cutAnswers--;
     for (const event of [
       { type: "start" },
       { type: "text_start", contentIndex: 0 },
-      { type: "text_delta", contentIndex: 0, delta: "好" },
+      { type: "text_delta", contentIndex: 0, delta: partial ? "还差" : "好" },
       { type: "text_end", contentIndex: 0 },
-      { type: "done", reason: "stop", usage },
+      { type: "done", reason: partial ? "length" : "stop", usage },
     ])
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     res.end();
@@ -632,7 +639,7 @@ test("压缩上下文的那次请求不带 reasoning，主任务的照旧带", a
   const history = [1, 2, 3].map((i) => user(`${i} ${long}`));
   const { result, sent } = await run({
     thinking: "high",
-    contextWindow: 400,
+    contextWindow: 1300,
     session: session(history),
   });
   assert.equal(result.status, "succeeded");
@@ -641,7 +648,7 @@ test("压缩上下文的那次请求不带 reasoning，主任务的照旧带", a
   assert.equal(sent[1]!.options.reasoning, "high");
 });
 
-// 上下文 1000：这段历史约 800 token，超过 75%、没到 90%。
+// 历史约 800 token，另有网页工具声明和回复预留。在不同大小的窗口中分别验证可以继续、必须停止。
 const history = () => [
   user(`较早的事 ${"a".repeat(1600)}`),
   user(`近一点的事 ${"b".repeat(1500)}`),
@@ -663,8 +670,9 @@ test("压缩失败而上下文还放得下时，不压缩，任务照常完成",
   t.mock.method(console, "error", () => {});
   failSummary = true;
   t.after(() => (failSummary = false));
-  const { result, sent } = await run({ contextWindow: 1000, session: session(history()) });
-  assert.equal(result.status, "succeeded");
+  const { result, sent } = await run({ contextWindow: 1750, session: session(history()) });
+  assert.equal(result.status, "succeeded", result.error);
+  assert.ok(sent.some(isSummary));
   assert.equal(summaries.length, 0);
   assert.match(text(sent.at(-1)), /较早的事/);
 });
@@ -711,4 +719,399 @@ test("一次任务里工具结果多到要压缩时，成员这次的消息原�
   assert.ok(summaries.length > 0);
   for (const summary of summaries) assert.ok(summary.includes(request));
   assert.ok(text(requests.at(-1)).includes(request));
+});
+
+test("旧摘录能单独缩短时不请求摘要，保留原文编号且不改历史", async () => {
+  const saved: Msg[] = [];
+  const id = "local_" + "b".repeat(32);
+  const excerpt = "z".repeat(14000) + "旧摘录末尾";
+  calls.push(lookCall);
+  const first = await startAgent({
+    serverUrl,
+    token: "t",
+    model: model(64000),
+    systemPrompt: "",
+    session: {
+      ...session(),
+      append: async (message) => {
+        saved.push(message);
+      },
+    },
+    tools: [mockTool("look", async () => JSON.stringify({ resultId: id, excerpt }))],
+    prompt: "读榜单",
+    onEvent: () => {},
+  }).done;
+  assert.equal(first.status, "succeeded", first.error);
+  assert.match(text(requests.at(-1)), /旧摘录末尾/);
+  const { sent, result } = await run({
+    contextWindow: 3400,
+    session: session(saved),
+    prompt: "再查一次",
+  });
+  assert.equal(result.status, "succeeded", result.error);
+  assert.equal(sent.length, 1);
+  assert.equal(summaries.length, 0);
+  assert.match(text(sent[0]), /已省略旧摘录/);
+  assert.ok(text(sent[0]).includes(id));
+  assert.doesNotMatch(text(sent[0]), /旧摘录末尾/);
+  assert.ok(JSON.stringify(saved).includes("旧摘录末尾"));
+});
+
+test("单次达到输出上限时只续写正文，工具和补写指令不进入下次会话", async (t) => {
+  cutAnswers = 1;
+  t.after(() => {
+    cutAnswers = 0;
+  });
+  const saved: Msg[] = [];
+  const { result, sent } = await run({
+    session: {
+      ...session(),
+      append: async (m) => {
+        saved.push(m);
+      },
+    },
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(sent.length, 2);
+  assert.match(text(sent[1]), /还差/);
+  assert.deepEqual(declared(sent[1]!), []);
+  assert.equal(saved.filter((m) => m.role === "user").length, 1);
+  assert.match(JSON.stringify(saved), /还差好/);
+});
+
+test("回答多次截断时有限续写，留下部分完成状态", async (t) => {
+  cutAnswers = 8;
+  t.after(() => {
+    cutAnswers = 0;
+  });
+  const { result, sent } = await run();
+  assert.equal(result.status, "partial");
+  assert.match(result.error ?? "", /输出上限/);
+  assert.ok(sent.length <= 3);
+});
+
+test("摘要输出被截断时不移动压缩位置", async (t) => {
+  t.mock.method(console, "error", () => {});
+  cutSummary = true;
+  t.after(() => {
+    cutSummary = false;
+  });
+  const { result, sent } = await run({ contextWindow: 1750, session: session(history()) });
+  assert.equal(result.status, "succeeded", result.error);
+  assert.ok(sent.some(isSummary));
+  assert.equal(summaries.length, 0);
+  assert.ok(sent.every((req) => !text(req).includes("还差")));
+});
+
+test("任务准备插话时即使第一次回答先结束也会处理补充要求", async () => {
+  requests.length = 0;
+  let release!: () => void;
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const complete = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const events: JobEvent[] = [];
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100_000),
+    systemPrompt: "",
+    session: session(),
+    tools: [],
+    prompt: "第一条",
+    pendingSteers: () => gate,
+    onEvent(event) {
+      events.push(event);
+      if (event.kind === "text") finish();
+    },
+  });
+  await complete;
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  try {
+    await task.steer("只处理三条", [], undefined, "note1");
+    await task.steer("只处理三条", [], undefined, "note1");
+  } finally {
+    release();
+  }
+  assert.equal((await task.done).status, "succeeded");
+  assert.equal(requests.length, 2);
+  assert.equal(text(requests[1]).split("只处理三条").length, 2);
+  assert.deepEqual(
+    events.filter((e) => e.kind === "input"),
+    [{ kind: "input", messageId: "note1", state: "applied" }],
+  );
+});
+
+test("只归档公开工具原文，模型读摘录，工作记录保留完整输出", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "minibot-results-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const results = resultStore(dir);
+  const stored = { ...session(), results };
+  requests.length = 0;
+  const raw = "a".repeat(25000) + "中段关键字" + "b".repeat(25000);
+  const events: JobEvent[] = [];
+  calls.push({ name: "lookup", args: {} });
+  const outcome = await startAgent({
+    serverUrl,
+    model: model(64000),
+    token: "t",
+    session: stored,
+    systemPrompt: "测试",
+    prompt: "看结果",
+    tools: [mockTool("lookup", async () => raw)],
+    onEvent: (e) => events.push(e),
+  }).done;
+  assert.equal(outcome.status, "succeeded");
+  const end = events.find((e) => e.kind === "tool_end");
+  assert.equal(end?.output, raw);
+  const id = text(requests.at(-1)).match(/local_[a-f0-9]{32}/)?.[0];
+  assert.ok(id);
+  assert.doesNotMatch(text(requests.at(-1)), /中段关键字/);
+  assert.equal(await results.load(id), raw);
+  const writes: string[] = [];
+  stored.results = {
+    load: results.load,
+    async save(key) {
+      writes.push(key);
+    },
+  };
+  for (const [name, args] of [
+    ["browser", {}],
+    ["office", {}],
+    ["read", { path: "device/private.txt" }],
+  ] as const) {
+    calls.push({ name, args });
+    await startAgent({
+      serverUrl,
+      model: model(100000),
+      token: "t",
+      session: stored,
+      systemPrompt: "测试",
+      prompt: "隐私",
+      tools: [mockTool(name, async () => raw)],
+      onEvent: () => {},
+    }).done;
+  }
+  assert.deepEqual(writes, []);
+});
+
+test("连续重复工具请求先提示，五次结果不变结束为部分完成", async (t) => {
+  requests.length = 0;
+  t.after(() => {
+    calls.length = 0;
+  });
+  let count = 0;
+  for (let i = 0; i < 14; i++) calls.push(lookCall);
+  const outcome = await startAgent({
+    serverUrl,
+    token: "t",
+    session: session(),
+    model: model(100000),
+    systemPrompt: "",
+    prompt: "查一下",
+    tools: [
+      mockTool("look", async () => {
+        count++;
+        return "同样的结果";
+      }),
+    ],
+    onEvent: () => {},
+  }).done;
+  assert.equal(outcome.status, "partial");
+  assert.equal(count, 5);
+  assert.match(text(requests[3]), /避免重复执行/);
+});
+
+test("网页预览一样但原文变化时继续，原文不变时换了结果编号也会提示并停止", async (t) => {
+  let visits = 0;
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (...args: Parameters<typeof fetch>) => {
+    if (args[0] !== serverUrl + WEB_TOOL_PATH) return fetch(...args);
+    visits++;
+    return Promise.resolve(
+      Response.json({
+        kind: "results",
+        results: [
+          [
+            {
+              title: "更新",
+              url: "https://example.test/",
+              text: "x".repeat(1600) + Math.min(visits, 6),
+            },
+          ],
+        ],
+      }),
+    );
+  });
+  t.after(() => {
+    calls.length = 0;
+  });
+  for (let i = 0; i < 14; i++)
+    calls.push({ name: "fetch_content", args: { url: "https://example.test/" } });
+  const { result, sent } = await run();
+  assert.equal(result.status, "partial", result.error);
+  assert.equal(visits, 10);
+  assert.match(text(sent.at(-1)), /重复了 4 次/);
+  assert.doesNotMatch(text(sent.at(-1)), /fingerprint/);
+});
+
+test("完整请求包含工具和系统文字，固定部分导致的压缩留下计数，统计没有原文", async () => {
+  const samples: ContextSample[] = [];
+  const result = await startAgent({
+    serverUrl,
+    token: "t",
+    session: session(history()),
+    systemPrompt: "仅测试的内部内容" + "s".repeat(2400),
+    prompt: "最近一条",
+    model: model(2500),
+    tools: [mockTool("look", async () => "x")],
+    onEvent: () => {},
+    onContext: (s) => samples.push(s),
+  }).done;
+  assert.equal(result.status, "succeeded", result.error);
+  const sample = samples.at(-1)!;
+  assert.equal(sample.kind, "main");
+  assert.ok(sample.system >= 600);
+  assert.ok(sample.tools > 0);
+  assert.equal(sample.reason, "fixed");
+  assert.equal(sample.compactions, 1);
+  assert.equal(sample.input, 1);
+  assert.ok(sample.estimated + sample.reserved < sample.window);
+  assert.doesNotMatch(JSON.stringify(samples), /内部内容|最近一条|look/);
+});
+
+test("固定工具本身都放不下时避免把调用发给上游", async () => {
+  requests.length = 0;
+  const result = await startAgent({
+    serverUrl,
+    token: "t",
+    session: session(),
+    systemPrompt: "s".repeat(9000),
+    prompt: "最近一条",
+    model: model(1500),
+    tools: [],
+    onEvent: () => {},
+  }).done;
+  assert.equal(result.status, "failed");
+  assert.match(result.error ?? "", /系统提示、工具/);
+  assert.equal(requests.length, 0);
+});
+
+test("大清单先搜索再由 Pi 注册原生工具，撤权时移除，统计发现和回读结果", async () => {
+  const mcpTools = Array.from({ length: 100 }, (_, i) => ({
+    connection: "meetings",
+    connectionId: "c",
+    name: "mcp__meetings__lookup" + i,
+    tool: "lookup" + i,
+    description: (i === 72 ? "查会议纪要" : "同步标签") + "x".repeat(520),
+    parameters: { type: "object", properties: {} },
+  }));
+  const chosen = mcpTools[72]!.name;
+  const callsMade: string[] = [];
+  let allowed = true;
+  const ctx: FeatureContext = {
+    job: {
+      type: "job",
+      jobId: "search",
+      sessionId: "s",
+      token: "t",
+      bot: { id: "bot", name: "小王", prompt: "" },
+      model: model(64000),
+      teamMemory: "",
+      botMemory: "",
+      skills: [],
+      mcpTools,
+      attachments: [],
+      prompt: "查会议纪要",
+    },
+    serverUrl,
+    call: async (tool, args) => {
+      callsMade.push(tool);
+      if (tool === "mcp_discover")
+        return {
+          content: "",
+          mcpTools: allowed ? mcpTools : mcpTools.filter((item) => item.name !== chosen),
+        };
+      if (tool === "read_result") return { content: JSON.stringify({ text: "结论" }) };
+      assert.equal(tool, "mcp_tool");
+      assert.equal((args as { name: string }).name, chosen);
+      allowed = false;
+      return { content: JSON.stringify({ resultId: "mcp_number" }) };
+    },
+  };
+  const metrics: ContextSample[] = [];
+  requests.length = 0;
+  calls.push(
+    { name: "tool_search", args: { query: "会议纪要" } },
+    { name: chosen, args: {} },
+    { name: "read_result", args: { id: "mcp_number" } },
+    { name: "tool_search", args: { query: "会议纪要" } },
+  );
+  const runTask = startAgent({
+    serverUrl,
+    token: "t",
+    model: ctx.job.model,
+    systemPrompt: "",
+    session: session(),
+    tools: jobTools(ctx),
+    nextTools: () => changedTools(ctx),
+    prompt: ctx.job.prompt,
+    onEvent: () => {},
+    onContext: (s) => metrics.push(s),
+  });
+  const result = await runTask.done;
+  assert.equal(result.status, "succeeded", result.error);
+  assert.deepEqual(callsMade, ["mcp_discover", "mcp_tool", "read_result", "mcp_discover"]);
+  assert.ok(declared(requests[0]!).includes("tool_search"));
+  assert.ok(!declared(requests[0]!).includes(chosen));
+  assert.ok(declared(requests[1]!).includes(chosen));
+  assert.ok(!declared(requests.at(-1)!).includes(chosen));
+  const stats = metrics.at(-1)!;
+  assert.deepEqual(
+    [stats.request, stats.searches, stats.matches, stats.reads, stats.readHits],
+    [5, 2, 1, 1, 1],
+  );
+});
+
+test("服务以长度结束的工具参数即使能解析也不执行、不续写、不记成已完成", async (t) => {
+  requests.length = 0;
+  cutTool = true;
+  t.after(() => {
+    cutTool = false;
+    calls.length = 0;
+  });
+  calls.push({ name: "submit", args: { quantity: 1 } });
+  const events: JobEvent[] = [];
+  let writes = 0;
+  const saved: Msg[] = [];
+  const task = startAgent({
+    serverUrl,
+    token: "t",
+    model: model(100000),
+    systemPrompt: "",
+    session: {
+      ...session(),
+      append: async (m) => {
+        saved.push(m);
+      },
+    },
+    tools: [
+      mockTool("submit", async () => {
+        writes++;
+        return "ok";
+      }),
+    ],
+    prompt: "提交一条",
+    onEvent: (event) => events.push(event),
+  });
+  const result = await task.done;
+  assert.equal(writes, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(result.status, "partial", result.error);
+  assert.match(result.error ?? "", /工具参数.*未执行/);
+  assert.ok(!events.some((evt) => evt.kind === "tool_start"));
+  assert.doesNotMatch(JSON.stringify(saved), /"type":"toolCall"/);
 });

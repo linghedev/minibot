@@ -3,8 +3,8 @@
  */
 import { z } from "zod";
 
-/** 任务结束时的状态，只认这三种。 */
-export const jobStatusSchema = z.enum(["succeeded", "failed", "cancelled"]);
+/** 任务结束时的状态。partial 表示已有输出，但回答未完成。 */
+export const jobStatusSchema = z.enum(["succeeded", "partial", "failed", "cancelled"]);
 
 /** 任务结束时的状态。 */
 export type JobStatus = z.infer<typeof jobStatusSchema>;

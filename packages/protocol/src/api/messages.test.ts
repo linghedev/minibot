@@ -43,9 +43,10 @@ test("原请求的成员可以重试只读任务，写入、插件、成果和�
   for (const status of ["running", "lost", "succeeded"] as const)
     assert.equal(retryMode({ ...reply, run: { id: "r", status, startedAt: 1 } }, "u"), undefined);
   const tool = { kind: "tool", tool: "read", state: "ok", id: "t", target: "a" } as const;
-  for (const status of ["failed", "cancelled"] as const) {
+  for (const status of ["failed", "cancelled", "partial"] as const) {
     reply.run = { id: "r", status, startedAt: 1 };
-    assert.equal(retryMode({ ...reply, parts: [tool] }, "u"), "retry");
+    for (const name of ["read", "tool_search", "read_result"] as const)
+      assert.equal(retryMode({ ...reply, parts: [{ ...tool, tool: name }] }, "u"), "retry");
     for (const name of [
       "bash",
       "write",

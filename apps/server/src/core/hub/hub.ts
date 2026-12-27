@@ -35,6 +35,7 @@ import {
   type Job,
   type JobAttachment,
   type JobEvent,
+  type ContextSample,
   type JobMcpTool,
   type JobModel,
   type JobStatus,
@@ -44,6 +45,7 @@ import {
   type ResultImage,
   type RunnerMessage,
   type ServerMessage,
+  type Steer,
   isBuiltinTool,
   parseRunnerMessage,
   toolSummaryArgs,
@@ -83,11 +85,15 @@ export type JobState = {
   parts: Part[];
   partial: boolean;
   retryAt?: number | undefined;
+  samples?: ContextSample[];
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   seq: number;
   token: string;
   /** 这次任务能用的连接工具，按交给模型的名字查（D5）。`mcp` 改动了连接后换成新的。 */
   mcpTools: Map<string, JobMcpTool>;
+  /** 插话准备途中也可能重连。只有进入模型请求才移除。 */
+  pendingInputs?: Map<string, Steer>;
+  inputStates?: Map<string, "pending" | "accepted" | "applied">;
 };
 
 /**
@@ -140,6 +146,10 @@ export type HubListener = {
   onLateMemory?: (jobId: string, memory: string, machineId: string) => void;
   /** 执行中的任务的回复有变化时调用，`job.parts` 已经是变化之后的。任务结束之后不再调用。 */
   onPart?: (job: JobState, change: PartChange) => void;
+  /** 已更新模型窗口统计或待处理的补充消息。 */
+  onContext?: (job: JobState) => void;
+  /** 仅转交本任务发出且还没有确认用过的插话回执。 */
+  onInput?: (job: JobState, event: Extract<JobEvent, { kind: "input" }>) => void;
   /** Pi 在等待自动重试，或等待后再次收到模型输出。 */
   onRetryChange?: (job: JobState) => void;
   /** 在线任务开始停止时立即撤回审批并中止分派，最终状态仍以 onJobEnd 为准。 */
@@ -160,6 +170,10 @@ export type HubListener = {
  */
 export type CallReply = {
   content: string;
+  /** MCP 服务返回的业务错误也能附带已保存的完整原文。 */
+  isError?: true;
+  /** 已去掉凭证的公开原文，只交给工作记录，模型收到的是可回读的摘录。 */
+  publicOutput?: string;
   images?: ResultImage[];
   deviceFile?: { operationId: string; name: string; size: number; digest: string };
   routine?: { id: string; name: string };
@@ -308,6 +322,9 @@ function toolTarget(tool: ToolName, args: unknown): string {
     const terms = Array.isArray(batch) ? batch.map(trimmed).filter(Boolean).join("、") : "";
     return storable((terms || pick(key) || "").slice(0, TOOL_ARGS_MAX));
   }
+  if (tool === "read_result") return storable(joined("id", "query").slice(0, TOOL_ARGS_MAX));
+  if (tool === "tool_search")
+    return storable(joined("connection", "query").slice(0, TOOL_ARGS_MAX));
   if (tool === "source_check") return storable(joined("claim").slice(0, TOOL_ARGS_MAX));
   if (tool === "get_search_content")
     return storable(joined("responseId", "query", "url").slice(0, TOOL_ARGS_MAX));
@@ -369,6 +386,8 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   const skillChanges = new Map<string, SkillChange[]>();
   // `mcp` 工具调用的参数（工具调用 id → `mcpKey`），和 `call` 成功改动了连接后的结果（`mcpKey` → `connection` 字段）。对法同上。
   const mcpRefs = new Map<string, Map<string, string>>();
+  const chunks = new WeakMap<JobState, Map<string, string[]>>();
+  const originalResults = new Map<string, Map<string, { name: string; output: string }>>();
   const mcpChanges = new Map<string, Map<string, NonNullable<CallReply["connection"]>>>();
 
   // 调用每一处登记的回调。异常只打印：它们发生在 WebSocket 的事件回调里，抛出去会让整个进程退出。
@@ -412,6 +431,37 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   }
 
   function onEvent(job: JobState, event: JobEvent) {
+    if (event.kind === "context") {
+      const samples = (job.samples ??= []);
+      samples.push(event.sample);
+      if (samples.length > 128) samples.shift();
+      notify((listener) => listener.onContext?.(job));
+      return;
+    }
+    if (event.kind === "input") {
+      if (!job.pendingInputs?.has(event.messageId)) return;
+      job.inputStates?.set(event.messageId, event.state);
+      if (event.state === "applied") job.pendingInputs.delete(event.messageId);
+      notify((listener) => listener.onInput?.(job, event));
+      return;
+    }
+    if (event.kind === "tool_chunk") {
+      const part = job.parts.find((p) => p.kind === "tool" && p.id === event.id);
+      if (
+        part?.kind !== "tool" ||
+        part.state !== "running" ||
+        toolVisibility(part.tool) !== "public" ||
+        usesDeviceCopy(part.tool, part.target)
+      )
+        return;
+      const map = chunks.get(job) ?? new Map<string, string[]>();
+      const output = event.index === 0 ? [] : map.get(event.id);
+      if (!output || event.index !== output.length || event.index >= 32) return;
+      output.push(event.output);
+      map.set(event.id, output);
+      chunks.set(job, map);
+      return;
+    }
     const retryAt = event.kind === "text" && !event.text ? event.retryAt : undefined;
     if (job.retryAt !== retryAt) {
       job.retryAt = retryAt;
@@ -501,12 +551,20 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       mcpRefs.get(job.id)?.delete(event.id);
       const connection = key ? mcpChanges.get(job.id)?.get(key) : undefined;
       if (key) mcpChanges.get(job.id)?.delete(key);
+      const original = originalResults.get(job.id)?.get(event.id);
+      const prefix = chunks.get(job)?.get(event.id)?.join("") ?? "";
+      chunks.get(job)?.delete(event.id);
+      originalResults.get(job.id)?.delete(event.id);
       const publicOutput =
         toolVisibility(started.tool) === "public" && !usesDeviceCopy(started.tool, started.target);
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",
-        ...(publicOutput && { output: storable(event.output) }),
+        ...(publicOutput && {
+          output: storable(
+            original?.name === started.tool ? original.output : prefix + event.output,
+          ),
+        }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
         ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
         ...(event.ok && connection && { connection }),
@@ -517,6 +575,10 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   }
 
   function finish(job: JobState, status: JobStatus, error?: string) {
+    if (status === "succeeded" && job.pendingInputs?.size) {
+      status = "partial";
+      error = `有 ${job.pendingInputs.size} 条补充消息未确认送达。请在下次对话中核对。`;
+    }
     job.status = status;
     job.error = error;
     jobs.delete(job.id);
@@ -531,6 +593,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     skillChanges.delete(job.id);
     mcpRefs.delete(job.id);
     mcpChanges.delete(job.id);
+    originalResults.delete(job.id);
     closeText(job);
     job.parts.forEach((part, index) => {
       if (part.kind !== "tool" || part.state !== "running") return;
@@ -630,6 +693,11 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
         else finish(job, "failed", "runner 重启，任务中断");
       }
     for (const job of resume) send(ws, job);
+    for (const id of running) {
+      const job = jobs.get(id);
+      if (job?.machineId !== hello.machineId || dispatches.get(id)?.stopping) continue;
+      for (const input of job.pendingInputs?.values() ?? []) send(ws, input);
+    }
     notify((listener) => listener.onConnect?.(hello));
     console.log(`runner 已连接：${hello.name}（${hello.machineId}）`);
   }
@@ -753,6 +821,12 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
               mcpChanges.set(jobId, changes);
               changes.set(key, reply.connection);
             }
+            if (live && reply.publicOutput && msg.tool === "mcp_tool" && msg.args.toolCallId) {
+              const outputs = originalResults.get(jobId) ?? new Map();
+              outputs.set(msg.args.toolCallId, { name: msg.args.name, output: reply.publicOutput });
+              originalResults.set(jobId, outputs);
+            }
+            if (reply.isError) return { ok: false, error: reply.content };
             if (live && reply.mcpTools)
               live.mcpTools = new Map(reply.mcpTools.map((tool) => [tool.name, tool]));
             return {
@@ -946,17 +1020,26 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       text: string,
       attachments: readonly JobAttachment[] = [],
       skillCommand?: string,
+      messageId?: string,
     ): boolean {
       const job = jobs.get(jobId);
       const runner = job && runners.get(job.machineId);
-      if (!runner) return false;
-      send(runner.ws, {
+      if (!runner || !job || dispatches.get(job.id)?.stopping) return false;
+      const input: Steer = {
         type: "steer",
         jobId,
         text,
+        ...(messageId && { messageId }),
         ...(skillCommand && { skillCommand }),
         ...(attachments.length > 0 && { attachments: [...attachments] }),
-      });
+      };
+      if (messageId) {
+        if (job.inputStates?.has(messageId)) return true;
+        (job.pendingInputs ??= new Map()).set(messageId, input);
+        (job.inputStates ??= new Map()).set(messageId, "pending");
+        notify((listener) => listener.onContext?.(job));
+      }
+      send(runner.ws, input);
       return true;
     },
 

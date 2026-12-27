@@ -73,3 +73,23 @@ test("失败时保留原始原因，有已交付文件才显示部分完成", ()
   );
   assert.equal(runResult("cancelled", [output]).kind, "cancelled");
 });
+
+test("明确报告部分完成时不依赖成果计数，提示尚未到达时也不报失败", () => {
+  const reply: Message = {
+    id: "m",
+    chatId: "c",
+    createdAt: 1,
+    author: { kind: "bot", id: "b" },
+    run: { id: "r", status: "partial", startedAt: 1 },
+    parts: [{ kind: "text", text: "已得出第一点" }],
+  };
+  assert.equal(replyIssue(reply)?.title, "部分完成 · 回答未完成");
+  const detail = "回答达到输出上限。还需要继续。";
+  reply.parts.push({ kind: "notice", text: detail });
+  assert.deepEqual(replyIssue(reply), {
+    kind: "partial",
+    title: "部分完成 · 回答达到输出上限",
+    detail,
+  });
+  assert.deepEqual(runResult("partial", reply.parts), { kind: "partial", detail });
+});

@@ -34,6 +34,7 @@ import { type ChatRow, findChat } from "./chats.repository.ts";
 import { chatAllowsBot } from "./chats.service.ts";
 import { createDelegations } from "./delegation.service.ts";
 import type { History } from "./history.service.ts";
+import { initialMcpTools } from "./initial-tools.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { retryParts } from "./messages.presenter.ts";
 import {
@@ -105,7 +106,7 @@ export type DispatchInput = {
 /**
  * 一个 Bot 被唤醒的结果。`started` 是开始了一次任务，`steered` 是作为插话交给了正在执行的任务（没有新的回复），
  * `no-machine`、`offline`、`no-model` 是没执行、替它发了一条提示，`failed` 是 server 自己出了错（原因在日志里）。
- * `messageId` 是这次产生的回复，`steered` 时没有；`runId` 只有 `started` 才有。
+ * `messageId` 是这次产生的回复，`steered` 时没有；`runId` 指向新任务或接收插话的旧任务。
  */
 export type Woken = {
   botId: string;
@@ -149,6 +150,7 @@ export type Launch = {
   fireId?: string | undefined;
   retry?: Wake["retry"];
   skillCommand?: string | undefined;
+  memberText?: string | undefined;
   teamMemory: string;
   teammates?: Job["teammates"];
   parentId?: string;
@@ -280,6 +282,7 @@ export function createDispatcher(deps: {
     const id = randomUUID();
     const fireId = task.fireId ?? null;
     const context = await jobContext({ bot, triggerId: task.reference.id });
+    const initialTools = initialMcpTools(task.memberText, context.mcpTools);
     const machineName = await findMachineName(db, machineId);
     const parts = task.retry ? retryParts(task.retry.reply) : [];
     const { run, message, im } = await db.transaction(async (tx) => {
@@ -348,6 +351,7 @@ export function createDispatcher(deps: {
           teamMemory: task.teamMemory,
           ...(im && { im: true }),
           ...context,
+          ...(initialTools.length && { initialMcpTools: initialTools }),
           ...(task.teammates?.length && { teammates: task.teammates }),
           ...(task.skillCommand && { skillCommand: task.skillCommand }),
           prompt,
@@ -447,21 +451,46 @@ export function createDispatcher(deps: {
           deps.invalidateDeviceAccess?.(busy.id);
           await markMixed(db, busy.id);
         }
-        const recorded = await db.transaction((tx) =>
-          deps.routing.record(
-            tx,
-            busy.id,
-            wake.trigger.id,
-            input.external?.source.placeId ?? null,
-            true,
-          ),
-        );
-        if (recorded) {
-          attachments.grant(busy.id, wake.attachments);
-          if (
-            hub.steer(busy.id, steerText(said, wake.timezone), wake.attachments, wake.skillCommand)
-          )
-            return { botId: bot.id, outcome: "steered", runId: busy.id };
+        // 登记和发出之间，任务可能结束或进入停止流程。让收尾等到本次登记确定归属。
+        const sent = await live.ordered(async () => {
+          if (busy.endedAt) return false;
+          const recorded = await db.transaction((tx) =>
+            deps.routing.record(
+              tx,
+              busy.id,
+              wake.trigger.id,
+              input.external?.source.placeId ?? null,
+              true,
+            ),
+          );
+          if (!recorded) return false;
+          if (!busy.endedAt) {
+            if (
+              hub.steer(
+                busy.id,
+                steerText(said, wake.timezone),
+                wake.attachments,
+                wake.skillCommand,
+                wake.trigger.id,
+              )
+            ) {
+              attachments.grant(busy.id, wake.attachments);
+              return true;
+            }
+          }
+          await db.transaction((tx) => deps.routing.release(tx, busy.id, wake.trigger.id));
+          return false;
+        });
+        if (sent) return { botId: bot.id, outcome: "steered", runId: busy.id };
+        if (!busy.endedAt) {
+          const message = await say(
+            wake,
+            bot.id,
+            hub.isOnline(busy.machineId)
+              ? "上次任务正在停止，这条消息未执行。请在停止后重新发送。"
+              : "工作环境离线，这条消息未执行。请在重新连接后发送。",
+          );
+          return { botId: bot.id, outcome: "failed", messageId: message.id };
         }
       }
     }
@@ -522,6 +551,7 @@ export function createDispatcher(deps: {
         fireId: input.fireId,
         retry: wake.retry,
         skillCommand: wake.skillCommand,
+        memberText: author.kind === "member" ? wake.text : undefined,
         teamMemory: wake.teamMemory,
         teammates: teammates(wake, bot.id),
       },

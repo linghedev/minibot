@@ -33,7 +33,9 @@ export const routines = pgTable(
     enabled: boolean("enabled").notNull().default(true),
     nextAt: time("next_at"),
     lastAt: time("last_at"),
-    lastStatus: text("last_status", { enum: ["running", "succeeded", "failed", "cancelled"] }),
+    lastStatus: text("last_status", {
+      enum: ["running", "succeeded", "partial", "failed", "cancelled"],
+    }),
     lastFireId: text("last_fire_id"),
     count: integer("count").notNull().default(0),
     createdAt: createdAt(),

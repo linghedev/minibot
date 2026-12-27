@@ -6,7 +6,7 @@
  * 只认在它现在这台机器上执行的任务；在别的机器上的回复（同一个会话 id）当作背景带上，这样换回原来的机器时，
  * 接着用那里的会话也不会漏掉中间在别处发生的事。换机器的那条事件行（`machine-changed`）也作为背景带上。
  */
-import { findMentions, imLabel, type Part } from "@minibot/protocol/api";
+import { imLabel, type Part } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import type { ChatRow } from "./chats.repository.ts";
@@ -17,9 +17,10 @@ import {
   memberNames,
   messagesBetween,
   repliesUnfinishedAt,
+  runInputs,
 } from "./history.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
-import type { MessageRow } from "./messages.repository.ts";
+import { messagesByIds, type MessageRow } from "./messages.repository.ts";
 import { withQuote, attachmentNote, replyText, type Spoken } from "./prompt.ts";
 import type { RunRow, WakeBot } from "./runs.repository.ts";
 
@@ -122,7 +123,16 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
         sessionId === chat.id && !moved
           ? await lastNotice(db, where, trigger.id, lastHere?.id)
           : undefined;
-      const last = notice ? { id: notice.id, endedAt: null } : lastHere;
+      const last = notice ?? lastHere;
+      // 回执与结束状态按顺序入库，用户可能在网页收到结束事件后立刻发下一条。
+      if (lastHere && live.get(lastHere.runId)?.endedAt) await live.settled();
+      const inputs = lastHere && !notice ? await runInputs(db, lastHere.runId) : [];
+      const applied = new Set(
+        inputs.filter((i) => i.delivery === "applied" || i.delivery === null).map((i) => i.id),
+      );
+      const missing = inputs
+        .filter((i) => i.delivery === "pending" || i.delivery === "accepted")
+        .map((i) => i.id);
       const fresh = await messagesBetween(db, chat.id, {
         before: trigger.id,
         after: last?.id,
@@ -131,26 +141,27 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
       // 排在它上一条回复之前、但那时还没做完的回复（同一条消息 @ 了几个 Bot，各自的回复几乎同时建好）：上次没读到内容，这次补上。
       const late = last ? await repliesUnfinishedAt(db, chat.id, last.id, LATE_REPLIES_MAX) : [];
 
-      const rows = [...late.toReversed(), ...fresh.toReversed()].filter(({ message, run }) => {
-        if (message.authorKind === "bot") {
-          if (message.authorId !== bot.id) return true;
-          // 它自己的话：没有任务的是离线之类的提示，不带；server 替它发的、它自己不知道的事除外（D1 换机器的事件行、
-          // D5 成员填了凭证）。同一段上下文里的它本来就记得；只留别的上下文里的（如例行任务的结果、在别的机器上的回复）。
-          if (run === null)
-            return (
-              isMachineChange(message.parts) ||
-              message.parts.some((part) => part.kind === "secret-filled")
-            );
-          return run.sessionId !== sessionId || run.machineId !== machineId;
-        }
-        // 它上一次任务执行期间发给它的消息已经作为插话交给它了，不再重复。
-        const steered =
-          last?.endedAt &&
-          message.createdAt <= last.endedAt &&
-          (chat.botId === bot.id ||
-            findMentions(plainText(message.parts), allBots).includes(bot.id));
-        return !steered;
-      });
+      // 即使中间群聊消息很多，未收到回执的插话也不能被最近消息条数挤掉。
+      const pending = missing.filter(
+        (id) => !fresh.some((row) => row.message.id === id) && id !== trigger.id,
+      );
+      const earlier = pending.length ? await messagesByIds(db, pending) : [];
+      const rows = [...late.toReversed(), ...earlier, ...fresh.toReversed()].filter(
+        ({ message, run }) => {
+          if (message.authorKind === "bot") {
+            if (message.authorId !== bot.id) return true;
+            // 它自己的话：没有任务的是离线之类的提示，不带；server 替它发的、它自己不知道的事除外（D1 换机器的事件行、
+            // D5 成员填了凭证）。同一段上下文里的它本来就记得；只留别的上下文里的（如例行任务的结果、在别的机器上的回复）。
+            if (run === null)
+              return (
+                isMachineChange(message.parts) ||
+                message.parts.some((part) => part.kind === "secret-filled")
+              );
+            return run.sessionId !== sessionId || run.machineId !== machineId;
+          }
+          return !applied.has(message.id);
+        },
+      );
 
       const fromMembers = rows.filter((row) => row.message.authorKind === "member");
       const names = await memberNames(
@@ -181,7 +192,12 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
                 .join("\n");
         if (text.trim() === "") continue;
         const who = whoSaid(message, names, allBots, bot, run, here);
-        said.push({ who, at: shown.createdAt, text });
+        said.push({
+          who,
+          at: shown.createdAt,
+          text,
+          ...(missing.includes(message.id) && { unconfirmed: true }),
+        });
       }
       return { said, first: !last };
     },

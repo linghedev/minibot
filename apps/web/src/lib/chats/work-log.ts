@@ -128,6 +128,8 @@ const TOOL_ACTIONS: Record<string, { done: string; doing: string; failed: string
   write: { done: "已写入", doing: "正在写入", failed: "写入" },
   edit: { done: "已编辑", doing: "正在编辑", failed: "编辑" },
   deliver: { done: "已交付", doing: "正在交付", failed: "交付" },
+  read_result: { done: "已读取工具原文", doing: "正在读取工具原文", failed: "读取工具原文" },
+  tool_search: { done: "已查找连接工具", doing: "正在查找连接工具", failed: "查找连接工具" },
   web_search: { done: "已搜索", doing: "正在搜索", failed: "搜索" },
   fetch_content: { done: "已抓取网页", doing: "正在抓取网页", failed: "抓取网页" },
   get_search_content: { done: "已读取搜索结果", doing: "正在读取搜索结果", failed: "读取搜索结果" },

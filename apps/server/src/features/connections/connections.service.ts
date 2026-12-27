@@ -9,6 +9,14 @@
  *   免得被刚结束的任务的最终内容盖掉。
  * - 同名时 Bot 自己的优先：`mcp` 不写归属时先找它自己的，任务的工具清单里同名的团队连接不交给它。
  */
+import { createHash } from "node:crypto";
+import {
+  connectionQueue,
+  readResultPage,
+  resultPreview,
+  RESULT_QUOTA,
+  type ReadResultArgs,
+} from "@minibot/protocol";
 import type { JobMcpTool, McpArgs, McpToolArgs, OwnerArg } from "@minibot/protocol";
 import type { Connection, ConnectionTransport, Owner, Part } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
@@ -24,6 +32,8 @@ import {
   presentTransport,
 } from "./connections.presenter.ts";
 import {
+  getMcpResult,
+  saveMcpResult,
   type CardMessage,
   type ConnectionRow,
   deleteConnection,
@@ -112,7 +122,13 @@ export type ConnectionsService = ReturnType<typeof createConnectionsService>;
 export function createConnectionsService(deps: ConnectionsServiceDeps) {
   const { db, hub, events, messages: notes, pool } = deps;
   // 任务工具清单经 WebSocket 发送。连接的完整设置只在 Server 进程里留一份关联。
-  const toolTransports = new WeakMap<JobMcpTool, ConnectionTransport>();
+  const schedule = connectionQueue();
+  const toolTransports = new WeakMap<JobMcpTool, ConnectionTransport & { accessVersion: string }>();
+  // 重新启用同一地址或换过凭证，不能沿用旧任务发放的工具。
+  function stillIssued(row: ConnectionRow, tool: JobMcpTool) {
+    const issued = toolTransports.get(tool);
+    return issued && issued.accessVersion === row.accessVersion && sameTransport(row, issued);
+  }
 
   const changed = () => events.publish({ type: "changed", resource: "connections" });
 
@@ -236,7 +252,11 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     const tools = presentJobMcpTools(entries);
     for (const [index, tool] of tools.entries()) {
       const row = entries[index]!.row;
-      toolTransports.set(tool, { url: row.url, headers: row.headers });
+      toolTransports.set(tool, {
+        url: row.url,
+        headers: row.headers,
+        accessVersion: row.accessVersion,
+      });
     }
     return tools;
   }
@@ -416,23 +436,89 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     async callTool(
       source: CallSource,
       args: McpToolArgs,
-    ): Promise<{ result: McpCallResult; hidden: ReadonlySet<string> }> {
+    ): Promise<{
+      result: McpCallResult;
+      hidden: ReadonlySet<string>;
+      store: (content: string) => Promise<string>;
+    }> {
       const job = hub.job(source.jobId);
       const tool = job?.mcpTools.get(args.name);
-      const issued = tool && toolTransports.get(tool);
-      if (!job || !tool || !issued || job.botId !== source.botId)
+      if (!job || !tool || job.botId !== source.botId)
         throw new AppError("not-found", `这次任务里没有工具 ${args.name}`);
-      const row = (await connectionsForJob(job.botId)).find(
-        (entry) => entry.id === tool.connectionId,
+      return schedule(tool.connectionId, tool.readOnly === true, async () => {
+        const row = (await connectionsForJob(job.botId)).find(
+          (entry) => entry.id === tool.connectionId,
+        );
+        if (
+          !row ||
+          !stillIssued(row, tool) ||
+          (tool.readOnly && !pool.tools(row)?.find((t) => t.name === tool.tool)?.readOnly) ||
+          hub.job(source.jobId)?.mcpTools.get(args.name) !== tool
+        )
+          throw new AppError("conflict", "连接或任务的工具清单已变更，请重新发起任务");
+        checkTransport({ url: row.url, headers: row.headers });
+        const called = await pool.call(row, tool.tool, args.arguments);
+        return {
+          ...called,
+          async store(content: string) {
+            if (Buffer.byteLength(content) > RESULT_QUOTA)
+              throw new AppError("conflict", "结果超过可保存的 64 MB，请缩小查询范围。");
+            if (hub.job(source.jobId) !== job) throw new AppError("conflict", "任务已结束");
+            const id = await saveMcpResult(db, {
+              botId: job.botId,
+              sessionId: job.sessionId,
+              connectionId: row.id,
+              accessVersion: row.accessVersion,
+              tool: tool.tool,
+              content,
+            });
+            // 同样长度的结果可能只在摘录之外有变化，供工作环境判断是否需要提醒。
+            const fingerprint = createHash("sha256").update(content).digest("hex").slice(0, 24);
+            return resultPreview(`mcp_${id}`, content, undefined, fingerprint);
+          },
+        };
+      });
+    },
+
+    /** 搜索前刷新本任务的可见工具。只保留原来授权且当前依旧可用的工具，不让同名的新连接顶替。 */
+    async discover(source: CallSource) {
+      const job = hub.job(source.jobId);
+      if (!job || job.botId !== source.botId || job.sessionId !== source.sessionId)
+        throw new AppError("not-found", "任务已结束");
+      const rows = await connectionsForJob(job.botId);
+      const mcpTools = [...job.mcpTools.values()].filter((tool) => {
+        const row = rows.find((r) => r.id === tool.connectionId);
+        return row && stillIssued(row, tool) && pool.tools(row)?.some((t) => t.name === tool.tool);
+      });
+      return { content: "", mcpTools };
+    },
+
+    /** 只允许用当前任务仍有权调用的连接和工具回读。编号不会授予权限。 */
+    async readResult(source: CallSource, args: ReadResultArgs) {
+      const job = hub.job(source.jobId);
+      if (
+        !job ||
+        job.botId !== source.botId ||
+        job.sessionId !== source.sessionId ||
+        !args.id.startsWith("mcp_")
+      )
+        throw resultUnavailable();
+      const result = await getMcpResult(db, args.id.slice(4), job.botId, job.sessionId);
+      if (!result) throw resultUnavailable();
+      const row = (await connectionsForJob(job.botId)).find((r) => r.id === result.connectionId);
+      const tool = [...job.mcpTools.values()].find(
+        (t) => t.connectionId === result.connectionId && t.tool === result.tool,
       );
       if (
         !row ||
-        !sameTransport(row, issued) ||
-        hub.job(source.jobId)?.mcpTools.get(args.name) !== tool
+        !tool ||
+        !stillIssued(row, tool) ||
+        row.accessVersion !== result.accessVersion ||
+        !pool.tools(row)?.some((t) => t.name === result.tool) ||
+        hub.job(job.id) !== job
       )
-        throw new AppError("conflict", "连接或任务的工具清单已变更，请重新发起任务");
-      checkTransport({ url: row.url, headers: row.headers });
-      return pool.call(row, tool.tool, args.arguments);
+        throw resultUnavailable();
+      return readResultPage(result.content, args);
     },
 
     /**
@@ -481,7 +567,9 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
         throw new AppError("not-found", "这条连接已经不需要这个凭证了");
       checkTransport({ url: row.url, headers: row.headers });
       const filledAt = new Date();
-      await upsertSecret(db, { connectionId, name, value, filledBy: memberId, filledAt });
+      await db.transaction((tx) =>
+        upsertSecret(tx, { connectionId, name, value, filledBy: memberId, filledAt }),
+      );
       const touched = await updateCards(
         connectionId,
         (part) => part.name === name && part.state === "waiting",
@@ -540,4 +628,11 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     /** 断开全部连接，之后不再重连。进程退出前、测试结束时调用。 */
     close: (): Promise<void> => pool.close(),
   };
+}
+
+function resultUnavailable() {
+  return new AppError(
+    "not-found",
+    "当前会话没有可读取的结果，可能已过期、已清理或连接授权已变更。",
+  );
 }

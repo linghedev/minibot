@@ -2,6 +2,9 @@
  * 回复上方的工作时间。点击耗时展开整次任务的步骤，再点某一步查看命令和输出。
  * 有步骤在执行时默认展开，全部结束后默认收起。成员手动选择后沿用对话里保存的展开状态。
  */
+import { useState } from "react";
+import { Link } from "react-router";
+import { messageSearch } from "#lib/paths.ts";
 import { toolVisibility } from "@minibot/protocol";
 import type { Run } from "@minibot/protocol/api";
 import { useExpanded } from "./session.tsx";
@@ -17,6 +20,8 @@ const TOOL_ICONS: Partial<Record<string, IconName>> = {
   read: "file",
   write: "edit",
   edit: "edit",
+  tool_search: "plug",
+  read_result: "file",
   web_search: "link",
   fetch_content: "link",
   get_search_content: "link",
@@ -38,7 +43,67 @@ function toolIcon(tool: string): IconName {
   );
 }
 
-/** 没有步骤时只显示耗时。没有计时信息的旧消息仍能展开执行步骤。 */
+/** 与原消息关联的投递状态，以及最近一次正文请求的窗口占用。详细估算和实际输入分开展示。 */
+export function RunDetails({ run }: { run: Run }) {
+  const sample = run.context;
+  const used = sample && (sample.input || sample.estimated);
+  const label = {
+    pending: "等待接收",
+    accepted: "已接收，尚未确认使用",
+    applied: "已纳入模型请求",
+  };
+  const reason = {
+    fixed: "系统提示和工具占用较多",
+    usage: "上次实际输入高于估算",
+    history: "历史消息较长",
+  };
+  return (
+    <>
+      {run.inputs?.map(({ messageId, state }, index) => (
+        <Link
+          key={messageId}
+          className="flex min-h-8 items-center gap-2 px-1 text-label-sm hover:text-foreground"
+          to={messageSearch(messageId)}
+        >
+          <span className="text-brand">补充消息 {index + 1}</span>
+          <span>
+            {state !== "applied" && run.status === "cancelled"
+              ? "任务已停止，未确认使用"
+              : state === "pending" && run.endedAt
+                ? "未确认送达"
+                : label[state]}
+          </span>
+        </Link>
+      ))}
+      {sample && used !== undefined && (
+        <details className="mb-2 px-1 text-label-sm tabular-nums">
+          <summary className="cursor-pointer hover:text-foreground">
+            上下文{sample.input ? "" : "约"} {used.toLocaleString()} /{" "}
+            {sample.window.toLocaleString()} token
+            {sample.compactions ? ` · 已压缩 ${sample.compactions} 次` : ""}
+          </summary>
+          <div className="mt-1 flex flex-col gap-1">
+            <span>最近一次请求预留 {sample.reserved.toLocaleString()} token 回复</span>
+            <span>
+              估算分布 · 系统 {sample.system} · 工具定义 {sample.tools} · 历史 {sample.history} ·
+              工具结果 {sample.results} · 图片 {sample.images}
+            </span>
+            {sample.reason && <span>压缩原因 · {reason[sample.reason]}</span>}
+            {(sample.searches > 0 || sample.reads > 0) && (
+              <span>
+                找到工具 {sample.matches}/{sample.searches} 次 · 回读成功 {sample.readHits}/
+                {sample.reads} 次
+              </span>
+            )}
+            {sample.warnings > 0 && <span>已提醒 Bot 避免重复操作 {sample.warnings} 次</span>}
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
+/** 有执行步骤或任务信息时可以展开，只有耗时的旧记录保持原样。 */
 export function WorkLog({
   steps,
   messageId,
@@ -52,12 +117,13 @@ export function WorkLog({
   const duration = run && workDuration(run, now);
   const running = steps.some((step) => step.state === "running");
   const { open, toggle } = useExpanded(`work:${messageId ?? run?.id ?? steps[0]?.id}`, running);
-  if (!steps.length && !duration) return null;
+  const expandable = steps.length > 0 || !!run?.context || !!run?.inputs?.length;
+  if (!expandable && !duration) return null;
   const label = duration ? `工作了 ${duration}` : "执行步骤";
   const failed = open ? steps.filter((step) => step.state === "error").length : 0;
   return (
     <div className="mb-1 flex min-w-0 flex-col self-stretch border-b border-border/60 text-body-sm text-muted-foreground">
-      {steps.length ? (
+      {expandable ? (
         <button
           type="button"
           aria-expanded={open}
@@ -72,6 +138,7 @@ export function WorkLog({
       ) : (
         <span className="flex min-h-10 items-center px-1 tabular-nums">{label}</span>
       )}
+      {open && run && <RunDetails run={run} />}
       {open && steps.length > 0 && <WorkSteps steps={steps} messageId={messageId} />}
     </div>
   );
@@ -173,17 +240,57 @@ function WorkStep({ part, choiceKey }: { part: ToolPart; choiceKey: string }) {
               <Command tool={part.tool} text={full} />
             </pre>
           )}
-          <pre
-            className={cn(
-              "max-h-80 overflow-auto font-mono text-mono-sm whitespace-pre-wrap break-all",
-              part.output ? "text-foreground" : "text-muted-foreground",
-            )}
-          >
-            {part.output || (part.state === "running" ? "还没有输出" : "没有输出")}
-            {part.truncated && "\n\n这条旧记录只保存了部分输出。"}
-          </pre>
+          <WorkOutput part={part} />
         </div>
       )}
     </>
+  );
+}
+
+// 大结果一次只渲染一段，翻页不重新执行工具。换页时重建正文，阅读位置回到这一段开头。
+function WorkOutput({ part }: { part: ToolPart }) {
+  const [page, setPage] = useState(0);
+  const output = part.output ?? "";
+  const size = 16000;
+  const pages = Math.ceil(output.length / size);
+  const edge = (i: number) => (/[\uDC00-\uDFFF]/.test(output[i] ?? "") ? i + 1 : i);
+  const current = Math.min(page, Math.max(0, pages - 1));
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <pre
+        key={current}
+        className={cn(
+          "max-h-80 overflow-auto font-mono text-mono-sm whitespace-pre-wrap break-all",
+          output ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {output.slice(edge(current * size), edge((current + 1) * size)) ||
+          (part.state === "running" ? "还没有输出" : "没有输出")}
+        {part.truncated && "\n\n这条旧记录只保存了部分输出。"}
+      </pre>
+      {pages > 1 && (
+        <div className="flex items-center gap-3 text-label-sm text-muted-foreground">
+          <button
+            type="button"
+            disabled={!current}
+            className="min-h-8 cursor-pointer text-brand disabled:cursor-default disabled:text-faint-foreground"
+            onClick={() => setPage(current - 1)}
+          >
+            上一段
+          </button>
+          <span className="tabular-nums" aria-live="polite">
+            {current + 1} / {pages}
+          </span>
+          <button
+            type="button"
+            disabled={current + 1 >= pages}
+            className="min-h-8 cursor-pointer text-brand disabled:cursor-default disabled:text-faint-foreground"
+            onClick={() => setPage(current + 1)}
+          >
+            下一段
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

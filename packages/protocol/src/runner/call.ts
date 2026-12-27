@@ -8,6 +8,7 @@
  * 消息里没列出的字段原样留在解析结果里（`looseObject`）。
  */
 import { z } from "zod";
+import { readResultSchema } from "#common/results.ts";
 import { filled, looseObject } from "#common/fields.ts";
 import { deviceArgsSchema, DEVICE_FILE_MAX } from "./device.ts";
 import { imArgsSchema } from "./im.ts";
@@ -18,8 +19,8 @@ import { routineArgsSchema } from "./routine.ts";
 import { skillArgsSchema } from "./skill.ts";
 import { teamMemoryArgsSchema } from "./team-memory.ts";
 
-/** `result.content` 最多几个字符（MCP 工具的结果可能很长）。 */
-export const RESULT_TEXT_MAX = 100_000;
+/** 超过这个长度的 MCP 结果存原文，给模型发送可回读的摘录。 */
+export const RESULT_TEXT_MAX = 8000;
 
 /** `result.images` 最多几张。 */
 export const RESULT_IMAGES_MAX = 4;
@@ -53,6 +54,8 @@ export const callSchema = z.discriminatedUnion("tool", [
   callOf("skill", skillArgsSchema),
   callOf("mcp", mcpArgsSchema),
   callOf("mcp_tool", mcpToolArgsSchema),
+  callOf("mcp_discover", z.strictObject({})),
+  callOf("read_result", readResultSchema),
   callOf("team_memory", teamMemoryArgsSchema),
 ]);
 
@@ -73,7 +76,7 @@ export type ResultImage = z.infer<typeof resultImageSchema>;
 
 /**
  * 对一次 `call` 的回复。`content` 和 `error` 都是给模型看的文字，runner 原样作为工具结果。
- * MCP 工具的结果：文字部分拼成 `content`（server 截到 `RESULT_TEXT_MAX` 个字符，截掉的写明），图片放进 `images`
+ * MCP 工具的结果：文字部分拼成 `content`（大结果由 server 保存并附回读编号），图片放进 `images`
  * （最多 `RESULT_IMAGES_MAX` 张，每张不超过 `RESULT_IMAGE_MAX_BYTES`，多的丢掉并在文字里写明）；
  * MCP 服务报告出错（`isError`）时是 `ok: false`，`error` 是它给的文字。
  * `mcpTools` 只有 `mcp` 工具改动了连接时才有：这个 Bot 现在能用的全部连接工具，runner 在这次任务里换上（D5）。

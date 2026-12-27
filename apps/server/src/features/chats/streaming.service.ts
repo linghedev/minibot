@@ -13,6 +13,7 @@ import type { Db } from "#core/db/client.ts";
 import { type Hub, type JobState, type PartChange, storable } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { LiveRun, LiveRuns } from "./live-runs.ts";
+import { markInput } from "./history.repository.ts";
 import { updateMessageParts } from "./messages.repository.ts";
 
 // 执行中的回复每隔这么久存一次库。
@@ -67,10 +68,13 @@ export function createRunStreaming(deps: {
     if (!run || run.endedAt) return;
     clearTimeout(run.flush);
     run.endedAt = new Date();
-    if (job.status === "failed") {
+    if (job.status === "failed" || job.status === "partial") {
       const part: Part = {
         kind: "notice",
-        text: storable(job.error ? `任务失败：${job.error}` : "任务失败。"),
+        text:
+          job.status === "partial"
+            ? storable(job.error || "回答未完成。")
+            : storable(job.error ? `任务失败：${job.error}` : "任务失败。"),
       };
       job.parts.push(part);
       events.publish({
@@ -102,6 +106,16 @@ export function createRunStreaming(deps: {
 
   hub.listen({
     onPart,
+    onInput(job, event) {
+      const run = live.get(job.id);
+      if (!run) return;
+      publishRun(run);
+      live.enqueue("保存插话回执", () => markInput(db, job.id, event.messageId, event.state));
+    },
+    onContext(job) {
+      const run = live.get(job.id);
+      if (run && !run.endedAt) publishRun(run);
+    },
     onRetryChange(job) {
       const run = live.get(job.id);
       if (run && !run.endedAt) publishRun(run);

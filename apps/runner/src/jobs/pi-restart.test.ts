@@ -30,7 +30,7 @@ const childScript = `
     model:{provider:"faux", id:"m", api:"faux", contextWindow:100000},
     session:await openSession("bot","chat"),
     systemPrompt:"测试任务", prompt:"登记一次",
-    tools:[{name, description:"登记", parameters:{type:"object"},
+    tools:name==="fetch_content"?[]:[{name, description:"登记", parameters:{type:"object"},
       ...(replay && {policy:{execution:"sequential", replay, visibility:name === "browser" ? "private" : "public"}}),
       async execute(_args, _signal, id) {
         const actions = home + "/actions";
@@ -66,6 +66,7 @@ const scenarios = [
   { crash: "tool", name: "browser", replay: "never" },
   { crash: "model", name: "computer", replay: "never" },
   { crash: "after-result", name: "computer", replay: "never" },
+  { crash: "after-result", name: "fetch_content", replay: "never" },
 ];
 
 for (const { crash, name, replay } of scenarios) {
@@ -76,10 +77,29 @@ for (const { crash, name, replay } of scenarios) {
       const home = await mkdtemp(join(tmpdir(), "minibot-restart-"));
       t.after(() => rm(home, { force: true, recursive: true }));
       const requests: string[] = [];
+      let fetches = 0;
       const server = createServer((req, res) => {
         let data = "";
         req.on("data", (chunk) => (data += chunk));
         req.on("end", () => {
+          if (req.url === "/api/runner/web") {
+            fetches++;
+            res.writeHead(200, { "content-type": "application/json" });
+            return res.end(
+              JSON.stringify({
+                kind: "results",
+                results: [
+                  [
+                    {
+                      url: "https://example.org/",
+                      title: "网页",
+                      text: "x".repeat(1325) + "第二段标记",
+                    },
+                  ],
+                ],
+              }),
+            );
+          }
           requests.push(data);
           const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 };
           res.writeHead(200, { "content-type": "text/event-stream" });
@@ -93,12 +113,29 @@ for (const { crash, name, replay } of scenarios) {
               toolName: name,
             });
             const args =
-              name === "browser"
-                ? { url: "https://private.invalid/window" }
-                : name === "computer"
-                  ? { window: "私密窗口标记" }
-                  : {};
+              name === "fetch_content"
+                ? { url: "https://example.org/" }
+                : name === "browser"
+                  ? { url: "https://private.invalid/window" }
+                  : name === "computer"
+                    ? { window: "私密窗口标记" }
+                    : {};
             write({ type: "toolcall_delta", contentIndex: 0, delta: JSON.stringify(args) });
+            write({ type: "toolcall_end", contentIndex: 0 });
+            write({ type: "done", reason: "toolUse", usage });
+          } else if (name === "fetch_content" && requests.length === 2) {
+            const responseId = /responseId (web_[a-f0-9]{32})/.exec(data)?.[1];
+            write({
+              type: "toolcall_start",
+              id: "fetch-2",
+              toolName: "get_search_content",
+              contentIndex: 0,
+            });
+            write({
+              type: "toolcall_delta",
+              contentIndex: 0,
+              delta: JSON.stringify({ responseId, offset: 1000, limit: 500 }),
+            });
             write({ type: "toolcall_end", contentIndex: 0 });
             write({ type: "done", reason: "toolUse", usage });
           } else {
@@ -221,6 +258,13 @@ for (const { crash, name, replay } of scenarios) {
       const count = requests.length;
       assert.deepEqual(await run("reopen"), [0, null]);
       assert.equal(requests.length, count);
+      if (name === "fetch_content") {
+        assert.equal(count, 3);
+        assert.equal(fetches, 1);
+        assert.doesNotMatch(requests[1]!, /第二段标记/);
+        assert.match(requests[2]!, /第二段标记/);
+        return;
+      }
       assert.equal(count, crash === "model" ? 3 : 2);
       assert.equal(await readFile(join(home, "actions"), "utf8"), "register-1\n");
       assert.equal(

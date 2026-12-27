@@ -2,7 +2,7 @@
  * 连接（MCP，D5）的表：连接的设置和成员填的凭证。`owner_bot_id` 为空是团队共享的，有值是那个 Bot 自己的，随 Bot 删除。
  */
 import { sql } from "drizzle-orm";
-import { boolean, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { users } from "./account.ts";
 import { bots } from "./bots.ts";
 import { createdAt, id, time } from "./columns.ts";
@@ -22,6 +22,7 @@ export const connections = pgTable(
     name: text("name").notNull(),
     url: text("url").notNull(),
     headers: jsonb("headers").$type<Record<string, string>>().notNull().default({}),
+    accessVersion: text("access_version").notNull().default(""),
     enabled: boolean("enabled").notNull().default(true),
     tools: jsonb("tools").$type<{ name: string; description?: string }[]>().notNull().default([]),
     updatedBy: text("updated_by").references(() => bots.id, { onDelete: "set null" }),
@@ -50,4 +51,27 @@ export const connectionSecrets = pgTable(
     filledAt: time("filled_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.name] })],
+);
+
+/** 可回读的公开 MCP 原文。连接或凭证变动后，旧版授权不能再用；连接或 Bot 删除时级联清理。 */
+export const mcpResults = pgTable(
+  "mcp_results",
+  {
+    id: id(),
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    accessVersion: text("access_version").notNull(),
+    tool: text("tool").notNull(),
+    content: text("content").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("mcp_results_session").on(t.botId, t.sessionId, t.createdAt),
+    index("mcp_results_expiry").on(t.createdAt),
+  ],
 );

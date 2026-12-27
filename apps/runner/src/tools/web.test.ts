@@ -21,8 +21,9 @@ function session(
     const tool = tools.find((item) => item.name === name);
     assert.ok(tool);
     const output = await tool.execute(args, signal);
-    assert.equal(typeof output, "string");
-    return String(output);
+    if (typeof output === "string") return output;
+    assert.match(output.fingerprint ?? "", /^[a-f0-9]{64}$/);
+    return output.text;
   }
   return { entries, execute };
 }
@@ -200,4 +201,20 @@ test("取消后不保存结果，网络层错误不带原文", async (t) => {
   await assert.rejects(execute("web_search", { query: "查询" }, caller.signal), /已取消/);
   await assert.rejects(execute("web_search", { query: "查询" }), /无法取得网页结果/);
   assert.equal(entries.length, 0);
+});
+
+test("旧工具回读网页时不在表情中间分页，下一页从原文的正确位置开始", async () => {
+  const old = session([
+    {
+      customType: "web-search-results",
+      data: {
+        id: "old",
+        type: "fetch",
+        urls: [{ url: "https://example.test/", content: "甲😀乙" }],
+      },
+    },
+  ]);
+  const args = { responseId: "old", urlIndex: 0, limit: 2 };
+  assert.equal(await old.execute("get_search_content", args), "甲😀\n\n下一段从 offset 3 开始。");
+  assert.equal(await old.execute("get_search_content", { ...args, offset: 3 }), "乙");
 });

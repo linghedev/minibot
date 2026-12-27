@@ -125,7 +125,7 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
       text: "这台机器现在什么情况",
     });
     assert.equal(sent.status, 200);
-    const runEnded = () => events.some((e) => e.type === "run");
+    const runEnded = () => events.some((e) => e.type === "run" && e.run.endedAt !== undefined);
     await until(runEnded);
 
     const reply = events
@@ -138,7 +138,13 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
       e.type === "part" && e.part.kind === "tool" ? e.part.state : e.type === "part" && e.part.kind,
     );
     assert.deepEqual(states, ["running", "ok", "text"]);
-    const ran = events.find((e) => e.type === "run")!;
+    const ran = events.findLast((e) => e.type === "run")!;
+    const stats = events.flatMap((e) =>
+      e.type === "run" && e.run.status === "running" && e.run.context
+        ? [e.run.context.request]
+        : [],
+    );
+    assert.deepEqual(stats, [1, 2]);
     assert.ok(ran.type === "run" && ran.run.status === "succeeded" && ran.botId === bot.id);
 
     await deps.runs.settled();
@@ -146,6 +152,9 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     const saved = page.messages.at(-1)!;
     assert.equal(saved.id, reply.id);
     assert.equal(saved.run?.status, "succeeded");
+    assert.deepEqual(saved.run?.context, ran.run.context);
+    assert.equal(saved.run?.context?.request, 2);
+    assert.ok(saved.run!.context!.tools > 0 && saved.run!.context!.results > 0);
     assert.deepEqual(saved.parts, [
       {
         kind: "tool",

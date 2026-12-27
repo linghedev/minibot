@@ -7,8 +7,12 @@
  */
 import type { ToolVisibility } from "@minibot/protocol";
 
-/** 工具结果里除了文字还带图片时用它（连接工具可能返回图片）。`data` 是 base64。 */
-type ToolOutput = { text: string; images?: { mime: string; data: string }[] };
+/** 带图片或原文指纹的工具结果。data 是 base64。指纹只用于判断原文有无变化，不发给模型。 */
+export type ToolOutput = {
+  text: string;
+  images?: { mime: string; data: string }[];
+  fingerprint?: string;
+};
 
 /**
  * 声明一轮中的执行顺序、异常退出后的重放和共享记录的可见性。
@@ -21,7 +25,7 @@ export type ToolPolicy = {
 };
 
 /**
- * 一个工具的定义。`execute` 的参数已按 `parameters` 校验过；返回文字，或者文字加图片。
+ * 一个工具的定义。`execute` 的参数已按 `parameters` 校验过；返回文字或带图片和指纹的结果。
  * `toolCallId` 是这次工具调用的 id（和事件里的 `tool_start.id` 相同），要把结果和这次调用对上时用（如 `deliver`）。
  */
 export type ToolDef = {
@@ -37,14 +41,12 @@ export type ToolDef = {
   ): Promise<string | ToolOutput>;
 };
 
-/** 单次工具输出给模型的上限（字符数）。超出时保留开头和结尾。 */
-export const OUTPUT_LIMIT = 30_000;
-
 /**
  * 截断过长的文字，保留开头三分之一和结尾三分之二，中间注明省略了多少。
  * @param limit 结果的大致上限（按字符数计）
  */
-export function truncate(text: string, limit = OUTPUT_LIMIT): string {
+export function truncate(text: string, limit: number): string {
+  if (limit <= 0) return "";
   if (text.length <= limit) return text;
   const head = Math.floor(limit / 3);
   const tail = limit - head;

@@ -149,7 +149,7 @@ export function createJobs(options: JobsOptions) {
     if (!name) return;
     const owned = ctx.job.skills.find((skill) => skill.name === name);
     if (owned) {
-      const { dir } = await getMemberSkill(ctx, name, owned.owner);
+      const { dir } = await getMemberSkill(ctx, name, owned.owner, AbortSignal.timeout(60_000));
       return { name, file: join(dir, "SKILL.md") };
     }
     // 未命中的简写（例如 /tmp）照常作为文字发送。
@@ -190,6 +190,8 @@ export function createJobs(options: JobsOptions) {
     const memoryAtStart = await prepareMemory(job.bot.id, job.botMemory, busy);
     state.memorySynced = memoryAtStart.synced;
     const session = await openSession(job.bot.id, job.sessionId);
+    ctx.session = session;
+    ctx.priorEvents = priorEvents;
     const selected = await resolveCommand(ctx, job.skillCommand);
     const prepared = await prepare(ctx);
     if (state.aborted)
@@ -206,6 +208,7 @@ export function createJobs(options: JobsOptions) {
       jobId: job.jobId,
       durableDir: state.journal?.dir,
       priorEvents,
+      pendingSteers: () => state.steering,
       command: selected,
       memberSkills: job.skills.map((s) => s.name),
       serverUrl,
@@ -218,10 +221,12 @@ export function createJobs(options: JobsOptions) {
       nextTools: () => changedTools(ctx),
       prompt: prepared.text ? `${job.prompt}\n\n${prepared.text}` : job.prompt,
       images: prepared.images,
+      onContext: (sample) => emit(job.jobId, { type: "event", event: { kind: "context", sample } }),
       onEvent: (event) => emit(job.jobId, { type: "event", event }),
     });
     state.run = run;
-    for (const { text, images, command } of state.early) await run.steer(text, images, command);
+    for (const { text, images, command, messageId } of state.early)
+      await run.steer(text, images, command, messageId);
     const finished = await run.done;
     // 和下发的主本比：开始时保留了本地没报回的修改时，即使这次没改也要报回。
     const memory = await readMemory(job.bot.id);
@@ -328,7 +333,15 @@ export function createJobs(options: JobsOptions) {
     steer(msg: Steer) {
       const job = table.get(msg.jobId);
       const ctx = job?.local?.context;
-      if (!job || !ctx) return;
+      if (!job || !ctx || job.aborted || job.ended) return;
+      if (msg.messageId) {
+        if (job.inputs.has(msg.messageId)) return;
+        job.inputs.add(msg.messageId);
+        emit(msg.jobId, {
+          type: "event",
+          event: { kind: "input", state: "accepted", messageId: msg.messageId },
+        });
+      }
       // 下载附件或等待前一条插话时，旧窗口截图也不再允许交给下一轮模型。
       job.run?.invalidatePrivateOutput();
       job.steering = job.steering
@@ -352,7 +365,9 @@ export function createJobs(options: JobsOptions) {
             steered.text += "\n\n（取用技能失败：" + (error as Error).message + "，请告知成员。）";
           }
           if (job.aborted || job.ended) return;
-          if (job.run) await job.run.steer(steered.text, steered.images, steered.command);
+          steered.messageId = msg.messageId;
+          if (job.run)
+            await job.run.steer(steered.text, steered.images, steered.command, msg.messageId);
           else job.early.push(steered);
         })
         .catch((error: Error) => console.error(`runner: 插话失败：${error.message}`));

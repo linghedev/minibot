@@ -35,6 +35,7 @@ import {
   normalizeContext,
   type Message,
   type UserMessage,
+  type AssistantMessage,
   InMemoryCredentialStore,
   type Model,
 } from "@earendil-works/pi-ai";
@@ -55,10 +56,14 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import {
   type JobEvent,
+  type ContextSample,
   type JobModel,
   type JobStatus,
   type Thinking,
   type PiCatalog,
+  MCP_TOOL_PREFIX,
+  resultPreview,
+  usesDeviceCopy,
   singleRequestToolOutput,
   skillNameSchema,
 } from "@minibot/protocol";
@@ -68,6 +73,8 @@ import { builtinCommands, SUMMARY_PROMPT } from "#skills/builtin.ts";
 import { committedEvents, toolEvents } from "./durable-events.ts";
 import { checkpointFiles } from "./durable-files.ts";
 import type { Steered } from "./job-state.ts";
+import { contextTracker } from "./context.ts";
+import { progressGuard } from "./progress.ts";
 import { nextRequestOutput } from "./private-output.ts";
 import {
   contextTokens,
@@ -77,6 +84,7 @@ import {
   textTokens,
   toolHistory,
 } from "./sessions.ts";
+import { resultId } from "#tools/results.ts";
 import { webTools } from "#tools/web.ts";
 import { canReplayTool, toolPolicies } from "#tools/policy.ts";
 import { type ToolDef, truncate } from "#tools/shared.ts";
@@ -167,6 +175,7 @@ export type AgentRun = {
     text: string,
     images?: { mime: string; data: string }[],
     command?: SkillInvocation,
+    messageId?: string,
   ): Promise<void>;
   /** 收到插话时立即作废尚未发送的私有输出，包括之前开始但仍在执行的工具调用。 */
   invalidatePrivateOutput(): void;
@@ -183,6 +192,8 @@ export type RunOptions = {
   durableDir?: string | undefined;
   /** 异常重启前已交给发件箱的事件，包括已经确认的。 */
   priorEvents?: readonly JobEvent[] | undefined;
+  /** 每次取当前插话准备队列，闲置退出前需确认等待期间没有后续输入。 */
+  pendingSteers?(): Promise<void>;
   serverUrl: string;
   token: string;
   model: JobModel;
@@ -202,9 +213,9 @@ export type RunOptions = {
   nextTools?(): ToolDef[] | undefined;
   /** 每条事件同步调用一次，按发生顺序。 */
   onEvent(event: JobEvent): void;
+  /** 模型每次响应后，单独报告不含原文的窗口估计和用量。 */
+  onContext?(sample: ContextSample): void;
 };
-
-const WEB_RESULTS = "web-search-results";
 
 type ModelToolResult = Extract<Message, { role: "toolResult" }>;
 type ToolContent = ModelToolResult["content"];
@@ -230,6 +241,16 @@ function privateOutputId(message: ModelToolResult): string | undefined {
     typeof details.privateOutputId === "string"
   )
     return details.privateOutputId;
+}
+
+function resultFingerprint(details: unknown) {
+  if (
+    details &&
+    typeof details === "object" &&
+    "fingerprint" in details &&
+    typeof details.fingerprint === "string"
+  )
+    return details.fingerprint;
 }
 
 function projectToolResult(
@@ -295,7 +316,7 @@ async function openCheckpoint(directory: string, o: RunOptions) {
 
 // 交给摘要的对话最多占模型上下文长度的这个比例。Bot 换成上下文小得多的模型时，攒下的历史可能一次放不下。
 const SUMMARY_INPUT_SHARE = 0.6;
-// 压缩失败时，上下文没超过这个比例就先不压缩、接着做；超过了就让任务失败，再发下去也会被模型拒绝。
+// 补写还要放进上一段回复和续写指令。为接下来的正文预留空间。
 const FULL_SHARE = 0.9;
 // 压缩失败后，上下文再多出这么多 token（或上下文长度的 5%，取小的）才重试，免得每一轮都多一次失败的请求。
 const RETRY_TOKENS = 20_000;
@@ -319,7 +340,8 @@ const toAgentTool = (def: ToolDef): ToolDefinition => ({
           mimeType: image.mime,
         })),
       ],
-      details: undefined,
+      details:
+        typeof out === "object" && out.fingerprint ? { fingerprint: out.fingerprint } : undefined,
     };
   },
 });
@@ -337,7 +359,9 @@ function jobExtension(o: RunOptions, policies: ReturnType<typeof toolPolicies>):
       serverUrl: o.serverUrl,
       token: o.token,
       history: o.session.extensions,
-      save: (entry) => pi.appendEntry(entry.customType, entry.data),
+      archive: o.session.results,
+      jobId: o.jobId,
+      save: (entry) => o.session.appendExtension(entry),
     });
     for (const tool of web) register(tool);
     // 把 minibot 的完整提示放在历史前面，避免 pi 将它作为一条增量系统消息插到历史之后。
@@ -359,12 +383,77 @@ function jobExtension(o: RunOptions, policies: ReturnType<typeof toolPolicies>):
   };
 }
 
+// 只续写普通文字。补写请求不声明工具，不携带一次性设备原文，也不在对话里伪造成员消息。
+async function continueText(
+  original: AssistantMessage,
+  messages: Message[],
+  window: number,
+  complete: (input: Message[]) => Promise<AssistantMessage>,
+  send: (event: JobEvent) => void,
+) {
+  const last = original.content.at(-1);
+  if (
+    last?.type !== "text" ||
+    !last.text.trim() ||
+    original.content.some((b) => b.type === "toolCall")
+  )
+    return original;
+  const prefix = messages.map((m) =>
+    m.role === "system" ? { ...m, toolsAdded: [], toolsRemoved: [] } : m,
+  );
+  let answer = original;
+  let text = last.text;
+  for (let i = 0; i < 2 && answer.stopReason === "length"; i++) {
+    const input: Message[] = [
+      ...prefix,
+      answer,
+      {
+        role: "user",
+        timestamp: Date.now(),
+        content: "上一段达到输出上限。只从中断处接着写正文，不重复前文，不调用工具。",
+      },
+    ];
+    if (contextTokens(input) >= window * FULL_SHARE) break;
+    let next: AssistantMessage;
+    try {
+      next = await complete(input);
+    } catch {
+      // 补写失败也要保留已经交付的正文，以未完成结束。取消由外层统一结算。
+      break;
+    }
+    if (
+      (next.stopReason !== "stop" && next.stopReason !== "length") ||
+      next.content.some((b) => b.type === "toolCall")
+    )
+      break;
+    const more = contentText(next.content);
+    if (!more.trim() || text.endsWith(more)) break;
+    text += more;
+    send({ kind: "delta", text: more });
+    answer = {
+      ...original,
+      usage: { ...answer.usage, cost: { ...answer.usage.cost } },
+      content: [...original.content.slice(0, -1), { type: "text", text }],
+      stopReason: next.stopReason,
+    };
+    for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const)
+      answer.usage[key] += next.usage[key];
+    for (const key of ["input", "output", "cacheRead", "cacheWrite", "total"] as const)
+      answer.usage.cost[key] += next.usage.cost?.[key] ?? 0;
+  }
+  return answer;
+}
+
 async function createSession(
   o: RunOptions,
   model: Model<Api>,
   policies: ReturnType<typeof toolPolicies>,
   privateOutput: PrivateOutput,
-  request: (messages: readonly Message[], signal?: AbortSignal) => Promise<Message[]>,
+  tracker: ReturnType<typeof contextTracker>,
+  request: (
+    messages: readonly Message[],
+    signal?: AbortSignal,
+  ) => Promise<{ converted: Message[]; applied: () => void }>,
 ) {
   const settingsManager = SettingsManager.inMemory(
     {
@@ -418,12 +507,14 @@ async function createSession(
       const output = createAssistantMessageEventStream();
       // Durable 会合并短时间内的进度。网页保留逐段到达的文字，重试和最终结果等检查点提交后再发。
       void (async () => {
-        const messages = await request(context.messages, options?.signal);
+        const { converted: messages, applied } = await request(context.messages, options?.signal);
         options?.signal?.throwIfAborted();
         const contextForRequest = normalizeContext({
           messages: deliverPrivateOutput(messages, privateOutput),
         });
+        const finish = tracker.begin("main", contextForRequest.messages);
         const stream = streamProxy(model, contextForRequest, { ...options, ...auth });
+        applied();
         for await (const event of stream) {
           if (event.type === "text_delta") o.onEvent({ kind: "delta", text: event.delta });
           // 部分兼容服务只报 token 数，Durable 从第二轮开始要把费用的每一项相加。
@@ -433,9 +524,34 @@ async function createSession(
               : event.type === "error"
                 ? event.error
                 : undefined;
+          if (final) finish(final.usage);
           if (final)
             final.usage.cost ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-          output.push(event);
+          if (event.type === "done" && event.reason === "length") {
+            const answer = await continueText(
+              event.message,
+              messages,
+              model.contextWindow,
+              async (input) => {
+                options?.signal?.throwIfAborted();
+                const continuationContext = normalizeContext({ messages: input });
+                const finishContinuation = tracker.begin("continue", continuationContext.messages);
+                const continuation = streamProxy(model, continuationContext, {
+                  ...options,
+                  ...auth,
+                });
+                const continued = await continuation.result();
+                finishContinuation(continued.usage);
+                return continued;
+              },
+              o.onEvent,
+            );
+            output.push({
+              type: "done",
+              reason: answer.stopReason === "stop" ? "stop" : "length",
+              message: answer,
+            });
+          } else output.push(event);
         }
         output.end(await stream.result());
       })().catch((error: Error) => {
@@ -519,6 +635,48 @@ function transcript(messages: AgentMessage[], maxTokens: number): string {
   return [...omitted, ...entries.slice(first)].join("\n\n");
 }
 
+// 回读编号不能依赖摘要模型准确抄写。连续压缩时仅保留最近的几个，授权由回读时重新检查。
+function resultReferences(older: AgentMessage[], previous?: AgentMessage) {
+  const refs = new Set<string>();
+  const pattern = /(?:web|local)_[a-f0-9]{32}|mcp_[a-f0-9-]{36}/g;
+  const add = (text: string) => {
+    for (const id of text.match(pattern) ?? []) refs.add(id);
+  };
+  if (previous?.role === "user") add(contentText(previous.content));
+  for (const message of older)
+    if (message.role === "toolResult") add(contentText(message.content).slice(0, 180));
+  return refs.size
+    ? "\n\n近期工具原文编号（用 read_result 查阅）\n" + [...refs].slice(-6).join("\n")
+    : "";
+}
+
+// 压缩前先尝试缩短已经用过的长摘录。只改变这次请求，保留回读编号和最新一批工具结果。
+function shortenExcerpts(view: AgentMessage[]) {
+  const last = view.findLastIndex((m) => m.role === "assistant" || m.role === "user");
+  return view.map((message, index) => {
+    if (
+      index >= last ||
+      message.role !== "toolResult" ||
+      message.isError ||
+      message.content.some((item) => item.type !== "text")
+    )
+      return message;
+    const body = contentText(message.content);
+    if (body.length <= 800) return message;
+    const id =
+      /^(?:responseId |\{"resultId":"|\{"id":")((?:web|local)_[a-f0-9]{32}|mcp_[a-f0-9-]{36})(?=[\n"])/.exec(
+        body,
+      )?.[1];
+    if (!id) return message;
+    return projectToolResult(message, [
+      {
+        type: "text",
+        text: `${body.slice(0, 320)}\n（已省略旧摘录，原文用 read_result 读取，编号 ${id}）`,
+      },
+    ]);
+  });
+}
+
 // 压缩时正在处理的消息原样附在摘要后面，不经过模型转述。之后的任务也会读到它，所以写明可能已经做完。
 function quoteRequests(requests: AgentMessage[], contextWindow: number): string {
   if (requests.length === 0) return "";
@@ -576,6 +734,7 @@ async function userContent(
 
 // Durable 在调用前校验参数、提交调用意图，默认不重放中途退出的有副作用工具。仍让本机扩展检查调用和结果。
 function durableTools(
+  o: RunOptions,
   session: AgentSession,
   policies: ReturnType<typeof toolPolicies>,
   privateOutput: PrivateOutput,
@@ -595,6 +754,7 @@ function durableTools(
         const call = { toolName: tool.name, toolCallId: api.callId, input };
         let output: ToolContent;
         let isError: boolean;
+        let fingerprint: string | undefined;
         try {
           const gate = await runner.emitToolCall({ type: "tool_call", ...call });
           if (gate?.block) throw new Error(gate.reason ?? "Pi 扩展拒绝了工具调用");
@@ -607,6 +767,7 @@ function durableTools(
             details: result.details,
             isError: false,
           });
+          if (!changed?.content) fingerprint = resultFingerprint(result.details);
           output = changed?.content ?? result.content;
           isError = changed?.isError ?? false;
         } catch (error) {
@@ -616,7 +777,36 @@ function durableTools(
           ];
           isError = true;
         }
-        if (!remember) return { output, isError };
+        if (!remember) {
+          // 先保存再提交工具结果。工作记录保留完整原文，会话和下一轮请求只带摘要。
+          if (
+            !isError &&
+            o.session.results &&
+            policy.visibility === "public" &&
+            !usesDeviceCopy(tool.name, input) &&
+            !tool.name.startsWith(MCP_TOOL_PREFIX) &&
+            ![
+              "read_result",
+              "get_search_content",
+              "fetch_content",
+              "web_search",
+              "source_check",
+            ].includes(tool.name)
+          ) {
+            const text = contentText(output);
+            const budget = Math.min(8000, Math.max(512, Math.floor(o.model.contextWindow * 0.4)));
+            if (text.length > budget) {
+              const id = resultId("local", o.jobId, api.callId, text);
+              await o.session.results.save(id, text);
+              return {
+                output,
+                isError,
+                details: { preview: resultPreview(id, text, Math.floor(budget / 2)) },
+              };
+            }
+          }
+          return { output, isError, ...(fingerprint && { details: { fingerprint } }) };
+        }
         context.abortSignal?.throwIfAborted();
         const id = remember(output);
         // 工具结果进 Durable 前就只留下与内存对应的编号，重试和进程恢复都不能从检查点取回原始结果。
@@ -656,10 +846,12 @@ function observeJob(
   session: AgentSession,
   policies: ReturnType<typeof toolPolicies>,
   privateOutput: PrivateOutput,
+  tracker: ReturnType<typeof contextTracker>,
 ) {
   const messages = [...o.session.messages] as AgentMessage[];
   const { send, verifyRecovery } = committedEvents(o.priorEvents, o.onEvent);
   const events = toolEvents(policies);
+  const progress = progressGuard((name) => policies.get(name).visibility);
   const project = toolHistory((name) => policies.get(name).visibility);
   const shared = new WeakMap<AgentMessage, AgentMessage>();
   const seen = new Set<EntryRecord["id"]>();
@@ -668,6 +860,24 @@ function observeJob(
   let pending = Promise.resolve();
   let failure: Error | undefined;
   let turn = 0;
+  let stopReason: AssistantMessage["stopReason"] | undefined;
+  let unfinishedCall = false;
+  const inputs = new Set<string>();
+  const applied = new Set(
+    o.priorEvents?.flatMap((e) =>
+      e.kind === "input" && e.state === "applied" ? [e.messageId] : [],
+    ),
+  );
+
+  function acknowledgeInputs() {
+    for (const messageId of inputs) {
+      if (!applied.has(messageId)) {
+        o.onEvent({ kind: "input", messageId, state: "applied" });
+        applied.add(messageId);
+      }
+    }
+    inputs.clear();
+  }
 
   function record(entry: EntryRecord) {
     if (seen.has(entry.id)) return;
@@ -680,10 +890,61 @@ function observeJob(
       (message.stopReason === "aborted" || message.stopReason === "error")
     )
       return;
+    if (message.role === "user") progress.reset();
+    if (message.role === "assistant") {
+      stopReason = message.stopReason;
+      unfinishedCall =
+        stopReason === "length" && message.content.some((b) => b.type === "toolCall");
+      if (stopReason === "toolUse")
+        progress.start(message.content.filter((b) => b.type === "toolCall"));
+    }
+    if (entry.kind === "minibot.steer" && message.role === "user" && typeof entry.data === "string")
+      inputs.add(entry.data);
     const source = o.jobId && `${o.jobId}/${entry.id}`;
     reportMessage(message, send, events);
-    const saved = project(message) as AgentMessage;
     let current: AgentMessage = message;
+    // 长度中断时 Pi 不会执行工具。后续会话也不能带着缺少结果的调用继续请求。
+    if (unfinishedCall && message.role === "assistant")
+      current = {
+        ...message,
+        content: [
+          ...message.content.filter((block) => block.type === "text"),
+          { type: "text", text: "（上次生成工具参数时达到输出上限，该操作未执行。）" },
+        ],
+      };
+    if (
+      message.role === "toolResult" &&
+      message.details &&
+      typeof message.details === "object" &&
+      "preview" in message.details &&
+      typeof message.details.preview === "string"
+    ) {
+      current = projectToolResult(message, [
+        { type: "text", text: message.details.preview },
+        ...message.content.filter((b) => b.type === "image"),
+      ]);
+    }
+    const fingerprint =
+      message.role === "toolResult" ? resultFingerprint(message.details) : undefined;
+    if (fingerprint && current.role === "toolResult")
+      current = projectToolResult(current, current.content);
+    const saved = project(current) as AgentMessage;
+    if (message.role === "toolResult" && current.role === "toolResult") {
+      const raw = contentText(message.content);
+      const warning = progress.finish(
+        message.toolCallId,
+        message.toolName,
+        fingerprint ??
+          (message.content.some((b) => b.type === "image") ? JSON.stringify(message.content) : raw),
+        message.isError,
+      );
+      tracker.tool(message.toolName, message.isError, raw, progress.warnings);
+      if (warning)
+        current = {
+          ...current,
+          content: [...current.content, { type: "text", text: "\n" + warning }],
+        };
+    }
     if (message.role === "toolResult" && singleRequestToolOutput(message.toolName)) {
       // 上个版本的检查点可能还有原始结果，只保留可在本进程核对的编号。
       const id = privateOutputId(message);
@@ -758,6 +1019,14 @@ function observeJob(
   }
   return {
     messages,
+    acknowledgeInputs,
+    progress,
+    get unfinishedCall() {
+      return unfinishedCall;
+    },
+    get stopReason() {
+      return stopReason;
+    },
     record,
     advance,
     flush,
@@ -774,8 +1043,20 @@ function observeJob(
 export function startAgent(o: RunOptions): AgentRun {
   // SAFETY: server 下发的就是它的 pi 模型目录里的条目（只去掉了 headers），结构与 pi 的 Model 一致。
   const model = o.model as unknown as Model<Api>;
-  const streamFn: StreamFn = (m, context, options) =>
-    streamProxy(m, context, { ...options, authToken: o.token, proxyUrl: o.serverUrl });
+  const tracker = contextTracker(o.model, o.onContext, o.priorEvents);
+  const streamFn: StreamFn = (m, context, options) => {
+    const finish = tracker.begin("summary", context.messages);
+    const stream = streamProxy(m, context, {
+      ...options,
+      authToken: o.token,
+      proxyUrl: o.serverUrl,
+    });
+    void stream.result().then(
+      (result) => finish(result.usage),
+      () => finish(undefined),
+    );
+    return stream;
+  };
   const privateOutput = nextRequestOutput<ToolContent>();
 
   async function summarize(
@@ -786,16 +1067,26 @@ export function startAgent(o: RunOptions): AgentRun {
     // 摘要不需要思考，`thinkingLevel` 不写就是 off。
     const agent = new Agent({ initialState: { systemPrompt: SUMMARY_PROMPT, model }, streamFn });
     signal?.addEventListener("abort", () => agent.abort(), { once: true });
-    const old = previous && contentText((previous as { content?: unknown }).content);
-    const recent = transcript(messages, model.contextWindow * SUMMARY_INPUT_SHARE);
+    const old =
+      previous &&
+      truncate(
+        contentText((previous as { content?: unknown }).content),
+        Math.floor(model.contextWindow * 0.3),
+      );
+    const recent = transcript(
+      messages,
+      Math.max(1, model.contextWindow * SUMMARY_INPUT_SHARE - textTokens(old ?? "")),
+    );
     await agent.prompt(
       old
         ? `<previous-summary>\n${old}\n</previous-summary>\n\n下面是这份摘要之后的对话：\n\n${recent}`
         : recent,
     );
     const last = agent.state.messages.at(-1);
+    if (last?.role === "assistant" && last.stopReason === "length")
+      throw new Error("压缩上下文失败：摘要达到输出上限，已保留原始消息。");
     const text =
-      last?.role === "assistant" && last.stopReason !== "error" && last.stopReason !== "aborted"
+      last?.role === "assistant" && last.stopReason === "stop"
         ? contentText(last.content).trim()
         : "";
     if (!text) throw new Error(`压缩上下文失败：${agent.state.errorMessage ?? "没有得到摘要"}`);
@@ -808,19 +1099,38 @@ export function startAgent(o: RunOptions): AgentRun {
   let summary = o.session.summary as AgentMessage | undefined;
   let covered: AgentMessage | undefined;
   let retryAt = 0;
-  async function transformContext(log: ReturnType<typeof observeJob>, signal?: AbortSignal) {
+  async function transformContext(
+    log: ReturnType<typeof observeJob>,
+    fixed: number,
+    signal?: AbortSignal,
+  ) {
     const { messages } = log;
     const view =
       covered && summary ? [summary, ...messages.slice(messages.indexOf(covered) + 1)] : messages;
-    const cut = planCompaction(view as Msg[], model.contextWindow);
+    const room = Math.max(1, tracker.available - fixed - Math.max(0, tracker.correction));
+    const cut = planCompaction(view as Msg[], room);
     if (cut === undefined) return view;
+    const smaller = shortenExcerpts(view);
+    if (
+      smaller.some((m, i) => m !== view[i]) &&
+      planCompaction(smaller as Msg[], room) === undefined &&
+      contextTokens(smaller as Msg[]) <= room
+    )
+      return smaller;
     const older = view.slice(0, cut).filter((m) => m !== summary);
     if (older.length === 0) return view;
     const size = contextTokens(view as Msg[]);
-    const full = size > model.contextWindow * FULL_SHARE;
+    const full = size > room;
     if (size < retryAt && !full) return view;
     let text: string;
     try {
+      tracker.compress(
+        size > tracker.available * 0.75
+          ? "history"
+          : size > (tracker.available - fixed) * 0.75
+            ? "fixed"
+            : "usage",
+      );
       text = await summarize(older.map(log.shared), summary, signal);
     } catch (error) {
       if (full || signal?.aborted) throw error;
@@ -833,10 +1143,20 @@ export function startAgent(o: RunOptions): AgentRun {
       .slice(0, messages.indexOf(last) + 1)
       .filter((m) => m.role === "user" && !history.has(m));
     const kept = view[cut];
-    summary = (await o.session.compact(
-      text + quoteRequests(requests, model.contextWindow),
+    const nextSummary = await o.session.compact(
+      text +
+        quoteRequests(requests, model.contextWindow) +
+        resultReferences(older.map(log.shared), summary),
       kept && log.shared(kept),
-    )) as AgentMessage;
+      tracker.available - fixed - contextTokens(view.slice(cut) as Msg[]),
+    );
+    if (!nextSummary) {
+      if (full) throw new Error("压缩上下文失败：新摘要超过可用空间，已保留原始消息。");
+      retryAt = size + Math.min(RETRY_TOKENS, model.contextWindow * 0.05);
+      return view;
+    }
+    summary = nextSummary as AgentMessage;
+    tracker.compacted();
     covered = last;
     return [summary, ...view.slice(cut)];
   }
@@ -847,14 +1167,33 @@ export function startAgent(o: RunOptions): AgentRun {
   let early: Steered[] | undefined = [];
   let aborted = false;
   let steering = Promise.resolve();
+  const submissions: Awaited<ReturnType<Conversation["submit"]>>[] = [];
+  let accepting = true;
+  let release!: () => void;
+  const cancelled = new Promise<void>((done) => {
+    release = done;
+  });
   let stop: Promise<void> | undefined;
 
   function submitSteer(input: Steered) {
     steering = steering.then(async () => {
-      if (!session || !root || aborted) return;
+      if (!session || !root || aborted || !accepting) return;
       const content = await userContent(session, input, true);
       if (content && !aborted)
-        await root.submit({ type: "input", content, whenBusy: "steer" }, ctx);
+        submissions.push(
+          await root.submit(
+            {
+              type: "input",
+              content,
+              whenBusy: "steer",
+              ...(input.messageId && {
+                requestId: `steer/${input.messageId}`,
+                entry: { kind: "minibot.steer", data: input.messageId },
+              }),
+            },
+            ctx,
+          ),
+        );
     });
     return steering;
   }
@@ -867,16 +1206,33 @@ export function startAgent(o: RunOptions): AgentRun {
         model,
         policies,
         privateOutput,
+        tracker,
         async (incoming, signal) => {
           await log.flush();
-          const compacted = await transformContext(log, signal);
+          if (log.progress.stopped) throw new Error("连续五次工具操作没有取得新结果。");
           const system = createInitialSystemMessage(systemPrompt, getCurrentTools(incoming));
+          const privateContent = privateOutput.peek()?.value;
+          const fixed =
+            contextTokens(system ? [system] : []) +
+            (privateContent
+              ? contextTokens([{ role: "toolResult", content: privateContent } as Msg])
+              : 0);
+          if (fixed >= tracker.available)
+            throw new Error(
+              `系统提示、工具和本轮图片预计占 ${Math.ceil(fixed)} token，已没有足够的回复空间。请精简记忆、连接或选用更大上下文的模型。`,
+            );
+          const compacted = await transformContext(log, fixed, signal);
           const messages = [...(system ? [system] : []), ...compacted];
-          return convertToLlm(await current.extensionRunner.emitContext(messages));
+          const converted = convertToLlm(await current.extensionRunner.emitContext(messages));
+          signal?.throwIfAborted();
+          if (contextTokens(compacted as Msg[]) + fixed > tracker.available)
+            throw new Error(
+              "本次输入和最新工具结果超过模型上下文，已保留原始消息。请缩小范围或使用更大上下文的模型。",
+            );
+          return { converted, applied: log.acknowledgeInputs };
         },
       );
       session = current;
-      const firstNewEntry = current.sessionManager.getEntryCount();
       await current.bindExtensions({});
       if (aborted) return { status: "cancelled" };
       const content = await userContent(
@@ -896,13 +1252,13 @@ export function startAgent(o: RunOptions): AgentRun {
         extensions.createCommandContext().getSystemPromptOptions(),
       );
       const systemPrompt = prepared.systemPromptOptions.forceSystemPrompt ?? o.systemPrompt;
-      const log = observeJob(o, current, policies, privateOutput);
+      const log = observeJob(o, current, policies, privateOutput, tracker);
       const registry = createRegistry();
       function install() {
         registry.install(
           defineExtension({
             name: "minibot",
-            tools: durableTools(current, policies, privateOutput),
+            tools: durableTools(o, current, policies, privateOutput),
             hooks: [
               hook(GenerationTask, {
                 // 一个工具回合完整落盘后再切换连接，下一次请求会在声明中看到变化。
@@ -970,27 +1326,50 @@ export function startAgent(o: RunOptions): AgentRun {
       for (const input of early) await submitSteer(input);
       early = undefined;
       if (aborted) await root.abort(ctx);
-      const settled = await first.wait(ctx);
-      await steering;
-      await root.waitForIdle(ctx);
+      let settled = await first.wait(ctx);
+      // 附件下载只在外层队列中。等待任一队列期间都可能再来一条插话。
+      for (;;) {
+        if (aborted) break;
+        const preparing = o.pendingSteers?.();
+        if (preparing) await Promise.race([preparing, cancelled]);
+        const submitting = steering;
+        await submitting;
+        await root.waitForIdle(ctx);
+        // 附件可能在首轮结束后才就绪，此时插话会单独发起一轮，失败原因也要交给成员。
+        for (const submission of submissions.splice(0)) {
+          const result = await submission.wait(ctx);
+          if (result.status === "unanswered") settled = result;
+        }
+        if (preparing === o.pendingSteers?.() && submitting === steering) break;
+      }
+      accepting = false;
       await log.flush();
       if (settled.status === "done" && !aborted) await log.turnEnd();
       await extensions.emit({
         type: "agent_end",
         messages: log.messages.slice(o.session.messages.length),
       });
-      for (const entry of current.sessionManager.getEntries().slice(firstNewEntry)) {
-        if (entry.type === "custom" && entry.customType === WEB_RESULTS)
-          await o.session.appendExtension({ customType: entry.customType, data: entry.data });
-      }
       if (aborted) return { status: "cancelled" };
+      if (log.progress.stopped)
+        return {
+          status: "partial",
+          error: "连续五次工具操作没有取得新结果，已停止重复执行。请核对工作记录后补充条件。",
+        };
       if (settled.status === "unanswered")
         return {
           status: "failed",
           error: typeof settled.detail === "string" ? settled.detail : settled.reason,
         };
+      if (log.stopReason === "length")
+        return {
+          status: "partial",
+          error: log.unfinishedCall
+            ? "生成工具参数时达到输出上限，该操作未执行。请先核对之前的步骤。"
+            : "回答达到输出上限，尚未完成。可以让 Bot 从中断处继续。",
+        };
       return { status: "succeeded" };
     } finally {
+      accepting = false;
       privateOutput.invalidate();
       try {
         await stop;
@@ -1009,14 +1388,15 @@ export function startAgent(o: RunOptions): AgentRun {
   }));
 
   return {
-    async steer(text, images = [], command) {
+    async steer(text, images = [], command, messageId) {
       privateOutput.invalidate();
-      const input = { text, images, command };
+      const input = { text, images, command, messageId };
       if (early) early.push(input);
       else if (session) await submitSteer(input);
     },
     abort() {
       aborted = true;
+      release();
       privateOutput.invalidate();
       stop ??= root?.abort(ctx);
     },

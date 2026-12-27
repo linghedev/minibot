@@ -4,7 +4,7 @@
  */
 import type { Message, Part, RunStatus } from "@minibot/protocol/api";
 
-/** 只有任务状态的地方用前五种；看到回复里的凭证卡片、成果时可以补充等待和部分完成。 */
+/** 回复中的凭证和成果可补充任务本身的状态。 */
 export const RUN_STATUS_TEXT = {
   running: "正在处理",
   succeeded: "已完成",
@@ -13,13 +13,20 @@ export const RUN_STATUS_TEXT = {
   lost: "失联",
   waiting: "等待你的回复",
   partial: "部分完成",
-} satisfies Record<RunStatus | "waiting" | "partial", string>;
+} satisfies Record<RunStatus | "waiting", string>;
 
 /**
- * 任务失败时，server 把原因放在回复末尾的提示里。只在失败的任务确实已经交付文件时报告部分完成。
+ * 任务未完成时，server 把原因放在回复末尾。失败前已交付文件也算部分完成。
  * 等待填写的凭证只改变成功结束后的提示，其他状态按任务本身显示。
  */
 export function runResult(status: RunStatus, parts: readonly Part[]) {
+  if (status === "partial") {
+    const last = parts.at(-1);
+    return {
+      kind: "partial",
+      detail: last?.kind === "notice" ? last.text : "回答未完成。",
+    } as const;
+  }
   if (status === "failed") {
     const last = parts.at(-1);
     const reason = last?.kind === "notice" ? last.text.replace(/^任务失败[：。]/, "").trim() : "";
@@ -42,7 +49,7 @@ export function runResult(status: RunStatus, parts: readonly Part[]) {
   return { kind: status };
 }
 
-/** 只有明确失败、停止或未派发的回复才显示错误行。原始原因留在详情里。 */
+/** 未完成、失败、停止或未派发的回复才显示提示。原始原因留在详情里。 */
 export function replyIssue(message: Message) {
   if (message.author.kind !== "bot") return undefined;
   const { run, parts } = message;
@@ -50,12 +57,13 @@ export function replyIssue(message: Message) {
     return { kind: "cancelled", title: RUN_STATUS_TEXT.cancelled, detail: "" } as const;
   const last = parts.at(-1);
   const notice = last?.kind === "notice" ? last.text.trim() : "";
-  if (run ? run.status !== "failed" : parts.length !== 1 || !notice) return undefined;
+  if (run ? run.status !== "failed" && run.status !== "partial" : parts.length !== 1 || !notice)
+    return undefined;
   const result = run ? runResult(run.status, parts) : undefined;
   const detail = result?.detail ?? notice;
   const reason = notice.replace(/^任务失败[：。]/, "").trim();
   const kind = result?.kind === "partial" ? "partial" : "failed";
-  const title = reasonTitle(reason);
+  const title = reasonTitle(reason || (kind === "partial" ? "回答未完成" : ""));
   return { kind, title: kind === "partial" ? `部分完成 · ${title}` : title, detail } as const;
 }
 

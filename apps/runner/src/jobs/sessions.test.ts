@@ -239,6 +239,7 @@ test("planCompaction 最后一条消息很长时也保留它", () => {
 
 test("planCompaction 最后一批工具结果连同发起调用的回复一起保留，大到放不下时整批交给摘要", () => {
   assert.equal(planCompaction(round(200), 1000), 2);
+  assert.equal(planCompaction(round(300), 1000), 2);
   assert.equal(planCompaction(round(400), 1000), 5);
 });
 
@@ -289,4 +290,13 @@ test("换过图片的消息作为保留的第一条时，压缩记下的行号�
   const after = (await openSession("b1", "imgs2")).messages as unknown as { content: unknown }[];
   // 摘要 + 从第 1 条起的 KEPT_IMAGES + 2 条。
   assert.equal(after.length, 1 + KEPT_IMAGES + 2);
+});
+
+test("完整但过大的摘要不推进压缩行号，重开仍能看到原始请求", async () => {
+  const local = await openSession("oversize", "one");
+  await local.append(msg("user", 50));
+  assert.equal(await local.compact("超出预算".repeat(200), undefined, 100), undefined);
+  const restored = await openSession("oversize", "one");
+  assert.equal(restored.summary, undefined);
+  assert.equal(restored.messages.length, 1);
 });

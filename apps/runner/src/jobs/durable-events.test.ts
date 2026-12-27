@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toolPolicies } from "#tools/policy.ts";
 import { toolVisibility } from "@minibot/protocol";
-import { recoverToolEvents, toolEvents } from "./durable-events.ts";
+import { committedEvents, recoverToolEvents, toolEvents } from "./durable-events.ts";
 
 test("公开输出完整保留多字节长文本，私有步骤不求值", () => {
   const events = toolEvents(toolPolicies());
@@ -53,4 +53,18 @@ test("设备副本在实时步骤和旧检查点恢复时都不公开参数与�
     ok: true,
     output: "已公开",
   });
+});
+
+test("长工作记录分段传输，重启时可以从首段重发，私有工具的伪造分段不能恢复", () => {
+  const output = "文".repeat(1999999) + "🌿尾";
+  let full = "";
+  const commits = committedEvents([], (event) => {
+    if (event.kind === "tool_chunk" || event.kind === "tool_end") full += event.output;
+  });
+  commits.send({ kind: "tool_end", id: "t", ok: true, output });
+  assert.equal(full, output);
+  const recover = recoverToolEvents(toolVisibility);
+  recover({ kind: "tool_start", name: "computer", id: "t" });
+  const chunk = recover({ kind: "tool_chunk", id: "t", index: 0, output: "私密" });
+  assert.ok(chunk.kind === "tool_chunk" && !chunk.output);
 });

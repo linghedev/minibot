@@ -85,6 +85,16 @@ export function createLiveRuns(hub: Hub) {
       });
     },
 
+    /** 派发插话和收尾共用顺序。调用方需要处理写入错误，队列本身继续执行。 */
+    ordered<T>(work: () => Promise<T>): Promise<T> {
+      const result = tail.then(work);
+      tail = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
+    },
+
     /**
      * 把一次写库排进队列。不等它执行完；出错时打印「<what>失败：」和错误，不往外抛。
      * @param what 这次写的是什么，出错时打印

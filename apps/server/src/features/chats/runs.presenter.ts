@@ -1,6 +1,7 @@
 /**
  * 任务（runs 表的一行，或者内存里还在执行的那次）在接口里怎么显示。对话的消息（`messages.presenter.ts`）和机器列表里的「上一次任务」都用这里的规则。
  */
+import type { ContextSample } from "@minibot/protocol";
 import type { Run, RunStatus } from "@minibot/protocol/api";
 import type { RunRow } from "./runs.repository.ts";
 
@@ -12,12 +13,22 @@ export function shownStatus(status: Exclude<RunStatus, "lost">, online: boolean)
   return status === "running" && !online ? "lost" : status;
 }
 
+function latest(samples: ContextSample[] | null | undefined) {
+  const context = samples?.findLast((s) => s.kind !== "summary");
+  return context ? { context } : {};
+}
+
 /**
  * 把库里的一行任务转成接口里的 `Run`。状态原样（库里还是 `running`、内存里却没有的任务照样报 `running`）；`Date` 在这里转成毫秒。
  */
-export function presentRun(row: Pick<RunRow, "id" | "status" | "startedAt" | "endedAt">): Run {
+export function presentRun(
+  row: Pick<RunRow, "id" | "status" | "startedAt" | "endedAt"> & {
+    samples?: ContextSample[] | null;
+  },
+): Run {
   return {
     id: row.id,
+    ...latest(row.samples),
     status: row.status,
     startedAt: row.startedAt.getTime(),
     ...(row.endedAt && { endedAt: row.endedAt.getTime() }),
@@ -34,12 +45,21 @@ export function presentLiveRun(
     id: string;
     startedAt: Date;
     endedAt?: Date | undefined;
-    job: { status: Exclude<RunStatus, "lost">; retryAt?: number | undefined };
+    job: {
+      inputStates?: Map<string, "pending" | "accepted" | "applied">;
+      samples?: ContextSample[];
+      status: Exclude<RunStatus, "lost">;
+      retryAt?: number | undefined;
+    };
   },
   online: boolean,
 ): Run {
   return {
     id: run.id,
+    ...latest(run.job.samples),
+    ...(run.job.inputStates?.size && {
+      inputs: [...run.job.inputStates].map(([messageId, state]) => ({ messageId, state })),
+    }),
     status: shownStatus(run.job.status, online),
     ...(online &&
       run.job.status === "running" &&

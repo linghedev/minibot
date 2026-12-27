@@ -35,6 +35,7 @@ export type McpToolInfo = {
   name: string;
   description?: string;
   inputSchema: Record<string, unknown>;
+  readOnly?: boolean;
 };
 
 /** `tools/call` 的结果：`content` 是服务给的内容数组（还没校验每一项），`isError` 是服务报告的出错。 */
@@ -92,6 +93,9 @@ function toolInfo(v: unknown, hidden: ReadonlySet<string>): McpToolInfo | undefi
     ...(typeof v.description === "string" &&
       v.description.trim() && { description: scrub(v.description, hidden).slice(0, 4000) }),
     inputSchema: { ...schema, type: "object" },
+    ...(isObject(v.annotations) &&
+      v.annotations.readOnlyHint === true &&
+      v.annotations.destructiveHint !== true && { readOnly: true }),
   };
 }
 

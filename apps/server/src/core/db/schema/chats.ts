@@ -2,6 +2,7 @@
  * 对话的表：对话、群聊成员名单、任务、消息、每个成员读到哪里（D3）。对话删除时里面的消息和任务一起删。
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
+import type { ContextSample } from "@minibot/protocol";
 import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
@@ -96,11 +97,12 @@ export const runs = pgTable(
       .notNull()
       .references(() => bots.id, { onDelete: "cascade" }),
     machineId: text("machine_id").references(() => machines.id, { onDelete: "set null" }),
-    status: text("status", { enum: ["running", "succeeded", "failed", "cancelled"] })
+    status: text("status", { enum: ["running", "succeeded", "partial", "failed", "cancelled"] })
       .notNull()
       .default("running"),
     error: text("error"),
     fireId: text("fire_id"),
+    samples: jsonb("context_samples").$type<ContextSample[]>(),
     inputTokens: integer("input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull().default(0),
     cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
@@ -109,7 +111,10 @@ export const runs = pgTable(
     endedAt: time("ended_at"),
   },
   (t) => [
-    check("runs_status_check", sql`${t.status} in ('running', 'succeeded', 'failed', 'cancelled')`),
+    check(
+      "runs_status_check",
+      sql`${t.status} in ('running', 'succeeded', 'partial', 'failed', 'cancelled')`,
+    ),
     index("runs_bot_time_idx").on(t.botId, t.startedAt),
     index("runs_channel_idx").on(t.channelId),
     index("runs_machine_time_idx").on(t.machineId, t.startedAt),

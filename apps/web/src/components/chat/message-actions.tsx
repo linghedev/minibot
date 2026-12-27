@@ -150,7 +150,11 @@ export function MessageActions({
       : dir.bots.get(author.kind === "bot" ? author.id : author.botId);
   const notice =
     author.kind === "bot" && !message.run && message.parts.some((p) => p.kind === "notice");
-  const failed = notice || message.run?.status === "failed" || message.run?.status === "cancelled";
+  const failed =
+    notice ||
+    message.run?.status === "partial" ||
+    message.run?.status === "failed" ||
+    message.run?.status === "cancelled";
   const text = messageText(message);
   if (
     !text ||

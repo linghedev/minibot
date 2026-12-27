@@ -18,6 +18,7 @@ export function nextRequestOutput<T>() {
         return id;
       };
     },
+    peek: () => pending,
     take() {
       const ready = pending;
       pending = undefined;

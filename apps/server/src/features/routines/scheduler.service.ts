@@ -105,6 +105,7 @@ type Fire = {
   open?: Set<string>;
   early: EndedFireRun[];
   failed: boolean;
+  partial: boolean;
   cancelled: boolean;
 };
 
@@ -233,6 +234,7 @@ export function createScheduler(deps: SchedulerDeps) {
 
   function settle(fire: Fire, run: EndedFireRun) {
     fire.open?.delete(run.id);
+    if (run.status === "partial") fire.partial = true;
     if (run.status === "failed") fire.failed = true;
     if (run.status === "cancelled") fire.cancelled = true;
   }
@@ -253,7 +255,13 @@ export function createScheduler(deps: SchedulerDeps) {
       });
       return;
     }
-    const status: FinalStatus = fire.failed ? "failed" : fire.cancelled ? "cancelled" : "succeeded";
+    const status: FinalStatus = fire.failed
+      ? "failed"
+      : fire.cancelled
+        ? "cancelled"
+        : fire.partial
+          ? "partial"
+          : "succeeded";
     enqueue(`更新例行任务 ${fire.routineId} 的状态`, () => setStatus(fireId, status));
   }
 
@@ -277,11 +285,13 @@ export function createScheduler(deps: SchedulerDeps) {
     const state =
       reply.status === "running"
         ? "那次还没做完，下面是到目前为止的回复"
-        : reply.status === "failed"
-          ? "那次失败了，下面是你的回复"
-          : reply.status === "cancelled"
-            ? "那次被停止了，下面是你的回复"
-            : "下面是你那次的回复";
+        : reply.status === "partial"
+          ? "那次只完成了一部分，下面是你的回复"
+          : reply.status === "failed"
+            ? "那次失败了，下面是你的回复"
+            : reply.status === "cancelled"
+              ? "那次被停止了，下面是你的回复"
+              : "下面是你那次的回复";
     return `${head}，${state}：\n\n${text || "（没有文字）"}`;
   }
 
@@ -303,7 +313,13 @@ export function createScheduler(deps: SchedulerDeps) {
     await markFired(db, id, { at: new Date(clock.now()), fireId });
     changed(row.botId);
 
-    const fire: Fire = { routineId: id, early: [], failed: false, cancelled: false };
+    const fire: Fire = {
+      routineId: id,
+      early: [],
+      partial: false,
+      failed: false,
+      cancelled: false,
+    };
     fires.set(fireId, fire);
     let dispatched: FireDispatched | undefined;
     try {

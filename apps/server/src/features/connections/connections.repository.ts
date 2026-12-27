@@ -3,11 +3,19 @@
  * 以及凭证卡片所在的 `messages`（卡片是消息里的 `secret` 段，按 jsonb 包含查出来改）。本功能的 service 和 pool 用。
  * 名称按字节排序（`byBytes`），不随数据库的区域设置变；同一归属下重名（`23505`）在这里换成 `AppError`。
  */
+import { randomUUID } from "node:crypto";
+import { RESULT_TTL, RESULT_COUNT, RESULT_QUOTA } from "@minibot/protocol";
 import type { McpTransportArgs } from "@minibot/protocol";
 import type { Part } from "@minibot/protocol/api";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { byBytes, type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
-import { bots, connectionSecrets, connections, messages } from "#core/db/schema/index.ts";
+import { and, asc, desc, eq, inArray, isNull, or, sql, lt, gt } from "drizzle-orm";
+import { byBytes, type Db, type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
+import {
+  bots,
+  connectionSecrets,
+  connections,
+  mcpResults,
+  messages,
+} from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 
 /** `connections` 表的一行。 */
@@ -198,6 +206,7 @@ export async function updateConnection(
       ...(change.transport && transportColumns(change.transport)),
       updatedBy: change.updatedBy,
       updatedAt: new Date(),
+      accessVersion: randomUUID(),
     })
     .where(
       and(
@@ -223,7 +232,12 @@ export async function setConnectionEnabled(
 ): Promise<ConnectionRow | undefined> {
   const [updated] = await db
     .update(connections)
-    .set({ enabled: change.enabled, updatedBy: change.updatedBy, updatedAt: new Date() })
+    .set({
+      enabled: change.enabled,
+      updatedBy: change.updatedBy,
+      updatedAt: new Date(),
+      accessVersion: randomUUID(),
+    })
     .where(eq(connections.id, id))
     .returning();
   return updated;
@@ -239,6 +253,10 @@ export async function upsertSecret(
   db: Executor,
   secret: { connectionId: string; name: string; value: string; filledBy: string; filledAt: Date },
 ): Promise<void> {
+  await db
+    .update(connections)
+    .set({ accessVersion: randomUUID() })
+    .where(eq(connections.id, secret.connectionId));
   await db
     .insert(connectionSecrets)
     .values(secret)
@@ -328,4 +346,58 @@ export async function findLatestCardMessage(
 /** 换掉一条消息的全部段落。 */
 export async function setMessageParts(db: Executor, id: string, parts: Part[]): Promise<void> {
   await db.update(messages).set({ parts }).where(eq(messages.id, id));
+}
+
+/** 锁住 Bot 后按会话清理最旧的记录，避免并发写入绕过配额。只接收已经抹掉凭证的文字。 */
+export async function saveMcpResult(db: Db, item: typeof mcpResults.$inferInsert): Promise<string> {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: bots.id }).from(bots).where(eq(bots.id, item.botId)).for("update");
+    await tx.delete(mcpResults).where(lt(mcpResults.createdAt, new Date(Date.now() - RESULT_TTL)));
+    const [result] = await tx.insert(mcpResults).values(item).returning({ id: mcpResults.id });
+    const rows = await tx
+      .select({ id: mcpResults.id, size: sql<number>`octet_length(${mcpResults.content})` })
+      .from(mcpResults)
+      .where(and(eq(mcpResults.botId, item.botId), eq(mcpResults.sessionId, item.sessionId)))
+      .orderBy(
+        desc(sql`${mcpResults.id} = ${result!.id}`),
+        desc(mcpResults.createdAt),
+        desc(mcpResults.id),
+      );
+    let used = 0;
+    const discard = rows.filter(
+      ({ size }, i) => (used += size) > RESULT_QUOTA || i >= RESULT_COUNT,
+    );
+    if (discard.length)
+      await tx.delete(mcpResults).where(
+        inArray(
+          mcpResults.id,
+          discard.map((r) => r.id),
+        ),
+      );
+    return result!.id;
+  });
+}
+
+/** 只读当前任务所属会话且连接仍启用、授权版本未变的结果。 */
+export async function getMcpResult(db: Executor, id: string, botId: string, sessionId: string) {
+  const [row] = await db
+    .select({ result: mcpResults })
+    .from(mcpResults)
+    .innerJoin(
+      connections,
+      and(
+        eq(mcpResults.connectionId, connections.id),
+        eq(mcpResults.accessVersion, connections.accessVersion),
+        eq(connections.enabled, true),
+      ),
+    )
+    .where(
+      and(
+        eq(mcpResults.id, id),
+        eq(mcpResults.botId, botId),
+        eq(mcpResults.sessionId, sessionId),
+        gt(mcpResults.createdAt, new Date(Date.now() - RESULT_TTL)),
+      ),
+    );
+  return row?.result;
 }

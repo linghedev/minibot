@@ -5,7 +5,9 @@
  * 加一条功能：写一个文件导出一个 `Feature`，在 `FEATURES` 里加一行。`bash`、`read`、`write`、`edit` 四个基本工具不属于哪条功能，
  * 在隔离可用时排在最前面（`tools.ts`）。功能之间不互相引用。
  */
-import type { CallArgs, CallTool, Job } from "@minibot/protocol";
+import type { CallArgs, CallTool, Job, JobEvent } from "@minibot/protocol";
+import type { Session } from "#jobs/sessions.ts";
+import { resultsFeature } from "./results.ts";
 import type { JobCapabilities } from "#capabilities/index.ts";
 import type { CallOutcome } from "#connection/calls.ts";
 import type { ToolDef } from "#tools/shared.ts";
@@ -27,6 +29,8 @@ import { teamMemoryFeature } from "./team-memory.ts";
 /** 一次任务里各功能能用到的东西。 */
 export type FeatureContext = {
   job: Job;
+  session?: Session;
+  priorEvents?: readonly JobEvent[] | undefined;
   /** 本次任务持有的能力实例。工具清单刷新时继续使用这份实例。 */
   capabilities?: JobCapabilities | undefined;
   /** server 的地址，不带结尾的 `/`；任务令牌的 HTTP 接口拼在它后面，令牌是 `job.token`。 */
@@ -59,6 +63,7 @@ const FEATURES: Feature[] = [
   docFeature,
   skillFeature,
   mcpFeature,
+  resultsFeature,
   teamMemoryFeature,
   imFeature,
   attachmentsFeature,

@@ -1133,3 +1133,37 @@ test("握手鉴权还没有结果时：收到的消息丢掉；对方断开了�
     console.error = original;
   }
 });
+
+test("同一任务的插话补发到已使用为止，其他任务的回执无效", () => {
+  const hub = createHub(joinKeyOnly("k"));
+  const ws = connect(hub);
+  const id = hub.startJob(input)!;
+  const other = hub.startJob(input)!;
+  assert.ok(hub.steer(id, "更新要求", [], undefined, "note"));
+  const steer = ws.sent.at(-1);
+  ws.receive({
+    type: "event",
+    jobId: other,
+    seq: 1,
+    event: { kind: "input", state: "applied", messageId: "note" },
+  });
+  ws.receive({
+    type: "event",
+    jobId: id,
+    seq: 1,
+    event: { kind: "input", state: "accepted", messageId: "note" },
+  });
+  const again = connect(hub, { running: [id, other] });
+  assert.deepEqual(again.sent.at(-1), steer);
+  again.receive({
+    type: "event",
+    jobId: id,
+    seq: 2,
+    event: { kind: "input", state: "applied", messageId: "note" },
+  });
+  const verified = connect(hub, { running: [id, other] });
+  assert.equal(
+    verified.sent.some((m) => m.type === "steer"),
+    false,
+  );
+});

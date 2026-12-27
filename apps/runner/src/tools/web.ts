@@ -1,17 +1,18 @@
 /**
  * 搜索、核查与网页正文由团队设置选择提供方。编号只查当前任务的新结果和调用方交来的当前会话记录。
  */
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
+import { resultId, type ResultStore } from "./results.ts";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
-import { type ToolDef, truncate } from "./shared.ts";
+import { type ToolDef, type ToolOutput, truncate } from "./shared.ts";
 import { WebToolError, queryWeb } from "./web-gateway.ts";
-import { webUrlSchema } from "@minibot/protocol";
+import { resultTextRange, webUrlSchema } from "@minibot/protocol";
 
 const resultType = "web-search-results";
 const maxBatch = 3;
 const maxResults = 5;
-const maxStoredText = 20_000;
+const maxStoredText = 4 * 1024 * 1024 + 4096;
 const pageSize = 8000;
 const missing = "本次对话没有这条搜索结果，请重新搜索或抓取网页。";
 const queryText = Type.String({ minLength: 1, maxLength: 512 });
@@ -30,16 +31,20 @@ function tool<T extends TSchema>(
   name: string,
   description: string,
   parameters: T,
-  execute: (params: Static<T>, signal?: AbortSignal) => string | Promise<string>,
+  execute: (
+    params: Static<T>,
+    signal?: AbortSignal,
+    callId?: string,
+  ) => Promise<string | ToolOutput>,
 ): ToolDef {
   return {
     name,
     description,
     parameters,
-    async execute(params, signal) {
+    async execute(params, signal, callId) {
       if (signal?.aborted) throw new DOMException("网页工具已取消。", "AbortError");
       if (!Value.Check(parameters, params)) throw new Error("网页工具参数无效。");
-      return execute(params, signal);
+      return execute(params, signal, callId);
     },
   };
 }
@@ -97,7 +102,8 @@ const legacySource = Type.Object({
   snippet: Type.Optional(Type.String()),
 });
 
-function readStored(
+/** 校验当前和早期版本的网页记录，只读取其中一个查询或网址的纯文字。 */
+export function readStored(
   data: unknown,
   queryIndex: number | undefined,
   urlIndex: number | undefined,
@@ -136,24 +142,33 @@ export function webTools(options: {
   serverUrl: string;
   token: string;
   history: readonly Entry[];
-  save: (entry: Entry) => void;
+  save: (entry: Entry) => unknown;
+  archive?: ResultStore | undefined;
+  jobId?: string | undefined;
 }): ToolDef[] {
   const saved = new Map<string, unknown>();
 
-  function store(results: Results, signal?: AbortSignal): string {
+  async function store(results: Results, signal?: AbortSignal, callId?: string) {
     if (signal?.aborted) throw new DOMException("网页工具已取消。", "AbortError");
-    const id = randomUUID();
+    const body = JSON.stringify(results);
+    const id = resultId("web", options.jobId, callId, body);
     const data = { ...results, id, timestamp: Date.now() };
     try {
-      options.save({ customType: resultType, data });
+      if (options.archive) await options.archive.save(id, data);
+      else await options.save({ customType: resultType, data });
     } catch {
       throw new Error("无法保存本次会话的网页结果。");
     }
-    saved.set(id, data);
-    return id;
+    if (!options.archive) saved.set(id, data);
+    return { id, fingerprint: createHash("sha256").update(body).digest("hex") };
   }
 
-  async function search(inputs: string[], count: number, signal?: AbortSignal): Promise<string> {
+  async function search(
+    inputs: string[],
+    count: number,
+    signal?: AbortSignal,
+    callId?: string,
+  ): Promise<ToolOutput> {
     const queries = inputs.map((query) => query.trim());
     if (queries.some((query) => !query)) throw new Error("搜索关键词不能为空。");
     const results = await online(
@@ -166,15 +181,18 @@ export function webTools(options: {
         "\n\n",
       ),
     }));
-    const id = store({ type: "search", queries: stored }, signal);
+    const { id, fingerprint } = await store({ type: "search", queries: stored }, signal, callId);
     const previews = stored.map(({ query }, index) => {
       const list = results[index]!.map(
-        ({ title, url, text }) => `${title}\n${url}\n${text.slice(0, 240)}`,
+        ({ title, url, text }) => `${title}\n${url}\n${resultTextRange(text, 0, 240).content}`,
       );
       const preview = list.join("\n\n") || "没有找到结果。";
       return `查询 ${index} · ${query}\n${truncate(preview, 3500)}`;
     });
-    return `responseId ${id}\n以下为搜索结果摘录。用 get_search_content 按编号读取保存的结果。\n\n${previews.join("\n\n")}`;
+    return {
+      fingerprint,
+      text: `responseId ${id}\n以下为搜索结果摘录。用 get_search_content 按编号读取，或用 read_result 按 id 和 query 检索。\n\n${previews.join("\n\n")}`,
+    };
   }
 
   return [
@@ -189,8 +207,8 @@ export function webTools(options: {
         },
         strict,
       ),
-      ({ query, queries, numResults }, signal) =>
-        search(selectBatch(query, queries), numResults ?? 4, signal),
+      ({ query, queries, numResults }, signal, callId) =>
+        search(selectBatch(query, queries), numResults ?? 4, signal, callId),
     ),
     tool(
       "source_check",
@@ -199,9 +217,9 @@ export function webTools(options: {
         { claim: queryText, queries: Type.Optional(queryList), numResults: resultCount },
         strict,
       ),
-      ({ claim, queries, numResults }, signal) => {
+      ({ claim, queries, numResults }, signal, callId) => {
         if (!claim.trim()) throw new Error("待核查的主张不能为空。");
-        return search(queries ?? [claim], numResults ?? 4, signal);
+        return search(queries ?? [claim], numResults ?? 4, signal, callId);
       },
     ),
     tool(
@@ -214,7 +232,7 @@ export function webTools(options: {
         },
         strict,
       ),
-      async ({ url, urls }, signal) => {
+      async ({ url, urls }, signal, callId) => {
         const targets = selectBatch(url, urls).map((input) => {
           if (!webUrlSchema.safeParse(input).success)
             throw new Error("请提供不含账号密码的 HTTP 或 HTTPS 网址。");
@@ -233,11 +251,14 @@ export function webTools(options: {
             : "没有取得该网址的正文。";
           return { url: targetUrl, content };
         });
-        const id = store({ type: "fetch", urls: pages }, signal);
+        const { id, fingerprint } = await store({ type: "fetch", urls: pages }, signal, callId);
         const preview = pages.map(
-          (page, i) => `网址 ${i} · ${page.url}\n${page.content.slice(0, 1000)}`,
+          (page, i) => `网址 ${i} · ${page.url}\n${resultTextRange(page.content, 0, 1000).content}`,
         );
-        return `responseId ${id}\n用 get_search_content 按编号读取保存的结果。\n\n${preview.join("\n\n")}`;
+        return {
+          fingerprint,
+          text: `responseId ${id}\n用 get_search_content 按编号读取，或用 read_result 按 id 和 query 检索。\n\n${preview.join("\n\n")}`,
+        };
       },
     ),
     tool(
@@ -253,8 +274,9 @@ export function webTools(options: {
         },
         strict,
       ),
-      ({ responseId, queryIndex, urlIndex, offset = 0, limit = pageSize }) => {
+      async ({ responseId, queryIndex, urlIndex, offset = 0, limit = pageSize }) => {
         const data =
+          (await options.archive?.load(responseId)) ??
           saved.get(responseId) ??
           options.history.findLast(
             (entry) =>
@@ -266,8 +288,9 @@ export function webTools(options: {
           )?.data;
         const text = readStored(data, queryIndex, urlIndex);
         if (offset > text.length) throw new Error("网页内容的读取位置超出范围。");
-        const next = offset + limit;
-        const content = text.slice(offset, next) || "（没有更多网页内容）";
+        const page = resultTextRange(text, offset, limit);
+        const next = page.end;
+        const content = page.content || "（没有更多网页内容）";
         return next < text.length ? `${content}\n\n下一段从 offset ${next} 开始。` : content;
       },
     ),

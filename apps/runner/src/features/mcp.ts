@@ -7,6 +7,7 @@
  * `toolsChanged` 告诉 `features.ts` 工具清单变了，`pi.ts` 在下一轮请求模型之前换上，这样同一次任务里加上的连接马上就能用。
  */
 import {
+  connectionQueue,
   type Job,
   type JobMcpTool,
   type McpArgs,
@@ -16,10 +17,142 @@ import {
 import type { Feature, FeatureContext } from "./features.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
-// 每个任务现在的连接工具，和上次取过之后有没有变。任务对象被丢掉时一起丢掉。
-const current = new WeakMap<Job, { tools: JobMcpTool[]; changed: boolean }>();
+// 同一个任务的动态清单和调度队列在多轮模型请求间保留。
+type Catalog = {
+  tools: JobMcpTool[];
+  changed: boolean;
+  active: Set<string>;
+  schedule: ReturnType<typeof connectionQueue>;
+};
+const current = new WeakMap<Job, Catalog>();
 
-const toolsOf = (job: Job) => current.get(job)?.tools ?? job.mcpTools;
+function catalog(ctx: FeatureContext): Catalog {
+  const saved = current.get(ctx.job);
+  if (saved) return saved;
+  let active = new Set(
+    ctx.job.initialMcpTools?.filter((name) => ctx.job.mcpTools.some((tool) => tool.name === name)),
+  );
+  const searches = new Set<string>();
+  for (const event of ctx.priorEvents ?? []) {
+    if (event.kind === "tool_start" && event.name === "tool_search") searches.add(event.id);
+    if (event.kind !== "tool_end" || !searches.delete(event.id) || !event.ok) continue;
+    try {
+      const data: unknown = JSON.parse(event.output);
+      if (data && typeof data === "object" && "matches" in data && Array.isArray(data.matches)) {
+        const names = data.matches.flatMap((item: unknown) =>
+          item && typeof item === "object" && "name" in item && typeof item.name === "string"
+            ? [item.name]
+            : [],
+        );
+        active = new Set([...names, ...active]);
+      }
+    } catch {
+      // 旧版或不完整的工作记录没有可恢复的选择，按当前授权重新搜索。
+    }
+  }
+  const state = { tools: ctx.job.mcpTools, changed: false, active, schedule: connectionQueue() };
+  current.set(ctx.job, state);
+  return state;
+}
+
+// 用定义实际大小判断是否延迟加载。小清单只占一轮请求，搜索反而会增加开销。
+function cost(tool: JobMcpTool) {
+  return Math.ceil(Buffer.byteLength(JSON.stringify(tool)) / 4) + 24;
+}
+
+const budgetOf = (job: Job) =>
+  Math.min(12000, Math.max(1536, Math.floor(job.model.contextWindow * 0.1)));
+
+function searchTerms(query: string) {
+  const words = query.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // 多关键词里孤立的单字容易把无关的连接一起带入，只有全是单字时才使用。
+  const phrases = words.filter((word) => word.length > 1);
+  const parts = new Set(phrases.length ? phrases : words);
+  for (const word of words)
+    if (/^\p{Script=Han}{3,}$/u.test(word))
+      for (let i = 0; i < word.length - 1; i++) parts.add(word.slice(i, i + 2));
+  return parts;
+}
+
+function rank(tool: JobMcpTool, query: string, parts: Set<string>) {
+  const name = tool.name.toLowerCase();
+  if (name === query || tool.tool.toLowerCase() === query) return 10000;
+  const description = tool.description.toLowerCase();
+  let score = name.includes(query) ? 100 : 0;
+  for (const part of parts) score += name.includes(part) ? 10 : description.includes(part) ? 3 : 0;
+  return score;
+}
+
+function searchTool(ctx: FeatureContext, state: Catalog): ToolDef {
+  const connections = [...new Set(state.tools.map((t) => t.connection))].join("、");
+  return {
+    name: "tool_search",
+    description: `按连接、工具名或用途关键词搜索 MCP 工具，命中的工具下一轮可直接调用。可用连接有 ${connections.slice(0, 360)}。`,
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 200 },
+        connection: { type: "string", maxLength: 32 },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    policy: { execution: "sequential", replay: "safe", visibility: "public" },
+    async execute(params, signal) {
+      const query = text(params.query)?.toLowerCase();
+      if (!query || query.length > 200) throw new Error("请提供 1 到 200 个字符的工具名或关键词。");
+      const { mcpTools } = await ctx.call("mcp_discover", {}, signal);
+      if (!mcpTools) throw new Error("没有取得当前任务的连接工具清单。");
+      state.tools = mcpTools;
+      state.changed = true;
+      const terms = searchTerms(query);
+      const ranked = mcpTools
+        .filter((t) => !params.connection || t.connection === params.connection)
+        .map((t) => ({ tool: t, score: rank(t, query, terms) }))
+        .filter((r) => r.score > 0)
+        .toSorted((a, b) => b.score - a.score);
+      const matches = [];
+      let left = budgetOf(ctx.job);
+      for (const { tool } of ranked) {
+        if (cost(tool) > left && matches.length) continue;
+        if (cost(tool) > ctx.job.model.contextWindow * 0.4) continue;
+        left -= cost(tool);
+        matches.push({ name: tool.name, description: tool.description.slice(0, 160) });
+        if (matches.length === 3) break;
+      }
+      state.active = new Set([...matches.map((t) => t.name), ...state.active]);
+      return JSON.stringify({
+        matches,
+        ...(!matches.length && {
+          hint: ranked.length
+            ? "匹配的工具定义超出当前模型窗口。"
+            : "没有符合的工具，请换关键词或连接名。",
+        }),
+      });
+    },
+  };
+}
+
+function toolsFor(ctx: FeatureContext) {
+  const state = catalog(ctx);
+  const budget = budgetOf(ctx.job);
+  if (state.tools.reduce((sum, t) => sum + cost(t), 0) <= budget)
+    return [mcpTool(ctx), ...state.tools.map((t) => connectionTool(ctx, t))];
+  const active: ToolDef[] = [];
+  let left = budget;
+  for (const name of state.active) {
+    const tool = state.tools.find((t) => t.name === name);
+    if (
+      !tool ||
+      (active.length && cost(tool) > left) ||
+      cost(tool) > ctx.job.model.contextWindow * 0.4
+    )
+      continue;
+    left -= cost(tool);
+    active.push(connectionTool(ctx, tool));
+  }
+  return [mcpTool(ctx), searchTool(ctx, state), ...active];
+}
 
 const strings = { type: "object", additionalProperties: { type: "string" } };
 
@@ -135,7 +268,7 @@ function mcpTool(ctx: FeatureContext): ToolDef {
     parameters,
     async execute(params, signal) {
       const outcome = await ctx.call("mcp", toMcpArgs(params), signal);
-      if (outcome.mcpTools) current.set(ctx.job, { tools: outcome.mcpTools, changed: true });
+      if (outcome.mcpTools) Object.assign(catalog(ctx), { tools: outcome.mcpTools, changed: true });
       return outcome.content;
     },
   };
@@ -148,8 +281,15 @@ function connectionTool(ctx: FeatureContext, tool: JobMcpTool): ToolDef {
     name: tool.name,
     description: tool.description ? `${tool.description}\n\n${about}` : about,
     parameters: tool.parameters,
-    async execute(params, signal) {
-      const outcome = await ctx.call("mcp_tool", { name: tool.name, arguments: params }, signal);
+    async execute(params, signal, toolCallId) {
+      const outcome = await catalog(ctx).schedule(tool.connectionId, tool.readOnly === true, () => {
+        signal?.throwIfAborted();
+        return ctx.call(
+          "mcp_tool",
+          { name: tool.name, arguments: params, ...(toolCallId && { toolCallId }) },
+          signal,
+        );
+      });
       const images = outcome.images ?? [];
       if (images.length === 0) return outcome.content;
       if (seesImages) return { text: outcome.content, images };
@@ -160,7 +300,7 @@ function connectionTool(ctx: FeatureContext, tool: JobMcpTool): ToolDef {
 
 /** 连接这条功能。 */
 export const mcpFeature: Feature = {
-  tools: (ctx) => [mcpTool(ctx), ...toolsOf(ctx.job).map((tool) => connectionTool(ctx, tool))],
+  tools: toolsFor,
   toolsChanged(ctx) {
     const state = current.get(ctx.job);
     if (!state?.changed) return false;

@@ -146,7 +146,9 @@ const MessageBody = memo(function MessageBody({
   const run = message.run;
   const { steps, body } = splitWork(message.parts);
   const issue = replyIssue(message);
-  const showWork = !issue && (steps.length > 0 || run?.status === "succeeded");
+  const showWork =
+    !issue &&
+    (steps.length > 0 || run?.status === "succeeded" || !!run?.inputs?.length || !!run?.context);
   if (showWork) out.push(<WorkLog key="work" messageId={message.id} run={run} steps={steps} />);
   for (const { part, index } of body) {
     // 失败和未派发的原因只在状态行显示一次。

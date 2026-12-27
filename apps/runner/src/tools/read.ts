@@ -2,7 +2,7 @@
  * read 读取工作区内的文本，当前任务的记忆和日志按各自的绝对路径额外授权。
  */
 import { readWorkspaceFile } from "#machine/workspace.ts";
-import { type ToolDef, truncate } from "./shared.ts";
+import type { ToolDef } from "./shared.ts";
 
 /** 文本大小有上限；没有读全文件时，结果末尾写明总行数和实际范围。 */
 export function readTool(botId: string, sessionId: string): ToolDef {
@@ -33,7 +33,7 @@ export function readTool(botId: string, sessionId: string): ToolDef {
       const lines = file.data.toString("utf8").split("\n");
       const start = Math.max(1, Number(params.offset ?? 1));
       const end = Math.min(lines.length, start - 1 + Number(params.limit ?? 2000));
-      const body = truncate(lines.slice(start - 1, end).join("\n"));
+      const body = lines.slice(start - 1, end).join("\n");
       if (start === 1 && end === lines.length) return body;
       return `${body}\n\n（共 ${lines.length} 行，以上是第 ${start}–${end} 行）`;
     },

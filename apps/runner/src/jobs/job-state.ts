@@ -23,6 +23,7 @@ import type { Journal, SavedJob } from "./recovery.ts";
 
 /** 一条插话：文字，和一起交给模型的图片（插话带来的图片附件）。 */
 export type Steered = {
+  messageId?: string | undefined;
   command?: SkillInvocation | undefined;
   text: string;
   images: { mime: string; data: string }[];
@@ -46,6 +47,8 @@ export type JobState = {
   early: Steered[];
   /** 插话按收到的顺序交给模型：带附件的要先下载，后面的插话排在它后面。 */
   steering: Promise<void>;
+  /** 断线补发会再次带来同一条插话。 */
+  inputs: Set<string>;
   aborted: boolean;
   /** 已经发出 `done`，只等 `ack`。 */
   ended: boolean;
@@ -79,6 +82,7 @@ export function createJobTable() {
         journal: saved?.journal,
         early: [],
         steering: Promise.resolve(),
+        inputs: new Set(),
         aborted: false,
         ended: saved?.done !== undefined,
         memorySynced: saved?.memorySynced,

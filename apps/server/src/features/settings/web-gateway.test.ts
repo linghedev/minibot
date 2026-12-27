@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { WEB_RESPONSE_BYTES, webToolResponseSchema } from "@minibot/protocol";
 import type { WebSettingsInput } from "@minibot/protocol/api";
 import { queryWeb } from "./web-gateway.ts";
 
@@ -73,7 +74,12 @@ test("不同提供方分别使用自己的地址、凭证和请求格式，统�
       { results: [page] },
       "exa",
     ],
-    ["contents", { urls: [url], text: { maxCharacters: 20_000 } }, { results: [page] }, "exa"],
+    [
+      "contents",
+      { urls: [url], text: { maxCharacters: WEB_RESPONSE_BYTES } },
+      { results: [page] },
+      "exa",
+    ],
     [
       "search?" + new URLSearchParams({ q: "查询", format: "json" }),
       undefined,
@@ -115,4 +121,15 @@ test("不转发提供方的错误、过大响应或回显的密钥，失败时�
     );
   }
   assert.equal(mock.mock.callCount(), 4);
+});
+
+test("第三方返回的正文超过两万字仍完整交给工作环境，最后的密钥也受检查", async (t) => {
+  const body = "长正文".repeat(12_000) + "结尾编号 MB8426";
+  let content = body;
+  t.mock.method(globalThis, "fetch", async () => Response.json({ title: "长文", content }));
+  const pages = webToolResponseSchema.parse(await queryWeb(config, read, signal));
+  assert.equal(pages.kind, "results");
+  assert.equal(pages.results[0]?.[0]?.text, body);
+  content = body + apiKey;
+  await assert.rejects(queryWeb(config, read, signal), /无法读取网页提供方的响应/);
 });

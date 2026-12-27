@@ -18,10 +18,13 @@ export const webToolRequestSchema = z.discriminatedUnion("kind", [
 /** 搜索和网页获取工具向服务端提交的参数。 */
 export type WebToolRequest = z.infer<typeof webToolRequestSchema>;
 
+/** 由 server 获取时，单次上游响应按字节限制，合规正文不再二次裁剪。 */
+export const WEB_RESPONSE_BYTES = 2 * 1024 * 1024;
+
 const page = z.object({
   url: webUrlSchema,
   title: z.string().max(200),
-  text: z.string().max(20_000),
+  text: z.string().max(WEB_RESPONSE_BYTES),
 });
 
 /** 所有提供方返回同一组字段，结果按输入顺序分组。 */

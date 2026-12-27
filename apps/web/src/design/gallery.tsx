@@ -386,7 +386,9 @@ export function Gallery() {
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {(["running", "succeeded", "failed", "cancelled", "lost"] as RunStatus[]).map((s) => (
+              {(
+                ["running", "succeeded", "partial", "failed", "cancelled", "lost"] as RunStatus[]
+              ).map((s) => (
                 <RunBadge key={s} status={s} />
               ))}
               <OnlineBadge online />
@@ -451,6 +453,31 @@ export function Gallery() {
                 status: "succeeded",
                 startedAt: started - 1_993_000,
                 endedAt: started,
+                inputs: [{ messageId: "gallery-ask", state: "applied" }],
+                context: {
+                  request: 7,
+                  kind: "main",
+                  window: 64000,
+                  system: 1900,
+                  tools: 5300,
+                  history: 3400,
+                  results: 2000,
+                  images: 0,
+                  reserved: 8000,
+                  estimated: 12600,
+                  input: 12820,
+                  output: 300,
+                  cacheRead: 6000,
+                  cacheWrite: 0,
+                  elapsedMs: 800,
+                  compactions: 1,
+                  reason: "history",
+                  searches: 1,
+                  matches: 1,
+                  reads: 2,
+                  readHits: 2,
+                  warnings: 0,
+                },
               }}
               steps={[
                 {
@@ -476,6 +503,17 @@ export function Gallery() {
                   target: "ls /mnt/nas/backup",
                   state: "error",
                   output: "Permission denied",
+                },
+                {
+                  kind: "tool",
+                  id: "g5",
+                  tool: "mcp__events__signups",
+                  target: "本周报名记录",
+                  state: "ok",
+                  output: Array.from(
+                    { length: 850 },
+                    (_, i) => `报名记录 ${i + 1} · 已确认参加本周的活动。`,
+                  ).join("\n"),
                 },
               ]}
             />

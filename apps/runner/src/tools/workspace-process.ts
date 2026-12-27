@@ -6,7 +6,6 @@ import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { workspaceWorker } from "#machine/workspace-worker.ts";
 import { runSandboxProcess, sandboxPaths } from "./bash.ts";
-import { OUTPUT_LIMIT } from "./shared.ts";
 
 /** 设备文件导入与命令隔离共用的保留目录名。 */
 export const WORKSPACE_DEVICE_DIRECTORY = "device";
@@ -99,7 +98,7 @@ async function run(options: Request, signal?: AbortSignal): Promise<string> {
       program: "/bin/bash",
       args: ["--noprofile", "--norc", "-c", command],
       cwd: work,
-      outputBytes: OUTPUT_LIMIT,
+      outputBytes: 2 * 1024 * 1024,
       timeoutMs: (Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, 60) : 30) * 1000,
       keepOutputTail: true,
       signal,

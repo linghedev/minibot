@@ -48,7 +48,11 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
   });
 
   const lastJob = () => host.sent.filter((m) => m.type === "job").at(-1);
-  async function call(jobId: string, tool: "mcp" | "mcp_tool", args: unknown): Promise<Result> {
+  async function call(
+    jobId: string,
+    tool: "mcp" | "mcp_tool" | "read_result" | "mcp_discover",
+    args: unknown,
+  ): Promise<Result> {
     const callId = `c${++callSeq}`;
     host.receive({ type: "call", jobId, callId, tool, args });
     const found = () => host.sent.find((m) => m.type === "result" && m.callId === callId);
@@ -174,7 +178,10 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
   });
 
   test("下一次任务带上工具；调用：文字、图片、超长、出错、没有的工具", async () => {
-    const job = await ask("用 fake 查一下");
+    const job = await ask(
+      "用 mcp__fake__echo 查一下。另有 mcp__fake__bad、mcp__fake__echo、mcp__fake__longer。",
+    );
+    assert.deepEqual(job.initialMcpTools, ["mcp__fake__echo"]);
     const names = job.mcpTools.map((tool: { name: string }) => tool.name);
     assert.deepEqual(names, [
       "mcp__fake__echo",
@@ -198,8 +205,35 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(echo, { type: "result", callId: echo.callId, ok: true, content: "你好 ***" });
     const image = await call(job.jobId, "mcp_tool", { name: "mcp__fake__image", arguments: {} });
     assert.deepEqual(image.ok && image.images, [{ mime: "image/png", data: FAKE_PNG }]);
-    const long = await call(job.jobId, "mcp_tool", { name: "mcp__fake__long", arguments: {} });
-    assert.match(long.ok ? long.content : "", /结果太长，后面 50000 个字符没有带上/);
+    host.receive({
+      type: "event",
+      jobId: job.jobId,
+      seq: next(job.jobId),
+      event: { kind: "tool_start", id: "t2", name: "mcp__fake__long", args: {} },
+    });
+    const long = await call(job.jobId, "mcp_tool", {
+      name: "mcp__fake__long",
+      arguments: {},
+      toolCallId: "t2",
+    });
+    assert.ok(long.ok);
+    const { resultId: id, length } = JSON.parse(long.content);
+    assert.equal(length, 150000);
+    assert.ok(long.content.length < 8000);
+    const middle = await call(job.jobId, "read_result", { id, offset: 75000, limit: 7 });
+    assert.ok(middle.ok);
+    assert.equal(JSON.parse(middle.content).nextOffset, 75007);
+    host.receive({
+      type: "event",
+      jobId: job.jobId,
+      seq: next(job.jobId),
+      event: { kind: "tool_end", id: "t2", ok: true, output: long.content },
+    });
+    const ended = deps.hub.job(job.jobId)!.parts.at(-1);
+    assert.equal(ended?.kind === "tool" && ended.output?.length, 150000);
+    const outsider = await ask("同一团队的另一个 Bot", other);
+    assert.equal((await call(outsider.jobId, "read_result", { id })).ok, false);
+    await finish(outsider.jobId);
     const fail = await call(job.jobId, "mcp_tool", { name: "mcp__fake__fail", arguments: {} });
     assert.deepEqual(fail.ok ? "" : fail.error, "出错了：参数不对");
     const none = await call(job.jobId, "mcp_tool", { name: "mcp__fake__nope", arguments: {} });
@@ -229,6 +263,10 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     assert.match(listed, /- local（你自己的）\n {2}地址：.*\n {2}请求头：X-Plain（值不显示）/);
     assert.match(listed, /请求头：Authorization（值不显示）/);
     assert.ok(!listed.includes("plain-value") && !listed.includes(TOKEN));
+    const large = await call(job.jobId, "mcp_tool", { name: "mcp__local__long", arguments: {} });
+    assert.ok(large.ok);
+    const archivedId = JSON.parse(large.content).resultId;
+    assert.ok((await call(job.jobId, "read_result", { id: archivedId })).ok);
     // 结束任务时 mcp 那一行带上 connection 字段。
     host.receive({
       type: "event",
@@ -242,6 +280,9 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       },
     });
     await mcp({ action: "disable", name: "local" }, job.jobId);
+    assert.equal((await call(job.jobId, "read_result", { id: archivedId })).ok, false);
+    const catalog = await call(job.jobId, "mcp_discover", {});
+    assert.ok(catalog.ok && !catalog.mcpTools?.some((tool) => tool.connection === "local"));
     host.receive({
       type: "event",
       jobId: job.jobId,
@@ -458,6 +499,29 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     assert.equal(open.authorizations.length, calls);
     await finish(old.jobId);
     await finish(job.jobId);
+  });
+
+  test("共享连接停用再启用时，旧任务不能凭同名同地址沿用此前的授权", async () => {
+    const owner = await ask("配置共享连接");
+    const name = "renewable";
+    const tool = "mcp__renewable__echo";
+    await mcp({ action: "add", name, owner: "team", transport: { url: open.url } }, owner.jobId);
+    const old = await ask("使用共享服务", other);
+    const query = { name: tool, arguments: { text: "确认执行" } };
+    const before = await call(old.jobId, "mcp_tool", query);
+    assert.equal(before.ok && before.content, "确认执行");
+    await mcp({ action: "disable", name, owner: "team" }, owner.jobId);
+    await mcp({ action: "enable", name, owner: "team" }, owner.jobId);
+    const count = open.authorizations.length;
+    const denied = await call(old.jobId, "mcp_tool", query);
+    assert.equal(denied.ok, false);
+    assert.equal(open.authorizations.length, count);
+    const available = await call(old.jobId, "mcp_discover", {});
+    assert.ok(available.ok && !available.mcpTools?.some((entry) => entry.name === tool));
+    const allowed = await call(owner.jobId, "mcp_tool", query);
+    assert.equal(allowed.ok && allowed.content, "确认执行");
+    await finish(old.jobId);
+    await finish(owner.jobId);
   });
 
   test("删除 Bot：它自己的连接被级联删掉，进程里的连接也断开", async () => {

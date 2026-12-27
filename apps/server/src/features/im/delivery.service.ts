@@ -73,6 +73,7 @@ export function answer(parts: readonly Part[]) {
 /** 由对话服务在派发和收尾事务里调用。网页重试永远作为一个新的网页来源。 */
 export const routing = {
   record: queue.recordInput,
+  release: queue.releaseInput,
   available: queue.available,
   async start(tx: Executor, runId: string, triggerId: string, replyId: string, placeId?: string) {
     await queue.recordInput(tx, runId, triggerId, placeId ?? null, false);
@@ -134,7 +135,9 @@ export const routing = {
       const text = !ok
         ? status === "cancelled"
           ? "任务已停止。"
-          : "任务失败，详情见 minibot。"
+          : status === "partial"
+            ? "回答未完成，详情见 minibot。"
+            : "任务失败，详情见 minibot。"
         : mixed
           ? "已处理，详情见 minibot。"
           : answer(parts);

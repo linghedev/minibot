@@ -87,6 +87,7 @@ export type McpArgs = z.infer<typeof mcpArgsSchema>;
 export const mcpToolArgsSchema = looseObject({
   name: filled,
   arguments: z.record(z.string(), z.unknown()),
+  toolCallId: filled.optional(),
 });
 
 /** 调用连接提供的一个工具的参数，见 `mcpToolArgsSchema`。 */

@@ -168,6 +168,7 @@ async function load(url: string, token: string, size: number): Promise<Buffer> {
   const res = await fetch(url, {
     headers: { authorization: `Bearer ${token}` },
     redirect: "error",
+    signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok || !res.body) {
     const body = (await res.json().catch(() => undefined)) as { error?: unknown } | undefined;

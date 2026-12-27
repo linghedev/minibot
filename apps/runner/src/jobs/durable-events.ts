@@ -61,6 +61,14 @@ export function recoverToolEvents(visibility: (name: string) => ToolVisibility) 
         ...(allowed !== "private" && shared !== undefined && { args: shared }),
       };
     }
+    if (event.kind === "tool_chunk") {
+      return {
+        kind: "tool_chunk",
+        id: event.id,
+        index: event.index,
+        output: calls.get(event.id)?.visibility === "public" ? event.output : "",
+      };
+    }
     if (event.kind === "tool_end") {
       const { id, ok, output } = event;
       const allowed = calls.get(id)?.visibility;
@@ -106,7 +114,21 @@ export function committedEvents(
         return;
       }
       if (previous) throw new Error("任务检查点与发件箱不一致，任务已停止");
-      send(event);
+      // 最坏时 JSON 中一个字符要写成六个字节，给 16 MB 的消息保留足够余量。
+      const size = 2_000_000;
+      if (event.kind === "tool_end" && event.output.length > size) {
+        let start = 0;
+        while (event.output.length - start > size) {
+          send({
+            kind: "tool_chunk",
+            id: event.id,
+            index: start / size,
+            output: event.output.slice(start, start + size),
+          });
+          start += size;
+        }
+        send({ ...event, output: event.output.slice(start) });
+      } else send(event);
     },
   };
 }

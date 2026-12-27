@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import { count, looseObject } from "#common/fields.ts";
+import { contextSampleSchema } from "#common/context.ts";
 import { jobStatusSchema } from "#common/job-status.ts";
 
 /**
@@ -18,6 +19,13 @@ import { jobStatusSchema } from "#common/job-status.ts";
  * `tool_start.args` 是模型填的参数，不校验，原样转交；没有这个字段也通过。
  */
 export const jobEventSchema = z.discriminatedUnion("kind", [
+  looseObject({ kind: z.literal("context"), sample: contextSampleSchema }),
+  // accepted 只表示开始准备插话，applied 在消息入会话并开始请求模型时发出。
+  looseObject({
+    kind: z.literal("input"),
+    messageId: z.string().min(1),
+    state: z.enum(["accepted", "applied"]),
+  }),
   looseObject({ kind: z.literal("delta"), text: z.string() }),
   looseObject({ kind: z.literal("text"), text: z.string(), retryAt: count.optional() }),
   looseObject({
@@ -26,6 +34,13 @@ export const jobEventSchema = z.discriminatedUnion("kind", [
     name: z.string(),
     // `z.unknown()` 要求键存在，加 `.optional()` 才放过没有 `args` 的事件。
     args: z.unknown().optional(),
+  }),
+  // 大段公开文字按序号分开发，tool_end 收尾。中途退出时从第 0 段重新发送。
+  looseObject({
+    kind: z.literal("tool_chunk"),
+    id: z.string(),
+    index: count,
+    output: z.string().max(2_000_000),
   }),
   looseObject({
     kind: z.literal("tool_end"),

@@ -448,10 +448,19 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     await settle();
     assert.equal((await row(id))!.lastStatus, "succeeded");
 
+    await web.post(`/api/routines/${id}/trigger`);
+    say(host, jobs(host).at(-1).jobId, "只检查了主机", "partial");
+    await settle();
+    assert.equal((await row(id))!.lastStatus, "running");
+    say(fileServer, jobs(fileServer).at(-1).jobId, "12:01");
+    await settle();
+    assert.equal((await row(id))!.lastStatus, "partial");
+
     // db-01 的机器离线：它那条是离线提示，结果立刻是失败，主机 Bot 做完后还是失败。
     fileServer.close();
     await deps.persist.settled();
     const again = (await web.post<{ fireId: string }>(`/api/routines/${id}/trigger`)).body;
+    assert.match(jobs(host).at(-1).prompt, /那次只完成了一部分.*只检查了主机/s);
     const offline = (await byFire(group.id, again.fireId)).find(
       (m) => m.author.kind === "bot" && m.author.id === db01.id,
     )!;

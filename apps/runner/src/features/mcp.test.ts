@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Job, JobMcpTool } from "@minibot/protocol";
 import type { CallOutcome } from "#connection/calls.ts";
 import { changedTools, type FeatureContext, jobTools } from "./features.ts";
-import { toMcpArgs } from "./mcp.ts";
+import { mcpFeature, toMcpArgs } from "./mcp.ts";
 
 const echo: JobMcpTool = {
   name: "mcp__fake__echo",
@@ -140,4 +140,128 @@ test("mcp 的结果带回新的工具清单时，下一轮换上；只报一次"
   assert.ok(next?.some((t) => t.name === "mcp__local__echo"));
   assert.equal(changedTools(ctx), undefined);
   assert.ok(jobTools(ctx).some((t) => t.name === "mcp__local__echo"));
+});
+
+test("按定义大小发现工具，搜索能匹配中文、同名连接与原名，撤权后不再展开", async () => {
+  let catalog = Array.from({ length: 80 }, (_, i) => ({
+    ...echo,
+    connectionId: "c" + i,
+    connection: "service" + i,
+    name: `mcp__service${i}__lookup`,
+    tool: "lookup",
+    description: (i === 12 ? "查找会议记录" : "商品搜索") + "x".repeat(500),
+  }));
+  const { ctx } = context(
+    { mcpTools: catalog, model: { id: "m", provider: "p", contextWindow: 32768 } },
+    (tool) =>
+      tool === "mcp_discover" ? { content: "", mcpTools: catalog } : { content: "已调用" },
+  );
+  const initial = jobTools(ctx);
+  assert.equal(
+    initial.some((t) => t.name.startsWith("mcp__")),
+    false,
+  );
+  const search = initial.find((t) => t.name === "tool_search")!;
+  await search.execute({ query: "会议" });
+  const active = changedTools(ctx)!;
+  const chosen = active.find((t) => t.name === "mcp__service12__lookup")!;
+  assert.equal(await chosen.execute({}), "已调用");
+  await search.execute({ query: "lookup", connection: "service66" });
+  assert.ok(changedTools(ctx)?.some((t) => t.name === "mcp__service66__lookup"));
+  catalog = catalog.filter((t) => t.connection !== "service12");
+  const absent = await search.execute({ query: "会议" });
+  assert.match(String(absent), /没有符合/);
+  assert.equal(
+    changedTools(ctx)?.some((t) => t.name === chosen.name),
+    false,
+  );
+});
+
+test("大清单首轮可直接调用成员点名的工具，不扩大授权，刷新时移除已撤销的项", async () => {
+  const hidden = Array.from({ length: 20 }, (_, i) => ({
+    ...echo,
+    description: "y".repeat(500),
+    name: "mcp__fake__other" + i,
+    tool: "other" + i,
+  }));
+  const { ctx } = context(
+    {
+      mcpTools: [echo, ...hidden],
+      model: { id: "m", provider: "p", contextWindow: 32768 },
+      initialMcpTools: [echo.name, "mcp__fake__missing"],
+    },
+    (tool) => (tool === "mcp_discover" ? { content: "", mcpTools: hidden } : { content: "已调用" }),
+  );
+  const initial = jobTools(ctx);
+  assert.deepEqual(
+    initial.filter((t) => t.name.startsWith("mcp__")).map((t) => t.name),
+    [echo.name],
+  );
+  assert.equal(
+    await initial.find((t) => t.name === echo.name)!.execute({ text: "已调用" }),
+    "已调用",
+  );
+  await initial.find((t) => t.name === "tool_search")!.execute({ query: "echo" });
+  assert.ok(!changedTools(ctx)?.some((t) => t.name === echo.name));
+});
+
+test("同一连接未知操作串行，只读操作并发", async () => {
+  for (const readOnly of [false, true]) {
+    const { ctx } = context({ mcpTools: [{ ...echo, readOnly }] }, () => ({ content: "" }));
+    let active = 0,
+      peak = 0;
+    ctx.call = async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      return { content: "已执行" };
+    };
+    const tool = jobTools(ctx).find((t) => t.name === echo.name)!;
+    await Promise.all([tool.execute({}), tool.execute({})]);
+    assert.equal(peak, readOnly ? 2 : 1);
+  }
+});
+
+test("恢复时先加载最近一次搜索命中的工具，不让较早的结果占满模型窗口", () => {
+  const catalog = Array.from({ length: 6 }, (_, i) => ({
+    ...echo,
+    name: "mcp__fake__list" + i,
+    description: "z".repeat(5600),
+  }));
+  const { ctx } = context(
+    { mcpTools: catalog, model: { id: "m", provider: "p", contextWindow: 16000 } },
+    () => ({ content: "" }),
+  );
+  ctx.priorEvents = catalog.flatMap((tool) => [
+    { kind: "tool_start" as const, name: "tool_search", id: tool.name },
+    {
+      kind: "tool_end" as const,
+      id: tool.name,
+      ok: true,
+      output: JSON.stringify({ matches: [{ name: tool.name }] }),
+    },
+  ]);
+  const enabled = mcpFeature.tools!(ctx).filter((t) => t.name.startsWith("mcp__"));
+  assert.deepEqual(
+    enabled.map((tool) => tool.name),
+    [catalog.at(-1)?.name],
+  );
+});
+
+test("多个关键词中的一个单字不单独引入无关工具，仍可按单字搜索", async () => {
+  const list = Array.from({ length: 35 }, (_, i) => ({
+    ...echo,
+    name: "mcp__fake__list" + i,
+    tool: "list" + i,
+    description: (i === 0 ? "查询火车票" : "开具发票") + "x".repeat(800),
+  }));
+  const { ctx } = context(
+    { mcpTools: list, model: { id: "m", provider: "p", contextWindow: 32768 } },
+    () => ({ content: "", mcpTools: list }),
+  );
+  const search = jobTools(ctx).find((t) => t.name === "tool_search")!;
+  const hits = async (query: string) => JSON.parse(String(await search.execute({ query }))).matches;
+  assert.equal((await hits("火车 票")).length, 1);
+  assert.equal((await hits("票")).length, 3);
 });

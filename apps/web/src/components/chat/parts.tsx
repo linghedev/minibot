@@ -7,7 +7,7 @@ import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
 import { RetryAction } from "./message-actions.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
-import { WorkSteps } from "./work-log.tsx";
+import { RunDetails, WorkSteps } from "./work-log.tsx";
 import { RUN_STATUS_TEXT, runResult, type replyIssue } from "#lib/chats/run-result.ts";
 import { type ToolPart, workDuration } from "#lib/chats/work-log.ts";
 import { useExpanded } from "./session.tsx";
@@ -196,6 +196,7 @@ export function FailureLine({
             </p>
           )}
           {duration && <span className="text-label-sm">用时 {duration}</span>}
+          {message.run && <RunDetails run={message.run} />}
           {steps.length > 0 && <WorkSteps messageId={message.id} steps={steps} />}
         </div>
       )}

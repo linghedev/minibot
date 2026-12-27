@@ -21,6 +21,7 @@ import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
+import { pageInputs } from "./history.repository.ts";
 import { chatExists } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage } from "./messages.presenter.ts";
@@ -193,11 +194,17 @@ export function createMessagesService(deps: {
       const limit = query.limit ?? PAGE_DEFAULT;
       const rows = await latestMessages(db, chatId, before, limit + 1);
       const shown = rows.slice(0, limit).toReversed();
-      const attached = await attachments.of(
-        shown
-          .filter(({ message }) => message.authorKind === "member")
-          .map(({ message }) => message.id),
-      );
+      const [attached, inputs] = await Promise.all([
+        attachments.of(
+          shown
+            .filter(({ message }) => message.authorKind === "member")
+            .map(({ message }) => message.id),
+        ),
+        pageInputs(
+          db,
+          shown.flatMap(({ run }) => (run ? [run.id] : [])),
+        ),
+      ]);
       // 上面查库的这段时间里，任务可能刚好结束、落库并从内存里清掉：手里这一行还是执行中的样子，内存里又已经没有它了，
       // 直接用会把一条已经结束的回复报成执行中。这样的行重新读一次（库里已经是最终的内容）。
       const stale = shown
@@ -209,9 +216,17 @@ export function createMessagesService(deps: {
         for (const [index, row] of shown.entries()) shown[index] = byId.get(row.message.id) ?? row;
       }
       return {
-        messages: shown.map(({ message, run }) =>
-          live.message(message, run, attached.get(message.id)),
-        ),
+        messages: shown.map(({ message, run }) => {
+          const result = live.message(message, run, attached.get(message.id));
+          if (result.run && !result.run.inputs) {
+            const id = result.run.id;
+            const records = inputs.flatMap((i) =>
+              i.runId === id && i.state ? [{ messageId: i.messageId, state: i.state }] : [],
+            );
+            if (records.length) result.run = { ...result.run, inputs: records };
+          }
+          return result;
+        }),
         hasMore: rows.length > limit,
       };
     },

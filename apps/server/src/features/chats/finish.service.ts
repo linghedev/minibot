@@ -44,6 +44,7 @@ export function createRunFinish(deps: {
         status: job.status,
         error: job.error === undefined ? null : job.error.replaceAll("\0", ""),
         endedAt: run.endedAt,
+        samples: job.samples ?? null,
         inputTokens: job.usage.input,
         outputTokens: job.usage.output,
         cacheReadTokens: job.usage.cacheRead,

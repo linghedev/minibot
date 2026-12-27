@@ -36,7 +36,9 @@ export const MESSAGE_PARAM = "message";
 /** 对话里一条消息的锚点元素的 id。 */
 export const messageAnchor = (messageId: string) => `message-${messageId}`;
 
-const at = (messageId: string) => `?${MESSAGE_PARAM}=${encodeURIComponent(messageId)}`;
+/** 当前对话中定位原消息，只替换查询参数。 */
+export const messageSearch = (messageId: string) =>
+  `?${MESSAGE_PARAM}=${encodeURIComponent(messageId)}`;
 
 /** 按前缀拼出全站的地址。 */
 export function paths(base: string) {
@@ -54,9 +56,11 @@ export function paths(base: string) {
       `${base}/bots/${botId}/settings${field ? "#bot-" + field : ""}`,
     chat: (chatId: string) => `${base}/chats/${chatId}`,
     /** Bot 自己的对话，打开后滚到这条消息。 */
-    botMessage: (botId: string, messageId: string) => `${base}/bots/${botId}${at(messageId)}`,
+    botMessage: (botId: string, messageId: string) =>
+      `${base}/bots/${botId}${messageSearch(messageId)}`,
     /** 群聊，打开后滚到这条消息。 */
-    chatMessage: (chatId: string, messageId: string) => `${base}/chats/${chatId}${at(messageId)}`,
+    chatMessage: (chatId: string, messageId: string) =>
+      `${base}/chats/${chatId}${messageSearch(messageId)}`,
     devices: `${base}/devices`,
     library: `${base}/library`,
     doc: (id: string, seq?: number) =>

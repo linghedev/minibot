@@ -7,12 +7,24 @@ import { toolReply } from "./mcp-tool.tool.ts";
 const textItem = (t: string) => ({ type: "text", text: t });
 
 describe("名称、设置、值的展开", () => {
-  test("调用结果：文字截断、图片的张数和大小、别的内容写成一行、出错时抛", () => {
+  test("调用结果：保留文字、图片的张数和大小、别的内容写成一行、保留错误标志", () => {
     const long = toolReply(
       { content: [textItem("x".repeat(RESULT_TEXT_MAX + 5))], isError: false },
       [],
     );
-    assert.match(long.content, /结果太长，后面 5 个字符没有带上/);
+    assert.equal(long.content.length, RESULT_TEXT_MAX + 5);
+    const combined = toolReply(
+      {
+        content: [textItem("榜单 token")],
+        isError: false,
+        structuredContent: { data: [{ name: "内容 token" }], next_cursor: "abc" },
+      },
+      ["token"],
+    );
+    assert.deepEqual(JSON.parse(combined.content), {
+      text: "榜单 ***",
+      structuredContent: { data: [{ name: "内容 ***" }], next_cursor: "abc" },
+    });
     const image = { type: "image", data: FAKE_PNG, mimeType: "image/png" };
     const many = toolReply(
       { content: [textItem("图"), ...Array.from({ length: 5 }, () => image)], isError: false },
@@ -38,10 +50,10 @@ describe("名称、设置、值的展开", () => {
       toolReply({ content: [], isError: false, structuredContent: { a: 1 } }, []).content,
       '{"a":1}',
     );
-    assert.throws(
-      () => toolReply({ content: [textItem("坏了 tok")], isError: true }, ["tok"]),
-      /^Error: 坏了 \*\*\*$/,
-    );
+    const errorText = "坏了 t\0ok" + "x".repeat(RESULT_TEXT_MAX) + "错误末尾";
+    const failure = toolReply({ content: [textItem(errorText)], isError: true }, ["tok"]);
+    assert.equal(failure.isError, true);
+    assert.equal(failure.content, "坏了 ***" + "x".repeat(RESULT_TEXT_MAX) + "错误末尾");
   });
 
   test("远端回显的凭证从结构化结果和图片中去掉", () => {

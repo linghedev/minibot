@@ -429,12 +429,17 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     events.length = 0;
     const res = await send(group.id, "@备份助手 只清 30 天以前的");
     assert.equal(res.status, 200);
-    assert.deepEqual(typesOf(events), ["message"]);
+    assert.deepEqual(typesOf(events), ["message", "run"]);
+    const status = events.at(-1);
+    assert.deepEqual(status?.type === "run" && status.run.inputs, [
+      { messageId: res.body.id, state: "pending" },
+    ]);
     assert.equal((await page(group.id)).messages.length, count + 1);
     assert.deepEqual(fileServer.sent.slice(sentBefore), [
       {
         type: "steer",
         jobId: running.jobId,
+        messageId: res.body.id,
         text: fileServer.sent.at(-1).text,
       },
     ]);
@@ -453,9 +458,14 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal(deps.hub.running().length, 2);
 
     onFileServer.say(own.jobId, "在清旧备份。");
+    onFileServer.event(running.jobId, { kind: "input", messageId: res.body.id, state: "applied" });
     onFileServer.say(running.jobId, "清掉了 12 个。");
     await deps.runs.settled();
 
+    assert.deepEqual(
+      (await page(group.id)).messages.find((m) => m.run?.id === running.jobId)?.run?.inputs,
+      [{ messageId: res.body.id, state: "applied" }],
+    );
     // 下一次在群聊里唤醒它：插话的那条它已经读过，不再放进背景；没 @ 它的那条是新的。
     await send(group.id, "@备份助手 还剩多少空间");
     const next = lastJob(fileServer);
@@ -464,6 +474,40 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
       /^【背景】你上次在群聊「巡检」里发言之后，这里又有了下面 1 条消息。[^\n]+\n\n成员 老板（.+）：\n大家注意，下午要停电\n\n【这次的消息】/,
     );
     onFileServer.say(next.jobId, "还剩 39%。");
+    await deps.runs.settled();
+  });
+
+  test("旧任务正在停止时不再打开同一个会话，也不在旧任务里遗留插话", async () => {
+    await send(backup.chatId, "等待确认");
+    const active = lastJob(fileServer);
+    const count = jobsSent(fileServer).length;
+    assert.equal((await web.post(`/api/runs/${active.jobId}/stop`)).status, 200);
+    await send(backup.chatId, "再看明细");
+    assert.equal(jobsSent(fileServer).length, count);
+    assert.match(texts((await latest(backup.chatId)).parts).join(""), /正在停止.*未执行/);
+    onFileServer.done(active.jobId, "cancelled");
+    await deps.runs.settled();
+    const previous = (await page(backup.chatId)).messages.find((m) => m.run?.id === active.jobId);
+    assert.equal(previous?.run?.inputs, undefined);
+  });
+
+  test("插话只收到准备回执时不标成功，下次任务还能看到原文", async () => {
+    await send(backup.chatId, "先查记录");
+    const active = lastJob(fileServer);
+    const added = await send(backup.chatId, "等一下，只看周五");
+    onFileServer.event(active.jobId, {
+      kind: "input",
+      messageId: added.body.id,
+      state: "accepted",
+    });
+    onFileServer.say(active.jobId, "之前的结果");
+    await deps.runs.settled();
+    const prior = (await page(backup.chatId)).messages.find((m) => m.run?.id === active.jobId);
+    assert.equal(prior?.run?.status, "partial");
+    await send(backup.chatId, "请按补充要求继续");
+    const next = lastJob(fileServer);
+    assert.match(next.prompt, /上次插话未确认送达.*只看周五/);
+    onFileServer.say(next.jobId, "好的");
     await deps.runs.settled();
   });
 
@@ -509,6 +553,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
   });
 
   test("群聊部分工作环境离线，只替不可用的 Bot 说明原因", async () => {
+    const runsBefore = await t.db.select().from(runs).where(eq(runs.botId, backup.id));
     fileServer.close();
     await deps.persist.settled();
     events.length = 0;
@@ -529,7 +574,10 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     ]);
     onHost.say(lastJob(host).jobId, "在。");
     await deps.runs.settled();
-    assert.equal((await t.db.select().from(runs).where(eq(runs.botId, backup.id))).length, 5);
+    assert.deepEqual(
+      (await t.db.select().from(runs).where(eq(runs.botId, backup.id))).map((r) => r.id).toSorted(),
+      runsBefore.map((r) => r.id).toSorted(),
+    );
     fileServer = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
   });

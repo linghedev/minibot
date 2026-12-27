@@ -92,11 +92,26 @@ export async function recordInput(
       .for("update");
     if (run?.status !== "running") return false;
   }
-  await db.insert(inputs).values({ runId, messageId, placeId });
+  await db.insert(inputs).values({ runId, messageId, placeId, delivery: steer ? "pending" : null });
   if (placeId)
     await db.update(inbox).set({ state: "dispatched" }).where(eq(inbox.messageId, messageId));
   return true;
 }
+/** 没有交给工作环境的插话不能把旧任务的结果发往这条消息的来源。仅撤回本次未发送的登记。 */
+export async function releaseInput(db: Executor, runId: string, messageId: string) {
+  const [removed] = await db
+    .delete(inputs)
+    .where(
+      and(eq(inputs.runId, runId), eq(inputs.messageId, messageId), eq(inputs.delivery, "pending")),
+    )
+    .returning({ placeId: inputs.placeId });
+  if (removed?.placeId)
+    await db
+      .update(inbox)
+      .set({ state: "stored" })
+      .where(and(eq(inbox.messageId, messageId), eq(inbox.state, "dispatched")));
+}
+
 /** 包含网页在内的全部任务来源。 */
 export async function sources(db: Executor, runId: string) {
   return db

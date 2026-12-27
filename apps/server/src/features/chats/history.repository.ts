@@ -3,9 +3,9 @@
  * 那之后的新消息、上次没读到内容的回复，以及消息里提到的成员叫什么。
  * 一段上下文是「Bot + 会话 id + 机器」（D1），为什么这样算见 `history.service.ts`。消息的先后用 `messages.repository.ts` 的 `position` 比较。
  */
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
-import { messages, runs, users } from "#core/db/schema/index.ts";
+import { imInputs, messages, runs, users } from "#core/db/schema/index.ts";
 import { kindIs, type MessageWithRun, position } from "./messages.repository.ts";
 
 /** 在哪个对话里、找哪个 Bot 的话。 */
@@ -26,15 +26,11 @@ const byBot = (where: BotInChat) =>
 
 /**
  * 这个 Bot 在这段上下文里的上一条回复：只认在这台机器上执行的任务。
- * @returns 回复的 id 和它的任务结束的时间（还没结束时是 `null`）；没有时是 `undefined`
+ * @returns 回复和任务的 id；没有时是 `undefined`
  */
-export async function lastReplyIn(
-  db: Executor,
-  where: BotInChat,
-  context: Context,
-): Promise<{ id: string; endedAt: Date | null } | undefined> {
+export async function lastReplyIn(db: Executor, where: BotInChat, context: Context) {
   const [row] = await db
-    .select({ id: messages.id, endedAt: runs.endedAt })
+    .select({ id: messages.id, runId: runs.id })
     .from(messages)
     .innerJoin(runs, eq(runs.id, messages.runId))
     .where(
@@ -164,4 +160,42 @@ export async function memberNames(
     .from(users)
     .where(inArray(users.id, [...new Set(ids)]));
   return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+/** 只推进当前任务的插话，不可撤销已经进入模型请求的确认。 */
+export async function markInput(
+  db: Executor,
+  runId: string,
+  messageId: string,
+  state: "accepted" | "applied",
+) {
+  await db
+    .update(imInputs)
+    .set({ delivery: state })
+    .where(
+      and(
+        eq(imInputs.runId, runId),
+        eq(imInputs.messageId, messageId),
+        inArray(imInputs.delivery, ["pending", "accepted"]),
+      ),
+    );
+}
+
+/** 用实际接收名单找出同一段上下文里已经处理的消息。升级前登记过的输入沿用已送达约定。 */
+export async function runInputs(db: Executor, runId: string) {
+  return db
+    .select({ id: imInputs.messageId, delivery: imInputs.delivery })
+    .from(imInputs)
+    .where(eq(imInputs.runId, runId));
+}
+
+/** 消息页批量读取插话处理记录，按原消息时间排列，首条指令和旧任务无需显示回执。 */
+export async function pageInputs(db: Executor, ids: string[]) {
+  if (!ids.length) return [];
+  return db
+    .select({ messageId: imInputs.messageId, runId: imInputs.runId, state: imInputs.delivery })
+    .from(imInputs)
+    .innerJoin(messages, eq(messages.id, imInputs.messageId))
+    .where(and(inArray(imInputs.runId, ids), isNotNull(imInputs.delivery)))
+    .orderBy(asc(messages.createdAt), asc(messages.id));
 }

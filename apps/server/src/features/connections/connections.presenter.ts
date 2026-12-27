@@ -104,6 +104,7 @@ export function presentJobMcpTools(
     connectionId: row.id,
     description: tool.description ?? "",
     parameters: tool.inputSchema,
+    ...(tool.readOnly && { readOnly: true }),
     connection: row.name,
     tool: tool.name,
   }));

@@ -80,10 +80,7 @@ async function readPage(url: string, signal: AbortSignal) {
   const source = new TextDecoder(charset).decode(Buffer.concat(chunks, size));
   const text =
     media === "text/html" || media === "application/xhtml+xml" ? htmlText(source) : source;
-  return text
-    .trim()
-    .slice(0, 20_000)
-    .replace(/[\uD800-\uDBFF]$/u, "");
+  return text.trim().replace(/[\uD800-\uDBFF]$/u, "");
 }
 
 /** 每次查询从服务端读取当前选择。只有获取网页时可以返回直接读取指令。 */

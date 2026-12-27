@@ -149,6 +149,33 @@ describe("同一对话内的 Bot 协作", { skip: skipWithoutDatabase }, () => {
     assert.equal(messages[2]!.reference?.id, messages[1]!.id);
   });
 
+  test("同事回答达到上限时，分派保留公开片段和原因，主任务收到未完成的结果", async () => {
+    const parent = (await send(await group(), "请协作"))[0]!;
+    const args = begin(parent, writer, "写出议程和时间");
+    const offset = runner.sent.length;
+    const result = call(parent, args);
+    const child = await wait(() =>
+      runner.sent.slice(offset).find((m): m is Job => m.type === "job"),
+    );
+    emit(child.jobId, { kind: "tool_start", id: "lookup", name: "read", args: { path: "memo" } });
+    emit(child.jobId, { kind: "tool_end", id: "lookup", ok: true, output: "工作记录原文" });
+    emit(child.jobId, { kind: "text", text: "议程是共读" });
+    runner.receive({
+      type: "done",
+      jobId: child.jobId,
+      seq: next(child.jobId),
+      status: "partial",
+      error: "回答达到输出上限",
+    });
+    const reply = await result();
+    assert.equal(reply.ok, false);
+    assert.match(reply.error, /只完成了一部分.*回答达到输出上限.*议程是共读/s);
+    assert.doesNotMatch(reply.error, /工作记录原文/);
+    emit(parent.jobId, { kind: "tool_end", id: args.toolCallId, ok: false, output: reply.error });
+    finish(parent.jobId, "已确定议程，时间待确认");
+    await deps.runs.settled();
+  });
+
   test("群里直接点名多人时不再额外分派，收窄成员后旧名单失效", async () => {
     const chat = await group();
     const jobs = await send(chat, `@${lead.name} @${writer.name} 各写一段`);

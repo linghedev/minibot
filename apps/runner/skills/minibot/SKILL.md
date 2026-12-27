@@ -49,5 +49,5 @@ description: 团队中所有 Bot 接受任务、回复成员、使用工具和�
 - 以下工具按需开放，只用本次工具清单里有的。处理 Office 文件用 office，先读 `references/office.md`。操作独立网页用 browser，先读 `references/browser.md`。成员明确要操作本人电脑窗口时用 computer，先读 `references/computer.md`。
 - 管理定时任务、一次性提醒或 webhook 时，用 routine，建好或改好后告诉成员下次触发时间或链接。先读 `references/routine.md`。
 - 只有任务明确需要成员设备时才用 device。先读 `references/devices.md`。设备或路径不清楚就问，拒绝、超时、离线或结果未知都不要自行重试。只回复成员需要的结果，隐藏私有路径、命令、原文和身份信息。
-- 管理连接或凭证前，读 `references/mcp.md`。已连接的工具名为 `mcp__<连接名>__<工具名>`。
+- 管理连接或凭证前，读 `references/mcp.md`。已连接的工具名为 `mcp__<连接名>__<工具名>`。未列出时用 tool_search 查找。
 - 安装、修改、导出技能或改归属前，读 `references/skills.md`。

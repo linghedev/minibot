@@ -9,7 +9,7 @@ import {
   RESULT_TEXT_MAX,
   type ResultImage,
 } from "@minibot/protocol";
-import type { CallReply, CallSource } from "#core/hub/hub.ts";
+import { storable, type CallReply, type CallSource } from "#core/hub/hub.ts";
 import type { ConnectionsService } from "./connections.service.ts";
 import type { McpCallResult } from "./mcp-client.ts";
 import { scrub } from "./rules.ts";
@@ -23,11 +23,10 @@ function containsCredential(encoded: string, credentials: string[]): boolean {
 }
 
 /**
- * 把 MCP 服务的调用结果变成交给模型的内容（PRD X-6）：文字拼在一起，超过 `RESULT_TEXT_MAX` 截断并写明；
+ * 把 MCP 服务的调用结果变成交给模型的内容（PRD X-6）：先合并并抹掉凭证，超长结果在发布预览之前由连接服务保存；
  * 图片最多 `RESULT_IMAGES_MAX` 张、每张不超过 `RESULT_IMAGE_MAX_BYTES`，多的和超大的写成一行说明；别的内容也写成一行说明。
  * @param hidden 要抹掉的凭证
- * @throws 服务报告出错（`isError`）时抛 `Error`，`message` 是它给的文字（凭证已抹掉）：这不是 server 这边判断的业务错误，
- *   原样交给模型
+ * @returns 服务报告出错时保留失败标志。原文和成功结果一样先去掉凭证，再交给调用方归档。
  */
 export function toolReply(result: McpCallResult, hidden: Iterable<string>): CallReply {
   const credentials = [...hidden].filter(Boolean);
@@ -60,23 +59,31 @@ export function toolReply(result: McpCallResult, hidden: Iterable<string>): Call
       notes.push(`（资源链接：${String(item.name ?? "")} ${String(item.uri ?? "")}）`);
     else notes.push(`（返回了一项 ${String(item.type)} 类型的内容，这里不能显示）`);
   }
-  if (texts.length === 0 && result.structuredContent !== undefined)
-    texts.push(JSON.stringify(result.structuredContent));
-  let content = scrub([...texts, ...notes].join("\n"), credentials);
-  if (content.length > RESULT_TEXT_MAX)
-    content = `${content.slice(0, RESULT_TEXT_MAX)}\n…（结果太长，后面 ${content.length - RESULT_TEXT_MAX} 个字符没有带上）`;
-  if (result.isError) throw new Error(content || "MCP 服务报告调用出错，没有给原因");
+  const structured = result.structuredContent;
+  const plain = [...texts, ...notes].join("\n");
+  const encoded =
+    structured === undefined
+      ? plain
+      : !plain || plain === JSON.stringify(structured)
+        ? JSON.stringify(structured)
+        : JSON.stringify({ text: plain, structuredContent: structured });
+  // 去除空字符后，原来断开的字串可能拼成凭证。
+  const content = scrub(storable(scrub(encoded, credentials)), credentials);
+  if (result.isError)
+    return { isError: true, content: content || "MCP 服务报告调用出错，没有给原因" };
   return { content: content || "（工具没有返回内容）", ...(images.length > 0 && { images }) };
 }
 
 /**
  * 建 `mcp_tool` 的处理函数，在 `tools.ts` 里登记：按这次任务的工具清单找到是哪条连接的哪个工具，由 server 去调。
- * @returns 处理函数：返回交给模型的内容（凭证已抹掉）；这次任务没有这个工具、连接没连上、超时、服务报告出错时抛 `AppError`，
+ * @returns 处理函数：返回交给模型的内容（凭证已抹掉）；这次任务没有这个工具、连接没连上、超时时抛 `AppError`，
  *   原因交给模型
  */
 export function mcpToolTool(connections: ConnectionsService) {
   return async (source: CallSource, args: McpToolArgs): Promise<CallReply> => {
-    const { result, hidden } = await connections.callTool(source, args);
-    return toolReply(result, hidden);
+    const { result, hidden, store } = await connections.callTool(source, args);
+    const reply = toolReply(result, hidden);
+    if (reply.content.length <= RESULT_TEXT_MAX) return reply;
+    return { ...reply, content: await store(reply.content), publicOutput: reply.content };
   };
 }

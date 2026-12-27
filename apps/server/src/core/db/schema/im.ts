@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import type { ImCredentials, ImPlatform, ImReceipt, ImSource } from "@minibot/protocol/api";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -122,6 +123,8 @@ export const imInbound = pgTable(
 export const imInputs = pgTable(
   "im_inputs",
   {
+    // 首条消息与升级前的记录不需要插话回执。
+    delivery: text("delivery", { enum: ["pending", "accepted", "applied"] }),
     runId: text("run_id")
       .notNull()
       .references(() => runs.id, { onDelete: "cascade" }),
@@ -130,7 +133,10 @@ export const imInputs = pgTable(
       .references(() => messages.id, { onDelete: "cascade" }),
     placeId: text("place_id").references(() => imPlaces.id, { onDelete: "cascade" }),
   },
-  (t) => [primaryKey({ columns: [t.runId, t.messageId] })],
+  (t) => [
+    primaryKey({ columns: [t.runId, t.messageId] }),
+    check("im_inputs_delivery_check", sql`${t.delivery} in ('pending', 'accepted', 'applied')`),
+  ],
 );
 /** 发送状态只记录可向成员展示的错误。超时没有幂等保障时需要人工核对。 */
 export const imDeliveries = pgTable(
