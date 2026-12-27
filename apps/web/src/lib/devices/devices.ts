@@ -1,4 +1,5 @@
 /** 设备操作的界面用词、配对命令和审批可见性规则。此处不取数据，也不保存私有详情。 */
+import { computerAppsSchema } from "@minibot/protocol";
 import type {
   Bot,
   Device,
@@ -35,6 +36,18 @@ export const DEVICE_ACTION: Record<Capability, string> = {
   delete: "删除文件",
   disk: "检查磁盘",
   command: "运行命令",
+  computer: "操作电脑",
+};
+
+type ComputerStep = Extract<DeviceRequest["operation"], { action: "computer" }>["step"];
+
+/** 电脑审批的标题对应眼前的一步。 */
+export const COMPUTER_STEP: Record<ComputerStep["kind"], string> = {
+  observe: "核对窗口",
+  screenshot: "截取窗口",
+  click: "单击",
+  scroll: "滚动",
+  input: "替换文本控件的内容",
 };
 
 /** 对话、设备页和记录只用协议中的设备操作状态。 */
@@ -73,9 +86,32 @@ function shellArgument(value: string) {
   return "'" + value.replaceAll("'", "'\"'\"'") + "'";
 }
 
-/** 命令可作为示例复制，配对码始终由终端另行读取。 */
-export function pairingCommand(serverUrl: string): string {
-  return `minibot runner device --server ${shellArgument(serverUrl)} --root /专用绝对目录 --allow read,disk --name 我的Mac`;
+/** 配对命令只启用一种授权范围。 */
+export type PairingScope = "read,disk" | "computer";
+
+/** 申请配对码前只校验应用列表。收到站点地址后才返回命令，配对码始终由终端另行读取。 */
+export function pairingCommand(
+  serverUrl: string | undefined,
+  scope: PairingScope = "read,disk",
+  bundleIds = "",
+): { command?: string; error?: never } | { command?: never; error: string } {
+  let appFlags = "";
+  if (scope === "computer") {
+    const apps = bundleIds
+      .split("\n")
+      .map((id) => id.trim())
+      .filter(Boolean);
+    const result = computerAppsSchema.safeParse(apps);
+    if (!result.success) return { error: "请输入 1 至 5 个不同且有效的 Bundle ID，每行一个。" };
+    // 以连字符开头的合法标识必须紧跟等号，避免被命令行解析器当成选项。
+    appFlags = result.data
+      .map((id) => ` --computer-app${id.startsWith("-") ? "=" : " "}${shellArgument(id)}`)
+      .join("");
+  }
+  if (!serverUrl) return {};
+  return {
+    command: `minibot runner device --server ${shellArgument(serverUrl)} --root /专用绝对目录 --allow ${scope}${appFlags} --name 我的Mac`,
+  };
 }
 
 /** 只允许给现有触发方式授权。手动触发与计划是否启用无关。 */
