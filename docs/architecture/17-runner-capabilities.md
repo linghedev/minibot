@@ -1,6 +1,6 @@
 # Runner 可选能力架构
 
-Bot 继续在自己的工作环境里执行任务。工作环境可以单独安装 Browser Use、Office 编辑或 Office 渲染。要操作成员电脑，成员在目标 Mac 上选装 Minibot Computer Use，用设备 Runner 限定应用并逐步批准。三条路径都沿用 Pi 的推理循环和 minibot 的工具记录。
+Bot 继续在自己的工作环境里执行任务。工作环境可以单独安装 Browser Use、Office 编辑或 Office 渲染。要操作成员电脑，成员在目标 Mac 上选装 Minibot Computer Use，用设备 Runner 限定应用并逐步批准。[设备 Runner](18-distributed-devices.md) 还可在指定 Mac 上读取已登录站点的文字、Office 摘要和 Git 信息。模型循环留在工作环境。
 
 用浏览器打开[离线交互图](17-runner-capabilities.html)，切换三类工具，查看正常执行、缺少组件、权限受限和任务中断时各方的处理。部署命令见[可选组件](../deploy.md#410-可选组件)，业务约束见 [PRD 4.4](../prd/v1-prd.md#44-工作环境设备与-bot)。
 
@@ -9,7 +9,7 @@ Bot 继续在自己的工作环境里执行任务。工作环境可以单独安�
 ```mermaid
 flowchart TD
     UI[团队对话] --> S[Server · 确定成员、Bot、工作环境和模型]
-    S -->|协议 5 · job| J[工作环境 Runner · 一次任务]
+    S -->|协议 6 · job| J[工作环境 Runner · 一次任务]
     J --> P[Pi · 选择工具和下一步]
     P --> F[features · 解析参数和整理结果]
     F --> O[office · 操作授权文件的副本]
@@ -20,12 +20,17 @@ flowchart TD
     B --> BU[Browser Use · 本地 Chromium]
     C --> |device 调用| A[Server · 校验来源与单步审批]
     A --> |只发送已核对的步骤| D[设备 Runner · 复核本机策略]
+    F --> |device · 指定目标和动作| A
+    D --> DB[Browser Use · 设备专用登录和本机确认]
+    D --> DT[指定文件、Office 摘要、Git 和诊断]
     D --> |ComputerDriver · 单步请求| CU[Minibot Computer Use · 本机确认]
     CU --> |复核身份、窗口和操作帧| WIN[macOS · 指定应用窗口]
     A <-->|只有设备所有者可决定| OWNER[网页审批]
 ```
 
 例如，成员让 Bot 从指定站点下载一张表并做一份更新后的 Excel。`browser` 把获准的下载保存为当前 Bot 工作区中的新文件。`office` 凭相对路径重新检查读取权限，生成独立副本。模型核对副本后，使用 `deliver` 交付。浏览器不持有 Office 对象，Office 也不需要访问网页或复制登录状态。直接上传的附件可跳过浏览器。
+
+指定设备浏览器后，工作环境不再提供自己的 `browser` 工具。模型通过 `device` 请求设备读取网页，只有所有者在本机确认后才收到文字。设备上的 `office` 也只返回摘要。确实要处理原文件时，单独申请 `read`，按回执中的路径读取工作区副本。工作环境的 `bash` 无权访问 `device/` 目录。
 
 如果来源是成员电脑上的文件，只需授权读取该文件。只有目标必须在原应用里完成时，才需要 `computer`。它不接收工作环境的整段对话或模型凭证。
 
@@ -51,13 +56,13 @@ flowchart TD
 
 1. 部署者在目标工作环境运行 `runner components install`。托管安装使用独立目录，完成后还要显式 `enable`。Office 和 Browser Use 可以另外指定外部引擎的绝对路径。设备上的 `computer` 仅接受通过校验的托管组件。应用启动、对话和工具调用都不负责安装依赖。
 2. 工作环境启动时读取本机配置。主机 Runner 由 Server 拉起，额外工作环境读取自己的配置。[环境清单](../../packages/service/src/workspace.ts)只列明引擎路径与浏览器访问策略。模型服务的凭证、设备配对码和系统授权不属于这份配置。
-3. 每个任务得到自己的能力实例。浏览器在第一次需要页面时启动。同一次任务里刷新工具、插入一条消息或继续推理可以保留会话。新任务即使属于同一个 Bot 和对话，也不复用旧的浏览器登录状态。
+3. 每个任务得到自己的能力实例。工作环境浏览器在第一次需要页面时启动。同一次任务里刷新工具、插入一条消息或继续推理可以保留会话。工作环境的新任务使用新会话。设备浏览器可复用所有者在本机明确保存的站点登录，每次读取后销毁临时副本。
 4. 工作环境的 Office 与浏览器配置影响使用这个环境的所有 Bot。共享成员设备仍受设备侧的个人授权限制。`job.computer` 只提示本次有可用设备，Server 和设备在实际操作时重新检查。
 5. 停用或删除托管组件前先让在途任务结束。重启对应 Runner 后按新配置装配。撤销授权不会撤销已发生的网页提交、应用操作，也不会删除已交付的文件。
 
 ### macOS 本机自检
 
-用 `minibot --version` 和 `minibot runner --version` 核对同一构建。本次 `0.4.0-rc.2` 对应协议 5。独立 Runner 只执行后者，省略命令中的 `runner`。下面四个入口都不连接团队 Server，不读写设备身份，也不经过模型。
+用 `minibot --version` 和 `minibot runner --version` 核对同一构建。当前源码使用协议 6，Server、客户端与两类 Runner 应成套升级。独立 Runner 只执行后者，省略命令中的 `runner`。下面四个入口都不连接团队 Server，不读写设备身份，也不经过模型。
 
 | 命令 | 执行范围 |
 | --- | --- |

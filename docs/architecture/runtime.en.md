@@ -38,6 +38,8 @@ Suppose you write “@Research summarize the feedback. @Review flag claims that 
 
 ## Device access
 
+Members [pair a Mac](../deploy.en.md#pair-a-device) from the desktop client or the CLI. A task can select up to eight devices and restrict operations on each. The bot runs in its workspace. A device executes one approved operation at a time for that request. Website sign-in stays on the Mac and the owner reviews each excerpt before sharing it.
+
 ![A file request goes through server checks, a device preflight and owner approval. A temporary transfer delivers a copy to the workspace.](runtime/device.en.svg)
 
 Suppose a bot needs `orders.xlsx` from a member's Mac. Sharing the device lets colleagues request access. The owner can inspect the bot, path, operation and destination before approving. An existing scoped read grant can cover the request. Manual, scheduled and webhook runs of a routine require separate grants.

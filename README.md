@@ -66,6 +66,14 @@ HOST=127.0.0.1 node apps/cli/dist/cli.mjs server
 | 搜索和读取网页    | 在「设置 → 团队 → [网页搜索与获取](docs/deploy.md#27-网页搜索与获取)」中选择或添加提供方。默认用内置 Exa 搜索，由工作环境直接读取网页，支持本机和内网。  |
 | 处理工作文件      | 按需开启 [Browser Use 和 Office](docs/deploy.md#410-可选组件)。要读取成员电脑上的文件或操作 Mac 应用时，再[配对设备](docs/deploy.md#48-设备配对和撤销)。 |
 
+## 让 Bot 使用自己的电脑
+
+Mac 客户端登录后，选应用菜单「设备 → 接入这台 Mac…」。新建专用目录，只勾选需要的操作，点「核对并配对」。只登录不会开放本机。也可以在网页「设备 → 接入设备」生成一次性码，在目标 Mac 运行页面提供的 `minibot runner device` 命令。
+
+在对话框点「使用设备」，为这次任务选择电脑和操作，最多 8 台。可以让同一个 Bot 在一台 Mac 查 Git 提交，在另一台读表格摘要。选择「仅工作环境」会关闭本次设备请求。授权前请核对具体操作和数据去向。
+
+使用设备浏览器时，在本机安装并启用 Browser Use，指定公网 HTTPS 站点，在专用窗口登录。命令行对应 `--browser-site`、`--browser-login` 和 `--browser-clear`。只支持本人在直接对话中读取静态页面，发送摘录前需要在本机确认。[配对、组件安装和撤销](docs/deploy.md#48-设备配对和撤销) · [多设备架构](docs/architecture/18-distributed-devices.md)
+
 ## 架构
 
 ![浏览器、macOS 客户端和消息渠道连接 minibot Server，Server 负责派单、模型转发和设备授权。两类 Runner 分别运行 Bot 和执行设备操作。](docs/architecture/runtime/overview.svg)
@@ -75,6 +83,8 @@ HOST=127.0.0.1 node apps/cli/dist/cli.mjs server
 [群聊与模型调用](docs/architecture/runtime.md#群聊与模型) · [设备授权](docs/architecture/runtime.md#设备授权) · [数据存放与中断恢复](docs/architecture/runtime.md#数据与恢复)
 
 ## 部署前须知
+
+本次使用协议 6。升级时请同时更新 Server、网页、所有 Runner 和提供设备接入的 Mac 客户端，详见[升级步骤](docs/deploy.md#81-升级)。
 
 - **平台。** Linux 可运行普通问答。工作区文件、Shell 和设备操作需要支持隔离的 macOS 和非 root 账号。浏览器、Office 和 Mac 应用操作组件均按需安装。工作环境浏览器默认可访问本机和内网，可设置 `MINIBOT_BROWSER_ORIGINS` 限定站点。
 - **数据。** 模型凭证由 Server 管理。模型可能收到任务内容、获准的文件或截图。MCP 凭证和网页提供方的 API 密钥以明文存入 PostgreSQL，请保护数据库、工作日志和备份。只连接受信任的服务。MCP 的 `localhost` 指 Server，直接读取网页时指工作环境。

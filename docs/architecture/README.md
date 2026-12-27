@@ -19,14 +19,15 @@ macOS 当前实现见 [16 的单团队客户端方案](16-macos-desktop.md)。12
 
 | 文件 | 内容 | 状态 |
 |---|---|---|
-| [17-runner-capabilities.html](17-runner-capabilities.html) | 切换 Browser Use、Office 和设备端 Computer Use，查看正常执行、缺少组件、权限受限和任务中断时的调用顺序。[实现、授权与恢复规则](17-runner-capabilities.md) | 当前实现，协议 5 |
+| [18-distributed-devices.md](18-distributed-devices.md) | 多个 Bot 按任务选择设备，桌面端接入本机，Browser Use 在指定电脑执行 | 当前实现，协议 6 |
+| [17-runner-capabilities.html](17-runner-capabilities.html) | 切换 Browser Use、Office 和设备端 Computer Use，查看正常执行、缺少组件、权限受限和任务中断时的调用顺序。[实现、授权与恢复规则](17-runner-capabilities.md) | 协议 5 的交互示例 |
 | [15-im-gateway.html](15-im-gateway.html) | 模拟跨平台插话、群内话题、重试和例行任务投递，点模块查看职责。详见[接入设计与平台清单](15-im-gateway.md) | 消息网关 |
 | [10-skill-arch.html](10-skill-arch.html) | 2026-12-26 的程序架构。展示内置技能、按需参考文件和成员技能的加载方式，可展开查看报名汇总报告的执行流程 | 技能架构 |
 | [11-minibot-doc.html](11-minibot-doc.html) | Minibot Doc 独立包的模块边界、任务更新、组件联动和跨应用复用。点击「通过后开放」可模拟 Bot 接收指令并回写进度。实际接口见[架构说明](11-minibot-doc.md)和[独立接入示例](../../packages/doc/README.md) | 交互原型，正式阅读器在 `/design/docs/launch` |
 | [12-desktop-and-agents.html](12-desktop-and-agents.html) | 切换本机与团队模式，查看同一个 Bot 在 API 模型、Codex 和 Claude Code 之间交接工作。[实现方案和验证记录](12-desktop-and-agents.md) | 设计草案，交互示例使用模拟数据 |
 | [13-desktop-refactor.html](13-desktop-refactor.html) | 对照桌面启动和消息执行两条流程，点选模块查看现状、拆分方式和验收条件。[目录、接口与迁移顺序](13-desktop-refactor.md) | 工程设计草案 |
 | [14-bot-host.html](14-bot-host.html) | 模拟合盖、切换主机和数据源，判断日报能否准时更新。[常在线主机、持久工作区和个人设备的职责](14-bot-host.md) | 从零设计的建议，交互示例使用模拟数据 |
-| [16-macos-desktop.md](16-macos-desktop.md) | macOS 首版只连接已有团队，复用站点登录、会话和 Bot 页面。[早期双模式原型](16-macos-desktop.html)保留供以后评估本机能力 | 单团队客户端已实现 |
+| [16-macos-desktop.md](16-macos-desktop.md) | macOS 客户端连接已有团队，按需启用本机设备。[早期双模式原型](16-macos-desktop.html)保留供参考 | 单团队客户端已实现 |
 | [09-current-arch.html](09-current-arch.html) | 按 2026-12-23 的代码画：网页、server、runner 和外部服务之间怎么通信，各个包和 server 内部的依赖方向。自带浅色和深色，不依赖 T3 主题变量 | 通信和包依赖 |
 | [08-v1-summary.html](08-v1-summary.html) | 一页总览：系统结构、已定的设计、按里程碑拆开的开发 todo、还没定的问题 | 早期方案，仅供参考 |
 | [04-v1-mvp-arch.html](04-v1-mvp-arch.html) | v1 最初的方案，每台机器一个 Runner、多个 Bot，Runner 内嵌 Pi，配套 [PRD](../prd/v1-prd.md) | 历史方案，现状见[运行架构](runtime.md) |

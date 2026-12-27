@@ -31,7 +31,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 ```
 
 - server、runner、web 都依赖 protocol。
-- desktop 的连接页只加载本包资源，构建时复用 web 的标志。团队窗口直接加载所选站点，按同源 `/api` 和 `/ws` 通信。桌面端不依赖 Server 或 Runner 的可执行入口。
+- desktop 的连接页只加载本包资源，构建时复用 web 的标志。团队窗口直接加载所选站点，按同源 `/api` 和 `/ws` 通信。桌面端通过 `@minibot/runner/device` 在独立的 Electron utilityProcess 中运行设备，构建时用 `@minibot/runner/computer-release` 校验电脑组件清单。团队网页不能直接调用本机设备接口。
 - protocol 只从 `@minibot/doc/schema` 引入文档格式。server 使用无界面的根入口，web 另用阅读器、SDK 和归档。doc 不依赖 minibot 的协议、页面、身份或持久化。独立接入见[包说明](../packages/doc/README.md)和[架构说明](architecture/11-minibot-doc.md)。
 - server 和 runner 互相不引用（woodpecker 用 depguard 禁止 agent 和 server 互相引用）。
 - web 从 protocol 引用类型和常量；表单校验也用 protocol 里的 schema，和 server 用同一份规则，不在网页里另写一份。网页不校验 server 返回的数据。
@@ -326,7 +326,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 apps/runner/src/
 ├── main.ts          按子命令选择工作环境、设备或组件管理入口
 ├── workspace-main.ts 读工作环境凭证、装配可选能力、连接 Server，退出前停止任务
-├── device/          设备身份、策略、目标核对、执行与回执
+├── device/          设备身份、策略、目标核对、浏览器登录与摘录确认、Git 与 Office 读取、回执
 ├── bin.ts           可执行文件 minibot-runner 的入口
 ├── connection/      和 server 的连接
 │   ├── connection.ts  握手、断线重连、收到 welcome 后补发发件箱、按种类分派 server 发来的消息
@@ -468,7 +468,8 @@ packages/protocol/src/
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
 - 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`api/` 里的文件只引用同目录的文件和 `common/`，所以没有 `#api/*` 别名。
-- 当前协议 5。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
+- 当前协议 6。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
+- [多设备任务](architecture/18-distributed-devices.md)用 `common/device-selection.ts` 表示自动选择、仅工作环境或各台设备可请求的操作。Server 在消息、任务和重试中保留原范围，派发和执行时重新核对。
 
 ### 什么写成 schema
 

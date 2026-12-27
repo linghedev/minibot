@@ -87,6 +87,14 @@ Under Settings → Team → [Web search and page retrieval](deploy.en.md#web-sea
 2. For platforms that require binding, get a one-time code in the connection window or under Chat accounts (聊天账号) in personal settings. Send it in a direct message to the external bot, then send “Hello” to test the reply. Home Assistant and ntfy only receive notifications and skip binding.
 3. On supported platforms, mention the bot in the group, confirm the group or topic in bot settings, then repeat your question. Only connect trusted accounts and internal groups.
 
+## Use two devices in one task
+
+1. Sign in on each Mac and choose Devices → Connect this Mac (设备 → 接入这台 Mac…). Pick a dedicated folder and the operations you want to allow. You can also [pair by CLI](deploy.en.md#pair-a-device).
+2. In a conversation, choose Use devices (使用设备) beside the message box. For example, allow Git on one Mac and Office on another. Ask the bot to compare the last 20 commits with cells A1:H20 of the first worksheet in a project spreadsheet. Give the paths relative to the folders you shared.
+3. Check each request before approving. A selection limits the task to the chosen operations on up to eight devices. Choose Workspace only (仅工作环境) to exclude all personal devices.
+
+For a signed-in site, enable Browser Use on your Mac, specify its public HTTPS origin and sign in through the dedicated window. Only the owner can request static page text in a direct conversation. Inspect the excerpt on the Mac before sending it.
+
 ## Data and permissions
 
 **Workspaces run bots.** By default the server starts a local Runner with a persistent directory per bot. To move a bot, wait for current work to finish, choose an online host in Bot settings → Advanced (设置 → 高级设置) and review affected routines. If the target goes offline before confirmation, the old assignment and grants remain. Memory follows the bot. Files, session logs and summaries stay on the previous host. When a workspace goes offline, keep the tab open and send the draft yourself once it reconnects.

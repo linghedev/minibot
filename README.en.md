@@ -66,6 +66,14 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 | Search and read web pages    | Under Settings → Team, open [Web search and page retrieval](docs/deploy.en.md#web-search-and-page-retrieval). The built-in Exa index handles search by default. Direct fetches can reach local and internal sites from the workspace. |
 | Work with files and apps     | Enable [Browser Use or Office](docs/deploy.en.md#optional-components) as needed. [Pair a device](docs/deploy.en.md#pair-a-device) to request a file or interact with a Mac app.                                                       |
 
+## Use your Mac as a device
+
+Sign in, then choose Devices → Connect this Mac (设备 → 接入这台 Mac…). Pick a dedicated directory and allow just the operations you need. You can also [pair from the CLI](docs/deploy.en.md#pair-a-device). Sign-in alone grants no device access.
+
+Choose Use devices (使用设备) beside the message box to limit a task to specific operations on up to eight devices. The bot can read a Git log on one Mac and a spreadsheet summary on another. For signed-in sites, the owner sets up a dedicated browser on the device and reviews each excerpt before sharing it.
+
+Protocol 6 requires matching Server, workspace Runner, device Runner and desktop device builds. See [upgrade and restore](docs/deploy.en.md#upgrade-and-restore).
+
 ## Architecture
 
 ![Web, macOS and messaging clients connect to a server that dispatches jobs, proxies model calls and checks device grants. Separate Runners host bots and execute device operations.](docs/architecture/runtime/overview.en.svg)

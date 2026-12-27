@@ -2,7 +2,7 @@
 
 2026-12-27 · macOS 单团队客户端 · [源码](../../apps/desktop/src/main.ts) · [安装、构建与签名](../deploy.md#macos-团队客户端)
 
-**第一版只做一件事，让成员从 Mac 打开自己的 minibot 团队。** 假设团队已经部署 Server 和工作环境，成员已有账号。首屏直接输入团队地址，之后默认回到原团队。原先的双模式方案保留在文末，是否做个人空间以后再定。
+**客户端连接已有团队，成员可按需把本机接为设备。** 假设团队已经部署 Server 和工作环境，成员已有账号。首屏直接输入团队地址，之后默认回到原团队。原先的双模式方案保留在文末，是否做个人空间以后再定。
 
 ## 最短使用路径
 
@@ -11,6 +11,7 @@
 3. 由团队的 [Web 登录页](../../apps/web/src/pages/auth/gate.tsx) 处理账号和密码。登录后，已有的 Bot、对话、群聊、例行任务、模型设置和审批原样可用。
 4. 再次打开时访问已保存的站点，Web 用 `/api/session` 恢复会话。会话过期只需重新登录。断网不清除站点和登录态。
 5. 「退出登录」沿用网页操作，保留团队地址。应用菜单提供「更换团队」，确认后关闭旧视图，清除原站点在应用中的 Cookie、缓存和网页存储，回到地址输入页。只记一个团队。
+6. 需要本机操作时，在应用菜单选择「设备 → 接入这台 Mac…」。指定专用目录和操作范围后单独配对。默认仅自己可以发起请求。选择允许团队请求时，客户端仅在首次配对成功后更新第一版设备策略。冲突或回执丢失时提示成员到团队窗口核对。重连沿用服务端最新的共享设置。详见[多设备任务](18-distributed-devices.md)。
 
 ## 实现边界
 
@@ -19,22 +20,23 @@ Mac 上的 minibot.app
   地址输入页 → 团队 Server 托管的 Web
                    │ 同源 HTTPS /api 和 WSS /ws
              团队 Server → 团队工作环境中的 Pi 和工具
+  本地设备页 → 设备进程 ── WSS /ws/device ──┘
 ```
 
-- **桌面端**位于 [apps/desktop](../../apps/desktop)，用 Electron 管理连接窗口和团队窗口。`pnpm dev:desktop` 开发，`pnpm build:desktop` 独立构建 Mac 安装包。安装包只带连接页和桌面逻辑，不含业务网页、Server、数据库或 Runner。
+- **桌面端**位于 [apps/desktop](../../apps/desktop)，用 Electron 管理连接窗口和团队窗口。`pnpm dev:desktop` 开发，`pnpm build:desktop` 独立构建 Mac 安装包。安装包包含本地连接页、设备管理和设备进程。团队站点提供业务网页，Server、数据库和工作环境独立部署。
 - **会话**交给 [Electron 持久分区](https://www.electronjs.org/docs/latest/api/session)，应用配置只记规范化的团队地址和分区标识。换团队时分配全新分区。桌面端不保存密码，不复制浏览器 Cookie。现有 [API 请求](../../apps/web/src/lib/api.ts) 和 [WebSocket](../../apps/web/src/lib/live/live.ts) 都能跟随当前站点。
 - **权限**遵循 [Electron 安全建议](https://www.electronjs.org/docs/latest/tutorial/security)。地址输入页只允许提交站点。团队网页不注入 preload，关闭 Node 集成，开启上下文隔离和沙箱。仅允许已确认的站点在窗口内导航，限制重定向、弹窗和外部协议。用户可手动上传附件和下载交付物，无需给 Bot 开放本机目录。
-- **执行**留在团队主机。退出应用或 Mac 合盖后，只要团队主机和工作环境在线，不依赖此 Mac 的任务继续。模型继续由团队 Server 和 Pi 管理，同一 Bot 沿用原有模型设置。
+- **Bot 推理**留在工作环境。已配对的 Mac 在本机执行获准的单步操作。退出应用或 Mac 合盖后，只要团队主机和工作环境在线，不依赖此 Mac 的任务继续。模型继续由团队 Server 和 Pi 管理，同一 Bot 沿用原有模型设置。
 
 ## 交付标准
 
 在一台没有安装开发工具的 Mac 上，安装应用后能登录已有团队、收发流式消息、上传附件、下载文件。重开能恢复会话，断网可以重试，换团队看不到旧团队数据。完全退出后没有 minibot 后台服务。
 
-首版暂缓多团队并行、菜单栏常驻、自定义通知、本机设备接入和本机独立运行。以后若只需要访问 Mac 上的指定目录，可单独评估 Device Runner，仍由团队主机运行 Bot。
+[设备管理](../../apps/desktop/src/device-manager.ts)在配对后管理独立的[设备进程](../../apps/desktop/src/device-worker.ts)。应用菜单和菜单栏提供状态和暂停入口。完全退出、退出账号或无法确认原身份时停止设备进程。切换团队时先停用并发起解绑，离线时保留待撤销记录。应用只连接一个团队。
 
 ## 代码与运行时
 
-- [本地连接页](../../apps/desktop/src/welcome.ts) 使用临时分区和自定义协议，只有其顶层文档能够调用 [预加载脚本](../../apps/desktop/src/preload.ts) 暴露的四个方法。
+- [本地连接页](../../apps/desktop/src/welcome.ts) 使用临时分区和自定义协议，与[设备管理页](../../apps/desktop/src/device-window.ts)分别验证顶层文档和调用来源。[预加载脚本](../../apps/desktop/src/preload.ts)只向对应的本地页面提供所需接口。
 - [地址与服务检查](../../apps/desktop/src/team.ts) 不使用已登录的浏览器分区，8 秒超时。主页加载另限 20 秒，成功后才写入 [站点配置](../../apps/desktop/src/profile.ts)。用户取消或加载失败时，保留已有登录状态。
 - [团队窗口](../../apps/desktop/src/site.ts) 使用独立持久化分区，窗口标题保留站点域名。站内预览复用会话，站外 HTTPS 链接经确认后在默认浏览器打开。换团队先关闭旧窗口，再清除分区和配置。
 - [打包脚本](../../apps/desktop/package-mac.ts) 指定本机架构、应用标志和签名方式。安装包启用 [Electron 的 Cookie 加密和 ASAR 校验](https://www.electronjs.org/docs/latest/tutorial/fuses)。仅当维护者显式配置了签名和公证时才会提交 Apple。

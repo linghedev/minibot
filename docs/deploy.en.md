@@ -110,7 +110,7 @@ Test login, a streaming reply and reconnection from a second machine. Then creat
 
 On macOS 13+, obtain a trusted DMG for the right CPU, drag `minibot.app` to Applications and enter the team's full HTTPS root URL. Confirm the site before logging in. Joining a team does not require a local server, database or workspace registration. Access to local files or apps requires separate device enrollment.
 
-The app remembers one team. Changing teams from the minibot menu clears that site's local login, cache and unsent drafts. Already downloaded files and the team's server data stay in place. Check device status before switching teams.
+The app remembers one team. Changing teams stops the managed device, starts unpairing and clears that site's local login, cache and unsent drafts. Already downloaded files and the team's server data stay in place. If you are offline, the app keeps the unpair request for a retry.
 
 For a local build, run `pnpm dev:desktop` or `pnpm build:desktop` on a Mac. The latter outputs the app and DMG under `apps/desktop/dist/mac/`. Local ad hoc signing is intended for testing on the build Mac. For distribution configure `MINIBOT_MAC_SIGN_IDENTITY` and `MINIBOT_MAC_NOTARY_PROFILE` with your signing identity and Keychain notary profile. See the [packaging checklist (Chinese)](deploy.md#维护者从源码打包).
 
@@ -179,7 +179,11 @@ A workspace receives job context and attachments. Move an idle bot under Bot set
 
 </details>
 
-A device handles a particular approved operation. Use a separate device identity on a supported Mac. Run the following as the owner, without root privileges.
+A device handles a particular approved operation. Use a separate device identity on a supported Mac. Run as the owner, without root privileges.
+
+**Mac client.** Sign in and choose Devices → Connect this Mac (设备 → 接入这台 Mac…). Name it, pick or create a dedicated directory, select operations and confirm pairing. Requests are private by default. You can allow team members to request operations during pairing. They still need your authorization. Only the owner can request browser and desktop control. The app handles the one-time code. Use Manage this Mac (管理这台 Mac…) to pause, resume, sign in to a website or unpair. The app keeps serving while its window is closed. Quitting or signing out stops the device. Desktop identities and components live under `~/.minibot-desktop-devices` and `~/.minibot-desktop-components`, separately from the CLI.
+
+**Web and CLI.** Use the following steps on each Mac you want to connect.
 
 1. Open Devices → Connect device (设备 → 接入设备). Choose the required operations and generate a single-use code, valid for five minutes. For remote pairing, configure HTTPS and `MINIBOT_URL` first.
 2. Prepare a dedicated directory owned only by this account, mode `0700`. Use a real absolute path. Exclude credentials, applications, home directories, workspace data, hard links and symlinks. The following example grants local support for file reads and disk checks. Use the command shown by your team site for your chosen capabilities.
@@ -192,6 +196,31 @@ minibot runner device --server https://bot.example.com \
 ```
 
 The device starts out private. Sharing allows team requests. The owner reviews the operation and destination. Web controls can narrow the locally declared scope. Scheduled, manual and webhook runs require separate, limited read-only grants. Review them again after changing a routine, its document or its effective time zone.
+
+Before sending a message, choose Use devices (使用设备) to limit that task to particular capabilities on up to eight devices. Workspace only (仅工作环境) disables device requests for the task. Retrying rechecks the same selection. Selection and sharing still require the owner's authorization. Messages from external groups cannot request device operations.
+
+The bot can use `read` to inspect approved file copies in the workspace's `device/` directory. The workspace blocks `bash` access to this directory.
+
+You can allow `git` for local status, the last 20 commits and up to 100 local branches, or `office` for a text summary of a document up to 4 MiB. Enable Office on the device first. The summary covers at most the first 20 DOCX paragraphs, the first 20 PPTX slides or cells A1:H20 of the first XLSX worksheet. The `command` capability only supports `df -h .`, `uname -m`, `uname -s`, `date -u`, `sw_vers -productVersion` and `true` with fixed arguments.
+
+**Device browser.** Use Chrome or Chromium and Python 3.11+. The macOS device rejects Edge. Enable Browser Use on the target Mac. Set one to sixteen public HTTPS origins. In the desktop app, choose Website login (网站登录) and confirm whether to save after closing the dedicated window. For the CLI, run the following in an interactive terminal.
+
+```sh
+export MINIBOT_BROWSER_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+minibot runner components install browser --python "$(command -v python3)"
+minibot runner components enable browser
+minibot runner device --server https://bot.example.com --root "$HOME/minibot-sales" \
+  --allow read,disk,browser --browser-site https://orders.example.com --name Sales
+```
+
+After pairing, stop the device process, run the next command and sign in locally. Close the window, then type `yes` to save. Replace `--browser-login` with `--browser-clear` to remove that login. Reconnect with the previous device command and review access again.
+
+```sh
+minibot runner device --server https://bot.example.com --root "$HOME/minibot-sales" \
+  --browser-site https://orders.example.com --browser-login https://orders.example.com
+```
+
+Only the owner can request a page in a direct bot conversation. Reads use same-origin GET and HEAD requests with page scripts disabled. Cross-site sign-in and client-rendered sites may fail. The owner must approve each excerpt locally, even with a standing site grant. Check the destination, URL and excerpt before confirming. Declining prevents the excerpt from being sent, but the site may already have seen the request.
 
 To suspend or remove access, use Devices (设备) to pause, revoke grants or unpair. Check receipts before retrying an operation with an unknown result. Revocation cannot undo previous operations. Password resets invalidate existing device identities and related grants. Pair again after checking the account.
 
@@ -259,6 +288,8 @@ minibot runner --server https://bot.example.com --service-user minibot --install
 The installer prints the privileged command with the environment variable names to preserve. Review it before running it. Keep `/etc/minibot/minibot-server.env` and `/etc/minibot/minibot-runner.env` private. Check `systemctl status minibot-server` and `journalctl -u minibot-server`, substituting `minibot-runner` for a separate workspace. Test this setup on your Linux host. See [unit examples (Chinese)](deploy.md#5-注册成系统服务linux-systemd).
 
 ## Upgrade and restore
+
+Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 6. Migration `0019_task_device_selection` stores the original device selection for retries. Older messages retain automatic selection.
 
 <details>
 <summary>Locate team records, workspace files, device identities and recovery journals</summary>

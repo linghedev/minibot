@@ -111,6 +111,7 @@
 | 2026-12-27 | `0.4.0-rc.2` 将 Mac 电脑操作作为独立的可选组件分发，支持按版本校验、手动授权、自检和原生单步确认，设备无需安装 DSH。见 N-12、N-13、6.1 节。 |
 | 2026-12-27 | MCP 连接支持 Server 本机、内网和代理返回的 Fake-IP，仍要求 HTTPS 并校验证书（X-1）。 |
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
+| 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 
 ## 产品原则
 
@@ -198,7 +199,7 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
-| D-5 | 额外工作环境由部署者通过独立的 `MINIBOT_WORKSPACE_KEY` 登记，之后以本地 `machine.json` 和站点身份连接。旧远端必须同时有原凭证。团队加入密钥不能登记工作环境或授权设备。设备另用 `minibot runner device`、短期配对码和本机确认 | P0 |
+| D-5 | 额外工作环境由部署者通过独立的 `MINIBOT_WORKSPACE_KEY` 登记，之后以本地 `machine.json` 和站点身份连接。旧远端必须同时有原凭证。团队加入密钥不能登记工作环境或授权设备。设备通过 Mac 客户端或 `minibot runner device` 接入，使用短期配对码和本机确认 | P0 |
 | D-6 | Server 使用 Node 22.19+。Runner 可由 Node 启动，也可使用 Bun 编译的独立文件（Linux x64、Linux arm64、macOS arm64）。Linux 支持注册工作环境的 systemd 服务。未验证隔离时禁用相应文件和命令能力 | P0 |
 | D-7 | 进一步支持 Linux 受限文件操作与命令、Windows 和其他系统的服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
@@ -255,6 +256,9 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 | N-12 | 设备所有者配对时可单独选择「操作 Mac 应用」，指定 1 至 5 个不同的应用 Bundle ID。只有本人在使用支持图片输入模型的 Bot 直接对话里能请求本人已开启的应用窗口。每次操作均需网页批准和 Mac 上的原生弹窗确认，确认后复核窗口，截图交给当前模型前说明数据去向。插话、撤销、过期或画面失效后不可沿用旧授权。群聊、委派、定时或 webhook 不接受电脑操作 | P0 |
 | N-13 | 部署者可按工作环境检查、安装、启停及移除托管组件。默认不安装引擎，使用时不自行下载。macOS 可用示例文档验证 Office 读写、渲染和重算。设备所有者按需安装、启用、停用和移除 `computer`。通过 `permissions computer` 单独申请系统权限，`doctor computer` 仅读取会话、能力与权限状态。缺少某项时其他工具和问答照常使用 | P0 |
 | N-14 | Office 在获准的工作区文件副本上操作。可分别启用 Word、Excel、PowerPoint 的读写和文件转换、渲染、公式重算。保留原件，成品须经常规交付流程才能进入资料库 | P1 |
+| N-15 | 同一工作环境可运行多个 Bot。成员发消息时可以自动选择设备、只用工作环境或为本次任务选择最多 8 台设备及各自允许请求的操作。选择不代替授权。插话不得扩大范围，重试重新核对原目标，拒绝或掉线后不得自动换机 | P0 |
+| N-16 | 登录 Mac 客户端不开放本机。本人选择专用目录、操作和名称并确认后，应用独立运行设备进程。默认仅自己可请求，配对时可允许团队成员发起请求，重连沿用服务端最新设置。可暂停、恢复或解绑。退出应用、退出账号或身份无法确认时停止访问。切换团队先停用原设备，离线解绑保留待撤销记录 | P0 |
+| N-17 | 设备可逐次批准 Office 只读摘要、Git 状态、近期提交、分支和指定诊断。浏览器限本人在 Bot 直接对话中请求已指定的公网 HTTPS 站点，只读一个页面。网站授权绑定站点、身份、Bot、对话、模型、工作环境和策略，最长 30 天。每次仍须本机预览后才能发送摘录。登录保留在设备，更换或清除后旧授权失效 | P0 |
 
 ### 4.5 会话与工作日志
 
@@ -263,7 +267,7 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 | L-3 | 当前 Bot 的会话、工作区与授权只读资源分目录存储，不能列出其他 Bot 的目录。不同会话各自续接，共享当前 Bot 的工作文件和记忆。切换工作环境后保留原机文件，Server 的历史与本地会话分别管理 | P0 |
 | L-4 | 设备文件读取要经过所有者许可和本机目标复核，文件副本只写入请求 Bot 工作区，命令仅返回批准的有限结果。拒绝、超时、撤权和结果未知可追溯，不自动重复执行 | P0 |
 | L-5 | Web 上查看工作日志，按工具的记录规则隐藏私密内容 | P1 |
-| L-6 | Office 仅展示执行概况。浏览器与电脑操作的参数、图片和结果不进入共享工作日志、长期会话或摘要。获准的电脑截图只交给当前模型一次。遇到插话、工作环境断线或模型自动重试，本次任务停止接受电脑操作。结果未知时不得自动重放。模型生成的最终回复和已交付文件仍由团队共享 | P0 |
+| L-6 | Office 仅展示执行概况。设备副本的直接读写记录隐藏目标和内容。浏览器与电脑操作的参数、图片和结果不进入共享工作日志、长期会话或摘要。获准的电脑截图只交给当前模型一次。遇到插话、工作环境断线或模型自动重试，本次任务停止接受电脑操作。结果未知时不得自动重放。模型生成的最终回复和已交付文件仍由团队共享 | P0 |
 
 ### 4.6 例行任务（定时与 Webhook）
 
@@ -436,13 +440,13 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
-| 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 5 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
+| 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 6 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `@minibot/doc` | 独立 ESM 包，在其他应用使用时运行 `pnpm --filter @minibot/doc pack:local` 生成本地安装包 | Zod、marked、fflate、@noble/hashes，阅读器按需使用 React 19 |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
-| `desktop` | macOS 单团队客户端，加载已选 HTTPS 站点。`pnpm dev:desktop` 运行开发版，`pnpm build:desktop` 独立生成 .app 和 DMG | Electron、Zod、esbuild、@electron/packager、@electron/fuses |
+| `desktop` | macOS 单团队客户端，加载已选 HTTPS 站点，支持独立配对本机设备。`pnpm dev:desktop` 运行开发版，`pnpm build:desktop` 独立生成 .app 和 DMG | Electron、Zod、`@minibot/protocol`、`@minibot/runner` 的设备入口及组件清单、esbuild、@electron/packager、@electron/fuses |
 | `runner` | 工作环境用 Pi Durable 处理模型循环与恢复，按 Bot 和会话管理压缩与日志。设备模式独立启动，不加载 Pi。可用 Node 或 Bun 独立文件 | `@earendil-works/pi-durable`、`chord`、`pi-agent-core`、`pi-ai`、`pi-coding-agent`、`typebox`。版本见 `pnpm-workspace.yaml` |
-| Runner 可选组件 | `minibot runner components` 管理，按工作环境安装，基础发布包不带这些引擎 | 直接使用开源 `browser-use` 和本机 Chromium。Office 编辑采用 `python-docx`、`openpyxl`、`python-pptx`，转换、渲染及重算用 `@deepseek-ai/libreoffice-kit` |
+| Runner 可选组件 | `minibot runner components` 管理，在工作环境或指定设备分别安装，基础发布包不带这些引擎 | 直接使用开源 `browser-use` 和本机 Chromium。Office 编辑采用 `python-docx`、`openpyxl`、`python-pptx`，转换、渲染及重算用 `@deepseek-ai/libreoffice-kit` |
 | Minibot Computer Use | 设备所有者按需安装的独立 Mac 应用。含组件的发行版另附 `minibot-computer-use-darwin-arm64.zip`。设备 Runner 核对内置清单并逐步调用 | Apple 芯片，macOS 14.2 起支持全部操作。Swift 6 编译，复用 DSH 的 CuaNative 源码，无需安装 DSH |
 | 数据库 | PostgreSQL 16+，只有 server 连接 | — |
 
@@ -507,9 +511,9 @@ apps/
       skills/             files.ts 供源码运行和两种构建读取 Markdown，builtin.ts 提供内置正文、参考文件和压缩模板
       main.ts             选择工作环境、设备或可选组件管理命令
       workspace-main.ts   解析工作环境参数、加载组件配置和 Pi、连接 Server
-      device/             配对、本机策略、按次执行、回执和撤销
+      device/             命令行与桌面接入、本机策略、按次执行、浏览器登录与预览、Git 和 Office、回执与撤销
       runtime/            子进程、stdio MCP、生命周期与浏览器站点配置
-      capabilities/       按任务装配 office、browser 和设备端 computer 的接口与实际驱动
+      capabilities/       工作环境的 office、browser 和设备端浏览器、文档、computer 驱动
       bin.ts              可执行文件 minibot-runner 的入口
       connection/         和 server 的连接：握手、断线重连、补发（connection.ts），由 server 执行的工具调用（calls.ts）
       jobs/               任务执行、Pi Durable（pi.ts）、会话压缩、恢复和事件补发
@@ -527,8 +531,10 @@ apps/
     src/
       main.ts             单实例、应用菜单、连接与更换团队
       welcome.ts          连接窗口、本地资源和 IPC 来源校验
-      bridge.ts preload.ts  仅供连接页使用的接口与预加载脚本
-      shell/              团队地址、错误、重试和取消
+      bridge.ts preload.ts  本地页面的分区接口与预加载脚本
+      device-manager.ts   账号核对、配对、暂停、重连与待撤销记录
+      device-worker.ts    独立设备进程，通过私有消息与桌面主进程通信
+      shell/              团队连接、本机设备管理和网页摘录确认
       team.ts profile.ts  站点校验、健康检查、地址和分区标识
       site.ts policy.ts   团队窗口、浏览器分区、站内预览、导航和下载规则
     build.ts              构建独立应用目录 dist/app/
@@ -590,7 +596,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则，检查注释、图标及模块依赖方向
 ```
 
-本次交付为协议 5。设备和工作环境的目标与限制见[设计](../workspace-devices/README.md)和[验收](../workspace-devices/acceptance.md)。`.squad/` 只是开发时的任务分工，不决定产品模型和权限。下面的 0.2 验证结果仅记载当时版本。
+本次交付为协议 6。多台设备的执行位置与授权见[多设备架构](../architecture/18-distributed-devices.md)。设备和工作环境的目标与限制见[设计](../workspace-devices/README.md)和[验收](../workspace-devices/acceptance.md)。`.squad/` 只是开发时的任务分工，不决定产品模型和权限。下面的 0.2 验证结果仅记载当时版本。
 
 0.2 的七条功能（D1 ～ D7）已经实现（2026-12-18）：Bot 属于团队、换机器、没有机器，Bot 记忆的主本在 server；成果和附件（文件存在 `<数据目录>/files/`）；未读和浏览器通知；技能；连接（MCP）和凭证卡片；团队记忆由 Bot 用 `team_memory` 维护；看板。验证到的程度：
 
@@ -657,7 +663,9 @@ tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `
 
 ### 6.3 runner ↔ server 协议
 
-协议 5 通过 WebSocket 交换 JSON。`packages/protocol/src/runner/` 分别定义工作环境和设备消息，在入口校验版本和角色。网页用 `/ws` 和登录会话，检查浏览器 Origin。两类 Runner 均主动出站，远端须走 TLS。
+协议 6 通过 WebSocket 交换 JSON。`packages/protocol/src/runner/` 分别定义工作环境和设备消息，在入口校验版本和角色。网页用 `/ws` 和登录会话，检查浏览器 Origin。两类 Runner 均主动出站，远端须走 TLS。
+
+消息和任务中的 `deviceTargets` 省略时按通常权限发现设备，空数组禁止设备操作，非空数组限定每台设备的 ID 和可请求能力。原始选择仅供派发与重试使用。Server 在每一步重新核对成员、Bot、对话、模型、工作环境和设备权限。本机还要核对身份、目标和策略版本。
 
 握手：runner 连上后先发 `hello`，server 鉴权（`features/machines/machine-auth.service.ts`）通过后回 `welcome`，通过之前这条连接上的别的消息都丢掉。`hello` 里的机器 id、名称、系统、架构、版本不能为空、不超过 200 个字符；runner 发来的一条 WebSocket 消息最大 16 MB（网页的 `/ws` 是 64 KB），超过时 server 断开这条连接。不通过时 server 用关闭码 4001 关掉连接，关闭帧里写原因，同时在自己的日志里打印「拒绝 runner 名称（机器 id）：原因」；runner 打印「server 拒绝连接：原因」，按原因补一句怎么做，以 78 退出、不再重连。原因有这几种（前六种是 `REJECT_REASON`）：
 
@@ -671,7 +679,7 @@ tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `
 | 这个机器 id 已经有一台机器，要用它的机器凭证连接 | 带着加入密钥，报的机器 id 已经有一台机器 |
 | 只有 server 自己拉起的 runner 能作为主机加入 | 用团队的加入密钥加入，却带了 `--host` |
 | 这台机器已经从 minibot 里移除，它的机器凭证已作废 | 旧机器身份失效。历史兼容提示，移除个人设备不影响工作环境 |
-| 协议版本不同：server 5，runner 4，请升级到配套版本 | 旧工作环境连接使用协议 5 的 Server |
+| 协议版本不同：server 6，runner 5，请升级到配套版本 | 旧工作环境连接使用协议 6 的 Server |
 | 同一台机器有了新的连接 | 同一个机器 id 又连上了一条，旧的这条被关掉 |
 
 | 方向 | 消息 | 说明 |
