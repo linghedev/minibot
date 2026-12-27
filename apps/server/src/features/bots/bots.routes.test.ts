@@ -155,6 +155,12 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     events.length = 0;
     const renamed = await web.patch<Bot>(`/api/bots/${bot.id}`, { name: "备份小助手" });
     assert.deepEqual(renamed.body, { ...bot, name: "备份小助手" });
+    assert.deepEqual(events, [
+      { type: "changed", resource: "bots" },
+      { type: "changed", resource: "deliverables" },
+    ]);
+    events.length = 0;
+    await web.patch(`/api/bots/${bot.id}`, { name: renamed.body.name });
     assert.deepEqual(events, [{ type: "changed", resource: "bots" }]);
 
     const cleared = await web.patch<Bot>(`/api/bots/${bot.id}`, { prompt: "", model: null });
@@ -260,7 +266,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(runner.sent.at(-1), { type: "abort", jobId });
     // 停掉的任务立即结束，不再留在 hub 里。
     assert.equal(deps.hub.job(jobId), undefined);
-    // 随 Bot 删掉的技能、连接、成果各自另发 `changed`，这里只看前两条。
+    // 删除技能和连接、更新成果的对话位置各自另发 `changed`，这里只看前两条。
     assert.deepEqual(events.slice(0, 2), [
       { type: "changed", resource: "bots" },
       { type: "changed", resource: "chats" },

@@ -1,7 +1,7 @@
 /**
- * 设计稿里成果（D2）的假数据：几份不同时间、不同类型的成果（含一份已删除群聊里的），和一段带文件卡片的假对话。
- * 报告和脚本按文字预览时显示 `designFileText` 给的假内容；别的文件取不到内容（设计稿没有 server），
- * 预览弹窗显示「没有取到内容」，卡片上的图片显示成破图，写进正文的图片显示成「图片取不到」，用来看样子足够了。
+ * 设计稿里成果（D2）的假数据：几份不同时间、不同类型的成果（含已删除的群聊和 Bot 留下的成果），和一段带文件卡片的假对话。
+ * 报告、值班记录和脚本按文字预览时显示 `designFileText` 给的假内容；别的文件取不到内容（设计稿没有 server），
+ * 取不到缩略图时资料库使用文件图标，正文里的图片显示「图片取不到」。
  */
 import type { Deliverable, FileRef, Message } from "@minibot/protocol/api";
 
@@ -21,9 +21,11 @@ const DUMP = file(
   "text/csv",
 );
 const ARCHIVE = file("f-tar", "nginx-logs.tar.gz", 13_800_000, "application/gzip");
+const SHIFTS = file("f-shifts", "值班记录.csv", 94, "text/csv", "text");
 const SCRIPT = file("f-script", "cleanup.sh", 1_204, "text/plain", "text");
 
 const TEXTS: Record<string, string> = {
+  [SHIFTS.id]: "日期,值班人,交接说明\n周六,小王,已完成巡检\n周日,小李,已核对备份\n",
   [REPORT.id]: `# 磁盘和内存检查报告
 
 ## 结论
@@ -44,7 +46,7 @@ find /tmp -type f -mtime +30 -print -delete
 
 /**
  * 预览一个文件时的假内容。
- * @returns 只有报告和脚本有；别的文件返回 `undefined`，预览里显示成没取到
+ * @returns 只有报告、值班记录和脚本有；别的文件返回 `undefined`，预览里显示成没取到
  */
 export function designFileText(fileId: string): string | undefined {
   return TEXTS[fileId];
@@ -59,6 +61,7 @@ export function designDeliverables(now: number): Deliverable[] {
     {
       id: "d1",
       botId: "bot-fs-26",
+      botName: "file-server",
       file: REPORT,
       note: "磁盘和内存检查报告",
       chatId: "c-bot-fs-26",
@@ -68,6 +71,7 @@ export function designDeliverables(now: number): Deliverable[] {
     {
       id: "d2",
       botId: "bot-fs-26",
+      botName: "file-server",
       file: CHART,
       note: "近 24 小时内存",
       chatId: "c-bot-fs-26",
@@ -77,6 +81,7 @@ export function designDeliverables(now: number): Deliverable[] {
     {
       id: "d6",
       botId: "bot-fs-26",
+      botName: "file-server",
       file: CPU,
       chatId: "c-bot-fs-26",
       messageId: "m-deliver-demo",
@@ -85,6 +90,7 @@ export function designDeliverables(now: number): Deliverable[] {
     {
       id: "d3",
       botId: "bot-db-4",
+      botName: "活动策划",
       file: DUMP,
       chatId: "g-patrol",
       messageId: "x",
@@ -93,13 +99,23 @@ export function designDeliverables(now: number): Deliverable[] {
     {
       id: "d4",
       botId: "bot-backup-23",
+      botName: "备份助手",
       file: ARCHIVE,
       note: "上周的访问日志",
       createdAt: now - 2 * DAY,
     },
     {
+      id: "d7",
+      botId: "bot-retired",
+      botName: "值班助手",
+      file: SHIFTS,
+      note: "上周值班记录",
+      createdAt: now - 8 * DAY,
+    },
+    {
       id: "d5",
       botId: "bot-fs-26",
+      botName: "file-server",
       file: SCRIPT,
       note: "清理临时文件的脚本",
       chatId: "c-bot-fs-26",

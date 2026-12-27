@@ -63,15 +63,15 @@ export async function botExists(db: Executor, id: string): Promise<boolean> {
 }
 
 /**
- * Bot 现在在哪台机器上（`machineId` 为 `null` 是没有机器）、它自己的对话是哪个。
+ * Bot 的名称、现在在哪台机器上（`machineId` 为 `null` 是没有机器）、它自己的对话是哪个。
  * @returns 没有这个 Bot 时是 `undefined`
  */
 export async function findPlacement(
   db: Executor,
   id: string,
-): Promise<{ machineId: string | null; chatId: string } | undefined> {
+): Promise<{ name: string; machineId: string | null; chatId: string } | undefined> {
   const [row] = await db
-    .select({ machineId: bots.machineId, chatId: channels.id })
+    .select({ name: bots.name, machineId: bots.machineId, chatId: channels.id })
     .from(bots)
     .innerJoin(channels, eq(channels.botId, bots.id))
     .where(eq(bots.id, id));
@@ -126,7 +126,7 @@ export async function updateBot(db: Executor, id: string, changes: BotChanges): 
   return updated.length > 0;
 }
 
-/** 删掉一个 Bot：它自己的对话、任务、例行任务、成果、技能和连接由外键级联删除，它在群聊里说过的话留着。 */
+/** 删掉一个 Bot：它自己的对话、任务、例行任务、技能和连接由外键级联删除，已交付的成果和群聊里的发言保留。 */
 export async function deleteBot(db: Executor, id: string): Promise<void> {
   await db.delete(bots).where(eq(bots.id, id));
 }

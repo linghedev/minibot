@@ -141,7 +141,7 @@ const parameters = {
 export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): ToolDef {
   return {
     name: "deliver",
-    description: `把本机上的一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，之后也能在「成果」里找到。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
+    description: `把本机上的一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，也能在侧栏和这个 Bot 的「资料库」里找到。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
     parameters,
     async execute(params, signal, toolCallId) {
       const path = typeof params.path === "string" ? params.path.trim() : "";

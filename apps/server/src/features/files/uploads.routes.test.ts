@@ -230,6 +230,13 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     assert.equal((await download(job.token, ten[0]!)).status, 401);
   });
 
+  test("成员上传的文件无论是否已随消息发出，都不进入团队或 Bot 资料库", async () => {
+    for (const path of ["/api/deliverables", `/api/bots/${hostBot.id}/deliverables`]) {
+      assert.deepEqual(await json(path), { status: 200, body: [] });
+      assert.deepEqual(await json(`${path}?q=f0.txt`), { status: 200, body: [] });
+    }
+  });
+
   test("背景里的旧消息：附件只写文件名", async () => {
     const group = (
       await json<Chat>("/api/chats", {
@@ -256,7 +263,7 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     await deps.runs.settled();
   });
 
-  test("群聊里 @ 两个 Bot 带附件：两个任务都带着附件清单，各自都能下载", async () => {
+  test("群聊里 @ 两个 Bot 带附件：都能下载，只有发送者能单独重试失败的 Bot", async () => {
     const second = (
       await json<Bot>("/api/bots", {
         method: "POST",
@@ -284,9 +291,46 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
         [[file.body.id, sent.body.id]],
       );
       assert.equal((await download(job.token, file.body.id)).status, 200);
-      done(host, job.jobId);
+      if (job.bot.id === hostBot.id)
+        host.receive({
+          type: "done",
+          jobId: job.jobId,
+          seq: 1,
+          status: "failed",
+          error: "连接超时",
+        });
+      else done(host, job.jobId);
     }
     await deps.runs.settled();
+    const path = `/api/chats/${group.id}/messages`;
+    const before = (await json<MessagePage>(path)).body.messages;
+    const failed = before.find((m) => m.run?.status === "failed")!;
+    const retry = (cookie: string) =>
+      request(`/api/messages/${failed.id}/retry`, {
+        method: "POST",
+        cookie,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ runId: failed.run!.id }),
+      });
+    const count = jobs(host).length;
+    assert.equal((await retry(wangCookie)).status, 409);
+    assert.equal((await retry(bossCookie)).status, 200);
+    assert.equal(jobs(host).length, count + 1);
+    const again = jobs(host).at(-1)!;
+    assert.equal(again.bot.id, hostBot.id);
+    assert.deepEqual(
+      again.attachments.map((x) => [x.id, x.messageId]),
+      [[file.body.id, sent.body.id]],
+    );
+    assert.equal((await download(again.token, file.body.id)).status, 200);
+    done(host, again.jobId);
+    await deps.runs.settled();
+    const after = (await json<MessagePage>(path)).body.messages;
+    assert.deepEqual(
+      after.map((m) => m.id),
+      before.map((m) => m.id),
+    );
+    assert.equal(after.find((m) => m.id === failed.id)?.run?.id, again.jobId);
   });
 
   test("删群聊：附件的引用跟着删，文件成了没人引用的，由 sweepOrphans 清掉", async () => {

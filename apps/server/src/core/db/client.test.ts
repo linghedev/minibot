@@ -110,6 +110,35 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
     });
   });
 
+  test("旧库升级时给成果补上交付者名称，之后删除 Bot 仍保留原成果和文件引用", async () => {
+    const migration = readFileSync(
+      new URL("../../../drizzle/0006_team-deliverables.sql", import.meta.url),
+      "utf8",
+    );
+    await t.db.transaction(async (tx) => {
+      await tx.execute(sql`create schema legacy_deliverables`);
+      await tx.execute(sql`set local search_path to legacy_deliverables`);
+      await tx.execute(sql`create table bots (id text primary key, name text not null)`);
+      await tx.execute(sql`create table deliverables (
+        id text primary key, file_id text not null, bot_id text not null
+          constraint deliverables_bot_id_bots_id_fk references bots(id) on delete cascade
+      )`);
+      await tx.execute(sql`insert into bots values ('b1', '巡检'), ('b2', '财务')`);
+      await tx.execute(sql`insert into deliverables values ('d1', 'f1', 'b1'), ('d2', 'f2', 'b2')`);
+      for (const statement of migration.split("--> statement-breakpoint"))
+        await tx.execute(sql.raw(statement));
+      await tx.execute(sql`delete from bots where id = 'b1'`);
+      const rows = await tx.execute(sql`select * from deliverables order by id`);
+      assert.deepEqual(
+        [...rows],
+        [
+          { id: "d1", file_id: "f1", bot_id: "b1", bot_name: "巡检" },
+          { id: "d2", file_id: "f2", bot_id: "b2", bot_name: "财务" },
+        ],
+      );
+    });
+  });
+
   test("Bot 名全团队唯一，不区分大小写", async () => {
     const machine = {
       name: "m",

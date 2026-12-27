@@ -1,11 +1,10 @@
 /**
  * 文件的表：存在 server 上的文件的元数据，以及引用文件的成果（D2）和消息附件（D7）。
- * 文件的内容存在 `<数据目录>/files/` 下，表里只有元数据（存取经 `features/files/files.service.ts`）。`deliverables` 和 `message_attachments` 的行被级联删掉之后，
- * 没有人引用的文件由 `sweepOrphans` 清掉（连同磁盘上的内容），所以删 Bot、删对话时不用逐个删文件。
+ * 文件的内容存在 `<数据目录>/files/` 下，表里只有元数据（存取经 `features/files/files.service.ts`）。
+ * 没有被成果或消息附件引用的文件由 `sweepOrphans` 清掉（连同磁盘上的内容）。
  */
 import { index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { users } from "./account.ts";
-import { bots } from "./bots.ts";
 import { channels, messages, runs } from "./chats.ts";
 import { createdAt, id } from "./columns.ts";
 
@@ -24,8 +23,8 @@ export const files = pgTable("files", {
 });
 
 /**
- * 成果（D2）：Bot 用 `deliver` 交付的文件。随 Bot 删除；所在的对话、消息、任务被删时那几列置空，成果还在。
- * 删一份成果就是删这一行，文件由 `sweepOrphans` 随后清掉（或删除接口自己顺手删掉）。
+ * 成果（D2）归团队。和消息的作者一样，`bot_id` 不设外键，删除 Bot 后仍保留交付者的 id 和交付时的名称。
+ * 对话、消息、任务被删时只把相应的列置空。单独删除成果时删文件，这行随之删除。
  */
 export const deliverables = pgTable(
   "deliverables",
@@ -35,9 +34,8 @@ export const deliverables = pgTable(
       .notNull()
       .unique()
       .references(() => files.id, { onDelete: "cascade" }),
-    botId: text("bot_id")
-      .notNull()
-      .references(() => bots.id, { onDelete: "cascade" }),
+    botId: text("bot_id").notNull(),
+    botName: text("bot_name").notNull(),
     channelId: text("channel_id").references(() => channels.id, { onDelete: "set null" }),
     messageId: text("message_id").references(() => messages.id, { onDelete: "set null" }),
     runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),

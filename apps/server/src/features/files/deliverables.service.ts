@@ -22,8 +22,8 @@ import {
   type DeliverableRow,
   findDeliverable,
   findDeliverableCursor,
+  findDeliverySource,
   findMessageParts,
-  findReplyOfRun,
   insertDeliverable,
   listDeliverables,
   updateMessageParts,
@@ -126,26 +126,19 @@ export function createDeliverablesService(deps: {
 
   return {
     /**
-     * 全团队的成果，最新的在前（同一时刻的按 id 倒序，和分页的游标一致）。
+     * 资料库只列出正式交付的成果，最新的在前。指定 `botId` 时只查这个 Bot 的交付记录。
+     * @throws 没有这个 Bot 时抛 `AppError("not-found", "没有这个 Bot")`
      * @throws `before` 不是现有成果的 id 时抛 `AppError("invalid", "before 不是现有的成果")`
      */
-    async list(query: DeliverablesQuery): Promise<Deliverable[]> {
+    async list(query: DeliverablesQuery, botId?: string): Promise<Deliverable[]> {
+      if (botId !== undefined && !(await botExists(db, botId)))
+        throw new AppError("not-found", "没有这个 Bot");
       let before: { id: string; createdAt: Date } | undefined;
       if (query.before !== undefined) {
         before = await findDeliverableCursor(db, query.before);
         if (!before) throw new AppError("invalid", "before 不是现有的成果");
       }
-      const rows = await listDeliverables(db, { before, limit: query.limit });
-      return rows.map(({ deliverable, file }) => presentDeliverable(deliverable, file));
-    },
-
-    /**
-     * 一个 Bot 的全部成果，最新的在前。
-     * @throws 没有这个 Bot 时抛 `AppError("not-found", "没有这个 Bot")`
-     */
-    async listForBot(botId: string): Promise<Deliverable[]> {
-      if (!(await botExists(db, botId))) throw new AppError("not-found", "没有这个 Bot");
-      const rows = await listDeliverables(db, { botId });
+      const rows = await listDeliverables(db, { ...query, botId, before });
       return rows.map(({ deliverable, file }) => presentDeliverable(deliverable, file));
     },
 
@@ -194,7 +187,7 @@ export function createDeliverablesService(deps: {
         if (error instanceof FileTooLargeError) throw tooLarge();
         throw error;
       }
-      const message = await findReplyOfRun(db, job.id);
+      const source = await findDeliverySource(db, job.botId, job.id);
       const id = randomUUID();
       const ref = fileRef(file);
       const part: Part = {
@@ -205,7 +198,7 @@ export function createDeliverablesService(deps: {
         ...(note && { note }),
       };
       // 上传要一点时间，这期间任务可能已经结束（被停止、Bot 被删）：那就不登记，文件也不留。
-      if (!hub.job(job.id)) {
+      if (!source || !hub.job(job.id)) {
         await files.remove(file.id);
         throw jobEnded();
       }
@@ -214,8 +207,9 @@ export function createDeliverablesService(deps: {
           id,
           fileId: file.id,
           botId: job.botId,
-          channelId: message?.chatId,
-          messageId: message?.id,
+          botName: source.botName,
+          channelId: source.chatId,
+          messageId: source.messageId,
           runId: job.id,
           note: note || null,
         });

@@ -109,7 +109,8 @@ export function createBotsService(deps: BotsServiceDeps) {
     },
 
     /**
-     * 改一个 Bot：只改写了的字段，一个都没写时什么都不做、不发事件。改了就发 `changed: bots`；换了机器另外发那一行的 `message`。
+     * 改一个 Bot：只改写了的字段，一个都没写时什么都不做、不发事件。改了就发 `changed: bots`。
+     * 资料库能按 Bot 现名搜索，改名后另发 `changed: deliverables`。换了机器另外发那一行的 `message`。
      * @param memberId 发起的成员，记在换机器的那一行里
      * @throws 模型不能选时 `invalid`；没有这个 Bot、要换到的机器不存在时 `not-found`；
      *   重名、换机器时它正在执行任务时 `conflict`。出错时什么都没改
@@ -139,16 +140,21 @@ export function createBotsService(deps: BotsServiceDeps) {
             part: { kind: "machine-changed", memberId, ...(machine !== undefined && { machine }) },
           });
         });
-        return { changed: true, note };
+        return {
+          changed: true,
+          renamed: rest.name !== undefined && rest.name !== current.name,
+          note,
+        };
       });
       if (result.changed) events.publish({ type: "changed", resource: "bots" });
+      if (result.renamed) events.publish({ type: "changed", resource: "deliverables" });
       if (result.note) messages.publish(result.note);
       return botById(id);
     },
 
     /**
      * 删一个 Bot：先停掉它执行中的任务、等回复存完，再删；之后断开它自己的连接（D5），
-     * 发 `changed: bots`、`changed: chats`，和 `changed: skills`（它自己的技能随它删了，看板要重新取，D4）。
+     * 通知网页重取 Bot、对话、技能和成果。成果仍在，指向 Bot 自己对话的链接已失效。
      * @throws 没有这个 Bot 时 `not-found`
      */
     async remove(id: string): Promise<void> {
@@ -160,6 +166,7 @@ export function createBotsService(deps: BotsServiceDeps) {
       events.publish({ type: "changed", resource: "bots" });
       events.publish({ type: "changed", resource: "chats" });
       events.publish({ type: "changed", resource: "skills" });
+      events.publish({ type: "changed", resource: "deliverables" });
     },
   };
 }

@@ -1,12 +1,13 @@
 /**
- * 成果（D2）的数据库查询：`deliverables` 表，以及交付和删除成果时读写的那条回复（`messages` 表）和 Bot 在不在。
+ * 成果（D2）的数据库查询：`deliverables` 表、交付者的名称和所在的回复（`messages` 表）。
  * 只给本功能的 `deliverables.service.ts` 用。
  */
-import type { Part } from "@minibot/protocol/api";
-import { and, desc, eq, lt, or } from "drizzle-orm";
+import type { DeliverablesQuery, Part } from "@minibot/protocol/api";
+import { and, desc, eq, inArray, lt, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { bots, deliverables, files, messages } from "#core/db/schema/index.ts";
 import type { FileRow } from "./files.repository.ts";
+import { IMAGE_MIMES } from "./mime.ts";
 
 /** `deliverables` 表的一行。 */
 export type DeliverableRow = typeof deliverables.$inferSelect;
@@ -40,24 +41,35 @@ export async function findDeliverableCursor(
 
 /**
  * 取成果和它们的文件，最新的在前（同一时刻的按 id 倒序，和分页的游标一致）。
- * @param filter `botId` 只取这个 Bot 的；`before` 只取排在这份之后（更早）的；`limit` 最多几份，不写就是全部
+ * @param filter 指定交付者 id 时只搜索文件名和说明。团队搜索也匹配 Bot 现名和交付时的署名，原 Bot 被删后仍能搜到。
  */
 export async function listDeliverables(
   db: Executor,
-  filter: {
+  filter: Omit<DeliverablesQuery, "before"> & {
     botId?: string | undefined;
     before?: { id: string; createdAt: Date } | undefined;
-    limit?: number | undefined;
   },
 ): Promise<DeliverableWithFile[]> {
-  const { botId, before, limit } = filter;
+  const { botId, before, limit, kind, q } = filter;
+  const matches = (column: SQLWrapper) => sql`strpos(lower(${column}), lower(${q})) > 0`;
   const select = db
     .select({ deliverable: deliverables, file: files })
     .from(deliverables)
     .innerJoin(files, eq(files.id, deliverables.fileId))
+    .leftJoin(bots, eq(bots.id, deliverables.botId))
     .where(
       and(
         botId === undefined ? undefined : eq(deliverables.botId, botId),
+        q
+          ? or(
+              matches(files.name),
+              matches(deliverables.note),
+              botId === undefined ? matches(deliverables.botName) : undefined,
+              botId === undefined ? matches(bots.name) : undefined,
+            )
+          : undefined,
+        kind === "image" ? inArray(files.mime, IMAGE_MIMES) : undefined,
+        kind === "file" ? notInArray(files.mime, IMAGE_MIMES) : undefined,
         before &&
           or(
             lt(deliverables.createdAt, before.createdAt),
@@ -80,15 +92,17 @@ export async function botExists(db: Executor, id: string): Promise<boolean> {
   return row !== undefined;
 }
 
-/** 一次任务的那条回复在哪个对话里；回复不在了（所在的对话被删）时是 `undefined`。 */
-export async function findReplyOfRun(
+/** 按任务查交付者的名称和回复位置。Bot 被删时返回 `undefined`，只有回复被删时仍能署名。 */
+export async function findDeliverySource(
   db: Executor,
+  botId: string,
   runId: string,
-): Promise<{ id: string; chatId: string } | undefined> {
+): Promise<{ botName: string; messageId: string | null; chatId: string | null } | undefined> {
   const [row] = await db
-    .select({ id: messages.id, chatId: messages.channelId })
-    .from(messages)
-    .where(eq(messages.runId, runId));
+    .select({ botName: bots.name, messageId: messages.id, chatId: messages.channelId })
+    .from(bots)
+    .leftJoin(messages, and(eq(messages.authorId, bots.id), eq(messages.runId, runId)))
+    .where(eq(bots.id, botId));
   return row;
 }
 

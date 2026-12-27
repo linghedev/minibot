@@ -11,6 +11,7 @@ export function presentDeliverable(row: DeliverableRow, file: FileRow): Delivera
   return {
     id: row.id,
     botId: row.botId,
+    botName: row.botName,
     file: fileRef(file),
     ...(row.note !== null && { note: row.note }),
     ...(row.channelId !== null && { chatId: row.channelId }),

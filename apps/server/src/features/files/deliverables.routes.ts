@@ -22,9 +22,10 @@ export function createDeliverablesRoutes(deliverables: DeliverablesService, hub:
       const query = parseQuery(c, deliverablesQuerySchema);
       return c.json((await deliverables.list(query)) satisfies Deliverable[]);
     })
-    .get("/bots/:id/deliverables", async (c) =>
-      c.json((await deliverables.listForBot(c.req.param("id"))) satisfies Deliverable[]),
-    )
+    .get("/bots/:id/deliverables", async (c) => {
+      const query = parseQuery(c, deliverablesQuerySchema);
+      return c.json((await deliverables.list(query, c.req.param("id"))) satisfies Deliverable[]);
+    })
     .delete("/deliverables/:id", async (c) => {
       await deliverables.remove(c.req.param("id"));
       return c.json({ ok: true } satisfies Ok);

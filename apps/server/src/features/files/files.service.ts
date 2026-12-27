@@ -8,8 +8,8 @@
  *   写完再改名到正式位置、插入表里的一行。改名之后插入失败时把文件删掉，所以不会留下表里没有的文件。
  *   反过来，表里有、磁盘上没有（被人手动删了）时 `open` 返回 `undefined`，和不存在一样。
  * - 删除先删行再删文件：删文件失败只打印，留下的文件不再被任何行指向，没有坏处。
- * - 不再被 `deliverables`、`message_attachments` 引用的文件由 `sweepOrphans` 清掉：删 Bot、删对话时级联删掉的只是引用，
- *   附件上传后一直没发出去的也靠它清。`startSweeping` 定期调用它，由 `main.ts` 开始。
+ * - 不再被 `deliverables`、`message_attachments` 引用的文件由 `sweepOrphans` 清掉，包括对话删除后留下的附件和一直没发出去的附件。
+ *   `startSweeping` 定期调用它，由 `main.ts` 开始。
  */
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, type ReadStream } from "node:fs";
@@ -205,8 +205,8 @@ export function createFilesService(deps: { db: Db; dir?: string | undefined }) {
 }
 
 /**
- * 定期清掉没人引用的文件（`sweepOrphans`）：现在先清一次，之后每隔 `intervalMs` 一次。删 Bot、删对话、删成果之后
- * 级联删掉的只是引用，文件内容靠它清；上传了超过 `UPLOAD_TTL_MS` 还没发出去的附件也清掉。出错只打印，下一次照常。
+ * 定期清掉没人引用的文件（`sweepOrphans`）：现在先清一次，之后每隔 `intervalMs` 一次。
+ * 上传了超过 `UPLOAD_TTL_MS` 还没发出去的附件也清掉。出错只打印，下一次照常。
  * @returns 停止的函数；定时器不拦着进程退出
  */
 export function startSweeping(files: FilesService, intervalMs = 3600_000): () => void {

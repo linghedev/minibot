@@ -115,7 +115,7 @@ export type Api = {
    * 这时请求里别的字段也不改。换机器后对话、记忆、例行任务、技能、连接、成果都不变，旧机器上的工作日志留在旧机器上（D1）。
    */
   "PATCH /api/bots/:id": { body: UpdateBotBody; response: Bot };
-  /** 删除 Bot，连同它自己的对话、例行任务、成果、它自己的技能和连接；它在群聊里说过的话留着。正在执行的任务先停止。 */
+  /** 先停止正在执行的任务，再删除 Bot、它自己的对话、例行任务、技能和连接。已交付的成果和群聊里的发言保留。 */
   "DELETE /api/bots/:id": { response: Ok };
 
   /** 对话列表：每个 Bot 自己的对话和全部群聊，带当前成员的未读状态（D3）。 */
@@ -168,8 +168,8 @@ export type Api = {
    * `before` 不是现有成果的 id 时 400。
    */
   "GET /api/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
-  /** D2：一个 Bot 交付过的成果，最新的在前。没有这个 Bot 时 404。 */
-  "GET /api/bots/:id/deliverables": { response: Deliverable[] };
+  /** D2：一个 Bot 交付过的成果。只搜索文件名和说明，分页同团队资料库，没有这个 Bot 时 404。 */
+  "GET /api/bots/:id/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
   /**
    * D2：删除一份成果，连同 server 上存的文件。对话里那张卡片改成「已删除」（`part` 事件）。没有时 404。
    * 成功后发 `changed: deliverables`。

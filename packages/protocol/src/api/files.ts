@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import type { FilePreview } from "#common/files.ts";
-import { limitParam } from "./fields.ts";
+import { limitParam, textField } from "./fields.ts";
 
 // runner 交付成果的响应里也有预览方式，所以定义在 common；这里再导出一次，网页和 server 照旧从 `@minibot/protocol/api` 取。
 export type { FilePreview };
@@ -23,12 +23,13 @@ export type FileRef = {
 };
 
 /**
- * 一份成果（D2）：Bot 用 `deliver` 交付给团队的文件。`messageId` 是它所在的那条回复（所在的群聊被删、那条消息不在了时没有），
- * `chatId` 同理；`note` 是 Bot 写的一句说明。删除 Bot 时它的成果一起删；成员也可以单独删除。
+ * 一份成果（D2）：Bot 用 `deliver` 交付给团队的文件。删除 Bot 后保留成果、交付者的 `botId` 和交付时的 `botName`。
+ * `messageId` 和 `chatId` 指向原回复和对话，删除后省略对应字段。`note` 是 Bot 写的一句说明。
  */
 export type Deliverable = {
   id: string;
   botId: string;
+  botName: string;
   file: FileRef;
   note?: string;
   chatId?: string;
@@ -37,15 +38,22 @@ export type Deliverable = {
 };
 
 /**
- * `GET /api/deliverables` 的查询参数（D2，看板的「成果」先显示最近 50 条，往下接着取）：`before` 是上一页最后一份成果的 id，
- * 只取比它早的；`limit` 是最多几份（1～200）。都不写时返回全部。`before` 是不是现有的成果由 server 查库判断。
+ * `q` 匹配文件名或说明，团队资料库还匹配交付者名称。`kind` 区分可预览的图片和其他文件。
+ * 先筛选再分页，`before` 是上一页最后一份成果的 id，`limit` 是最多几份（1～200）。不传参数时返回全部成果。
  */
 export const deliverablesQuerySchema = z.object({
-  before: z.string().optional(),
+  q: textField("搜索内容", { max: 100, min: 0 })
+    .refine((q) => !q.includes("\0"), "搜索内容包含无效字符")
+    .optional(),
+  kind: z.enum(["image", "file"], { error: "资料类型要是 image 或 file" }).optional(),
+  before: z
+    .string()
+    .refine((id) => !id.includes("\0"), "before 不是现有的成果")
+    .optional(),
   limit: limitParam(200).optional(),
 });
 
-/** `GET /api/deliverables` 的查询参数，见 `deliverablesQuerySchema`。 */
+/** 资料库列表的查询参数，见 `deliverablesQuerySchema`。 */
 export type DeliverablesQuery = z.infer<typeof deliverablesQuerySchema>;
 
 /** `GET /api/files/usage` 的响应（PRD F-1）：server 上存着的全部文件（成果、附件、还没发出去的附件）一共几个、多少字节。 */

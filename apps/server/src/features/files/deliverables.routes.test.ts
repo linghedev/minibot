@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { DELIVER_PATH, type DeliverResponse, FILE_MAX_BYTES } from "@minibot/protocol";
 import type {
   Bot,
+  Chat,
   Deliverable,
   FileUsage,
   Message,
@@ -10,8 +11,7 @@ import type {
   Part,
   ServerEvent,
 } from "@minibot/protocol/api";
-import { eq } from "drizzle-orm";
-import { bots, deliverables, files, settings } from "#core/db/schema/index.ts";
+import { files, settings } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
@@ -54,10 +54,10 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
     });
   const download = (id: string, query = "") =>
     app.request(`/api/files/${id}${query}`, { headers: { cookie } });
-  const reply = async () =>
-    (await web.get<MessagePage>(`/api/chats/${hostBot.chatId}/messages`)).body.messages.at(-1)!;
-  const startJob = async (text: string) => {
-    await web.post<Message>(`/api/chats/${hostBot.chatId}/messages`, { text });
+  const reply = async (chatId = hostBot.chatId) =>
+    (await web.get<MessagePage>(`/api/chats/${chatId}/messages`)).body.messages.at(-1)!;
+  const startJob = async (text: string, chatId = hostBot.chatId) => {
+    await web.post<Message>(`/api/chats/${chatId}/messages`, { text });
     const sent = host.sent.filter((m) => m.type === "job").at(-1);
     job = { jobId: sent.jobId, token: sent.token };
     seq = 0;
@@ -234,6 +234,26 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
     assert.ok(usage.bytes > 20);
   });
 
+  test("两个资料库能查文件名和说明，团队资料库还能查交付者，图片分类只认可预览的格式", async () => {
+    for (const path of ["/api/deliverables", `/api/bots/${hostBot.id}/deliverables`]) {
+      const names = async (query: string) =>
+        (await web.get<Deliverable[]>(`${path}?${query}`)).body.map((item) => item.file.name);
+      assert.deepEqual(await names("kind=image"), ["chart.png"]);
+      assert.deepEqual(await names("kind=file&q=.PNG"), ["fake.png"]);
+      assert.deepEqual(await names("kind=file&q=svg"), ["logo.svg"]);
+      assert.deepEqual(await names("q=本周"), ["巡检_报告.md"]);
+      assert.deepEqual(
+        await names(`q=${encodeURIComponent(hostBot.name)}&kind=image`),
+        path === "/api/deliverables" ? ["chart.png"] : [],
+      );
+      assert.deepEqual(await names("q=%25"), []);
+      assert.equal((await web.get(`${path}?kind=upload`)).status, 400);
+      assert.equal((await web.get(`${path}?q=%00`)).status, 400);
+      assert.equal((await web.get(`${path}?before=%00`)).status, 400);
+      assert.equal((await web.get(`${path}?q=${"x".repeat(101)}`)).status, 400);
+    }
+  });
+
   test("删除一份成果：卡片改成已删除，文件下载 404；不存在的 404", async () => {
     const [latest] = (await web.get<Deliverable[]>("/api/deliverables")).body;
     events.length = 0;
@@ -270,12 +290,78 @@ describe("成果和文件的接口", { skip: skipWithoutDatabase }, () => {
     await finish();
   });
 
-  test("删除 Bot 时它的成果一起删，文件之后被清掉", async () => {
-    await t.db.delete(bots).where(eq(bots.id, hostBot.id));
-    assert.deepEqual(await t.db.select().from(deliverables), []);
-    // 刚交付的文件留 10 分钟余量，这里把时间往前拨
+  test("先搜索再分页，查得到最新 50 份之外的成果，翻页保留筛选条件", async () => {
+    const report = await web.get<Deliverable[]>("/api/deliverables?limit=50&q=本周");
+    assert.deepEqual(
+      report.body.map((d) => d.file.name),
+      ["巡检_报告.md"],
+    );
+    const path = `/api/bots/${hostBot.id}/deliverables?kind=file&q=part-1`;
+    const expected = (await web.get<Deliverable[]>(path)).body;
+    const first = (await web.get<Deliverable[]>(`${path}&limit=5`)).body;
+    const rest = (await web.get<Deliverable[]>(`${path}&before=${first.at(-1)!.id}`)).body;
+    assert.equal(expected.length, 11);
+    assert.deepEqual([...first, ...rest], expected);
+  });
+
+  test("删除 Bot 后成果归团队，原对话的链接失效，群聊的链接保留，清理后仍能预览和下载", async () => {
+    const group = (await web.post<Chat>("/api/chats", { name: "巡检" })).body;
+    await startJob(`@${hostBot.name} 发一份值班表`, group.id);
+    assert.equal((await deliver("小王", name("值班表.txt"))).status, 200);
+    await finish();
+    const message = await reply(group.id);
+    const before = (await web.get<Deliverable[]>("/api/deliverables")).body;
+    const usage = (await web.get<FileUsage>("/api/files/usage")).body;
+    assert.equal((await web.patch(`/api/bots/${hostBot.id}`, { name: "更名后" })).status, 200);
+    assert.deepEqual((await web.get("/api/deliverables?q=更名后")).body, before);
+    events.length = 0;
+    assert.equal((await web.delete(`/api/bots/${hostBot.id}`)).status, 200);
+    assert.ok(events.some((e) => e.type === "changed" && e.resource === "deliverables"));
+    assert.equal((await web.get(`/api/bots/${hostBot.id}/deliverables`)).status, 404);
+
+    // 让所有文件都超过清理时给新交付留的 10 分钟余量。
     await t.db.update(files).set({ createdAt: new Date(Date.now() - 3600_000) });
-    assert.ok((await deps.files.sweepOrphans(new Date(Date.now() - 24 * 3600_000))) >= 4);
-    assert.deepEqual(await t.db.select().from(files), []);
+    assert.equal(await deps.files.sweepOrphans(new Date(Date.now() - 24 * 3600_000)), 0);
+    assert.deepEqual((await web.get<FileUsage>("/api/files/usage")).body, usage);
+    const after = (await web.get<Deliverable[]>("/api/deliverables")).body;
+    assert.deepEqual(
+      (await web.get(`/api/deliverables?q=${encodeURIComponent(hostBot.name)}`)).body,
+      after,
+    );
+    assert.deepEqual(
+      after,
+      before.map(({ chatId, messageId, ...item }) =>
+        chatId === hostBot.chatId ? item : { ...item, chatId, messageId },
+      ),
+    );
+    const report = after.find((d) => d.file.name === "巡检_报告.md")!;
+    assert.deepEqual(
+      [report.botId, report.botName, report.note],
+      [hostBot.id, hostBot.name, "本周巡检"],
+    );
+    for (const query of ["", "?inline=1"])
+      assert.equal(await (await download(report.file.id, query)).text(), "# 巡检\n磁盘 40%\n");
+
+    const roster = after.find((d) => d.chatId === group.id)!;
+    assert.equal(roster.messageId, message.id);
+    assert.equal(await (await download(roster.file.id)).text(), "小王");
+    assert.equal((await web.delete(`/api/deliverables/${roster.id}`)).status, 200);
+    assert.equal((await download(roster.file.id)).status, 404);
+    const card = (await reply(group.id)).parts.find((p) => p.kind === "deliverable");
+    assert.equal(card?.removed, true);
+  });
+
+  test("新建同名 Bot 不会接收原 Bot 交付的成果", async () => {
+    const replacement = (
+      await web.post<Bot>("/api/bots", {
+        name: hostBot.name,
+        machineId: "m1",
+        prompt: "",
+      })
+    ).body;
+    assert.notEqual(replacement.id, hostBot.id);
+    assert.deepEqual((await web.get(`/api/bots/${replacement.id}/deliverables`)).body, []);
+    const team = (await web.get<Deliverable[]>("/api/deliverables")).body;
+    assert.ok(team.some((d) => d.botId === hostBot.id && d.botName === hostBot.name));
   });
 });

@@ -108,9 +108,12 @@ export function isTextMime(mime: string): boolean {
   return mime.startsWith("text/") || Object.values(TEXT_MIME_BY_EXT).includes(mime);
 }
 
+/** 资料库筛选和预览共用的图片类型，只包含能按文件开头的字节识别的格式。 */
+export const IMAGE_MIMES = IMAGE_SIGNATURES.map(([mime]) => mime);
+
 /** 是不是 `detectMime` 按开头的字节认出的四种图片之一（PNG、JPEG、GIF、WebP）。 */
 export function isImageMime(mime: string): boolean {
-  return IMAGE_SIGNATURES.some(([image]) => image === mime);
+  return IMAGE_MIMES.includes(mime);
 }
 
 /** 是不是浏览器会当成页面或图形执行的文字类型（HTML、SVG、XML）：这些不按原来的类型给浏览器预览。 */
