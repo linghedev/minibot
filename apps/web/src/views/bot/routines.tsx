@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { CopyField } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
+import { StartActions } from "#components/chat/start-actions.tsx";
 import { EmptyState } from "#components/layout/layout.tsx";
 import { InlineText } from "#components/markdown.tsx";
 import { RunBadge } from "#components/status.tsx";
@@ -199,6 +200,7 @@ export function BotRoutinesView({
         <EmptyState botId={bot.id} title="还没有例行任务">
           在对话里告诉它「每个工作日 9 点提醒我整理待办」。也可以让它生成 webhook
           链接，收到新报名时自动汇总信息。
+          <StartActions kind="routines" bot={bot} />
         </EmptyState>
       ) : (
         routines.map((routine) => (

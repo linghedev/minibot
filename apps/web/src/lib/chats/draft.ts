@@ -2,6 +2,7 @@
  * 一条对话尚未发送的内容。上传和发送由草稿持有，切走时输入框只取消订阅，切回来能看见最终结果。
  * 原文件只留到上传成功，图片预览留到移除或发送成功。退出登录、删除对话时由外框统一释放。
  */
+import type { MessageReference } from "@minibot/protocol/api";
 import { errorText } from "#lib/errors.ts";
 import {
   admit,
@@ -19,13 +20,23 @@ type Snapshot = {
   notices: string[];
   pending: boolean;
   error?: string | undefined;
+  reference?: MessageReference | undefined;
+  action?: string | undefined;
+  review?: boolean | undefined;
+  autoMention?: string | undefined;
 };
 
-type Send = (text: string, attachments: string[]) => Promise<unknown> | void;
+/** 发送只传引用的 id，原文由服务端读取。 */
+export type Send = (
+  text: string,
+  attachments: string[],
+  replyTo?: string,
+) => Promise<unknown> | void;
 
 /** 建一个只在当前页面内存里保存的草稿。设计稿可以传入几份示例附件。 */
 export function createDraft(initial: readonly PendingAttachment[] = []) {
   let state: Snapshot = { value: "", attached: initial, notices: [], pending: false };
+  const previous: Snapshot[] = [];
   let focus = false;
   let nextKey = 0;
   let revision = 0;
@@ -38,6 +49,14 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
   }
 
   function dispatch(action: AttachmentAction) {
+    // 预填指令时，原草稿里正在上传的附件继续接收进度，不能挪到新指令里。
+    if ("key" in action) {
+      const saved = previous.find((item) => item.attached.some((file) => file.key === action.key));
+      if (saved) {
+        saved.attached = reduceAttachments(saved.attached, action);
+        return;
+      }
+    }
     update({ attached: reduceAttachments(state.attached, action) });
   }
 
@@ -63,6 +82,12 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
     if (item.preview) URL.revokeObjectURL(item.preview);
   }
 
+  function resume() {
+    state = previous.pop() ?? { value: "", attached: [], notices: [], pending: false };
+    revision++;
+    update({});
+  }
+
   return {
     snapshot: () => state,
     subscribe(listener: () => void) {
@@ -78,9 +103,35 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       focus = true;
       update({});
     },
+    quote(reference?: MessageReference, mention = "") {
+      focus = true;
+      const autoMention =
+        reference && (!state.value || state.value === state.autoMention) ? mention : undefined;
+      const value = autoMention ?? (state.value === state.autoMention ? "" : state.value);
+      if (value !== state.value) revision++;
+      update({ reference, value, autoMention });
+    },
+    // 预填内容由成员确认后发送，不能混入旧草稿的文字、附件或群聊提及。
+    prepare(action: string, value: string, reference?: MessageReference, review = false) {
+      if (state.pending) return false;
+      if (state.value || state.reference || state.attached.length || state.action)
+        previous.push(state);
+      focus = true;
+      revision++;
+      state = { action, value, reference, review, pending: false, attached: [], notices: [] };
+      update({});
+      return true;
+    },
+    cancelAction() {
+      if (state.pending || !state.action) return;
+      for (const item of state.attached) release(item);
+      focus = true;
+      resume();
+    },
+    hasSaved: () => previous.length > 0,
     change(value: string) {
       revision++;
-      update({ value });
+      update({ value, autoMention: undefined });
     },
     attach(files: readonly File[], upload: Uploader) {
       const { accepted, notices } = admit(state.attached.length, files);
@@ -103,15 +154,15 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       dispatch({ type: "retry", key: item.key });
       void start(item.key, source.file, upload);
     },
-    // 快捷提问和手写消息共用发送锁。快捷提问不带上草稿里的附件，也不清草稿。
-    async send(onSend: Send, suggestion?: string) {
-      const text = suggestion ?? state.value.trim();
-      const sent = suggestion === undefined ? state.attached : [];
+    async send(onSend: Send) {
+      const text = state.value.trim();
+      const sent = state.attached;
       if (state.pending || !canSend(text, sent)) return;
+      const reference = state.reference;
       const version = revision;
       update({ pending: true, error: undefined });
       try {
-        await onSend(text, attachmentIds(sent));
+        await onSend(text, attachmentIds(sent), reference?.id);
       } catch (error) {
         update({ pending: false, error: errorText(error) });
         return;
@@ -123,15 +174,22 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
         release(item);
         return false;
       });
+      const sameText = version === revision;
+      if (state.action && sameText && !attached.length && reference === state.reference) {
+        resume();
+        return;
+      }
       update({
         pending: false,
         attached,
-        ...(suggestion === undefined && version === revision && { value: "" }),
-        ...(suggestion === undefined && state.attached === sent && { notices: [] }),
+        ...(reference && reference === state.reference && { reference: undefined }),
+        ...(sameText && { value: "" }),
+        ...(state.attached === sent && { notices: [] }),
       });
     },
     dispose() {
-      for (const item of state.attached) release(item);
+      for (const draft of [state, ...previous]) for (const item of draft.attached) release(item);
+      previous.length = 0;
       state = { value: "", attached: [], notices: [], pending: false };
     },
   };

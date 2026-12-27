@@ -4,7 +4,8 @@
  * 保存、换机器和删除的结果在按钮旁原地显示。思考强度跟着表单里选的模型判断能不能改：模型确定不支持思考时禁用，
  * 草稿里的值不清掉，换回支持的模型照旧生效。
  */
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ModelSelect } from "#components/models/model-select.tsx";
 import {
@@ -153,6 +154,17 @@ export function BotSettingsView({
   onMove: (machineId: string | null) => Promise<unknown> | void;
   onDelete: () => Promise<unknown> | void;
 }) {
+  const location = useLocation();
+  useEffect(() => {
+    const { hash } = location;
+    if (!["#bot-model", "#bot-machine", "#bot-name"].includes(hash)) return;
+    const timer = setTimeout(() => {
+      const field = document.getElementById(hash.slice(1));
+      field?.scrollIntoView({ block: "center" });
+      field?.focus({ preventScroll: true });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [location]);
   const [draft, setDraft] = useState<BotDraft>({
     name: bot.name,
     prompt: bot.prompt,
@@ -220,7 +232,7 @@ export function BotSettingsView({
             />
             {draft.model && !modelAvailable(providers, draft.model) && (
               <FieldHint error>
-                这个模型的 provider 没有接入，它现在调用不了模型。重新接入后照旧能用，也可以换一个。
+                还没接入这个模型的提供方。重新接入后就能继续使用，也可以换一个模型。
               </FieldHint>
             )}
           </div>
@@ -260,7 +272,7 @@ export function BotSettingsView({
         <div className="space-y-1">
           <CardTitle>删除这个 Bot</CardTitle>
           <CardDescription>
-            它的对话、例行任务、成果、它自己的技能和连接会一起删除。机器上的工作日志不受影响。
+            它的对话、例行任务、它自己的技能和连接会一起删除。已交付的文件和文档保留在团队资料库里。机器上的工作日志不受影响。
           </CardDescription>
         </div>
         <Button variant="destructive" onClick={() => setConfirming(true)}>
@@ -278,7 +290,7 @@ export function BotSettingsView({
           <AlertDialogTitle>删除「{bot.name}」？</AlertDialogTitle>
           <AlertDialogDescription>
             它的对话、{routineCount > 0 && `${routineCount} 条`}
-            例行任务、成果、它自己的技能和连接会一起删除，不能恢复。机器上的工作日志不受影响。
+            例行任务、它自己的技能和连接会一起删除，不能恢复。已交付的文件和文档保留在团队资料库里。机器上的工作日志不受影响。
           </AlertDialogDescription>
           {remove.error && <FieldHint error>没有删除：{remove.error}</FieldHint>}
           <AlertDialogFooter>

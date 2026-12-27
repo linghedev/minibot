@@ -1,9 +1,11 @@
 /** 路由表：全站有哪些页面、地址是什么，只在这一个文件里定义（页面结构见 PRD 4.8 节）。 */
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
-import { NotFound } from "#components/layout/layout.tsx";
+import { Loading, NotFound } from "#components/layout/layout.tsx";
+import { movedPages } from "#components/layout/moved-pages.tsx";
 import { SETTINGS_SECTIONS, settingsRoute } from "#lib/paths.ts";
-import { BoardPage } from "#pages/board.tsx";
+import { LibraryPage } from "#pages/library.tsx";
+import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
 import { ChatPage } from "#pages/chat.tsx";
 import { Gate } from "#pages/auth/gate.tsx";
@@ -32,21 +34,31 @@ export const router = createBrowserRouter([
       { path: "bots/:botId", element: <BotPage tab="chat" /> },
       { path: "bots/:botId/details", element: <BotPage tab="details" /> },
       { path: "bots/:botId/routines", element: <BotPage tab="routines" /> },
-      { path: "bots/:botId/deliverables", element: <BotPage tab="deliverables" /> },
+      { path: "bots/:botId/library", element: <BotPage tab="library" /> },
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
       { path: "machines", element: <MachinesPage /> },
-      { path: "board", element: <BoardPage tab="memory" /> },
-      { path: "board/skills", element: <BoardPage tab="skills" /> },
-      { path: "board/skills/:skillId", element: <BoardPage tab="skills" /> },
-      { path: "board/connections", element: <BoardPage tab="connections" /> },
-      { path: "board/deliverables", element: <BoardPage tab="deliverables" /> },
+      { path: "library", element: <LibraryPage /> },
+      {
+        path: "docs/:docId",
+        HydrateFallback: Loading,
+        lazy: async () => ({ Component: (await import("#pages/doc.tsx")).DocPage }),
+      },
       ...SETTINGS_SECTIONS.map((section) => ({
         path: settingsRoute(section),
         element: <SettingsPage key={section} section={section} />,
       })),
+      { path: "settings/team/memory", element: <TeamPage section="memory" /> },
+      { path: "settings/team/skills/:skillId?", element: <TeamPage section="skills" /> },
+      { path: "settings/team/connections", element: <TeamPage section="connections" /> },
+      ...movedPages,
       { path: "*", element: <NotFound what="页面" /> },
     ],
+  },
+  {
+    path: "share/:token",
+    HydrateFallback: Loading,
+    lazy: async () => ({ Component: (await import("#pages/doc.tsx")).SharedDocPage }),
   },
   { path: "setup", element: <SetupPage /> },
   { path: "invite/:token", element: <InvitePage /> },

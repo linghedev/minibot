@@ -1,12 +1,11 @@
 /**
- * Bot 页的对话常驻，按地址在旁边打开详情、例行任务、成果或设置（PRD P-2）。
+ * Bot 页的对话常驻，按地址在旁边打开详情、例行任务、资料库或设置（PRD P-2）。
  * Bot 可以没有机器（D1），这时 `machine` 是 `undefined`，各标签按离线显示。
  */
 import type { Bot, Machine, Owner } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
-import { deliverableWhere } from "#components/files/deliverable-list.tsx";
 import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { errorText } from "#lib/errors.ts";
 import { botPatch } from "#lib/bots/form.ts";
@@ -17,7 +16,6 @@ import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries, useDeleteBot, useUpdateBot } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
-import { fileQueries, useDeleteDeliverable } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import {
   routineQueries,
@@ -31,7 +29,7 @@ import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
-import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
+import { LibraryPage } from "./library.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 
@@ -107,38 +105,6 @@ function RoutinesTab({ bot }: { bot: Bot }) {
         if (target.kind === "own") await navigate(paths.bot(bot.id));
         else if (target.kind === "group") await navigate(paths.chat(target.chatId));
       }}
-    />
-  );
-}
-
-function DeliverablesTab({ bot }: { bot: Bot }) {
-  const paths = usePaths();
-  const now = useNow(false);
-  const items = useQuery(fileQueries.botDeliverables(bot.id));
-  const chats = useQuery(chatQueries.list());
-  const settings = useQuery(settingsQueries.settings());
-  const remove = useDeleteDeliverable();
-  if (!items.data || !chats.data || !settings.data) {
-    const failed = [items, chats, settings].find((q) => q.isError);
-    return failed ? (
-      <LoadError
-        what="成果"
-        error={errorText(failed.error)}
-        onRetry={() => void failed.refetch()}
-      />
-    ) : (
-      <Loading />
-    );
-  }
-  const chatList = chats.data;
-  return (
-    <BotDeliverablesView
-      bot={bot}
-      items={items.data}
-      now={now}
-      timezone={settings.data.timezone}
-      where={(item) => deliverableWhere(item, chatList, paths)}
-      onDelete={(item) => remove.mutateAsync(item.id)}
     />
   );
 }
@@ -241,7 +207,7 @@ export function BotPage({ tab }: { tab: BotTab }) {
     >
       {tab === "details" && <DetailsTab bot={bot} machine={machine} />}
       {tab === "routines" && <RoutinesTab bot={bot} />}
-      {tab === "deliverables" && <DeliverablesTab bot={bot} />}
+      {tab === "library" && <LibraryPage bot={bot} />}
       {tab === "settings" && <SettingsTab bot={bot} machine={machine} />}
     </BotFrame>
   );

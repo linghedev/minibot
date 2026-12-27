@@ -207,7 +207,17 @@ export function Gallery() {
       note: "请编辑根据活动策划的回复写邀请短信（场景 5）",
     },
     { to: paths.machines, title: "机器", note: "列表、上面的 Bot、加机器的命令（P-3）" },
-    { to: paths.board(), title: "看板", note: "只读的总览：记忆、技能、连接、成果（D6）" },
+    {
+      to: paths.library,
+      title: "资料库",
+      note: "搜索所有 Bot 交付的文件和图片，包括已删除的 Bot 留下的资料",
+    },
+    {
+      to: paths.botLibrary("bot-fs-26"),
+      title: "Bot 页 · 资料库",
+      note: "只看这个 Bot 的交付记录，预览文件、回到消息或删除",
+    },
+    { to: paths.team("memory"), title: "团队设置", note: "查看团队记忆、技能和连接" },
     {
       to: paths.settings,
       title: "设置",

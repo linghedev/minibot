@@ -1,5 +1,5 @@
 /**
- * 设计稿里连接（D5）的假数据和组件一览：看板「连接」用的连接列表，以及对话里凭证卡片的几种样子、填完之后的那一行、
+ * 设计稿里连接（D5）的假数据和组件一览：团队设置「连接」用的连接列表，以及对话里凭证卡片的几种样子、填完之后的那一行、
  * `mcp` 的事件行和连接工具的调用。填凭证是假的：等一会儿就算保存成功，卡片的样子不变。正式页面不引用这里。
  */
 import { EventLine } from "#components/chat/parts.tsx";
@@ -15,7 +15,7 @@ const now = Date.now();
 const tools = (names: [string, string][]) =>
   names.map(([name, description]) => ({ name, description, modelName: `mcp__x__${name}` }));
 
-/** 看板「连接」的假数据：团队共享的两条（一条已连上、一条等待凭证），file-server 和活动策划 各自的几条。 */
+/** 团队设置「连接」的假数据：团队共享的两条（一条已连上、一条等待凭证），file-server 和活动策划 各自的几条。 */
 export const DESIGN_CONNECTIONS: Connection[] = [
   {
     id: "cn-github",

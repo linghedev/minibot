@@ -1,9 +1,9 @@
 /**
- * 看板「技能」（D4）：分两部分列出团队共享的和各个 Bot 自己的技能；点开是详情（`/board/skills/:skillId`）：
+ * 团队设置「技能」（D4）：分两部分列出团队共享的和各个 Bot 自己的技能；点开是详情（`/settings/team/skills/:skillId`）：
  * frontmatter 里约定以外的字段、`SKILL.md` 正文（渲染成 Markdown）、文件清单，点文本文件看内容。
  * 没有新建、导入、修改、删除、导出的按钮（PRD S-7、原则 5）。
  *
- * 和别的 view 一样只接收数据：列表、详情和文件的内容由看板页（`pages/board.tsx`）按地址里有没有 `skillId` 取好交进来，
+ * 和别的 view 一样只接收数据：列表、详情和文件的内容由团队设置页（`pages/team.tsx`）按地址里有没有 `skillId` 取好交进来，
  * 文件的内容经 `renderContent` 由页面在展开时才取；设计稿交假数据。
  */
 import type { Bot, Skill, SkillDetail, SkillFile, SkillFileContent } from "@minibot/protocol/api";
@@ -11,6 +11,7 @@ import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
+import { StartActions } from "#components/chat/start-actions.tsx";
 import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Badge } from "#components/ui/badge.tsx";
@@ -83,11 +84,11 @@ function SkillCard({
 const groupTitle = "text-title";
 
 /**
- * 「技能」标签的列表：「团队共享」和「各个 Bot 自己的」两部分，后者每个 Bot 一小组。
+ * 「技能」页面的列表：「团队共享」和「各个 Bot 自己的」两部分，后者每个 Bot 一小组。
  * @param props.bots Bot 列表，用来写分组的名称和「db-01 装于」；还没取到时不传
  * @param props.now 显示安装时间用的当前时刻
  */
-export function BoardSkillsView({
+export function TeamSkillsView({
   skills,
   bots,
   now,
@@ -100,6 +101,7 @@ export function BoardSkillsView({
     return (
       <EmptyState botId={PLACEHOLDER_BOT_ID} title="还没有技能">
         在对话里给 Bot 一个地址，或者让它把刚才的做法存成技能。
+        <StartActions kind="skills" />
       </EmptyState>
     );
   const groups = groupSkills(skills, bots);
@@ -227,7 +229,7 @@ export function SkillDetailView({
   return (
     <div className="flex flex-col gap-4">
       <Button asChild variant="ghost" size="sm" className="-ml-3 w-fit">
-        <Link to={paths.board("skills")}>返回技能</Link>
+        <Link to={paths.team("skills")}>返回技能</Link>
       </Button>
       <header className="flex flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

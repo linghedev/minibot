@@ -34,7 +34,7 @@ export type ConnectionTool = { name: string; description?: string; modelName: st
  * 一条连接（MCP，D5）。只能由 Bot 用 `mcp` 工具添加和维护，网页只读；填凭证是唯一的写接口。
  * - `secrets`：设置里引用到的全部 `${secret:…}`，按名称排序；`status` 是 `waiting` 时其中至少有一条 `filled` 为假。
  * - `tools`：最近一次连上时它提供的工具；从没连上过时是空数组（停用、出错时仍然显示上次的）。
- * - `card`：状态是 `waiting` 时，对话里最近那张还在等的凭证卡片在哪，看板上「去填写」跳到那里；找不到时没有。
+ * - `card`：状态是 `waiting` 时，对话里最近那张还在等的凭证卡片在哪，团队设置里的「去填写」跳到那里；找不到时没有。
  */
 export type Connection = {
   id: string;

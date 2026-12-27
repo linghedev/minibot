@@ -23,9 +23,6 @@ export function settingsRoute(section: SettingsSection) {
 /** 设置里可单独打开的团队信息。 */
 export type TeamSection = "memory" | "skills" | "connections";
 
-/** 看板的四个标签（D6）：记忆、技能、连接、成果。 */
-export type BoardTab = "memory" | "skills" | "connections" | "deliverables";
-
 /** 地址里要定位到哪条消息的查询参数：对话页打开后滚到这条消息（成果「跳到消息」，D2）。 */
 export const MESSAGE_PARAM = "message";
 
@@ -45,26 +42,25 @@ export function paths(base: string) {
     bot: (botId: string) => `${base}/bots/${botId}`,
     botDetails: (botId: string) => `${base}/bots/${botId}/details`,
     botRoutines: (botId: string) => `${base}/bots/${botId}/routines`,
-    botDeliverables: (botId: string) => `${base}/bots/${botId}/deliverables`,
-    botSettings: (botId: string) => `${base}/bots/${botId}/settings`,
+    botLibrary: (botId: string) => `${base}/bots/${botId}/library`,
+    botSettings: (botId: string, field?: "model" | "machine" | "name") =>
+      `${base}/bots/${botId}/settings${field ? "#bot-" + field : ""}`,
     chat: (chatId: string) => `${base}/chats/${chatId}`,
     /** Bot 自己的对话，打开后滚到这条消息。 */
     botMessage: (botId: string, messageId: string) => `${base}/bots/${botId}${at(messageId)}`,
     /** 群聊，打开后滚到这条消息。 */
     chatMessage: (chatId: string, messageId: string) => `${base}/chats/${chatId}${at(messageId)}`,
     machines: `${base}/machines`,
-    /** 看板的某个标签；「记忆」是 `/board` 本身。 */
-    board: (tab: BoardTab = "memory") =>
-      tab === "memory" ? `${base}/board` : `${base}/board/${tab}`,
-    /** 看板里一条技能的详情（D4）。 */
-    skill: (skillId: string) => `${base}/board/skills/${skillId}`,
+    library: `${base}/library`,
     doc: (id: string, seq?: number) =>
       `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,
+    share: (token: string) => `${base}/share/${encodeURIComponent(token)}`,
     settings: `${base}/${settingsRoute("general")}`,
     setting: (section: SettingsSection) => `${base}/${settingsRoute(section)}`,
     provider: (id: string) =>
       `${base}/${settingsRoute("models")}?provider=${encodeURIComponent(id)}`,
     team: (section: TeamSection) => `${base}/settings/team/${section}`,
+    skill: (skillId: string) => `${base}/settings/team/skills/${skillId}`,
   };
 }
 

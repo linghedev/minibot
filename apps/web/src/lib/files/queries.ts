@@ -4,7 +4,7 @@
  * （全团队的、每个 Bot 的、文件占用）。
  */
 import { FILE_MAX_BYTES } from "@minibot/protocol";
-import type { ApiError, FileRef, RawApi } from "@minibot/protocol/api";
+import type { ApiError, DeliverablesQuery, FileRef, RawApi } from "@minibot/protocol/api";
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -16,8 +16,7 @@ import type { Uploader } from "#lib/chats/attachments.ts";
 import { ApiFailure } from "#lib/errors.ts";
 import { fileUrl } from "./files.ts";
 
-/** 看板一次取几份成果（PRD F-5）。 */
-const BOARD_PAGE = 50;
+const PAGE_SIZE = 50;
 
 /**
  * 读一个可以按文字预览的文件（`FileRef.preview` 是 `text` 或 `markdown`）。server 只给 1 MB 以内的文件这种预览。
@@ -42,27 +41,23 @@ async function fetchFileText(id: string): Promise<string> {
 }
 
 /**
- * 文件这一类数据的查询。`allDeliverables` 只有键：全团队的成果就存在这个键下，每个 Bot 的成果、文件占用的键以它开头。
- * 其余的直接交给 `useQuery`（`teamDeliverables` 交给 `useInfiniteQuery`）。
+ * 文件这一类数据的查询。资料库各个范围和筛选条件的分页结果、文件占用都用 `allDeliverables` 作前缀。
+ * 交付和删除成果后一起作废，查询之间不共用游标。
  */
 export const fileQueries = {
   allDeliverables: () => ["deliverables"] as const,
-  /** 全团队的成果，最新的在前，一页 `BOARD_PAGE` 份；一页不满就是取完了。 */
-  teamDeliverables: () =>
+  /** 团队和 Bot 资料库都按时间倒序翻页。一页不满就是取完了。 */
+  library: (botId: string | undefined, filter: Pick<DeliverablesQuery, "kind" | "q">) =>
     infiniteQueryOptions({
-      queryKey: fileQueries.allDeliverables(),
-      queryFn: ({ pageParam }) =>
-        api("GET /api/deliverables", {
-          query: { limit: BOARD_PAGE, ...(pageParam !== undefined && { before: pageParam }) },
-        }),
+      queryKey: [...fileQueries.allDeliverables(), "library", botId, filter] as const,
+      queryFn: ({ pageParam }) => {
+        const query = { ...filter, limit: PAGE_SIZE, before: pageParam };
+        return botId === undefined
+          ? api("GET /api/deliverables", { query })
+          : api("GET /api/bots/:id/deliverables", { params: { id: botId }, query });
+      },
       initialPageParam: undefined as string | undefined,
-      getNextPageParam: (last) => (last.length < BOARD_PAGE ? undefined : last.at(-1)?.id),
-    }),
-  /** 一个 Bot 的成果，最新的在前，全部。 */
-  botDeliverables: (botId: string) =>
-    queryOptions({
-      queryKey: [...fileQueries.allDeliverables(), "bot", botId] as const,
-      queryFn: () => api("GET /api/bots/:id/deliverables", { params: { id: botId } }),
+      getNextPageParam: (last) => (last.length < PAGE_SIZE ? undefined : last.at(-1)?.id),
     }),
   /** server 上的文件一共占多大。放在成果下面，`changed: deliverables` 时一起重新取。 */
   usage: () =>

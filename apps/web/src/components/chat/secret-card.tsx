@@ -2,7 +2,7 @@
  * 凭证卡片（D5）和填完之后的那一行。卡片写明是哪条连接要什么凭证、去哪里拿，一个密码输入框和「保存」；
  * 保存由调用方交给 server（`PUT /api/connections/:id/secrets/:name`），值不进对话。填完后卡片变成「已填写」，对话里多一行「张三填写了 …」。
  * 卡片的状态由 server 改（`part` 事件），这里只管输入和保存中、保存失败两个本地状态。
- * 从看板「到对话里填写」跳过来时地址带着 `#secret-<连接 id>`，还在等的卡片滚到自己并聚焦输入框。
+ * 从团队设置「到对话里填写」跳过来时地址带着 `#secret-<连接 id>`，还在等的卡片滚到自己并聚焦输入框。
  */
 import { type FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
@@ -58,7 +58,7 @@ function WaitingCard({
   });
   const { hash } = useLocation();
   const anchor = secretAnchor(part.connectionId);
-  // 从看板跳过来：等对话先滚到底，再滚到这张卡片并聚焦输入框。
+  // 从团队设置跳过来：等对话先滚到底，再滚到这张卡片并聚焦输入框。
   useEffect(() => {
     if (hash !== `#${anchor}`) return;
     const timer = setTimeout(() => {

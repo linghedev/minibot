@@ -340,50 +340,6 @@ export function MachinesView({
         </Card>
       )}
 
-      {selected?.online && selected.pi && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Pi 插件与技能</CardTitle>
-          </CardHeader>
-          <p className="text-body-sm wrap-anywhere">
-            已启用的扩展 · {selected.pi.extensions.join("、") || "无"}
-          </p>
-          <ul className="divide-y">
-            {selected.pi.skills.map((skill) => (
-              <li
-                key={skill.name}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-body-sm"
-              >
-                <code className="font-medium wrap-anywhere">/{skill.name}</code>
-                <span className="text-label-sm text-muted-foreground">
-                  {skill.builtin ? "内置" : "机器"}
-                </span>
-                <span className="min-w-0 flex-1 basis-56 text-muted-foreground wrap-anywhere">
-                  {skill.description}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-label-md text-muted-foreground">
-            在对话开头输入 / 选择技能。这台机器上的所有 Bot 都可用，团队和 Bot 的同名技能优先。
-          </p>
-          <details className="text-body-sm">
-            <summary className="cursor-pointer">在机器上管理 Pi 包</summary>
-            <p className="my-2 text-muted-foreground">
-              扩展以 runner 的权限执行。请使用运行它的账号和数据目录，只安装信任的来源，修改后重启
-              runner。
-            </p>
-            <pre className="overflow-x-auto rounded-md bg-muted p-3 text-label-md">
-              {[
-                "minibot runner pi list",
-                "minibot runner pi install <来源>",
-                "minibot runner pi update [来源]",
-                "minibot runner pi remove <来源>",
-              ].join("\n")}
-            </pre>
-          </details>
-        </Card>
-      )}
       <AddMachineDialog commands={addCommands} open={adding} onOpenChange={setAdding} />
       {renaming && (
         <RenameDialog

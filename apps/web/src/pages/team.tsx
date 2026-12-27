@@ -1,89 +1,39 @@
 /**
- * 看板页（D6）：一页只读的总览，四个标签各有自己的地址（`routes.tsx`）。这里只按标签取数据、交给 `views/board/` 下对应的界面。
+ * 团队设置的只读页面，按当前地址取团队记忆、技能或连接，展开技能文件时再取内容。
  * 哪些事件之后重新取由 `lib/live/events.ts` 处理。
  */
 import type { SkillFile } from "@minibot/protocol/api";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams } from "react-router";
-import { deliverableWhere } from "#components/files/deliverable-list.tsx";
 import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { ApiFailure, errorText } from "#lib/errors.ts";
-import { type BoardTab, usePaths } from "#lib/paths.ts";
+import type { TeamSection } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
-import { fileQueries } from "#lib/files/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
-import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
 import { useNow } from "#lib/use-now.ts";
-import { BoardConnectionsView, connectionAnchor } from "#views/board/connections.tsx";
-import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
-import { BoardFrame } from "#views/board/frame.tsx";
-import { BoardMemoryView } from "#views/board/memory.tsx";
-import { BoardSkillsView, SkillDetailView, SkillFileView } from "#views/board/skills.tsx";
-
-// 几份数据都取到了才显示；有一份出错就显示它的原因和「重试」（重试时把出错的几份都重新取）。
-function useAll<
-  T extends Record<string, { data?: unknown; error: unknown; refetch: () => unknown }>,
->(queries: T) {
-  const list = Object.values(queries);
-  const failed = list.filter((q) => q.error);
-  return {
-    error: failed[0]?.error,
-    retry: () => failed.forEach((q) => void q.refetch()),
-  };
-}
+import { TeamConnectionsView, connectionAnchor } from "#views/settings/connections.tsx";
+import { SettingsContent } from "#components/layout/settings-nav.tsx";
+import { TeamMemoryView } from "#views/settings/memory.tsx";
+import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
 
 function MemoryTab() {
   const now = useNow(false);
   const memory = useQuery(teamMemoryQueries.memory());
   const bots = useQuery(botQueries.list());
-  const all = useAll({ memory, bots });
-  if (!memory.data || !bots.data)
-    return all.error ? (
-      <LoadError what="记忆" error={errorText(all.error)} onRetry={all.retry} />
-    ) : (
-      <Loading />
-    );
-  return <BoardMemoryView memory={memory.data} bots={bots.data} now={now} />;
-}
-
-function DeliverablesTab() {
-  const paths = usePaths();
-  const now = useNow(false);
-  const items = useInfiniteQuery(fileQueries.teamDeliverables());
-  const bots = useQuery(botQueries.list());
-  const chats = useQuery(chatQueries.list());
-  const settings = useQuery(settingsQueries.settings());
-  if (!items.data || !bots.data || !chats.data || !settings.data) {
-    const failed = [items, bots, chats, settings].find((q) => q.isError);
-    return failed ? (
+  if (!memory.data)
+    return memory.isError ? (
       <LoadError
-        what="成果"
-        error={errorText(failed.error)}
-        onRetry={() => void failed.refetch()}
+        what="团队记忆"
+        error={errorText(memory.error)}
+        onRetry={() => void memory.refetch()}
       />
     ) : (
       <Loading />
     );
-  }
-  const chatList = chats.data;
-  return (
-    <BoardDeliverablesView
-      items={items.data.pages.flat()}
-      bots={new Map(bots.data.map((b) => [b.id, b]))}
-      now={now}
-      timezone={settings.data.timezone}
-      where={(item) => deliverableWhere(item, chatList, paths)}
-      more={{
-        hasMore: items.hasNextPage,
-        loading: items.isFetchingNextPage,
-        error: items.isFetchNextPageError ? errorText(items.error) : undefined,
-        onLoad: () => void items.fetchNextPage({ cancelRefetch: false }),
-      }}
-    />
-  );
+  return <TeamMemoryView memory={memory.data} bots={bots.data ?? []} now={now} />;
 }
 
 // 技能里一个文件的内容，点开那一行时才取；二进制文件不取。
@@ -98,7 +48,7 @@ function SkillFileContent({ skillId, file }: { skillId: string; file: SkillFile 
   );
 }
 
-// 一条技能的详情（`/board/skills/:skillId`）。归属和装它的 Bot 的名称从 Bot 列表里找，还没取到时不写。
+// 一条技能的详情（`/settings/team/skills/:skillId`）。归属和装它的 Bot 的名称从 Bot 列表里找，还没取到时不写。
 function SkillDetailTab({ id, now }: { id: string; now: number }) {
   const detail = useQuery(skillQueries.detail(id));
   const bots = useQuery(botQueries.list());
@@ -146,7 +96,7 @@ function SkillsTab() {
     ) : (
       <Loading />
     );
-  return <BoardSkillsView skills={skills.data} bots={bots.data} now={now} />;
+  return <TeamSkillsView skills={skills.data} bots={bots.data} now={now} />;
 }
 
 // 「连接」（D5）：连接列表，加上写组头用的 Bot 列表、找卡片所在页面用的对话列表。地址带 `#connection-<id>` 时展开那一条。
@@ -167,7 +117,7 @@ function ConnectionsTab() {
     );
   const focus = connections.data.find((c) => hash === `#${connectionAnchor(c.id)}`)?.id;
   return (
-    <BoardConnectionsView
+    <TeamConnectionsView
       connections={connections.data}
       bots={bots.data ?? []}
       chats={chats.data ?? []}
@@ -176,17 +126,13 @@ function ConnectionsTab() {
   );
 }
 
-/**
- * 看板页。
- * @param props.tab 当前是哪个标签，由路由表按地址给
- */
-export function BoardPage({ tab }: { tab: BoardTab }) {
+/** 只挂载当前一页，切换时其他页面的请求数据留在查询缓存中。 */
+export function TeamPage({ section }: { section: TeamSection }) {
   return (
-    <BoardFrame>
-      {tab === "memory" && <MemoryTab />}
-      {tab === "skills" && <SkillsTab />}
-      {tab === "connections" && <ConnectionsTab />}
-      {tab === "deliverables" && <DeliverablesTab />}
-    </BoardFrame>
+    <SettingsContent section={section}>
+      {section === "memory" && <MemoryTab />}
+      {section === "skills" && <SkillsTab />}
+      {section === "connections" && <ConnectionsTab />}
+    </SettingsContent>
   );
 }

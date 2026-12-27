@@ -60,6 +60,7 @@ export type EventCache = {
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "message",
+  "doc.changed",
   "part.delta",
   "part",
   "run",
@@ -187,11 +188,22 @@ function setRun(m: Message, run: Run): Message {
   return old?.status === run.status && old.endedAt === run.endedAt ? m : { ...m, run };
 }
 
+/** 发布报告已经冻结，只有归档、恢复、删除和停用组件时需要重新核对。 */
+export function docKey(event: Extract<ServerEvent, { type: "doc.changed" }>) {
+  if (event.docId === "*") return ["docs", "read"];
+  return event.allVersions ? ["docs", "read", event.docId] : ["docs", "read", event.docId, "live"];
+}
+
 /**
  * 按一条事件改缓存。`login` 的每一步由接入模型的弹窗自己处理（`lib/settings/use-model-login.ts`），这里只管它完成后要重新取的数据。
  */
 export function applyEvent(cache: EventCache, event: ServerEvent): void {
   switch (event.type) {
+    case "doc.changed":
+      cache.invalidateQueries({
+        queryKey: docKey(event),
+      });
+      return;
     case "machine": {
       let known = false;
       cache.setQueryData<Machine[]>(machineQueries.list().queryKey, (machines) =>

@@ -2,11 +2,14 @@
  * 对话状态的作用域。外框随登录成员挂载，消息区只提供当前对话的展开记录，设计稿里单独展示的零件用自己的状态。
  */
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import type { Machine } from "@minibot/protocol/api";
+import type { Bot, Machine } from "@minibot/protocol/api";
+import type { Uploader } from "#lib/chats/attachments.ts";
 import { createChatSession } from "#lib/chats/session.ts";
 
 const Session = createContext<ReturnType<typeof createChatSession> | null>(null);
 type Entry = {
+  bots: readonly Bot[] | undefined;
+  upload: Uploader;
   onNewBot: () => void;
   machines: readonly Machine[] | undefined;
   machineError?: string | undefined;
@@ -43,7 +46,7 @@ function useSession() {
   return session;
 }
 
-/** 对话和详情共用外框提供的机器选择与草稿。 */
+/** 对话和详情共用外框提供的机器选择、上传与草稿。 */
 export function useChatEntry() {
   const session = useSession();
   const entry = useContext(Entries);

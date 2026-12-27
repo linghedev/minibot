@@ -27,7 +27,10 @@ import type {
 /** 接入模型的弹窗当前在接入哪个 provider、走到哪一步。 */
 type LoginState = { providerId: string; step: LoginStep; via?: AuthMethod | undefined };
 
-type State = DesignState & { login: LoginState | undefined };
+type State = DesignState & {
+  login: LoginState | undefined;
+  removedDeliverables: ReadonlySet<string>;
+};
 
 /** 按消息算出接口里由 server 给的那几个字段。 */
 function derive(s: State): State {
@@ -58,7 +61,11 @@ function derive(s: State): State {
   };
 }
 
-let state: State = derive({ ...withMachineFixtures(seed()), login: undefined });
+let state: State = derive({
+  ...withMachineFixtures(seed()),
+  login: undefined,
+  removedDeliverables: new Set(),
+});
 const listeners = new Set<() => void>();
 const set = (patch: (s: State) => Partial<State>) => {
   state = derive({ ...state, ...patch(state) });
@@ -414,6 +421,9 @@ export const actions = {
         messages: [...s.messages, line],
       };
     });
+  },
+  deleteDeliverable(id: string) {
+    set((s) => ({ removedDeliverables: new Set([...s.removedDeliverables, id]) }));
   },
   deleteBot(botId: string) {
     set((s) => ({

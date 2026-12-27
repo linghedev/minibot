@@ -126,7 +126,7 @@ export function Sidebar({
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.machines, label: "机器", icon: "machine" },
-    { to: paths.board(), label: "看板", icon: "board" },
+    { to: paths.library, label: "资料库", icon: "file" },
     { to: paths.settings, label: "设置", icon: "settings" },
   ];
   const renderRow = (item: SidebarItem) => {

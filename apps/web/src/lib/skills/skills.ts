@@ -1,6 +1,6 @@
 /**
- * 技能（D4）在网页上怎么显示：归属的说法、大小、看板里的分组、对话里事件行的文字、详情里「字段」一栏的内容。
- * 不依赖 React，看板、Bot 设置、对话和测试共用。
+ * 技能（D4）在网页上怎么显示：归属的说法、大小、团队设置里的分组、对话里事件行的文字、详情里「字段」一栏的内容。
+ * 不依赖 React，团队设置、Bot 设置、对话和测试共用。
  */
 import type { Bot, Machine, Owner, Part, Skill } from "@minibot/protocol/api";
 import { zh } from "#lib/text/spacing.ts";
@@ -31,7 +31,7 @@ export function filesText(skill: Pick<Skill, "files" | "size">): string {
   return `${skill.files.length} 个文件 · ${sizeText(skill.size)}`;
 }
 
-/** 看板「技能」的两部分：团队共享的，和按 Bot 分组的各个 Bot 自己的。 */
+/** 团队设置「技能」的两部分：团队共享的，和按 Bot 分组的各个 Bot 自己的。 */
 export type SkillGroups = {
   team: Skill[];
   bots: { botId: string; bot?: Bot | undefined; skills: Skill[] }[];

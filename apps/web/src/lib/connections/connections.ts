@@ -1,5 +1,5 @@
 /**
- * 连接（D5）在网页上的文字和分组，不依赖 React：看板「连接」、Bot 详情「自己的连接」、对话里的事件行和凭证卡片共用，测试也用。
+ * 连接（D5）在网页上的文字和分组，不依赖 React：团队设置「连接」、Bot 详情「自己的连接」、对话里的事件行和凭证卡片共用，测试也用。
  * 状态只用 DESIGN.md 用词表里的五个词：已连上、正在连接、等待凭证、已停用、出错。
  */
 import type { Bot, Chat, Connection, ConnectionStatus, Part } from "@minibot/protocol/api";
@@ -34,7 +34,7 @@ export function missingSecrets(connection: Pick<Connection, "secrets">): string[
   return connection.secrets.filter((s) => !s.filled).map((s) => s.name);
 }
 
-/** 看板上的一组：团队共享的，或者某个 Bot 自己的。 */
+/** 团队设置上的一组：团队共享的，或者某个 Bot 自己的。 */
 export type ConnectionGroup =
   | { kind: "team"; connections: Connection[] }
   | { kind: "bot"; botId: string; bot?: Bot | undefined; connections: Connection[] };
@@ -67,7 +67,7 @@ export function groupConnections(
   return groups;
 }
 
-/** 凭证卡片在页面上的锚点：看板「到对话里填写」跳过去时地址带着它，卡片据此滚到自己并聚焦输入框。 */
+/** 凭证卡片在页面上的锚点：团队设置「到对话里填写」跳过去时地址带着它，卡片据此滚到自己并聚焦输入框。 */
 export function secretAnchor(connectionId: string): string {
   return `secret-${connectionId}`;
 }

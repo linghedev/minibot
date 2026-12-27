@@ -1,6 +1,7 @@
 /**
  * Bot 详情复用对话里的机器选择。职责和记忆来自 Bot，自有技能和连接由页面按归属筛选。
  */
+import { StartActions } from "#components/chat/start-actions.tsx";
 import { MachinePicker } from "#components/bots/machine-picker.tsx";
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
@@ -47,11 +48,14 @@ export function BotDetailsView({
         {bot.memory.trim() ? (
           <Markdown text={bot.memory} />
         ) : (
-          <p className="text-body-sm text-muted-foreground">它还没有记下任何东西。</p>
+          <div className="text-body-sm text-muted-foreground">
+            它还没有记下任何东西。
+            <StartActions kind="memory" bot={bot} />
+          </div>
         )}
       </Card>
-      <BotSkillsSection {...skills} />
-      <BotConnectionsSection {...connections} />
+      <BotSkillsSection bot={bot} {...skills} />
+      <BotConnectionsSection bot={bot} {...connections} />
     </div>
   );
 }

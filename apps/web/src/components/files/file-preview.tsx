@@ -9,7 +9,7 @@
  * 它给出取内容的元素，取到后交给 `FileTextView` 显示。正式页面放的那个向 server 取（`pages/shell.tsx`），设计稿放的那个给假内容。
  */
 import type { FileRef } from "@minibot/protocol/api";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Loading } from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
@@ -84,6 +84,25 @@ const FileText = createContext<FileTextSource>((file) => <FileTextView file={fil
 /** 设定它下面打开的预览怎么取文字内容。 */
 export const FileTextProvider = FileText.Provider;
 
+function ImagePreview({ file }: { file: FileRef }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? (
+    <div className="flex flex-col items-center gap-3 text-body-sm text-muted-foreground">
+      <p role="alert">图片加载失败</p>
+      <Button variant="outline" size="sm" onClick={() => setFailed(false)}>
+        重试
+      </Button>
+    </div>
+  ) : (
+    <img
+      src={fileUrl(file.id, true)}
+      alt={file.name}
+      onError={() => setFailed(true)}
+      className="max-h-full max-w-full object-contain"
+    />
+  );
+}
+
 /**
  * 预览。`file.preview` 为 `pdf` 或没有值时不该打开它（调用方直接打开或下载）。
  * @param props.open 是否打开；关闭时不取内容
@@ -133,11 +152,7 @@ export function FilePreviewDialog({
           <div className={html ? "min-h-0 flex-1" : "min-h-0 flex-1 overflow-auto"}>
             {file.preview === "image" ? (
               <div className="flex h-full items-center justify-center p-4 md:p-6">
-                <img
-                  src={fileUrl(file.id, true)}
-                  alt={file.name}
-                  className="max-h-full max-w-full object-contain"
-                />
+                <ImagePreview key={file.id} file={file} />
               </div>
             ) : (
               renderText(file)

@@ -337,3 +337,15 @@ test("parseEvent：认识的事件原样返回，其余的都忽略", () => {
   assert.equal(parseEvent('"changed"'), undefined);
   assert.equal(parseEvent(new ArrayBuffer(2)), undefined);
 });
+
+test("文档通知只让被修改的阅读位置补拉，组件停用可以通知所有已打开的文档", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5 });
+  applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5, allVersions: true });
+  applyEvent(c.cache, { type: "doc.changed", docId: "*", seq: 0 });
+  assert.deepEqual(c.invalidated, [
+    k(["docs", "read", "weekly", "live"]),
+    k(["docs", "read", "weekly"]),
+    k(["docs", "read"]),
+  ]);
+});

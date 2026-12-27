@@ -1,12 +1,13 @@
 /**
- * 看板「连接」（D5）：列出团队共享的和各个 Bot 自己的连接：名称、地址、请求头的名称、状态（已连上 / 正在连接 /
+ * 团队设置「连接」（D5）：列出团队共享的和各个 Bot 自己的连接：名称、地址、请求头的名称、状态（已连上 / 正在连接 /
  * 等待凭证 / 已停用 / 出错及原因）、提供的工具（展开看）。等待凭证的那条能跳到对话里那张卡片。
- * 看板上不能填凭证、不能增删改，凭证的值从不出现在这里（接口本来也不给）。
+ * 团队设置上不能填凭证、不能增删改，凭证的值从不出现在这里（接口本来也不给）。
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
+import { StartActions } from "#components/chat/start-actions.tsx";
 import { EmptyState, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -33,7 +34,7 @@ export function ConnectionStatusBadge({ status }: { status: Connection["status"]
   );
 }
 
-/** 看板上一条连接的锚点：Bot 详情里点一条连接跳过来时，地址带着它，这一条展开。 */
+/** 团队设置上一条连接的锚点：Bot 详情里点一条连接跳过来时，地址带着它，这一条展开。 */
 export function connectionAnchor(id: string): string {
   return `connection-${id}`;
 }
@@ -50,7 +51,7 @@ function ConnectionRow({
   const paths = usePaths();
   const [open, setOpen] = useState(initiallyOpen);
   const row = useRef<HTMLLIElement>(null);
-  // 从 Bot 设置点过来的那一条：滚到它。
+  // 从 Bot 详情点过来的那一条：滚到它。
   useEffect(() => {
     if (initiallyOpen) row.current?.scrollIntoView({ block: "center" });
   }, [initiallyOpen]);
@@ -150,11 +151,11 @@ function ConnectionList({
 const groupTitle = "text-label-md text-muted-foreground";
 
 /**
- * 「连接」标签的内容。
+ * 「连接」页面的内容。
  * @param props.chats 对话列表，用来找等待凭证的卡片在哪个页面
- * @param props.focus 要展开的那条连接的 id（从 Bot 设置点过来时）
+ * @param props.focus 要展开的那条连接的 id（从 Bot 详情点过来时）
  */
-export function BoardConnectionsView({
+export function TeamConnectionsView({
   connections,
   bots,
   chats,
@@ -169,6 +170,7 @@ export function BoardConnectionsView({
     return (
       <EmptyState botId={PLACEHOLDER_BOT_ID} title="还没有连接">
         在对话里让 Bot 接上 GitHub 这类服务。
+        <StartActions kind="connections" />
       </EmptyState>
     );
   const [team, ...own] = groupConnections(connections, bots);

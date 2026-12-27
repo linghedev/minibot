@@ -6,7 +6,7 @@
  */
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
-import { Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
+import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
@@ -17,17 +17,18 @@ import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.t
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { useDesignSidebar } from "./sidebar.ts";
 import { Sidebar } from "#components/layout/sidebar.tsx";
-import { deliverableWhere } from "#components/files/deliverable-list.tsx";
-import { designTeamMemory } from "./board.ts";
+import { movedPages } from "#components/layout/moved-pages.tsx";
+import { designTeamMemory } from "./team-memory.ts";
 import { designUpload } from "./attachments.tsx";
 import { designDeliverables, designDeliverMessage, designFileText } from "./deliverables.ts";
 import { DESIGN_CONNECTIONS, designFillSecret } from "./connections.tsx";
+import { DesignDoc, designDocs } from "./docs.tsx";
 import { Gallery } from "./gallery.tsx";
 import { DesignReads } from "./reads.tsx";
 import { actions, useDesign } from "./store.ts";
 import { addMachineCommands } from "#lib/machines/commands.ts";
 import {
-  type BoardTab,
+  type TeamSection,
   type SettingsSection,
   SETTINGS_SECTIONS,
   settingsRoute,
@@ -35,14 +36,13 @@ import {
   paths,
 } from "#lib/paths.ts";
 import { useNow } from "#lib/use-now.ts";
-import { BoardFrame } from "#views/board/frame.tsx";
-import { BoardConnectionsView } from "#views/board/connections.tsx";
-import { BoardDeliverablesView } from "#views/board/deliverables.tsx";
-import { BoardMemoryView } from "#views/board/memory.tsx";
-import { BoardSkillsView, SkillDetailView, SkillFileView } from "#views/board/skills.tsx";
+import { SettingsContent } from "#components/layout/settings-nav.tsx";
+import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { LibraryView, LibraryResults } from "#views/library.tsx";
+import { TeamMemoryView } from "#views/settings/memory.tsx";
+import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
-import { BotDeliverablesView } from "#views/bot/deliverables.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
@@ -151,8 +151,10 @@ function DesignShell({ children }: { children: ReactNode }) {
           <ChatSession
             key={s.meId}
             chats={s.chats}
+            bots={s.bots}
             machines={s.machines}
             onMoveBot={actions.moveBot}
+            upload={designUpload}
             onNewBot={() => setNewBot(true)}
           >
             {children}
@@ -179,7 +181,6 @@ function DesignShell({ children }: { children: ReactNode }) {
 
 function DesignBot({ tab }: { tab: BotTab }) {
   const s = useDesign();
-  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const dir = useDir();
   const now = useNow(false);
   const navigate = useNavigate();
@@ -190,10 +191,17 @@ function DesignBot({ tab }: { tab: BotTab }) {
   const routines = s.routines.filter((r) => r.botId === bot.id);
   const messages = s.messages.filter((m) => m.chatId === bot.chatId);
   // file-server 的对话末尾多一条带文件卡片的回复（D2），和 `design/deliverables.ts` 里的假成果对应。
-  if (bot.id === "bot-fs-26") messages.push(designDeliverMessage(bot.chatId, bot.id, now));
-  const deliverables = designDeliverables(now).filter(
-    (d) => d.botId === bot.id && !removed.has(d.id),
-  );
+  if (bot.id === "bot-fs-26") {
+    const demo = designDeliverMessage(bot.chatId, bot.id, now);
+    messages.push({
+      ...demo,
+      parts: demo.parts.map((p) =>
+        p.kind === "deliverable" && s.removedDeliverables.has(p.deliverableId)
+          ? { ...p, removed: true }
+          : p,
+      ),
+    });
+  }
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
     <BotFrame
@@ -245,16 +253,7 @@ function DesignBot({ tab }: { tab: BotTab }) {
           onDelete={actions.deleteRoutine}
         />
       )}
-      {tab === "deliverables" && (
-        <BotDeliverablesView
-          bot={bot}
-          items={deliverables}
-          now={now}
-          timezone={s.timezone}
-          where={(item) => deliverableWhere(item, s.chats, to)}
-          onDelete={(item) => setRemoved(new Set([...removed, item.id]))}
-        />
-      )}
+      {tab === "library" && <DesignLibrary bot={bot} />}
       {tab === "settings" && (
         <BotSettingsView
           bot={bot}
@@ -345,7 +344,7 @@ function DesignMachines() {
   );
 }
 
-// 看板「技能」：地址里有 `skillId` 时是这条技能的详情，否则是列表。文件的内容直接从假数据里找。
+// 团队设置里的「技能」：地址里有 `skillId` 时是这条技能的详情，否则是列表。文件的内容直接从假数据里找。
 function DesignSkills({
   skills,
   bots,
@@ -356,7 +355,7 @@ function DesignSkills({
   now: number;
 }) {
   const { skillId } = useParams();
-  if (!skillId) return <BoardSkillsView skills={skills} bots={bots} now={now} />;
+  if (!skillId) return <TeamSkillsView skills={skills} bots={bots} now={now} />;
   const skill = DESIGN_SKILLS.details.find((d) => d.id === skillId);
   if (!skill) return <NotFound what="技能" />;
   const botName = (id: string | undefined) =>
@@ -380,35 +379,106 @@ function DesignSkills({
   );
 }
 
-// 看板的「记忆」用 `board.ts` 推出来的假数据，「成果」用 `deliverables.ts` 的，「技能」用 `skills.ts` 的，「连接」用 `connections.tsx` 的；地址带 ?empty 时看空状态。
-function DesignBoard({ tab }: { tab: BoardTab }) {
+// 两个入口共用交付记录和删除状态，附件只出现在对话里。
+function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
-  const { chats, timezone } = s;
   const now = useNow(false);
   const [params] = useSearchParams();
-  const empty = params.has("empty");
-  const memory = designTeamMemory(empty ? "" : s.memory, now);
-  const bots = empty ? [] : s.bots;
+  const items = params.has("empty") ? [] : designDeliverables(now);
+  const [docs, change] = useState(() => designDocs(now));
   return (
-    <BoardFrame>
-      {tab === "memory" && <BoardMemoryView memory={memory} bots={bots} now={now} />}
-      {tab === "skills" && (
-        <DesignSkills skills={empty ? [] : DESIGN_SKILLS.list} bots={bots} now={now} />
-      )}
-      {tab === "connections" && (
-        <BoardConnectionsView connections={DESIGN_CONNECTIONS} bots={bots} chats={chats} />
-      )}
-      {tab === "deliverables" && (
-        <BoardDeliverablesView
-          items={designDeliverables(now)}
-          bots={new Map(bots.map((b) => [b.id, b]))}
+    <LibraryView bot={bot}>
+      {(filter) => {
+        const query = filter.q?.toLowerCase();
+        const matches = items.filter((item) => {
+          if (filter.kind === "doc" || filter.kind === "trash") return false;
+          if (s.removedDeliverables.has(item.id) || (bot && item.botId !== bot.id)) return false;
+          if (filter.kind && (filter.kind === "image") !== (item.file.preview === "image"))
+            return false;
+          if (!query) return true;
+          const fields = [item.file.name, item.note];
+          if (!bot) fields.push(item.botName, s.bots.find((b) => b.id === item.botId)?.name);
+          return fields.some((text) => text?.toLowerCase().includes(query));
+        });
+        return (
+          <LibraryResults
+            bot={bot}
+            bots={s.bots}
+            chats={s.chats}
+            filter={filter}
+            items={matches}
+            docs={
+              params.has("empty") || filter.kind === "file" || filter.kind === "image"
+                ? []
+                : docs.filter((doc) => {
+                    if (
+                      (filter.kind === "trash") !== (doc.trashedAt !== null) ||
+                      (bot && doc.botId !== bot.id)
+                    )
+                      return false;
+                    return (
+                      !query ||
+                      [doc.title, doc.summary, doc.botName].some((field) =>
+                        field.toLowerCase().includes(query),
+                      )
+                    );
+                  })
+            }
+            onManage={
+              bot
+                ? undefined
+                : (doc, body) =>
+                    change((prev) =>
+                      body.op === "purge"
+                        ? prev.filter((d) => d.id !== doc.id)
+                        : prev.map((d) =>
+                            d.id !== doc.id
+                              ? d
+                              : body.op === "maintainer"
+                                ? { ...d, maintainer: body.botId }
+                                : { ...d, trashedAt: body.op === "trash" ? Date.now() : null },
+                          ),
+                    )
+            }
+            now={now}
+            timezone={s.timezone}
+            onDelete={(item) => actions.deleteDeliverable(item.id)}
+          />
+        );
+      }}
+    </LibraryView>
+  );
+}
+
+// 地址带 ?empty 时显示团队设置里对应页面的空状态。
+function DesignTeam({ section }: { section: TeamSection }) {
+  const s = useDesign();
+  const now = useNow(false);
+  const [params] = useSearchParams();
+  const { hash } = useLocation();
+  const empty = params.has("empty");
+  const connections = empty ? [] : DESIGN_CONNECTIONS;
+  return (
+    <SettingsContent section={section}>
+      {section === "memory" && (
+        <TeamMemoryView
+          memory={designTeamMemory(empty ? "" : s.memory, now)}
+          bots={s.bots}
           now={now}
-          timezone={timezone}
-          where={(item) => deliverableWhere(item, chats, to)}
-          more={{ hasMore: true, loading: false, onLoad: () => {} }}
         />
       )}
-    </BoardFrame>
+      {section === "skills" && (
+        <DesignSkills skills={empty ? [] : DESIGN_SKILLS.list} bots={s.bots} now={now} />
+      )}
+      {section === "connections" && (
+        <TeamConnectionsView
+          connections={connections}
+          bots={s.bots}
+          chats={s.chats}
+          focus={connections.find((c) => hash === `#${connectionAnchor(c.id)}`)?.id}
+        />
+      )}
+    </SettingsContent>
   );
 }
 
@@ -574,15 +644,24 @@ export default function DesignApp() {
         <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
         <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
         <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
-        <Route path="bots/:botId/deliverables" element={page(<DesignBot tab="deliverables" />)} />
+        <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="machines" element={page(<DesignMachines />)} />
-        <Route path="board" element={page(<DesignBoard tab="memory" />)} />
-        <Route path="board/skills" element={page(<DesignBoard tab="skills" />)} />
-        <Route path="board/skills/:skillId" element={page(<DesignBoard tab="skills" />)} />
-        <Route path="board/connections" element={page(<DesignBoard tab="connections" />)} />
-        <Route path="board/deliverables" element={page(<DesignBoard tab="deliverables" />)} />
+        <Route path="library" element={page(<DesignLibrary />)} />
+        <Route path="docs/:docId" element={page(<DesignDoc />)} />
+        <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
+        <Route
+          path="settings/team/skills/:skillId?"
+          element={page(<DesignTeam section="skills" />)}
+        />
+        <Route
+          path="settings/team/connections"
+          element={page(<DesignTeam section="connections" />)}
+        />
+        {movedPages.map(({ path, element }) => (
+          <Route key={path} path={path} element={element} />
+        ))}
         {SETTINGS_SECTIONS.map((section) => (
           <Route
             key={section}

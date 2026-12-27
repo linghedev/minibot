@@ -22,7 +22,7 @@ import { usePaths } from "#lib/paths.ts";
 import { zh } from "#lib/text/spacing.ts";
 
 /** 对话地址收起面板，其他四个地址打开对应的内容。 */
-export type BotTab = "chat" | "details" | "routines" | "deliverables" | "settings";
+export type BotTab = "chat" | "details" | "routines" | "library" | "settings";
 
 const wide = window.matchMedia("(min-width: 72rem)");
 
@@ -90,7 +90,7 @@ export function BotFrame({
   const links = [
     { label: "详情", to: paths.botDetails(bot.id) },
     { label: "例行任务", to: paths.botRoutines(bot.id) },
-    { label: "成果", to: paths.botDeliverables(bot.id) },
+    { label: "资料库", to: paths.botLibrary(bot.id) },
     { label: "设置", to: paths.botSettings(bot.id) },
   ] as const;
 

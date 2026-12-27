@@ -15,6 +15,7 @@
 import type { ClientMessage, ServerEvent } from "@minibot/protocol/api";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
+import { docNotices } from "./docs.ts";
 import { applyEvent, chatOfEvent, parseEvent, refreshAfterConnect } from "./events.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -44,6 +45,7 @@ type Delta = Extract<ServerEvent, { type: "part.delta" }>;
 
 /** 把事件改进缓存并通知订阅者，同时处理「消息正在取」的那段时间。返回 `flush` 和 `stop`。 */
 function eventSink(client: QueryClient) {
+  const documents = docNotices(client);
   let deltas: Delta[] = [];
   let frame: number | undefined;
   // 对话 id → 它的消息正在取时收到的事件，`replayDeltas` 是这次取的是不是更早的一页。
@@ -61,7 +63,8 @@ function eventSink(client: QueryClient) {
         held.set(chatId, entry);
       }
     }
-    applyEvent(client, event);
+    if (event.type === "doc.changed") documents.receive(event);
+    else applyEvent(client, event);
     for (const listener of listeners) listener.onEvent?.(event);
   };
 
@@ -100,6 +103,7 @@ function eventSink(client: QueryClient) {
     },
     stop() {
       flush();
+      documents.stop();
       unsubscribe();
     },
   };

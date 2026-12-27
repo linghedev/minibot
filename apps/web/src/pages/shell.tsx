@@ -21,7 +21,7 @@ import { useLogout } from "#lib/account/queries.ts";
 import { botQueries, useUpdateBot } from "#lib/bots/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
-import { fileQueries } from "#lib/files/queries.ts";
+import { fileQueries, uploadFile } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { useNotifications } from "#lib/notify/use-notifications.ts";
 import { useNow } from "#lib/use-now.ts";
@@ -145,10 +145,12 @@ export function AppShell({ me }: { me: Member }) {
           <ChatSession
             key={me.id}
             chats={chats.data}
+            bots={bots.data}
             machines={machines.data}
             machineError={machines.isError ? errorText(machines.error) : undefined}
             onRetryMachines={() => void machines.refetch()}
             onMoveBot={(id, machineId) => updateBot.mutateAsync({ id, machineId })}
+            upload={uploadFile}
             onNewBot={() => setNewBot(true)}
           >
             <Outlet />

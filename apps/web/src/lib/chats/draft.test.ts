@@ -16,9 +16,10 @@ function deferred<T>() {
 const file = new File(["test"], "test.png", { type: "image/png" });
 const ref = { id: "file-id", name: file.name, size: file.size, mime: file.type };
 
-test("选择机器后只请求一次焦点，保留文字和附件", async () => {
+test("选择机器后只请求一次焦点，保留文字、附件和待确认的操作", async () => {
   const draft = createDraft();
-  draft.change("请继续");
+  draft.prepare("重新尝试", "请继续", undefined, true);
+  draft.takeFocus();
   draft.attach([file], async () => ref);
   await Promise.resolve();
   const before = draft.snapshot();
@@ -78,7 +79,8 @@ test("传输失败可以重试，发送失败保留原内容，快捷提问不�
   const send = (text: string, ids: string[]) => {
     calls.push({ text, ids });
   };
-  await draft.send(send, "提问");
+  draft.prepare("快捷提问", "提问");
+  await draft.send(send);
   assert.deepEqual(calls, [{ text: "提问", ids: [] }]);
   assert.equal(draft.snapshot().value, "  继续  ");
   assert.deepEqual(attachmentIds(draft.snapshot().attached), [ref.id]);
@@ -123,4 +125,71 @@ test("移除正在上传的文件释放预览，迟到的结果不影响新附�
   await upload.promise;
   assert.deepEqual(attachmentIds(draft.snapshot().attached), ["new"]);
   draft.dispose();
+});
+
+const quote = {
+  id: "q",
+  author: { kind: "member" as const, id: "author" },
+  text: "@团队助手 整理记录",
+};
+
+test("引用可以撤销，群聊里自动填的提及随之取消，但保留自己输入的文字", () => {
+  const draft = createDraft();
+  draft.quote(quote, "@团队助手 ");
+  assert.equal(draft.snapshot().value, "@团队助手 ");
+  draft.quote();
+  assert.equal(draft.snapshot().value, "");
+  draft.change("我的回复");
+  draft.quote(quote, "@团队助手 ");
+  assert.equal(draft.snapshot().value, "我的回复");
+  draft.quote();
+  assert.equal(draft.snapshot().value, "我的回复");
+  assert.equal(draft.snapshot().reference, undefined);
+});
+
+test("重新生成需要确认，原草稿里的附件在后台传完，取消或发送后可继续用", async () => {
+  const draft = createDraft();
+  const upload = deferred<FileRef>();
+  draft.change("旧草稿");
+  draft.attach([file], () => upload.promise);
+  draft.quote(quote);
+  const request = { ...quote, id: "another" };
+  assert.equal(draft.prepare("重新生成", "继续", request, true), true);
+  assert.equal(draft.snapshot().review, true);
+  assert.equal(draft.snapshot().pending, false);
+  assert.equal(draft.snapshot().attached.length, 0);
+  upload.resolve(ref);
+  await upload.promise;
+  draft.cancelAction();
+  assert.equal(draft.snapshot().value, "旧草稿");
+  assert.deepEqual(attachmentIds(draft.snapshot().attached), [ref.id]);
+  draft.prepare("重新生成", "继续", request, true);
+  let payload: unknown;
+  await draft.send((...args) => {
+    payload = args;
+    throw new Error("连接中断");
+  });
+  assert.deepEqual(payload, ["继续", [], "another"]);
+  assert.equal(draft.snapshot().reference, request);
+  assert.equal(draft.snapshot().error, "连接中断");
+  await draft.send(() => {});
+  assert.equal(draft.snapshot().value, "旧草稿");
+  assert.equal(draft.snapshot().reference, quote);
+  assert.deepEqual(attachmentIds(draft.snapshot().attached), [ref.id]);
+  draft.dispose();
+});
+
+test("上一条发送成功不能清掉等待期间选中的另一条引用", async () => {
+  const draft = createDraft();
+  const response = deferred<void>();
+  draft.quote(quote);
+  draft.change("请继续");
+  const sending = draft.send(() => response.promise);
+  assert.equal(draft.prepare("继续处理", "另一个问题"), false);
+  draft.quote({ ...quote, id: "other" });
+  draft.change("新的回复");
+  response.resolve();
+  await sending;
+  assert.equal(draft.snapshot().reference?.id, "other");
+  assert.equal(draft.snapshot().value, "新的回复");
 });

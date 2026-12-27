@@ -1,5 +1,5 @@
 /**
- * 设计稿里看板「记忆」用的团队记忆（D6）：正文来自设计稿的状态（`store.ts`），这里补上最后是谁在什么时候改的。
+ * 设计稿里团队设置用的团队记忆（D6）：正文来自设计稿的状态（`store.ts`），这里补上最后是谁在什么时候改的。
  */
 import type { TeamMemory } from "@minibot/protocol/api";
 

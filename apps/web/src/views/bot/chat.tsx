@@ -14,7 +14,6 @@ import {
 import { EmptyState } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
 import type { Bot, Machine, Message } from "@minibot/protocol/api";
-import { useSyncExternalStore } from "react";
 import type { Uploader } from "#lib/chats/attachments.ts";
 import { useChatState } from "#components/chat/session.tsx";
 import { zh } from "#lib/text/spacing.ts";
@@ -56,7 +55,7 @@ export function BotChatView({
   upload: Uploader;
 }) {
   const state = useChatState(bot.chatId);
-  const pending = useSyncExternalStore(state.draft.subscribe, () => state.draft.snapshot().pending);
+
   const footer = (
     <div className="flex flex-col gap-2">
       <Composer
@@ -87,8 +86,7 @@ export function BotChatView({
                   key={text}
                   variant="outline"
                   size="sm"
-                  disabled={pending}
-                  onClick={() => void state.draft.send(onSend, text)}
+                  onClick={() => state.draft.prepare("快捷提问", text)}
                 >
                   {text}
                 </Button>

@@ -37,12 +37,14 @@ export function FileThumb({
   removed?: boolean;
   icon?: boolean;
 }) {
-  if (file.preview === "image" && !removed && !icon)
+  const [failedId, setFailedId] = useState<string>();
+  if (file.preview === "image" && !removed && !icon && failedId !== file.id)
     return (
       <img
         src={fileUrl(file.id, true)}
         alt=""
         loading="lazy"
+        onError={() => setFailedId(file.id)}
         className="size-8 shrink-0 rounded-sm bg-muted object-cover"
       />
     );
@@ -97,7 +99,8 @@ export function FileCard({
   className?: string;
 }) {
   const opener = useFileOpener(file);
-  const image = file.preview === "image" && !removed;
+  const [failedId, setFailedId] = useState<string>();
+  const image = file.preview === "image" && !removed && failedId !== file.id;
   const detail = removed
     ? "文件已删除"
     : [formatFileSize(file.size), note].filter(Boolean).join(" · ");
@@ -129,6 +132,7 @@ export function FileCard({
             src={fileUrl(file.id, true)}
             alt={file.name}
             loading="lazy"
+            onError={() => setFailedId(file.id)}
             className="mx-auto max-h-60 object-contain"
           />
         </button>
