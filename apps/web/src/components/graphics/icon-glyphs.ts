@@ -57,6 +57,10 @@ export const GLYPHS = {
   send: [["path", { d: "M8 13V3.5M4 7.5l4-4 4 4" }]],
   "chevron-right": [["path", { d: "M6.5 4l4 4-4 4" }]],
   "chevron-down": [["path", { d: "M4 6.5l4 4 4-4" }]],
+  search: [
+    ["circle", { cx: 6.75, cy: 6.75, r: 4.75 }],
+    ["path", { d: "M10 10l3.75 3.75" }],
+  ],
   plus: [["path", { d: "M8 3v10M3 8h10" }]],
   close: [["path", { d: "M4 4l8 8M12 4l-8 8" }]],
   check: [["path", { d: "M3 8.5 6.5 12 13 5" }]],

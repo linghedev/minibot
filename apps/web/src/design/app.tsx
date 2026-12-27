@@ -15,6 +15,7 @@ import { FileTextProvider, FileTextView } from "#components/files/file-preview.t
 import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
+import { useDesignSidebar } from "./sidebar.ts";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { deliverableWhere } from "#components/files/deliverable-list.tsx";
 import { designTeamMemory } from "./board.ts";
@@ -121,15 +122,15 @@ function DesignShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
+  const sidebarState = useDesignSidebar();
+  const me = s.members.find((m) => m.id === s.meId)!;
   const sidebar = (
     <Sidebar
-      bots={s.bots.map((bot) => {
-        const machine = s.machines.find((m) => m.id === bot.machineId);
-        const chat = s.chats.find((c) => c.id === bot.chatId);
-        return { bot, machine, lastAt: chat?.lastMessageAt, unread: chat?.unread ?? false };
-      })}
-      chats={s.chats.filter((c) => c.kind === "group")}
-      me={s.members.find((m) => m.id === s.meId)!}
+      bots={s.bots}
+      chats={s.chats}
+      machines={s.machines}
+      {...sidebarState}
+      me={me}
       now={now}
       onNewBot={() => setNewBot(true)}
       onNewChat={() => setNewChat(true)}

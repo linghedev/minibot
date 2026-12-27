@@ -18,6 +18,18 @@ import { insertMessage, olderCursor } from "./messages.ts";
 export const chatQueries = {
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
   list: () => queryOptions({ queryKey: ["chats"] as const, queryFn: () => api("GET /api/chats") }),
+  /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */
+  search: (q: string, chatId?: string) =>
+    infiniteQueryOptions({
+      queryKey: ["messageSearch", q, chatId] as const,
+      queryFn: ({ pageParam }) =>
+        api("GET /api/chats/search", { query: { q, chatId, before: pageParam } }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (page) => (page.hasMore ? page.items.at(-1)?.id : undefined),
+      enabled: Boolean(q),
+      gcTime: 0,
+      staleTime: 0,
+    }),
   allMessages: () => ["messages"] as const,
   /**
    * 一个对话里的消息，分页：第一页是最新的 50 条，`fetchNextPage` 往前取更早的一页。

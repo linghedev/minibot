@@ -117,6 +117,12 @@ export function ChatPane({
       return;
     }
     if (!focusId) return;
+    const message = document.getElementById(messageAnchor(focusId));
+    // 靠近底部的消息滚不到视口顶部，用短暂的底色指明命中的是哪一条。
+    if (message) {
+      message.setAttribute("data-located", "");
+      setTimeout(() => message.removeAttribute("data-located"), 2200);
+    }
     const rest = new URLSearchParams(params);
     rest.delete(MESSAGE_PARAM);
     // 保留凭证卡片的锚点，让卡片继续处理焦点。

@@ -51,8 +51,8 @@ export function Shell({
   notice?: ReactNode;
   children: ReactNode;
 }) {
-  const { pathname } = useLocation();
-  // 记下打开抽屉时的地址：地址一变就算关上，不需要另外监听跳转。
+  const { key } = useLocation();
+  // 同一对话内定位到消息时只变查询参数，导航后也要关掉抽屉。
   const [openAt, setOpenAt] = useState<string>();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggle = () => {
@@ -75,12 +75,7 @@ export function Shell({
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:hidden">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="打开侧栏"
-            onClick={() => setOpenAt(pathname)}
-          >
+          <Button variant="ghost" size="icon" aria-label="打开侧栏" onClick={() => setOpenAt(key)}>
             <Icon name="menu" />
           </Button>
           <Logo className="size-7" />
@@ -96,11 +91,18 @@ export function Shell({
         )}
         <main className="min-h-0 flex-1">{children}</main>
       </div>
-      <Sheet
-        open={openAt === pathname}
-        onOpenChange={(open) => setOpenAt(open ? pathname : undefined)}
-      >
-        <SheetContent title="侧栏">{sidebar}</SheetContent>
+      <Sheet open={openAt === key} onOpenChange={(open) => setOpenAt(open ? key : undefined)}>
+        <SheetContent
+          title="侧栏"
+          onEscapeKeyDown={(event) => {
+            // 抽屉在捕获阶段处理 Esc，搜索框需要先用它退出搜索。
+            if (event.target instanceof HTMLInputElement && event.target.type === "search") {
+              event.preventDefault();
+            }
+          }}
+        >
+          {sidebar}
+        </SheetContent>
       </Sheet>
     </div>
   );

@@ -3,7 +3,8 @@
  * 以及设置页「通知」一节的几种状态。假数据从设计稿的数据里取，在这里改成要演示的状态，不改 `fixtures.ts`。
  */
 import type { ReactNode } from "react";
-import { type SidebarBot, Sidebar } from "#components/layout/sidebar.tsx";
+import { useDesignSidebar } from "./sidebar.ts";
+import { Sidebar } from "#components/layout/sidebar.tsx";
 import { useDesign } from "./store.ts";
 import type { NotifyPrefs } from "#lib/notify/prefs.ts";
 import { useNow } from "#lib/use-now.ts";
@@ -37,27 +38,23 @@ export function DesignReads() {
   const s = useDesign();
   const now = useNow(false);
   const me = s.members.find((m) => m.id === s.meId)!;
-  const bots = (withUnread: boolean): SidebarBot[] =>
-    s.bots.map((bot) => {
-      const chat = s.chats.find((c) => c.id === bot.chatId);
-      const running = bot.id === "bot-backup-23" || bot.running;
-      return {
-        bot: { ...bot, running, ...(bot.id === "bot-fin-30" && { machineId: undefined }) },
-        machine:
-          bot.id === "bot-fin-30" ? undefined : s.machines.find((m) => m.id === bot.machineId),
-        lastAt: chat?.lastMessageAt ?? Date.now() - 3_600_000,
-        unread: withUnread && UNREAD.has(bot.id),
-      };
-    });
-  const groups = (withUnread: boolean) =>
-    s.chats.flatMap((c) =>
-      c.kind === "group" ? [{ ...c, unread: withUnread && UNREAD.has(c.id) }] : [],
-    );
+  const standard = useDesignSidebar();
+  const marked = useDesignSidebar();
+  const bots = s.bots.map((bot) => ({
+    ...bot,
+    running: bot.id === "bot-backup-23" || bot.running,
+    ...(bot.id === "bot-fin-30" && { machineId: undefined }),
+  }));
   const sidebar = (withUnread: boolean) => (
     <div className="h-[760px] w-72 overflow-hidden rounded-xl border">
       <Sidebar
-        bots={bots(withUnread)}
-        chats={groups(withUnread)}
+        {...(withUnread ? marked : standard)}
+        bots={bots}
+        machines={s.machines}
+        chats={s.chats.map((chat) => ({
+          ...chat,
+          unread: withUnread && UNREAD.has(chat.kind === "bot" ? chat.botId : chat.id),
+        }))}
         me={me}
         now={now}
         onNewBot={() => {}}

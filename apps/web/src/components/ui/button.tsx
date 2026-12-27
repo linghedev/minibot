@@ -15,6 +15,7 @@ const buttonVariants = cva(
         // 墨色实底，一个区域只放一个。
         default: "bg-primary text-primary-foreground hover:bg-primary/85 disabled:bg-muted",
         outline: "border bg-card text-foreground hover:bg-accent",
+        "outline-muted": "border bg-muted text-foreground hover:bg-accent",
         ghost: "text-muted-foreground hover:bg-accent hover:text-foreground",
         // 删除、移除；点了之后要弹窗确认。
         destructive: "text-destructive hover:bg-destructive-container",

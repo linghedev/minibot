@@ -5,7 +5,7 @@
  */
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
@@ -19,6 +19,7 @@ import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useLogout } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
+import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
@@ -92,6 +93,8 @@ export function AppShell({ me }: { me: Member }) {
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const machines = useQuery(machineQueries.list());
   const chats = useQuery(chatQueries.list());
+  const side = useSidebar();
+  const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
   const logout = useLogout();
   const [newBot, setNewBot] = useState(false);
@@ -103,16 +106,20 @@ export function AppShell({ me }: { me: Member }) {
   const ready = bots.data && machines.data && chats.data;
   const sidebar = (
     <Sidebar
-      bots={
-        ready
-          ? bots.data.map((bot) => {
-              const machine = machines.data.find((m) => m.id === bot.machineId);
-              const chat = chats.data.find((c) => c.id === bot.chatId);
-              return { bot, machine, lastAt: chat?.lastMessageAt, unread: chat?.unread ?? false };
-            })
-          : undefined
-      }
-      chats={ready ? chats.data.filter((c) => c.kind === "group") : undefined}
+      bots={ready ? bots.data : undefined}
+      chats={ready ? chats.data : undefined}
+      machines={machines.data}
+      side={side}
+      search={{
+        items: hits.data?.pages.flatMap((page) => page.items) ?? [],
+        loading: !side.q || hits.isFetching,
+        more: hits.hasNextPage,
+        error: hits.isError ? errorText(hits.error) : undefined,
+        load: () => {
+          if (hits.hasNextPage) void hits.fetchNextPage();
+          else void hits.refetch();
+        },
+      }}
       me={me}
       now={now}
       error={failed ? `Bot 和群聊没取到：${errorText(failed.error)}` : undefined}
