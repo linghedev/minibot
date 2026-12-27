@@ -3,6 +3,7 @@
  * 成员只能启用、停用、立即触发、删除，不能新建和修改；要改，到「对话」里让 Bot 用 routine 工具改。
  */
 import { useState } from "react";
+import { Link } from "react-router";
 import { CopyField } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { StartActions } from "#components/chat/start-actions.tsx";
@@ -24,19 +25,48 @@ import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { Switch } from "#components/ui/switch.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import type { Bot, Routine } from "@minibot/protocol/api";
+import { workspaceProblem } from "#lib/bots/workspace.ts";
+import { DEVICE_TRIGGER } from "#lib/devices/devices.ts";
+import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 
-function scheduleText(routine: Routine, now: number) {
-  const s = routine.schedule;
-  if (!s) return undefined;
-  return s.kind === "cron"
-    ? `${s.text}（${s.timezone}）`
-    : `${formatTime(s.at, now)}（${s.timezone}），只触发一次`;
+import { scheduleText } from "#lib/routines/routines.ts";
+const DEVICE_DEPENDENCY = {
+  authorized: { label: "已授权", variant: "success" },
+  offline: { label: "设备离线", variant: "default" },
+  missing: { label: "缺少授权", variant: "attention" },
+  unknown: { label: "结果未知", variant: "attention" },
+} as const;
+
+function RoutineDevices({ devices }: { devices: NonNullable<Routine["devices"]> }) {
+  const rows = new Map(
+    devices.map((device) => [
+      JSON.stringify([device.name ?? null, device.via, device.status]),
+      device,
+    ]),
+  );
+  return (
+    <ul aria-label="设备状态" className="flex flex-col gap-1.5 text-label-sm text-muted-foreground">
+      {[...rows].map(([key, device]) => {
+        const status = DEVICE_DEPENDENCY[device.status];
+        return (
+          <li key={key} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <Icon name="machine" className="shrink-0" />
+            <span className="min-w-0 wrap-anywhere">
+              {device.name ?? "设备"} · {DEVICE_TRIGGER[device.via]}
+            </span>
+            <Badge variant={status.variant}>{status.label}</Badge>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function RoutineCard({
   routine,
+  workspaceBlocked,
   chatName,
   mentions,
   now,
@@ -45,6 +75,7 @@ function RoutineCard({
   onDelete,
 }: {
   routine: Routine;
+  workspaceBlocked: boolean;
   chatName: string;
   mentions: ReadonlySet<string>;
   now: number;
@@ -97,11 +128,9 @@ function RoutineCard({
         </p>
         {routine.webhook && <CopyField value={routine.webhook} label="复制链接" />}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-label-sm text-muted-foreground">
-          {scheduleText(routine, now) && (
-            <span className="font-mono">{scheduleText(routine, now)}</span>
-          )}
+          {scheduleText(routine) && <span className="font-mono">{scheduleText(routine)}</span>}
           <span>发到{chatName}</span>
-          {routine.enabled && routine.nextAt && (
+          {routine.enabled && !workspaceBlocked && routine.nextAt && (
             <span>下次：{formatTime(routine.nextAt, now)}</span>
           )}
           {routine.lastAt && (
@@ -113,11 +142,14 @@ function RoutineCard({
           <span>累计 {routine.count} 次</span>
         </div>
       </div>
+      {routine.devices && routine.devices.length > 0 && (
+        <RoutineDevices devices={routine.devices} />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
           size="sm"
-          disabled={trigger.pending}
+          disabled={trigger.pending || workspaceBlocked}
           onClick={() => void trigger.run()}
         >
           {trigger.pending ? "正在触发" : "立即触发"}
@@ -194,8 +226,23 @@ export function BotRoutinesView({
   onTrigger: (routineId: string) => Promise<unknown> | void;
   onDelete: (routineId: string) => Promise<unknown> | void;
 }) {
+  const paths = usePaths();
+  const blocked = workspaceProblem(bot);
   return (
     <div className="flex flex-col gap-3">
+      {blocked && routines.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>例行任务执行受阻</CardTitle>
+          </CardHeader>
+          <p className="text-body-sm text-muted-foreground">
+            {blocked} 计划保留，错过的触发不会补跑。
+          </p>
+          <Button variant="outline" size="sm" className="self-start" asChild>
+            <Link to={paths.botDetails(bot.id)}>查看详情</Link>
+          </Button>
+        </Card>
+      )}
       {routines.length === 0 ? (
         <EmptyState botId={bot.id} title="还没有例行任务">
           在对话里告诉它「每个工作日 9 点提醒我整理待办」。也可以让它生成 webhook
@@ -207,6 +254,7 @@ export function BotRoutinesView({
           <RoutineCard
             key={routine.id}
             routine={routine}
+            workspaceBlocked={Boolean(blocked)}
             chatName={chatName(routine.chatId)}
             mentions={mentions}
             now={now}

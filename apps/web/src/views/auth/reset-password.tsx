@@ -45,7 +45,7 @@ export function ResetPasswordView({
       description={
         <>
           给 <span className="text-foreground">{member.name}</span>（{member.email}
-          ）重置密码。设好后直接登录，在别处的登录都会失效。
+          ）重置密码。设好后直接登录，其他会话和设备授权会失效。原有设备需要重新配对。
         </>
       }
     >

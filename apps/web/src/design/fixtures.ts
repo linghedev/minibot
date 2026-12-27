@@ -15,6 +15,7 @@ import type {
   Routine,
   RunStatus,
 } from "@minibot/protocol/api";
+import { zh } from "#lib/text/spacing.ts";
 import type { ResetLink } from "#views/settings/account.tsx";
 import type { InviteLink } from "#views/settings/settings.tsx";
 
@@ -33,13 +34,15 @@ export type DesignState = {
   providers: Provider[];
   defaultModel: string | undefined;
   timezone: string;
-  joinKey: string;
   serverUrl: string;
   memory: string;
   invite: InviteLink | undefined;
   /** 在设置页上给别的成员生成过的重置链接，每人只留最新的一条。 */
   resets: ResetLink[];
 };
+
+/** 设计稿的当前成员。消息、成员头像和示例文件共用同一个显示名。 */
+export const DESIGN_MEMBER: Member = { id: "wang", name: "Linghe", email: "linghe@example.com" };
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -75,6 +78,7 @@ const bot = (id: string, name: string, machineId: string, prompt: string, model?
   id,
   name,
   machineId,
+  workspace: { id, status: machineId === "web" ? "offline" : "ready" },
   prompt,
   model,
   thinking: DEFAULT_BOT_THINKING,
@@ -121,23 +125,40 @@ function replied(
   };
 }
 
-const BOT_MEMORY = `# 备份
+function delegatedReply(source: Message, assignee: Bot, task: string, reply: Message) {
+  const part: Part = {
+    kind: "tool",
+    id: `delegate-${reply.id}`,
+    tool: "delegate_task",
+    target: assignee.name,
+    state:
+      reply.run?.status === "running" ? "running" : reply.run?.status === "failed" ? "error" : "ok",
+    delegation: { botId: assignee.id, name: assignee.name, task, messageId: reply.id },
+  };
+  const child: Message = {
+    ...reply,
+    reference: { id: source.id, author: source.author, text: task },
+  };
+  return { part, child };
+}
+
+const BOT_MEMORY = zh`# 备份
 - 备份脚本是 \`/opt/backup/run.sh\`，日志按天写在 \`/opt/backup/logs\`。
 - 目标是 nas-01 的 \`/backup/share\`，走 rsync；NAS 每周日 03:00 自检，这段时间传得慢是正常的。
 - \`/srv/share/video\` 很大，小李说过可以改成每周备份一次，还没有改。
 
 # 约定
-- 备份失败先重跑一次，再失败才在对话里提醒小王。
+- 备份失败先重跑一次，再失败才在对话里提醒${DESIGN_MEMBER.name}。
 `;
 
-const MEMORY = `# 团队约定
+const MEMORY = zh`# 团队约定
 
 - 日期写明年份和月份，时间用 24 小时制。
-- 对外发布的活动通知由小王确认。
+- 对外发布的活动通知由${DESIGN_MEMBER.name}确认。
 
 # 联系人
 
-- 活动安排：小王
+- 活动安排：${DESIGN_MEMBER.name}
 - 财务报销：小李（只在工作日处理）
 `;
 
@@ -147,12 +168,12 @@ export function seed(): DesignState {
   const yesterday = (hour: number, minute = 0) => today(hour, minute) - 24 * HOUR;
 
   const members: Member[] = [
-    { id: "wang", name: "小王", email: "wang@example.com" },
+    { ...DESIGN_MEMBER },
     { id: "li", name: "小李", email: "li@example.com" },
     { id: "zhao", name: "老赵", email: "zhao@example.com" },
   ];
   const pi = {
-    extensions: ["pi-web-access"],
+    extensions: [],
     skills: [
       { name: "find-skills", description: "查找已安装的技能，按需求推荐外部技能", builtin: true },
       {
@@ -167,6 +188,7 @@ export function seed(): DesignState {
     {
       id: "host",
       name: "主机",
+      workspace: true,
       isHost: true,
       online: true,
       pi,
@@ -179,6 +201,7 @@ export function seed(): DesignState {
     {
       id: "fs",
       name: "file-server",
+      workspace: true,
       isHost: false,
       online: true,
       pi,
@@ -191,6 +214,7 @@ export function seed(): DesignState {
     {
       id: "db",
       name: "db-01",
+      workspace: true,
       isHost: false,
       online: true,
       pi,
@@ -203,6 +227,7 @@ export function seed(): DesignState {
     {
       id: "web",
       name: "web-01",
+      workspace: true,
       isHost: false,
       online: false,
       os: "Ubuntu 22.04",
@@ -226,6 +251,7 @@ export function seed(): DesignState {
     {
       id: "fin",
       name: "财务电脑",
+      workspace: true,
       isHost: false,
       online: true,
       pi,
@@ -239,8 +265,7 @@ export function seed(): DesignState {
   const bots: Bot[] = [
     {
       ...bot("bot-host-35", "团队助手", "host", ""),
-      memory:
-        "- 小王希望会议纪要先写决定，再按负责人列出待办。\n- 周会安排在周一上午，通常开半小时。",
+      memory: zh`- ${DESIGN_MEMBER.name}希望会议纪要先写决定，再按负责人列出待办。\n- 周会安排在周一上午，通常开半小时。`,
       memoryUpdatedAt: yesterday(17, 40),
     },
     bot("bot-fs-26", "file-server", "fs", "负责文件服务器的日常维护和故障排查。"),
@@ -260,10 +285,23 @@ export function seed(): DesignState {
     bot("bot-web-10", "编辑", "web", "起草通知，校对活动文案。"),
     bot("bot-fin-30", "财务助手", "fin", "整理费用和报销记录，汇总活动预算。"),
   ];
+  const delegationChat = "g-delegation";
+  const lead = bots[0]!;
+  const planner = bots[3]!;
+  const editor = bots[4]!;
+  const finance = bots[5]!;
   const chats: Chat[] = [
     ...bots.map((b): Chat => ({ id: b.chatId, kind: "bot", botId: b.id, unread: false })),
     { id: "g-patrol", kind: "group", name: "每日进度", unread: false },
     { id: "g-ops", kind: "group", name: "读书会", unread: false },
+    {
+      id: delegationChat,
+      kind: "group",
+      name: "读书会分工",
+      memberBotIds: [lead.id, planner.id, finance.id, editor.id],
+      leadBotId: lead.id,
+      unread: false,
+    },
   ];
 
   const routines: Routine[] = [
@@ -301,8 +339,7 @@ export function seed(): DesignState {
       id: "r-backup",
       botId: "bot-backup-23",
       name: "检查昨晚的备份",
-      instruction:
-        "看 /opt/backup/logs 里昨晚的备份日志，失败了就重跑一次，再失败就在对话里提醒小王。",
+      instruction: zh`看 /opt/backup/logs 里昨晚的备份日志，失败了就重跑一次，再失败就在对话里提醒${DESIGN_MEMBER.name}。`,
       schedule: { kind: "cron", cron: "30 7 * * *", text: "每天 07:30", timezone: "Asia/Shanghai" },
       chatId: "c-bot-backup-23",
       enabled: true,
@@ -315,7 +352,7 @@ export function seed(): DesignState {
       id: "r-reminder",
       botId: "bot-host-35",
       name: "提醒确认场地",
-      instruction: "提醒小王确认下一期读书会的场地。",
+      instruction: zh`提醒${DESIGN_MEMBER.name}确认下一期读书会的场地。`,
       schedule: { kind: "once", at: today(18) + 5 * 24 * HOUR, timezone: "Asia/Shanghai" },
       chatId: "c-bot-host-35",
       enabled: false,
@@ -342,6 +379,96 @@ export function seed(): DesignState {
 
   const daily = routines[0]!.instruction;
   const followUp = said("c-bot-host-35", "wang", today(9, 30), "帮我起草一份读书会通知。");
+  const briefAt = now - 25 * MIN;
+  const brief = said(
+    delegationChat,
+    "wang",
+    briefAt,
+    "@团队助手 汇总周六读书会的报名和预算，看看通知能否发出。",
+  );
+  const summary = replied(delegationChat, lead.id, briefAt + 1000, 44, []);
+  const signup = delegatedReply(
+    summary,
+    planner,
+    "核对报名表，报一下已确认人数和剩余名额。",
+    replied(delegationChat, planner.id, briefAt + 5000, 14, [
+      tool("signup-count", "read", "读书会报名表.csv"),
+      text("已确认 42 人，场地可容纳 50 人，还剩 **8 个名额**。"),
+    ]),
+  );
+  const budget = delegatedReply(
+    summary,
+    finance,
+    "核对场地和茶点的报价，给出预算合计。",
+    replied(
+      delegationChat,
+      finance.id,
+      briefAt + 6000,
+      30,
+      [{ kind: "notice", text: "任务失败：报价表没有读取权限。" }],
+      "failed",
+    ),
+  );
+  summary.reference = messageReference(brief);
+  summary.parts = [
+    signup.part,
+    budget.part,
+    {
+      kind: "tool",
+      id: "delegate-notice",
+      tool: "delegate_task",
+      target: editor.name,
+      state: "error",
+      output: "编辑的工作环境离线。",
+    },
+    text(
+      "报名已确认 42 人，还剩 **8 个名额**。预算等拿到报价表后再补。通知里可以先公布场地和时间，茶点安排稍后确认。",
+    ),
+  ];
+
+  const waitlist = said(
+    delegationChat,
+    "wang",
+    now - 24_000,
+    "@团队助手 后来又有几个人问能不能参加，帮我看一下候补名单。",
+  );
+  const pending = replied(
+    delegationChat,
+    lead.id,
+    now - 22_000,
+    0,
+    [text("我先核对候补人数，再估算需要加订多少份茶点。")],
+    "running",
+  );
+  const count = delegatedReply(
+    pending,
+    planner,
+    "把候补名单和当天新增的报名去重，回报还没确认的人数。",
+    replied(
+      delegationChat,
+      planner.id,
+      now - 17_000,
+      0,
+      [
+        {
+          kind: "tool",
+          id: "read-waitlist",
+          tool: "read",
+          target: "读书会候补名单.csv",
+          state: "running",
+        },
+      ],
+      "running",
+    ),
+  );
+  pending.reference = messageReference(waitlist);
+  pending.parts.push(count.part, {
+    kind: "tool",
+    id: "delegate-refreshments",
+    tool: "delegate_task",
+    target: finance.name,
+    state: "running",
+  });
   const messages: Message[] = [
     // 默认 Bot 直接用成员提供的材料整理纪要。
     said(
@@ -352,7 +479,7 @@ export function seed(): DesignState {
     ),
     replied("c-bot-host-35", "bot-host-35", yesterday(17, 38) + 4000, 4, [
       text(
-        "**决定**　下周举办读书会。\n\n| 负责人 | 待办 | 时间 |\n|---|---|---|\n| 小李 | 预订场地 | 周三前 |\n| 小王 | 发布通知 | 周五 |",
+        `**决定**　下周举办读书会。\n\n| 负责人 | 待办 | 时间 |\n|---|---|---|\n| 小李 | 预订场地 | 周三前 |\n| ${DESIGN_MEMBER.name} | 发布通知 | 周五 |`,
       ),
     ]),
 
@@ -469,7 +596,7 @@ export function seed(): DesignState {
       chatId: "c-bot-web-10",
       author: { kind: "bot", id: "bot-web-10" },
       createdAt: today(8, 40) + 1000,
-      parts: [{ kind: "notice", text: "机器离线，未执行。最后在线：昨天 23:47。" }],
+      parts: [{ kind: "notice", text: "工作环境离线，未执行。最后在线：昨天 23:47。" }],
     },
 
     // 进度提醒触发后，被 @ 的 Bot 各自在群聊里回报（PRD 场景 4）
@@ -477,7 +604,7 @@ export function seed(): DesignState {
       "fire-p0",
       routineSaid("r-patrol", "g-patrol", yesterday(9), "schedule", daily),
       replied("g-patrol", "bot-host-35", yesterday(9) + 30_000, 41, [
-        text("小李今天确认场地，小王周五发布通知。"),
+        text(zh`小李今天确认场地，${DESIGN_MEMBER.name}周五发布通知。`),
       ]),
       replied("g-patrol", "bot-db-4", yesterday(9) + 35_000, 50, [
         text("已有 36 人报名，待确认场地容量。"),
@@ -520,7 +647,7 @@ export function seed(): DesignState {
         chatId: "g-patrol",
         author: { kind: "bot", id: "bot-web-10" },
         createdAt: today(9, 0, 1),
-        parts: [{ kind: "notice", text: "机器离线，未执行。最后在线：昨天 23:47。" }],
+        parts: [{ kind: "notice", text: "工作环境离线，未执行。最后在线：昨天 23:47。" }],
       },
     ),
     said("g-patrol", "li", today(9, 12), "@老赵 能把场地报价单发过来吗？"),
@@ -540,6 +667,14 @@ export function seed(): DesignState {
         "各位书友，本周六下午两点，我们在一楼书吧举办读书会。欢迎带一本最近喜欢的书，和大家分享。",
       ),
     ]),
+
+    brief,
+    summary,
+    signup.child,
+    budget.child,
+    waitlist,
+    pending,
+    count.child,
   ];
 
   const providers: Provider[] = [
@@ -635,7 +770,7 @@ export function seed(): DesignState {
   ];
 
   return {
-    meId: "wang",
+    meId: DESIGN_MEMBER.id,
     members,
     machines,
     bots,
@@ -645,7 +780,6 @@ export function seed(): DesignState {
     providers,
     defaultModel: "deepseek/deepseek-v4-pro",
     timezone: "Asia/Shanghai",
-    joinKey: "7Q2M-K9XD-4TLP-83WA",
     serverUrl: "http://192.168.1.10:3000",
     memory: MEMORY,
     invite: undefined,

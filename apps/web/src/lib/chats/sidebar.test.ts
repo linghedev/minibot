@@ -20,7 +20,7 @@ const chats: Chat[] = [
 ];
 
 test("消息搜索用对话编号定位 Bot，同名群聊分别保留", () => {
-  const items = sidebarItems([bot], chats, [], new Map());
+  const items = sidebarItems([bot], chats, new Map());
   const byId = new Map(items.map((item) => [item.id, item]));
   assert.equal(byId.get("c1")?.bot?.id, bot.id);
   assert.equal(byId.get("g")?.name, "讨论");
@@ -37,7 +37,7 @@ test("置顶和隐藏的对话只出现一次，取消后回原组，同名群�
       ["deleted", { pinned: true }],
     ]),
   );
-  const list = sidebarItems([bot], chats, [], prefs);
+  const list = sidebarItems([bot], chats, prefs);
   assert.deepEqual(
     list.map((m) => m.id),
     ["g", "g2", "c1"],
@@ -57,7 +57,7 @@ test("置顶和隐藏的对话只出现一次，取消后回原组，同名群�
   );
   prefs.set("c1", { ...prefs.get("c1"), pinned: false });
   assert.deepEqual(
-    sidebarSections(sidebarItems([bot], chats, [], prefs))
+    sidebarSections(sidebarItems([bot], chats, prefs))
       .custom.get("进度")
       ?.map((m) => m.id),
     ["g2", "c1"],

@@ -1,9 +1,14 @@
 /**
- * 对话的取法和改法（PRD C-1 ～ C-4、D3）：对话列表、新建和删除群聊、消息分页、发送和标记已读。
+ * 对话的取法和改法（PRD C-1 ～ C-4、D3）：对话列表、群聊管理、消息分页、发送和标记已读。
  * 消息缓存的结构见 `messages.ts`；执行中的回复由 `/ws` 的事件往缓存里追加（`lib/live/events.ts`）。
  * 未读状态本身在对话列表里，`read` 事件怎么改缓存在 `reads.ts`。
  */
-import type { RetryMessageBody, SendMessageBody } from "@minibot/protocol/api";
+import type {
+  CreateChatBody,
+  RetryMessageBody,
+  SendMessageBody,
+  UpdateChatBody,
+} from "@minibot/protocol/api";
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -61,11 +66,30 @@ export const chatQueries = {
 export function useCreateChat() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => api("POST /api/chats", { body: { name } }),
+    mutationFn: (body: CreateChatBody) => api("POST /api/chats", { body }),
     onSuccess: (chat) =>
       client.setQueryData(chatQueries.list().queryKey, (chats) =>
         chats && !chats.some((c) => c.id === chat.id) ? [...chats, chat] : chats,
       ),
+  });
+}
+
+/** 保存群聊设置，保留缓存里可能已由实时事件更新的消息摘要和未读状态。 */
+export function useUpdateChat(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateChatBody) => api("PATCH /api/chats/:id", { params: { id }, body }),
+    onSuccess: (chat) => {
+      if (chat.kind !== "group") return;
+      const { name, memberBotIds, leadBotId } = chat;
+      client.setQueryData(chatQueries.list().queryKey, (chats) =>
+        chats?.map((item) =>
+          item.id === chat.id && item.kind === "group"
+            ? { ...item, name, memberBotIds, leadBotId }
+            : item,
+        ),
+      );
+    },
   });
 }
 

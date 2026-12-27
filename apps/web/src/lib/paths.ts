@@ -50,7 +50,7 @@ export function paths(base: string) {
     botMessage: (botId: string, messageId: string) => `${base}/bots/${botId}${at(messageId)}`,
     /** 群聊，打开后滚到这条消息。 */
     chatMessage: (chatId: string, messageId: string) => `${base}/chats/${chatId}${at(messageId)}`,
-    machines: `${base}/machines`,
+    devices: `${base}/devices`,
     library: `${base}/library`,
     doc: (id: string, seq?: number) =>
       `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,

@@ -11,6 +11,7 @@ import {
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
+import { deviceQueries } from "#lib/devices/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
@@ -390,4 +391,28 @@ test("文档通知只让被修改的阅读位置补拉，组件停用可以通�
     k(["docs", "read", "weekly"]),
     k(["docs", "read"]),
   ]);
+});
+
+test("设备专用事件只作废当前成员的查询，结束时清除已缓存的详情", () => {
+  const owner = deviceQueries.requests("owner").queryKey;
+  const another = deviceQueries.requests("another").queryKey;
+  const c = fakeCache({
+    [k(owner)]: [{ id: "approval", target: "/private/file" }, { id: "other" }],
+    [k(another)]: [{ id: "approval" }],
+  });
+  const event = parseEvent('{"type":"device.request","id":"approval","status":"cancelled"}');
+  assert.deepEqual(event, { type: "device.request", id: "approval", status: "cancelled" });
+  assert.ok(event);
+  applyEvent(c.cache, event);
+  assert.deepEqual(c.invalidated, []);
+  applyEvent(c.cache, event, "owner");
+  assert.deepEqual(c.get(owner), [{ id: "other" }]);
+  assert.deepEqual(c.get(another), [{ id: "approval" }]);
+  assert.deepEqual(c.invalidated, [k(owner)]);
+});
+
+test("设备策略状态变化时重新读取设备和例行任务的设备状态", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
+  assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
 });

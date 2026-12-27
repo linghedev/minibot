@@ -1,6 +1,6 @@
 /**
  * 设计稿的假后端：数据放在内存里，操作直接改它，并模拟 server 和 runner 的行为——
- * Bot 收到消息后一步步执行命令、流式输出文字；插话、机器离线、例行任务、在网页里接入模型。
+ * Bot 收到消息后一步步执行命令、流式输出文字；插话、工作环境离线、例行任务、在网页里接入模型。
  * 页面通过 `useDesign()` 读数据、调 `actions` 改数据，刷新页面后恢复成 `fixtures.ts` 的初始数据。
  * 接口里由 server 算好的字段（Bot 是否在执行、机器上的任务数和最近一次任务、对话最后一条消息的时间），
  * 这里在每次改动后按消息重新算一遍（`derive`）。
@@ -17,18 +17,22 @@ import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
 import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "./fixtures.ts";
 import { withMachineFixtures } from "./machine-fixtures.ts";
-import { formatTime } from "#lib/text/format.ts";
+import { canMoveWorkspace, workspaceProblem, workspaceStatus } from "#lib/bots/workspace.ts";
+import { ApiFailure } from "#lib/errors.ts";
 
 import type {
   AuthMethod,
   Author,
   BotAvatarLook,
+  Chat,
   ChatImpact,
+  CreateChatBody,
   LoginStep,
   Message,
   Part,
   Routine,
   RunStatus,
+  UpdateChatBody,
 } from "@minibot/protocol/api";
 
 /** 接入模型的弹窗当前在接入哪个 provider、走到哪一步。 */
@@ -79,8 +83,14 @@ function derive(s: State): State {
   };
 }
 
+const fixtures = withMachineFixtures(seed());
 let state: State = derive({
-  ...withMachineFixtures(seed()),
+  ...fixtures,
+  chats: fixtures.chats.map((chat) =>
+    chat.kind === "group" && chat.id === "g-ops"
+      ? { ...chat, memberBotIds: ["bot-db-4", "bot-web-10"], leadBotId: "bot-db-4" }
+      : chat,
+  ),
   login: undefined,
   removedDeliverables: new Set(),
 });
@@ -253,8 +263,7 @@ function wake(
   request?: Message,
 ) {
   const bot = state.bots.find((b) => b.id === botId);
-  const machine = state.machines.find((m) => m.id === bot?.machineId);
-  if (!bot || !machine) return onDone?.("failed");
+  if (!bot) return onDone?.("failed");
   const busy = state.messages.some(
     (m) =>
       !fire?.fresh &&
@@ -273,10 +282,9 @@ function wake(
     createdAt: Date.now(),
     parts: [],
   };
-  if (!machine.online) {
-    message.parts = [
-      { kind: "notice", text: `机器离线，未执行。最后在线：${formatTime(machine.lastSeenAt)}。` },
-    ];
+  const blocked = workspaceProblem(bot);
+  if (blocked) {
+    message.parts = [{ kind: "notice", text: blocked }];
     set((s) => ({ messages: [...s.messages, message] }));
     onDone?.("failed");
     return;
@@ -287,11 +295,49 @@ function wake(
   void play(message.id, runId, scriptFor(text, botId, chatId), onDone);
 }
 
-/** 一条消息要唤醒哪些 Bot：Bot 自己的对话里是这个 Bot；群聊里是被 @ 的那几个（PRD C-2）。 */
+/** 例行任务的指令按正文里点名的 Bot 执行。 */
 function targets(chatId: string, text: string) {
   const chat = state.chats.find((c) => c.id === chatId);
   if (chat?.kind === "bot") return [chat.botId];
   return findMentions(text, state.bots);
+}
+
+function memberTargets(chatId: string, text: string, replyTo?: string) {
+  const chat = state.chats.find((candidate) => candidate.id === chatId);
+  if (chat?.kind !== "group") return targets(chatId, text);
+  const allowed = (id: string) => chat.memberBotIds === undefined || chat.memberBotIds.includes(id);
+  const mentioned = findMentions(text, state.bots);
+  const outside = mentioned.find((id) => !allowed(id));
+  if (outside) {
+    const name = state.bots.find((bot) => bot.id === outside)?.name;
+    throw new Error(`Bot「${name}」不在这个群聊里`);
+  }
+  if (mentioned.length || /(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return mentioned;
+  const quoted = state.messages.find(
+    (message) => message.chatId === chatId && message.id === replyTo,
+  )?.author;
+  const fallback =
+    quoted?.kind === "bot" && allowed(quoted.id) && state.bots.some((bot) => bot.id === quoted.id)
+      ? quoted.id
+      : chat.leadBotId;
+  return fallback ? [fallback] : [];
+}
+
+function groupSettings(body: UpdateChatBody, before?: Extract<Chat, { kind: "group" }>) {
+  const memberBotIds =
+    body.memberBotIds === undefined
+      ? before?.memberBotIds
+      : body.memberBotIds.length
+        ? body.memberBotIds
+        : undefined;
+  const leadBotId =
+    body.leadBotId === undefined ? before?.leadBotId : (body.leadBotId ?? undefined);
+  const existing = new Set(state.bots.map((bot) => bot.id));
+  if (memberBotIds?.some((id) => !existing.has(id))) throw new Error("群成员中有不存在的 Bot");
+  if (leadBotId && !existing.has(leadBotId)) throw new Error("负责人 Bot 不存在");
+  if (leadBotId && memberBotIds && !memberBotIds.includes(leadBotId))
+    throw new Error("负责人必须是群成员");
+  return { memberBotIds, leadBotId };
 }
 
 function post(chatId: string, author: Author, text: string, fireId?: string, replyTo?: string) {
@@ -362,15 +408,18 @@ async function finishLogin(providerId: string) {
 }
 
 // 假的加入密钥的一段：4 个大写字母或数字。
-const keyPart = () => Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "0");
 
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
   send(chatId: string, text: string, replyTo?: string) {
+    const recipients = memberTargets(chatId, text, replyTo);
+    const blocked = state.bots.find(
+      (bot) => recipients.includes(bot.id) && workspaceStatus(bot) !== "ready",
+    );
+    if (blocked) throw new ApiFailure(409, workspaceProblem(blocked) ?? "工作环境暂不可用");
     const request = post(chatId, { kind: "member", id: state.meId }, text, undefined, replyTo);
-    for (const botId of targets(chatId, text))
-      wake(botId, chatId, text, undefined, undefined, request);
+    for (const botId of recipients) wake(botId, chatId, text, undefined, undefined, request);
   },
   async retry({ id, body }: { id: string; body: RetryMessageBody }) {
     await sleep(400);
@@ -400,8 +449,26 @@ export const actions = {
       : scriptFor(text, reply.author.id, reply.chatId);
     void play(id, runId, steps);
   },
+  /** 离线样例会在成员检查状态时恢复，保留草稿等成员发送。 */
+  async refreshWorkspace(botIds: readonly string[]) {
+    await sleep(300);
+    const affected = state.bots.filter(
+      (b) => botIds.includes(b.id) && workspaceStatus(b) === "offline",
+    );
+    const ids = new Set(affected.map((b) => b.machineId));
+    if (!ids.size) return;
+    set((s) => ({
+      machines: s.machines.map((m) =>
+        ids.has(m.id) ? { ...m, online: true, lastSeenAt: Date.now() } : m,
+      ),
+      bots: s.bots.map((b) =>
+        ids.has(b.machineId) && workspaceStatus(b) === "offline"
+          ? { ...b, workspace: { id: b.workspace?.id ?? b.id, status: "ready" } }
+          : b,
+      ),
+    }));
+  },
   createBot(draft: {
-    machineId: string | undefined;
     name: string;
     prompt: string;
     model: string | undefined;
@@ -409,7 +476,7 @@ export const actions = {
   }) {
     const id = newId("bot");
     const chatId = `c-${id}`;
-    const { machineId, ...rest } = draft;
+    const host = state.machines.find((m) => m.isHost && m.workspace === true);
     set((s) => ({
       bots: [
         ...s.bots,
@@ -419,8 +486,9 @@ export const actions = {
           thinking: DEFAULT_BOT_THINKING,
           memory: "",
           running: false,
-          ...rest,
-          ...(machineId && { machineId }),
+          ...draft,
+          machineId: host?.id,
+          workspace: { id, status: host?.online ? "ready" : host ? "offline" : "unavailable" },
         },
       ],
       chats: [...s.chats, { id: chatId, kind: "bot", botId: id, unread: false }],
@@ -433,25 +501,27 @@ export const actions = {
   ) {
     set((s) => ({ bots: s.bots.map((b) => (b.id === botId ? { ...b, ...draft } : b)) }));
   },
-  // 换机器（D1）：在它的对话里加一行事件，和 server 一样。
-  moveBot(botId: string, machineId: string | null) {
+  // 启用或更换工作环境在对话里留一行事件。
+  moveBot(botId: string, machineId: string) {
     set((s) => {
       const bot = s.bots.find((b) => b.id === botId);
-      if (!bot) return {};
-      const machine = s.machines.find((m) => m.id === machineId)?.name;
+      const machine = s.machines.find((m) => m.id === machineId);
+      if (!bot || !canMoveWorkspace(bot, machine)) {
+        throw new ApiFailure(409, "当前不能更换工作环境");
+      }
       const line: Message = {
         id: newId("m"),
         chatId: bot.chatId,
         author: { kind: "bot", id: botId },
         createdAt: Date.now(),
-        parts: [{ kind: "machine-changed", memberId: s.meId, ...(machine && { machine }) }],
+        parts: [{ kind: "machine-changed", memberId: s.meId, machine: machine.name }],
       };
       return {
-        bots: s.bots.map((b) => {
-          if (b.id !== botId) return b;
-          const { machineId: _old, ...rest } = b;
-          return machineId ? { ...rest, machineId } : rest;
-        }),
+        bots: s.bots.map((b) =>
+          b.id === botId
+            ? { ...b, machineId, workspace: { id: b.workspace?.id ?? b.id, status: "ready" } }
+            : b,
+        ),
         messages: [...s.messages, line],
       };
     });
@@ -462,28 +532,54 @@ export const actions = {
   deleteBot(botId: string) {
     set((s) => ({
       bots: s.bots.filter((b) => b.id !== botId),
-      chats: s.chats.filter((c) => !(c.kind === "bot" && c.botId === botId)),
+      chats: s.chats.flatMap<Chat>((chat) =>
+        chat.kind === "bot"
+          ? chat.botId === botId
+            ? []
+            : [chat]
+          : [
+              {
+                ...chat,
+                memberBotIds: chat.memberBotIds?.filter((id) => id !== botId),
+                leadBotId: chat.leadBotId === botId ? undefined : chat.leadBotId,
+              },
+            ],
+      ),
       routines: s.routines.filter((r) => r.botId !== botId),
     }));
   },
   renameMachine(machineId: string, name: string) {
     set((s) => ({ machines: s.machines.map((m) => (m.id === machineId ? { ...m, name } : m)) }));
   },
-  // 移除机器时上面的 Bot 留着，变成没有机器（D1）。
+  // 原环境移除后保留 Bot，由成员确认新的工作环境。
   removeMachine(machineId: string) {
     set((s) => ({
       machines: s.machines.filter((m) => m.id !== machineId),
       bots: s.bots.map((b) => {
         if (b.machineId !== machineId) return b;
         const { machineId: _gone, ...rest } = b;
-        return rest;
+        return { ...rest, workspace: { id: b.workspace?.id ?? b.id, status: "confirm" } };
       }),
     }));
   },
-  createChat(name: string) {
+  async createChat(body: CreateChatBody) {
+    await sleep(250);
     const id = newId("g");
-    set((s) => ({ chats: [...s.chats, { id, kind: "group", name, unread: false }] }));
+    const settings = groupSettings(body);
+    set((s) => ({
+      chats: [...s.chats, { id, kind: "group", name: body.name, unread: false, ...settings }],
+    }));
     return id;
+  },
+  async updateChat(chatId: string, body: UpdateChatBody) {
+    await sleep(250);
+    const chat = state.chats.find((candidate) => candidate.id === chatId);
+    if (chat?.kind !== "group") throw new Error("没有这个群聊");
+    const settings = groupSettings(body, chat);
+    const next = { ...chat, name: body.name ?? chat.name, ...settings };
+    set((s) => ({
+      chats: s.chats.map((candidate) => (candidate.id === chatId ? next : candidate)),
+    }));
   },
   setRoutineEnabled(routineId: string, enabled: boolean) {
     set((s) => ({ routines: s.routines.map((r) => (r.id === routineId ? { ...r, enabled } : r)) }));
@@ -495,6 +591,9 @@ export const actions = {
   triggerRoutine(routineId: string) {
     const r = state.routines.find((x) => x.id === routineId);
     if (!r) return;
+    const bot = state.bots.find((b) => b.id === r.botId);
+    const problem = bot && workspaceProblem(bot);
+    if (problem) throw new ApiFailure(409, problem);
     const fireId = newId("fire");
     post(
       r.chatId,
@@ -554,11 +653,6 @@ export const actions = {
       members: s.members.filter((m) => m.id !== memberId),
       resets: s.resets.filter((r) => r.memberId !== memberId),
     }));
-  },
-  /** 更换加入密钥。 */
-  async rotateJoinKey() {
-    await sleep(400);
-    set(() => ({ joinKey: `${keyPart()}-${keyPart()}-${keyPart()}-${keyPart()}` }));
   },
   /** 删除一个群聊会一起删掉什么，和 server 的 `GET /api/chats/:id/impact` 一样。 */
   chatImpact(chatId: string): ChatImpact {

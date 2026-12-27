@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Part } from "@minibot/protocol/api";
-import { splitWork, stepText, workDuration, type ToolPart } from "./work-log.ts";
+import type { Message, Part, RunStatus } from "@minibot/protocol/api";
+import {
+  delegationOfReply,
+  delegationResult,
+  splitWork,
+  stepText,
+  workDuration,
+  type ToolPart,
+} from "./work-log.ts";
 
 const tool = (id: string, rest: Partial<ToolPart> = {}): ToolPart => ({
   kind: "tool",
@@ -80,6 +87,115 @@ test("显示成事件行或成果卡片的工具调用不进工作记录", () =>
     body.map(({ index }) => index),
     [1, 3, 4],
   );
+});
+
+const confirmed = tool("delegate", {
+  tool: "delegate_task",
+  target: "草稿名称",
+  state: "running",
+  delegation: { botId: "child-bot", name: "活动策划", task: "核对报名人数", messageId: "child" },
+});
+const source: Message = {
+  id: "parent",
+  chatId: "chat",
+  author: { kind: "bot", id: "lead" },
+  createdAt: 10,
+  parts: [confirmed],
+};
+const child: Message = {
+  id: "child",
+  chatId: "chat",
+  author: { kind: "bot", id: "child-bot" },
+  createdAt: 20,
+  parts: [],
+  reference: { id: source.id, author: source.author, text: "核对报名人数" },
+  run: { id: "child-run", status: "running", startedAt: 20 },
+};
+
+test("分派申请和已确认的分派都只在正文里显示", () => {
+  const requested = tool("requested", { tool: "delegate_task", state: "running" });
+  const rejected = { ...requested, id: "rejected", state: "error" as const };
+  const ordinary = tool("shell");
+  assert.deepEqual(splitWork([requested, ordinary, confirmed, rejected]), {
+    steps: [ordinary],
+    body: [
+      { part: requested, index: 0 },
+      { part: confirmed, index: 2 },
+      { part: rejected, index: 3 },
+    ],
+  });
+  assert.deepEqual(delegationResult(requested, source, child), {
+    kind: "unconfirmed",
+    replyId: undefined,
+  });
+  assert.deepEqual(delegationResult(rejected, source, child), {
+    kind: "rejected",
+    replyId: undefined,
+  });
+});
+
+test("分派按子任务的状态更新，回复尚未加载时仍能定位", () => {
+  assert.deepEqual(delegationResult(confirmed, source, undefined), {
+    kind: "assigned",
+    replyId: child.id,
+  });
+  for (const status of [
+    "running",
+    "succeeded",
+    "failed",
+    "lost",
+    "cancelled",
+  ] satisfies RunStatus[]) {
+    const reply = {
+      ...child,
+      run: { id: "child-run", status, startedAt: 20 },
+      parts: [{ kind: "text" as const, text: "确认有 42 人报名" }],
+    };
+    assert.deepEqual(delegationResult(confirmed, source, reply), {
+      kind: status,
+      replyId: child.id,
+    });
+  }
+  assert.deepEqual(
+    delegationResult(confirmed, source, {
+      ...child,
+      run: undefined,
+      parts: [{ kind: "notice", text: "机器离线，未执行。" }],
+    }),
+    { kind: "failed", replyId: child.id },
+  );
+  const emptyReply = {
+    ...child,
+    run: { id: "child-run", status: "succeeded" as const, startedAt: 20 },
+  };
+  assert.deepEqual(delegationResult(confirmed, source, emptyReply), {
+    kind: "resultMissing",
+    replyId: child.id,
+  });
+});
+
+test("只有作者、原消息、子回复和对话都对得上的引用才属于分派", () => {
+  const reference = child.reference!;
+  assert.deepEqual(delegationOfReply(child, source), confirmed.delegation);
+  const unrelated: Message[] = [
+    { ...child, id: "other-reply" },
+    { ...child, chatId: "another-chat" },
+    { ...child, author: { kind: "bot", id: "another-bot" } },
+    { ...child, reference: { ...reference, id: "another-source" } },
+    { ...child, reference: { ...reference, author: { kind: "bot", id: "another-bot" } } },
+    { ...child, reference: { ...reference, author: { kind: "member", id: "lead" } } },
+  ];
+  for (const reply of unrelated) assert.equal(delegationOfReply(reply, source), undefined);
+  assert.equal(delegationOfReply(child, undefined), undefined);
+  assert.equal(delegationOfReply(child, { ...source, parts: [] }), undefined);
+  assert.equal(
+    delegationOfReply(child, { ...source, parts: [{ ...confirmed, tool: "bash" }] }),
+    undefined,
+  );
+  assert.deepEqual(delegationResult(confirmed, source, { ...child, chatId: "another-chat" }), {
+    kind: "assigned",
+    replyId: undefined,
+  });
 });
 
 test("纯文字没有可展开的步骤，命令失败后也保留输出", () => {

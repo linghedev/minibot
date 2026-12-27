@@ -9,10 +9,12 @@ import { api } from "#lib/api.ts";
 
 /** 例行任务这一类数据的查询，直接交给 `useQuery`。 */
 export const routineQueries = {
+  /** 设备状态或授权变化时，用此前缀重新取各 Bot 的例行任务。 */
+  all: () => ["routines"] as const,
   /** 一个 Bot 名下的例行任务，按创建的先后排。 */
   list: (botId: string) =>
     queryOptions({
-      queryKey: ["routines", botId] as const,
+      queryKey: [...routineQueries.all(), botId] as const,
       queryFn: () => api("GET /api/bots/:id/routines", { params: { id: botId } }),
     }),
 };

@@ -4,7 +4,7 @@
  * - 同一作者、相隔不到 5 分钟的消息排成一组，只在组的开头写一次名字；例行任务的一次触发总是另起一组。
  * - 相隔超过 15 分钟时插一行居中的时间；同一次例行任务触发的消息之间不插。
  * - 例行任务触发的消息前插一行「xx 的例行任务「名称」」，指令算作这个 Bot 说的话。
- * - 当前成员自己的话靠右，其他人和 Bot 靠左。Bot 自己的对话里，Bot 的话不带头像和名字。
+ * - 当前成员自己的话靠右，其他人和 Bot 靠左。单聊里的对话主人省略头像和名字。
  *
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
@@ -12,6 +12,7 @@
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { MessageAttachments } from "./attachments.tsx";
+import { DelegationMessages, DelegationReference } from "./delegation.tsx";
 import { renderPart } from "./part-kinds.tsx";
 import { EventLine, FailureLine, RunLine } from "./parts.tsx";
 import type { SecretFill } from "./secret-card.tsx";
@@ -45,8 +46,10 @@ export type ConversationDirectory = {
   pi?: ReadonlyMap<string, PiCatalog>;
   bots: ReadonlyMap<string, Bot>;
   members: ReadonlyMap<string, Member>;
-  /** 所在机器离线的 Bot，它们的头像显示成离线的样子。 */
+  /** 工作环境暂不可用的 Bot，它们的头像显示成离线的样子。 */
   offline: ReadonlySet<string>;
+  /** 只刷新工作环境状态，由成员决定是否发送草稿。 */
+  refreshWorkspace: (botIds: readonly string[]) => Promise<unknown> | void;
   /** 设置和模型目录加载完后确认无法发起新任务的 Bot。 */
   unavailable: ReadonlySet<string>;
   /** 现有连接的 id。不再需要的凭证卡片据此说明是连接被删了、还是只是不再引用这条凭证；还没取到时不给。 */
@@ -103,6 +106,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
 const MessageBody = memo(function MessageBody({
   message,
   group,
+  groupBotIds,
   self,
   mentions,
   dir,
@@ -110,22 +114,27 @@ const MessageBody = memo(function MessageBody({
 }: {
   message: Message;
   group: boolean;
+  groupBotIds: ReadonlySet<string> | undefined;
   self: boolean;
   mentions: ReadonlySet<string>;
   dir: ConversationDirectory;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
   const out: ReactNode[] = [];
-  if (message.author.kind === "member" && message.reference)
-    out.push(
-      <QuotedMessage
-        key="quote"
-        reference={message.reference}
-        dir={dir}
-        group={group}
-        chatId={message.chatId}
-      />,
-    );
+  if (message.reference) {
+    if (message.author.kind === "member")
+      out.push(
+        <QuotedMessage
+          key="quote"
+          reference={message.reference}
+          dir={dir}
+          group={group}
+          chatId={message.chatId}
+        />,
+      );
+    else if (message.author.kind === "bot" && message.reference.author.kind === "bot")
+      out.push(<DelegationReference key="delegation" message={message} group={group} dir={dir} />);
+  }
   // 附件在文字气泡上面；只发了附件时那段文字是空的，不画气泡。
   if (message.attachments?.length)
     out.push(<MessageAttachments key="attachments" files={message.attachments} self={self} />);
@@ -143,7 +152,8 @@ const MessageBody = memo(function MessageBody({
         self,
         mentions,
         dir,
-        parts: message.parts,
+        message,
+        group,
         onFillSecret,
       }),
     );
@@ -178,7 +188,13 @@ const MessageBody = memo(function MessageBody({
       {out}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}
-        <MessageActions message={message} dir={dir} group={group} self={self} />
+        <MessageActions
+          message={message}
+          dir={dir}
+          group={group}
+          groupBotIds={groupBotIds}
+          self={self}
+        />
       </div>
     </div>
   );
@@ -191,17 +207,20 @@ export function lastOwnId(messages: readonly Message[], meId: string): string | 
 
 /**
  * 对话的消息列表。`variant` 为 `bot` 时是某个 Bot 自己的对话，为 `group` 时是群聊。
+ * @param props.groupBotIds 此刻能在群里接收任务的 Bot，用于重新生成回复时校验原 Bot 的资格
  * @param onFillSecret 在凭证卡片里填了值、点了「保存」；任何成员都可以填。返回 Promise 时，失败的原因写在卡片里
  */
 export function Conversation({
   messages,
   variant,
+  groupBotIds,
   dir,
   now,
   onFillSecret,
 }: {
   messages: readonly Message[];
   variant: "bot" | "group";
+  groupBotIds?: ReadonlySet<string> | undefined;
   dir: ConversationDirectory;
   now: number;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
@@ -214,61 +233,68 @@ export function Conversation({
       ]),
     [dir.bots, dir.members],
   );
+  const messagesById = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   return (
-    <div role="log" aria-label="消息" className="flex flex-col gap-4">
-      {arrange(messages, dir, now).map((item) => {
-        if (item.kind === "event")
-          return (
-            <EventLine key={item.key} icon={item.icon}>
-              {item.text}
-            </EventLine>
-          );
-        const a = item.author;
-        const self = a.kind === "member" && a.id === dir.meId;
-        const body = item.messages.map((m) => (
-          <MessageBody
-            key={m.id}
-            message={m}
-            group={variant === "group"}
-            self={self}
-            mentions={mentions}
-            dir={dir}
-            onFillSecret={onFillSecret}
-          />
-        ));
-        if (self)
-          return (
-            <div key={item.key} className="flex flex-col items-end gap-1">
-              {body}
-            </div>
-          );
-        const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
-        const member = a.kind === "member" ? dir.members.get(a.id) : undefined;
-        if (variant === "bot" && botId)
-          return (
-            <div key={item.key} className="flex flex-col items-start gap-1">
-              {body}
-            </div>
-          );
-        return (
-          <div key={item.key} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-2">
-            {botId ? (
-              <BotAvatar id={botId} size={28} mood={dir.offline.has(botId) ? "offline" : "idle"} />
-            ) : (
-              <MemberAvatar member={member} />
-            )}
-            <div className="flex min-w-0 flex-col items-start gap-1">
-              <div className="flex h-7 items-center gap-2 px-1 text-label-sm text-muted-foreground">
-                {botId
-                  ? (dir.bots.get(botId)?.name ?? "已删除的 Bot")
-                  : (member?.name ?? "已离开的成员")}
-                {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
+    <DelegationMessages value={messagesById}>
+      <div role="log" aria-label="消息" className="flex flex-col gap-4">
+        {arrange(messages, dir, now).map((item) => {
+          if (item.kind === "event")
+            return (
+              <EventLine key={item.key} icon={item.icon}>
+                {item.text}
+              </EventLine>
+            );
+          const a = item.author;
+          const self = a.kind === "member" && a.id === dir.meId;
+          const body = item.messages.map((m) => (
+            <MessageBody
+              key={m.id}
+              message={m}
+              group={variant === "group"}
+              groupBotIds={groupBotIds}
+              self={self}
+              mentions={mentions}
+              dir={dir}
+              onFillSecret={onFillSecret}
+            />
+          ));
+          if (self)
+            return (
+              <div key={item.key} className="flex flex-col items-end gap-1">
+                {body}
               </div>
-              {body}
+            );
+          const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
+          const bot = botId ? dir.bots.get(botId) : undefined;
+          const member = a.kind === "member" ? dir.members.get(a.id) : undefined;
+          if (variant === "bot" && bot?.chatId === item.messages[0]!.chatId)
+            return (
+              <div key={item.key} className="flex flex-col items-start gap-1">
+                {body}
+              </div>
+            );
+          return (
+            <div key={item.key} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-2">
+              {botId ? (
+                <BotAvatar
+                  id={botId}
+                  size={28}
+                  mood={dir.offline.has(botId) ? "offline" : "idle"}
+                />
+              ) : (
+                <MemberAvatar member={member} />
+              )}
+              <div className="flex min-w-0 flex-col items-start gap-1">
+                <div className="flex h-7 items-center gap-2 px-1 text-label-sm text-muted-foreground">
+                  {botId ? (bot?.name ?? "已删除的 Bot") : (member?.name ?? "已离开的成员")}
+                  {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
+                </div>
+                {body}
+              </div>
             </div>
-          </div>
-        );
-      })}
-    </div>
+          );
+        })}
+      </div>
+    </DelegationMessages>
   );
 }

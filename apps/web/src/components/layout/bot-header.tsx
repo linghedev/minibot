@@ -4,13 +4,13 @@
  */
 import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
-import type { Bot, Machine } from "@minibot/protocol/api";
+import type { Bot } from "@minibot/protocol/api";
 import { ChatCovered } from "#components/chat/chat-pane.tsx";
 import { BotAvatar, useBotLook } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Sheet, SheetContent } from "#components/ui/sheet.tsx";
-import { botLook } from "#lib/bots/machine.ts";
+import { workspaceMood } from "#lib/bots/workspace.ts";
 import { usePaths } from "#lib/paths.ts";
 import { zh } from "#lib/text/spacing.ts";
 
@@ -30,13 +30,11 @@ const tab =
 /** 由外层用 Bot id 作 key，切换面板时仅替换 children，切换 Bot 时重建对话。 */
 export function BotFrame({
   bot,
-  machine,
   chat,
   active,
   children,
 }: {
   bot: Bot;
-  machine?: Machine | undefined;
   chat: ReactNode;
   active: BotTab;
   children: ReactNode;
@@ -125,7 +123,7 @@ export function BotFrame({
               title={open ? "收起 Bot 详情" : "查看 Bot 详情"}
               className="flex min-w-0 items-center gap-2 rounded-full bg-card py-2 pr-3.5 pl-2 ring-1 ring-border hover:bg-muted"
             >
-              <BotAvatar id={bot.id} size={24} mood={botLook(machine, bot.running).mood} />
+              <BotAvatar id={bot.id} size={24} mood={workspaceMood(bot)} />
               <span className="truncate text-title">{bot.name}</span>
             </Link>
           </h1>

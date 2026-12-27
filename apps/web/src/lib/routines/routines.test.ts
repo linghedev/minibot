@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Chat, Part } from "@minibot/protocol/api";
-import { routineEventText, routineTarget, routineTargetText } from "./routines.ts";
+import { routineEventText, routineTarget, routineTargetText, scheduleText } from "./routines.ts";
 
 const bot = { chatId: "c-own" };
 const chats: Chat[] = [
@@ -62,4 +62,24 @@ test("routineEventText：成功的创建、修改、删除写成事件行；查�
   assert.equal(routineEventText(call({ state: "error" })), undefined);
   assert.equal(routineEventText(call({ state: "running" })), undefined);
   assert.equal(routineEventText(call({ tool: "bash", target: "ls" })), undefined);
+});
+
+test("授权与任务页按执行时区显示时间，未知时区退回明确的 UTC 时间", () => {
+  const once = {
+    kind: "once",
+    at: Date.parse("2026-12-27T01:00:00Z"),
+    timezone: "Asia/Shanghai",
+  } as const;
+  assert.match(scheduleText({ schedule: once })!, /09:00（Asia\/Shanghai）/);
+  assert.match(
+    scheduleText({ schedule: { ...once, timezone: "Invalid/Routine" } })!,
+    /T01:00:00.000Z/,
+  );
+  assert.equal(scheduleText({}), undefined);
+  assert.equal(
+    scheduleText({
+      schedule: { kind: "cron", cron: "0 9 * * *", text: "每天 09:00", timezone: "UTC" },
+    }),
+    "每天 09:00（UTC）",
+  );
 });

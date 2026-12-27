@@ -28,7 +28,7 @@ import {
 import { Input } from "#components/ui/input.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { zh } from "#lib/text/spacing.ts";
-import type { Bot, Chat, Machine, Member } from "@minibot/protocol/api";
+import type { Bot, Chat, Member } from "@minibot/protocol/api";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
 import { cn } from "#lib/utils.ts";
@@ -71,7 +71,6 @@ function Hint({ children }: { children: ReactNode }) {
 export function Sidebar({
   bots,
   chats,
-  machines,
   side,
   search,
   me,
@@ -83,7 +82,6 @@ export function Sidebar({
 }: {
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
-  machines: readonly Machine[] | undefined;
   side: ReturnType<typeof useSidebar>;
   search: SidebarSearch;
   me: Member;
@@ -97,7 +95,7 @@ export function Sidebar({
   const searchButton = useRef<HTMLButtonElement>(null);
   const [folded, setFolded] = useState(new Set<string>());
   const [reveal, setReveal] = useState(false);
-  const items = sidebarItems(bots ?? [], chats ?? [], machines ?? [], side.prefs);
+  const items = sidebarItems(bots ?? [], chats ?? [], side.prefs);
   const byId = new Map(items.map((item) => [item.id, item]));
   const { pinned, hidden, custom, bots: direct, groups } = sidebarSections(items);
   const names = [...new Set(items.flatMap((item) => (item.pref.group ? [item.pref.group] : [])))];
@@ -132,31 +130,23 @@ export function Sidebar({
     </DropdownMenu>
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
-    { to: paths.machines, label: "机器", icon: "machine" },
+    { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];
   const settingsLabel = zh`${me.name}的设置`;
   const renderRow = (item: SidebarItem) => {
-    const { bot, machine, name, id, lastAt, unread, preview, waiting } = item;
-    const look = botLook(machine, bot?.running ?? false);
-    const working = bot?.running && machine?.online;
-    const status =
-      bot && !machine
-        ? "没有机器"
-        : machine && !machine.online
-          ? "机器离线"
-          : working
-            ? "正在处理"
-            : waiting
-              ? "等待你的回复"
-              : "";
+    const { bot, name, id, lastAt, unread, preview, waiting } = item;
+    const look = bot && botLook(bot);
+    const working = bot && look?.mood === "working";
+    const status = look?.status || (waiting ? "等待你的回复" : "");
     const summary = sidebarSummary(status, preview);
     const to = bot ? paths.bot(bot.id) : paths.chat(id);
-    const avatar = bot ? (
-      <BotAvatar id={bot.id} size={36} mood={look.mood} presence={look.presence} />
-    ) : (
-      <Round>#</Round>
-    );
+    const avatar =
+      bot && look ? (
+        <BotAvatar id={bot.id} size={36} mood={look.mood} presence={look.presence} />
+      ) : (
+        <Round>#</Round>
+      );
     if (collapsed)
       return (
         bot && (

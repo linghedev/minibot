@@ -3,7 +3,8 @@ import { resolveObjectURL } from "node:buffer";
 import { test } from "node:test";
 import type { FileRef } from "@minibot/protocol/api";
 import { attachmentIds } from "./attachments.ts";
-import { createDraft } from "./draft.ts";
+import { ApiFailure } from "#lib/errors.ts";
+import { createDraft, type Send } from "./draft.ts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -16,7 +17,7 @@ function deferred<T>() {
 const file = new File(["test"], "test.png", { type: "image/png" });
 const ref = { id: "file-id", name: file.name, size: file.size, mime: file.type };
 
-test("选择机器后只请求一次焦点，保留文字、附件和待确认的操作", async () => {
+test("检查工作环境后只请求一次焦点，保留文字、附件和待确认的操作", async () => {
   const draft = createDraft();
   draft.prepare("重新尝试", "请继续", undefined, true);
   draft.takeFocus();
@@ -169,7 +170,7 @@ test("重新生成需要确认，原草稿里的附件在后台传完，取消�
     payload = args;
     throw new Error("连接中断");
   });
-  assert.deepEqual(payload, ["继续", [], "another"]);
+  assert.deepEqual((payload as string[]).slice(0, 3), ["继续", [], "another"]);
   assert.equal(draft.snapshot().reference, request);
   assert.equal(draft.snapshot().error, "连接中断");
   await draft.send(() => {});
@@ -192,4 +193,67 @@ test("上一条发送成功不能清掉等待期间选中的另一条引用", as
   await sending;
   assert.equal(draft.snapshot().reference?.id, "other");
   assert.equal(draft.snapshot().value, "新的回复");
+});
+
+test("离线拒绝与回执丢失都保留正文、附件、引用，只有成员发送才继续原请求", async () => {
+  const draft = createDraft();
+  draft.change("整理报告");
+  draft.attach([file], async () => ref);
+  draft.quote(quote);
+  await Promise.resolve();
+
+  const calls: Parameters<Send>[] = [];
+  await draft.send((...args) => {
+    calls.push(args);
+    throw new ApiFailure(409, "工作环境已离线");
+  });
+  assert.equal(draft.snapshot().unconfirmed, false);
+  assert.equal(draft.snapshot().value, "整理报告");
+  assert.equal(draft.snapshot().reference, quote);
+  assert.deepEqual(attachmentIds(draft.snapshot().attached), [ref.id]);
+
+  draft.requestFocus();
+  assert.equal(calls.length, 1);
+  await draft.send((...args) => {
+    calls.push(args);
+    throw new ApiFailure(0, "响应没收到");
+  });
+  assert.equal(draft.snapshot().unconfirmed, true);
+  await draft.send((...args) => {
+    calls.push(args);
+  });
+
+  assert.deepEqual(calls[0]?.slice(0, 3), ["整理报告", [ref.id], quote.id]);
+  assert.match(calls[0]![3], /^[a-f0-9-]{36}$/);
+  assert.deepEqual(calls, [calls[0], calls[0], calls[0]]);
+  assert.equal(draft.snapshot().value, "");
+  assert.equal(draft.snapshot().reference, undefined);
+  assert.deepEqual(draft.snapshot().attached, []);
+});
+
+test("修改正文、附件或引用后使用新请求 id，发送成功也会结束上一份请求", async () => {
+  const draft = createDraft();
+  const ids: string[] = [];
+  const loseReply: Send = (_text, _files, _replyTo, id) => {
+    ids.push(id);
+    throw new ApiFailure(0, "响应没收到");
+  };
+  draft.change("整理报告");
+  await draft.send(loseReply);
+  draft.change("更新报告");
+  await draft.send(loseReply);
+  draft.quote(quote);
+  await draft.send(loseReply);
+  draft.attach([file], async () => ref);
+  await Promise.resolve();
+  await draft.send(loseReply);
+  await draft.send((_text, _files, _replyTo, id) => {
+    ids.push(id);
+  });
+  draft.change("更新报告");
+  await draft.send((_text, _files, _replyTo, id) => {
+    ids.push(id);
+  });
+  assert.equal(ids[3], ids[4]);
+  assert.equal(new Set(ids).size, 5);
 });

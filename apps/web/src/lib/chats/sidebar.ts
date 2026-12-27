@@ -4,7 +4,7 @@
  */
 import { firstParagraph } from "#lib/notify/notify.ts";
 import { useEffect, useState } from "react";
-import type { Bot, Chat, Machine, MessageSearchPage } from "@minibot/protocol/api";
+import type { Bot, Chat, MessageSearchPage } from "@minibot/protocol/api";
 
 /** 置顶和隐藏只影响展示，取消后可以回到原分组。手动未读独立于 server 的已读进度。 */
 export type Preference = {
@@ -113,7 +113,6 @@ export type SidebarItem = {
   id: string;
   name: string;
   bot?: Bot;
-  machine?: Machine | undefined;
   lastAt?: number | undefined;
   preview?: string | undefined;
   waiting?: boolean | undefined;
@@ -125,10 +124,8 @@ export type SidebarItem = {
 export function sidebarItems(
   bots: readonly Bot[],
   chats: readonly Chat[],
-  machines: readonly Machine[],
   prefs: ReadonlyMap<string, Preference>,
 ): SidebarItem[] {
-  const devices = new Map(machines.map((m) => [m.id, m]));
   const byChat = new Map(chats.map((chat) => [chat.id, chat]));
   const fields = (id: string) => {
     const chat = byChat.get(id);
@@ -147,7 +144,6 @@ export function sidebarItems(
       ...fields(bot.chatId),
       name: bot.name,
       bot,
-      machine: bot.machineId ? devices.get(bot.machineId) : undefined,
     })),
     ...chats.flatMap((c) => (c.kind === "group" ? [{ ...fields(c.id), name: c.name }] : [])),
   ].toSorted((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));

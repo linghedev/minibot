@@ -106,7 +106,7 @@ export function RunLine({
         <BotAvatar id={botId} size={20} mood="idle" />
         <span>
           {label}
-          {kind === "lost" && "（机器断线，重连后更新结果）"}
+          {kind === "lost" && "（工作环境断线，重连后更新结果）"}
         </span>
         {kind === "waiting" && (
           <button

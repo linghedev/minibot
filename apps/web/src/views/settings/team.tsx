@@ -1,39 +1,35 @@
 /**
- * 团队配置。时区和加入密钥跟着服务器更新，文件占用单独加载。密钥更换后要重新遮住。
+ * 团队配置。时区跟着服务器更新，文件占用单独加载，设备管理链接沿用当前页面前缀。
  */
-import { CopyField } from "#components/copy-field.tsx";
+import { Link } from "react-router";
+import { Button } from "#components/ui/button.tsx";
+import { usePaths } from "#lib/paths.ts";
 import { TimezonePicker } from "#components/timezone-picker.tsx";
 import { Card } from "#components/ui/card.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
 import { formatFileSize } from "#lib/files/files.ts";
 import { useAction } from "#lib/use-action.ts";
-import { JoinKeyRotate } from "./account.tsx";
 
-/** 时区列表包含当前值。来自环境变量的加入密钥不能在网页上更换。 */
+/** 时区列表包含当前值，文件占用可单独加载。 */
 export type TeamSettings = {
   timezone: string;
   timezones: readonly string[];
   commonTimezones: readonly string[];
-  joinKey: string;
-  joinKeyFromEnv: boolean;
   fileBytes?: number | undefined;
 };
 
-/** 时区选中就保存，更换加入密钥要先确认。失败原因保留在对应操作旁边。 */
+/** 时区选中就保存，失败原因保留在时区操作旁边。 */
 export function TeamFields({
   timezone,
   timezones,
   commonTimezones,
-  joinKey,
-  joinKeyFromEnv,
   fileBytes,
   onTimezone,
-  onRotateJoinKey,
 }: TeamSettings & {
   onTimezone: (timezone: string) => Promise<unknown> | void;
-  onRotateJoinKey: () => Promise<unknown> | void;
 }) {
   const setTimezone = useAction(onTimezone);
+  const paths = usePaths();
   return (
     <>
       <section className="space-y-3">
@@ -53,15 +49,16 @@ export function TeamFields({
               onChange={(tz) => void setTimezone.run(tz)}
             />
           </div>
+          <FieldHint>跟随团队时区的周期任务会按新时区执行，原有设备授权需要重新授予。</FieldHint>
           {setTimezone.error && <FieldHint error>没有改成：{setTimezone.error}</FieldHint>}
         </Card>
       </section>
       <section className="space-y-3">
-        <h2 className="px-3 text-headline-md">机器</h2>
-        <Card>
-          <h3 className="text-label-lg">加入密钥</h3>
-          <CopyField key={joinKey} value={joinKey} secret />
-          <JoinKeyRotate fromEnv={joinKeyFromEnv} onRotate={onRotateJoinKey} />
+        <h2 className="px-3 text-headline-md">设备</h2>
+        <Card className="items-start">
+          <Button variant="outline" asChild>
+            <Link to={paths.devices}>管理设备</Link>
+          </Button>
         </Card>
       </section>
       {fileBytes !== undefined && (

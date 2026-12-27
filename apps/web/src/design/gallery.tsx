@@ -25,6 +25,7 @@ import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
 import { Switch } from "#components/ui/switch.tsx";
 import type { LoginStep, RunStatus } from "@minibot/protocol/api";
+import { DESIGN_MEMBER } from "./fixtures.ts";
 import { AttachmentsGallery } from "./attachments.tsx";
 import { usePaths } from "#lib/paths.ts";
 import { ThemePicker } from "#views/settings/settings.tsx";
@@ -175,7 +176,11 @@ export function Gallery() {
       note: "处理过程中可以发消息补充要求",
     },
     { to: paths.bot("bot-fin-30"), title: "Bot 页 · 空对话", note: "空状态和推荐的问题" },
-    { to: paths.bot("bot-web-10"), title: "Bot 页 · 机器离线", note: "离线时的回复和提示（C-7）" },
+    {
+      to: paths.bot("bot-web-10"),
+      title: "Bot 页 · 工作环境离线",
+      note: "离线时的回复和提示（C-7）",
+    },
     {
       to: paths.botDetails("bot-host-35"),
       title: "Bot 页 · 详情",
@@ -194,7 +199,7 @@ export function Gallery() {
     {
       to: paths.botSettings("bot-backup-23"),
       title: "Bot 页 · 设置",
-      note: "名称、职责说明、模型、换机器、删除（N-3、N-4、N-6）",
+      note: "名称、职责说明、模型、更换工作环境、删除（N-3、N-4、N-6）",
     },
     {
       to: paths.chat("g-patrol"),
@@ -203,10 +208,23 @@ export function Gallery() {
     },
     {
       to: paths.chat("g-ops"),
-      title: "群聊 · 跨机器协作",
+      title: "群聊 · 跨环境协作",
       note: "请编辑根据活动策划的回复写邀请短信（场景 5）",
     },
-    { to: paths.machines, title: "机器", note: "列表、上面的 Bot、加机器的命令（P-3）" },
+    { to: paths.devices, title: "设备", note: "配对、确认操作、管理策略、授权和记录" },
+    { to: `${paths.devices}?empty`, title: "设备 · 首次接入", note: "生成配对码并模拟在终端确认" },
+    { to: `${paths.devices}?viewer`, title: "设备 · 团队成员", note: "只看到共享设备的公开信息" },
+    {
+      to: paths.bot("bot-host-35"),
+      title: "对话 · 只读授权",
+      note: "所有者核对文件路径和结果去向后允许一次",
+    },
+    {
+      to: paths.chat("g-patrol"),
+      title: "群聊 · 设备授权",
+      note: "核对长命令、参数和文件替换内容",
+    },
+    { to: `${paths.chat("g-patrol")}?viewer`, title: "群聊 · 旁观者", note: "只显示设备操作状态" },
     {
       to: paths.library,
       title: "资料库",
@@ -229,14 +247,14 @@ export function Gallery() {
       note: "添加提供方、搜索模型、切换默认模型和退出。API key 填 wrong 看出错（M-3、M-5）",
     },
     {
-      to: `${paths.setting("team")}?env`,
-      title: "设置 · 加入密钥来自环境变量",
-      note: "设了 MINIBOT_JOIN_KEY 时不能在网页上更换（D-5）",
+      to: paths.setting("team"),
+      title: "设置 · 团队配置",
+      note: "默认时区、设备管理入口和文件占用",
     },
     {
       to: `${paths.home}/reads`,
       title: "未读和通知",
-      note: "侧栏的未读标记（含执行中、离线、没有机器），设置页「通知」的几种状态（C-13、C-14）",
+      note: "侧栏的未读标记（含执行中、离线、待启用），设置页「通知」的几种状态（C-13、C-14）",
     },
     { to: paths.setup, title: "首次访问", note: "创建账号、接入模型、选默认模型（D-4）" },
     { to: paths.login, title: "登录", note: "密码填 wrongpass 可以看到出错的样子（A-1）" },
@@ -333,7 +351,7 @@ export function Gallery() {
               离线
             </span>
             <span className="flex flex-col items-center gap-2 text-label-sm text-muted-foreground">
-              <MemberAvatar member={{ id: "wang", name: "小王" }} size={40} />
+              <MemberAvatar member={DESIGN_MEMBER} size={40} />
               成员
             </span>
           </Card>
@@ -456,7 +474,7 @@ export function Gallery() {
               <Bubble>
                 根分区用了 96%。<strong className="font-semibold">/var/log/nginx 占 41G</strong>。
               </Bubble>
-              <Bubble muted>机器离线，未执行。最后在线：昨天 23:47。</Bubble>
+              <Bubble muted>工作环境离线，未执行。最后在线：昨天 23:47。</Bubble>
             </div>
             <WorkLog
               run={{ id: "r1", status: "running", startedAt: started }}

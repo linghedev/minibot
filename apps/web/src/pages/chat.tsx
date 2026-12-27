@@ -1,7 +1,6 @@
 /**
- * 群聊页：成员自己建的对话，里面可以 @ 任意 Bot（PRD C-1、C-2）。
- * 顶栏右边「在这个群聊里说过话的 Bot」从已经取到的消息里算，只取了最新一页时可能不全。
- * 顶栏的群聊名是菜单，可以删除这个群聊；删除后回首页。别人删掉了正开着的这个群聊时（对话列表重取后没有它了），也回首页。
+ * 群聊页从对话列表读取群聊设置，取团队 Bot 和消息交给群聊界面。
+ * 群聊关闭或被其他成员删除后，当前成员回到首页。
  */
 import type { Chat } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
@@ -11,19 +10,18 @@ import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
-import { chatQueries, useDeleteChat } from "#lib/chats/queries.ts";
+import { chatQueries, useDeleteChat, useUpdateChat } from "#lib/chats/queries.ts";
 import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ChatMenu } from "#views/chat/chat-menu.tsx";
-import { GroupChatHeader, GroupChatView } from "#views/chat/group-chat.tsx";
+import { GroupChatView } from "#views/chat/group-chat.tsx";
 
 // 顶栏菜单要的东西：删除前的统计在确认弹窗打开时才取，删除成功后回首页。
-function useChatMenu(chatId: string): ChatMenu {
+function useChatMenu(chatId: string, botName: ChatMenu["botName"]): ChatMenu {
   const navigate = useNavigate();
   const paths = usePaths();
   const [asked, setAsked] = useState(false);
   const impact = useQuery({ ...chatQueries.impact(chatId), enabled: asked });
-  const bots = useQuery(botQueries.list());
   const remove = useDeleteChat();
   return {
     impact: impact.data
@@ -32,7 +30,7 @@ function useChatMenu(chatId: string): ChatMenu {
           error: impact.isError ? errorText(impact.error) : undefined,
           onRetry: () => void impact.refetch(),
         },
-    botName: (botId) => bots.data?.find((b) => b.id === botId)?.name,
+    botName,
     onOpen: () => {
       // 第一次打开时由 `enabled` 触发去取；再次打开时内容可能变了，重新取。
       if (asked) void impact.refetch();
@@ -48,23 +46,35 @@ function useChatMenu(chatId: string): ChatMenu {
 function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
   const now = useNow(false);
   const c = useConversation(chat.id);
-  const menu = useChatMenu(chat.id);
-  if (c.loading)
-    return (
-      <div className="flex h-full flex-col">
-        <GroupChatHeader chat={chat} bots={[]} menu={menu} />
-        {c.error ? <LoadError what="消息" error={c.error} onRetry={c.retry} /> : <Loading />}
-      </div>
-    );
+  const menu = useChatMenu(chat.id, (id) => c.dir.bots.get(id)?.name);
+  const bots = useQuery(botQueries.list());
+  const save = useUpdateChat(chat.id);
+  const messageStatus = c.loading ? (
+    c.error ? (
+      <LoadError what="消息" error={c.error} onRetry={c.retry} />
+    ) : (
+      <Loading />
+    )
+  ) : undefined;
   return (
     <GroupChatView
       chat={chat}
+      bots={
+        bots.data
+          ? { data: bots.data }
+          : {
+              error: bots.isError ? errorText(bots.error) : undefined,
+              onRetry: () => void bots.refetch(),
+            }
+      }
       messages={c.messages}
+      messageStatus={messageStatus}
       older={c.older}
       dir={c.dir}
       now={now}
       candidates={c.candidates}
       onSend={c.onSend}
+      onSave={save.mutateAsync}
       onFillSecret={c.onFillSecret}
       upload={c.upload}
       menu={menu}

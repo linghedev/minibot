@@ -1,5 +1,5 @@
 /**
- * 设计稿里的「未读和通知」一页（D3）：侧栏在没有未读、有未读（含执行中、离线、没有机器的 Bot 和群聊）时的样子，
+ * 设计稿里的「未读和通知」一页（D3）：侧栏在没有未读、有未读（含执行中、离线、待启用的 Bot 和群聊）时的样子，
  * 以及设置页「通知」一节的几种状态。假数据从设计稿的数据里取，在这里改成要演示的状态，不改 `fixtures.ts`。
  */
 import type { ReactNode } from "react";
@@ -10,7 +10,7 @@ import type { NotifyPrefs } from "#lib/notify/prefs.ts";
 import { useNow } from "#lib/use-now.ts";
 import { NotificationSettingsView } from "#views/settings/notifications.tsx";
 
-// 有未读的 Bot 和群聊：file-server 空闲、backup 执行中、编辑离线、财务助手没有机器；群聊「每日进度」。
+// 有未读的 Bot 和群聊：file-server 空闲、backup 执行中、编辑离线、财务助手待启用；群聊「每日进度」。
 const UNREAD = new Set(["bot-fs-26", "bot-backup-23", "bot-web-10", "bot-fin-30", "g-patrol"]);
 
 function Column({ title, children }: { title: string; children: ReactNode }) {
@@ -43,14 +43,16 @@ export function DesignReads() {
   const bots = s.bots.map((bot) => ({
     ...bot,
     running: bot.id === "bot-backup-23" || bot.running,
-    ...(bot.id === "bot-fin-30" && { machineId: undefined }),
+    ...(bot.id === "bot-fin-30" && {
+      machineId: undefined,
+      workspace: { id: bot.id, status: "pending" as const },
+    }),
   }));
   const sidebar = (withUnread: boolean) => (
     <div className="h-[760px] w-72 overflow-hidden rounded-xl border">
       <Sidebar
         {...(withUnread ? marked : standard)}
         bots={bots}
-        machines={s.machines}
         chats={s.chats.map((chat) => ({
           ...chat,
           unread: withUnread && UNREAD.has(chat.kind === "bot" ? chat.botId : chat.id),
@@ -68,7 +70,7 @@ export function DesignReads() {
         <h1 className="text-headline-lg">未读和通知</h1>
         <div className="flex flex-wrap gap-6">
           <Column title="没有未读">{sidebar(false)}</Column>
-          <Column title="有未读：空闲、执行中、离线、没有机器、群聊">{sidebar(true)}</Column>
+          <Column title="有未读：空闲、执行中、离线、待启用、群聊">{sidebar(true)}</Column>
         </div>
         <div className="flex max-w-content flex-col gap-4">
           {PREFS.map((item) => (

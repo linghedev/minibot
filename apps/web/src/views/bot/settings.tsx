@@ -1,8 +1,6 @@
 /**
- * Bot 页的「设置」标签（PRD P-2、N-3、N-4、N-6）：名称、职责说明、选用的模型和思考强度；所在的机器（换机器、取消安排，执行中不能换）；
- * 表单的草稿是本地状态，点「保存」才交出去；
- * 保存、换机器和删除的结果在按钮旁原地显示。思考强度跟着表单里选的模型判断能不能改：模型确定不支持思考时禁用，
- * 草稿里的值不清掉，换回支持的模型照旧生效。
+ * Bot 设置包含基本信息、工作环境和删除。表单草稿只在选保存后提交，
+ * 思考强度随表单里的模型判断是否可改，模型暂不支持时保留已选档位。
  */
 import { type SubmitEvent, useEffect, useState } from "react";
 import { useLocation } from "react-router";
@@ -18,7 +16,7 @@ import {
   AlertDialogTitle,
 } from "#components/ui/alert-dialog.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { Card, CardDescription, CardHeader, CardTitle } from "#components/ui/card.tsx";
+import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
 import {
   Select,
@@ -27,13 +25,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "#components/ui/select.tsx";
-import { MachineSelect } from "#components/bots/machine-select.tsx";
-import { botLook, NO_MACHINE } from "#lib/bots/machine.ts";
+import { workspaceMood } from "#lib/bots/workspace.ts";
 import { nameProblem } from "#lib/bots/form.ts";
 import { modelAvailable, thinkingUnsupported } from "#lib/settings/providers.ts";
 import { useAction } from "#lib/use-action.ts";
 import { THINKING_LEVELS, type Thinking } from "@minibot/protocol";
-import type { Bot, Machine, Provider } from "@minibot/protocol/api";
+import type { Bot, Machine, Provider, Routine } from "@minibot/protocol/api";
+import { WorkspaceCard, type WorkspaceData } from "./workspace.tsx";
 
 /** 「设置」表单交出去的内容。`model` 为 `undefined` 表示用默认模型。 */
 export type BotDraft = {
@@ -50,85 +48,15 @@ const THINKING_LABELS: Record<Thinking, string> = {
   high: "高",
 };
 
-// 「所在的机器」：选一台（或先不安排）再点「换过去」。执行中不能换（server 也会拒绝，409）。
-function MachineCard({
-  bot,
-  machines,
-  onMove,
-}: {
-  bot: Bot;
-  machines: readonly Machine[];
-  onMove: (machineId: string | null) => Promise<unknown> | void;
-}) {
-  const current = bot.machineId ?? NO_MACHINE;
-  // 选的那一项记着选的时候它在哪：之后它被换走了（别的成员换的），选择回到它现在所在的机器。
-  const [picked, setPicked] = useState<{ value: string; from: string }>();
-  const choice = picked?.from === current ? picked.value : current;
-  const missing = choice !== NO_MACHINE && !machines.some((m) => m.id === choice);
-  // 换好后的那句话，只在它还在那台机器上时显示。
-  const [moved, setMoved] = useState<{ to: string; text: string }>();
-  const move = useAction(onMove);
-  const busy = bot.running || move.pending;
-  const submit = async () => {
-    if (choice === current || busy || missing) return;
-    const target = choice === NO_MACHINE ? null : choice;
-    const name = machines.find((m) => m.id === target)?.name;
-    if (await move.run(target))
-      setMoved({ to: choice, text: name ? `已换到 ${name}` : "已取消它的机器" });
-  };
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>所在的机器</CardTitle>
-      </CardHeader>
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <MachineSelect
-            id="bot-machine"
-            machines={machines}
-            value={choice}
-            disabled={busy}
-            onChange={(value) => {
-              setPicked({ value, from: current });
-              move.reset();
-            }}
-          />
-        </div>
-        <Button
-          variant="outline"
-          disabled={choice === current || busy || missing}
-          onClick={() => void submit()}
-        >
-          {move.pending ? "正在更改" : "换过去"}
-        </Button>
-      </div>
-      {missing ? (
-        <FieldHint error>所选机器已移除，请重新选择。</FieldHint>
-      ) : move.error ? (
-        <FieldHint error>没有换：{move.error}</FieldHint>
-      ) : choice !== current && choice !== NO_MACHINE && bot.machineId ? (
-        <FieldHint>换机对全团队和例行任务生效。原机器上的文件不会转移。</FieldHint>
-      ) : moved?.to === current && choice === current ? (
-        <FieldHint>{moved.text}</FieldHint>
-      ) : null}
-      {bot.running && (
-        <p className="text-label-sm text-muted-foreground">
-          它正在执行任务，等任务结束后再换机器。
-        </p>
-      )}
-    </Card>
-  );
-}
-
 /**
  * 表单草稿只在第一次渲染时从 `bot` 取值：切换到另一个 Bot 时，外层要给 `key={bot.id}` 让它重新开始。
- * @param props.machine 它所在的机器；没有机器（D1）时不传
- * @param props.machines 可以换过去的机器
+ * @param props.machine 承载工作环境的 Runner 信息，用于显示名称
+ * @param props.machines 已登记的工作环境列表
  * @param props.defaultModel 团队的默认模型，还没选时是 `undefined`
  * @param props.takenNames 其他 Bot 已经用掉的名称（名称全团队唯一）
- * @param props.routineCount 删除确认里说明会一起删掉几条例行任务；还不知道有几条时不传
+ * @param props.routines 受启用、更换和删除影响的例行任务
  * @param props.onSave 保存。返回 Promise 时等它结束才显示「已保存」，被拒绝时显示它的原因
- * @param props.onMove 换机器，参数是机器 id，`null` 是取消安排；约定同 `onSave`
+ * @param props.onMove 启用或更换工作环境，只传已登记的机器 id；约定同 `onSave`
  * @param props.onDelete 删除，约定同 `onSave`；成功后由外层跳走
  */
 export function BotSettingsView({
@@ -138,23 +66,24 @@ export function BotSettingsView({
   providers,
   defaultModel,
   takenNames,
-  routineCount = 0,
+  routines,
   onSave,
   onMove,
   onDelete,
 }: {
   bot: Bot;
   machine?: Machine | undefined;
-  machines: readonly Machine[];
+  machines: WorkspaceData<Machine>;
   providers: readonly Provider[];
   defaultModel: string | undefined;
   takenNames: ReadonlySet<string>;
-  routineCount?: number | undefined;
+  routines: WorkspaceData<Routine>;
   onSave: (draft: BotDraft) => Promise<unknown> | void;
-  onMove: (machineId: string | null) => Promise<unknown> | void;
+  onMove: (machineId: string) => Promise<unknown> | void;
   onDelete: () => Promise<unknown> | void;
 }) {
   const location = useLocation();
+  const routineCount = routines.data?.length ?? 0;
   useEffect(() => {
     const { hash } = location;
     if (!["#bot-model", "#bot-machine", "#bot-name"].includes(hash)) return;
@@ -198,7 +127,7 @@ export function BotSettingsView({
       <Card>
         <form onSubmit={submit} className="flex flex-col gap-5">
           <div className="flex items-center gap-4">
-            <BotAvatar id={bot.id} size={56} mood={botLook(machine, false).mood} />
+            <BotAvatar id={bot.id} size={56} mood={workspaceMood(bot)} />
             <p className="text-body-sm text-muted-foreground">头像由 Bot 自动生成，改名后不变。</p>
           </div>
           <div className="flex flex-col gap-1.5">
@@ -267,12 +196,18 @@ export function BotSettingsView({
           </div>
         </form>
       </Card>
-      <MachineCard bot={bot} machines={machines} onMove={onMove} />
+      <WorkspaceCard
+        bot={bot}
+        machine={machine}
+        machines={machines}
+        routines={routines}
+        onMove={onMove}
+      />
       <Card className="flex-row flex-wrap items-center justify-between">
         <div className="space-y-1">
           <CardTitle>删除这个 Bot</CardTitle>
           <CardDescription>
-            它的对话、例行任务、它自己的技能和连接会一起删除。已交付的文件和文档保留在团队资料库里。机器上的工作日志不受影响。
+            它的对话、例行任务、它自己的技能和连接会一起删除。已交付的文件和文档保留在团队资料库里。工作环境里的工作日志会保留。
           </CardDescription>
         </div>
         <Button variant="destructive" onClick={() => setConfirming(true)}>
@@ -290,7 +225,7 @@ export function BotSettingsView({
           <AlertDialogTitle>删除「{bot.name}」？</AlertDialogTitle>
           <AlertDialogDescription>
             它的对话、{routineCount > 0 && `${routineCount} 条`}
-            例行任务、它自己的技能和连接会一起删除，不能恢复。已交付的文件和文档保留在团队资料库里。机器上的工作日志不受影响。
+            例行任务、它自己的技能和连接会一起删除，不能恢复。已交付的文件和文档保留在团队资料库里。工作环境里的工作日志会保留。
           </AlertDialogDescription>
           {remove.error && <FieldHint error>没有删除：{remove.error}</FieldHint>}
           <AlertDialogFooter>

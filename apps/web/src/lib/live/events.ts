@@ -15,6 +15,7 @@ import type {
   Bot,
   ChangedResource,
   Chat,
+  DeviceRequest,
   Machine,
   Message,
   ServerEvent,
@@ -23,6 +24,7 @@ import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
+import { deviceQueries } from "#lib/devices/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
@@ -60,6 +62,7 @@ export type EventCache = {
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "message",
+  "device.request",
   "doc.changed",
   "part.delta",
   "part",
@@ -91,6 +94,7 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 
 // `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
+  devices: deviceQueries.all(),
   machines: machineQueries.list().queryKey,
   bots: botQueries.list().queryKey,
   chats: chatQueries.list().queryKey,
@@ -209,8 +213,18 @@ export function docKey(event: Extract<ServerEvent, { type: "doc.changed" }>) {
 /**
  * 按一条事件改缓存。`login` 的每一步由接入模型的弹窗自己处理（`lib/settings/use-model-login.ts`），这里只管它完成后要重新取的数据。
  */
-export function applyEvent(cache: EventCache, event: ServerEvent): void {
+export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: string): void {
   switch (event.type) {
+    case "device.request": {
+      if (!memberId) return;
+      const queryKey = deviceQueries.requests(memberId).queryKey;
+      if (event.status !== "waiting")
+        cache.setQueryData<DeviceRequest[]>(queryKey, (requests) =>
+          requests?.filter(({ id }) => id !== event.id),
+        );
+      cache.invalidateQueries({ queryKey });
+      return;
+    }
     case "doc.changed":
       cache.invalidateQueries({
         queryKey: docKey(event),
@@ -230,9 +244,17 @@ export function applyEvent(cache: EventCache, event: ServerEvent): void {
         cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       return;
     }
-    case "changed":
-      cache.invalidateQueries({ queryKey: changedKey(event) });
+    case "changed": {
+      const queryKey = changedKey(event);
+      if (queryKey) cache.invalidateQueries({ queryKey });
+      if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
+      if (
+        memberId &&
+        ["members", "chats", "bots", "settings", "providers", "routines"].includes(event.resource)
+      )
+        cache.invalidateQueries({ queryKey: deviceQueries.scope(memberId) });
       return;
+    }
     case "run":
       // 事件里只有这一次任务：恢复成执行中时这个 Bot 一定在执行，可以直接标上；结束时它可能还有别的任务在执行
       // （例行任务和对话并发，PRD R-5），所以重新取。机器的「正在执行」和「最近任务」也跟着任务变。

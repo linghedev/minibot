@@ -1,20 +1,34 @@
+/** 输入框的提及、技能查找和群聊派发预览。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { findMentions } from "@minibot/protocol/api";
 import {
   activeMention,
   applyMention,
   activeSkill,
   applySkill,
+  composerRecipients,
+  mentionChoices,
   skillChoices,
 } from "./composer.logic.ts";
 
-test("@ 在开头或空白之后才算", () => {
+const bots = [
+  { id: "db", name: "DB" },
+  { id: "db2", name: "DB 二组" },
+  { id: "dev", name: "研发" },
+];
+
+test("识别句首、中文标点后的半角和全角 @，避开邮箱地址", () => {
   assert.deepEqual(activeMention("@db", 3), { start: 0, query: "db" });
   assert.deepEqual(activeMention("看看 @", 4), { start: 3, query: "" });
+  assert.deepEqual(activeMention("看看，＠研", 5), { start: 3, query: "研" });
   assert.equal(activeMention("ops@ex", 6), undefined);
 });
 
-test("@ 后面已经有空白就不算正在输入", () => {
+test("名称包含空格时继续搜索，输入正文后关闭选单", () => {
+  assert.deepEqual(activeMention("@db 二", 5, bots), { start: 0, query: "db 二" });
+  assert.equal(activeMention("@ 看看", 4, bots), undefined);
+  assert.equal(activeMention("@DB 看看", 6, bots), undefined);
   assert.equal(activeMention("@db-01 看看", 9), undefined);
 });
 
@@ -25,10 +39,76 @@ test("只看光标前面的部分", () => {
 test("替换正在输入的提及并补空格，光标移到空格后", () => {
   const value = "请 @d 看看";
   const result = applyMention(value, 4, { start: 2, query: "d" }, "db-01");
-  assert.deepEqual(result, { value: "请 @db-01  看看", caret: 9 });
+  assert.deepEqual(result, { value: "请 @db-01 看看", caret: 9 });
 });
 
-const bots = [{ name: "DB" }, { name: "DB 二组" }, { name: "研发" }];
+test("从提及中间换 Bot 时替换完整名称，保留标点、换行和其他提及", () => {
+  const value = "请 ＠DB 二组，看看\n@DB 也来";
+  const next = applyMention(value, 4, activeMention(value, 4, bots)!, "研发", bots);
+  assert.deepEqual(next, { value: "请 @研发 ，看看\n@DB 也来", caret: 6 });
+  const partial = "@partia，看看";
+  assert.deepEqual(applyMention(partial, 4, activeMention(partial, 4)!, "研发"), {
+    value: "@研发 ，看看",
+    caret: 4,
+  });
+});
+
+test("按大小写无关的名称查找，完全匹配和前缀排在前面，保留长列表的全部结果", () => {
+  const extra = Array.from({ length: 10 }, (_, i) => ({ name: `meow${i}` }));
+  const names = [{ name: "副本 Meow" }, { name: "Meow" }, ...extra];
+  assert.deepEqual(
+    mentionChoices(names, "mEoW", false).matches.map(({ name }) => name),
+    ["Meow", ...extra.map(({ name }) => name), "副本 Meow"],
+  );
+  assert.deepEqual(mentionChoices(bots, "没有", true), { matches: [], everyone: undefined });
+});
+
+test("全选有数量上限且须显式启用；按选单候选原样插入真实名称", () => {
+  const members = [bots[2]!, bots[0]!];
+  assert.equal(mentionChoices(members, "", undefined).everyone, undefined);
+  assert.equal(mentionChoices(members.slice(0, 1), "", true).everyone, undefined);
+  const tooMany = Array.from({ length: 9 }, (_, i) => ({ name: `Bot ${i}` }));
+  assert.equal(mentionChoices(tooMany, "", true).everyone, undefined);
+  const names = mentionChoices(members, "所有", true).everyone!;
+  assert.deepEqual(names, ["研发", "DB"]);
+  const value = "@所有 二组请看看";
+  const next = applyMention(value, 3, { start: 0, query: "所有" }, names, bots);
+  assert.deepEqual(findMentions(next.value, bots), ["dev", "db"]);
+  assert.equal(next.value, "@研发 @DB\n 二组请看看");
+});
+
+test("群聊收件人依次按点名、群内引用和负责人，单聊始终交给当前 Bot", () => {
+  const fallback = {
+    botId: undefined,
+    leadBotId: "dev",
+    quotedBotId: "db",
+    members: new Set(["db", "dev"]),
+  };
+  assert.deepEqual(composerRecipients("@研发 看看", bots, fallback), { targets: ["dev"] });
+  assert.deepEqual(composerRecipients("@研发 @DB 看看", bots, fallback), {
+    targets: ["dev", "db"],
+  });
+  assert.deepEqual(composerRecipients("再看看", bots, fallback), { targets: ["db"] });
+  assert.deepEqual(composerRecipients("再看看", bots, { ...fallback, quotedBotId: undefined }), {
+    targets: ["dev"],
+  });
+  assert.deepEqual(composerRecipients("@DB 二组 看看", bots, { ...fallback, botId: "dev" }), {
+    targets: ["dev"],
+  });
+  assert.deepEqual(composerRecipients("@DB 二组 @研发 看看", bots, fallback), {
+    targets: [],
+    outside: "db2",
+  });
+  assert.deepEqual(composerRecipients("再看看", bots, { ...fallback, quotedBotId: "db2" }), {
+    targets: [],
+    issue: "former",
+  });
+  assert.deepEqual(composerRecipients("@旧名称 看看", bots, fallback), {
+    targets: [],
+    issue: "unmatched",
+  });
+  assert.deepEqual(composerRecipients("发给 ops@example.org", bots, fallback), { targets: ["db"] });
+});
 
 test("/ 技能选择器支持中文搜索、显式命令、多位 Bot 和含空格的名称", () => {
   for (const [text, query] of [
@@ -76,7 +156,7 @@ test("单聊只列出目标 Bot 可见的技能。群聊先列内置和团队技
   const list = (...targets: (typeof a)[]) =>
     skillChoices(members, machines, targets).map((s) => s.name + "-" + s.source);
   assert.deepEqual(list(), ["grill-me-内置", "pdf-团队"]);
-  assert.deepEqual(list(a), ["grill-me-内置", "ops-机器", "pdf-Bot 专属"]);
+  assert.deepEqual(list(a), ["grill-me-内置", "ops-工作环境", "pdf-Bot 专属"]);
   assert.deepEqual(list(b), ["grill-me-内置", "pdf-团队", "docs-Bot 专属"]);
   assert.deepEqual(list(a, b), ["grill-me-内置", "pdf-多个 Bot"]);
 });

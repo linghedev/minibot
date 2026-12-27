@@ -25,7 +25,7 @@ const items: Record<Section, { label: string; icon: IconName; keywords: string }
   team: {
     label: "团队配置",
     icon: "machine",
-    keywords: "默认时区 例行任务 机器 加入密钥 文件占用",
+    keywords: "默认时区 例行任务 设备 文件占用",
   },
   members: { label: "成员与邀请", icon: "link", keywords: "邀请链接 重置密码 移除成员" },
   memory: { label: "团队记忆", icon: "memory", keywords: "共享记忆" },

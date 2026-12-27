@@ -1,5 +1,5 @@
 /**
- * 设置页里管理账号和加入密钥的几块：退出登录、修改自己的密码、成员那一行的「生成重置链接」和「移除」、加入密钥的「更换」。
+ * 设置页里管理账号的几块：退出登录、修改自己的密码、成员那一行的「生成重置链接」和「移除」。
  * 和 `settings.tsx` 一样只接收数据和回调，正式页面和设计稿共用；修改类的回调返回 Promise，进行中和失败的原因在原地显示，
  * 确认弹窗等结果出来再关。
  */
@@ -17,14 +17,6 @@ import {
 } from "#components/ui/alert-dialog.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card } from "#components/ui/card.tsx";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { changePasswordProblems } from "#lib/account/password.ts";
@@ -232,79 +224,6 @@ export function MemberActions({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
-  );
-}
-
-/**
- * 加入密钥下面的「更换」。加入密钥来自 server 的环境变量时不能更换，换成一行说明。
- * @param props.fromEnv 加入密钥来自环境变量 `MINIBOT_JOIN_KEY`
- * @param props.onRotate 生成一把新的并立刻生效；成功后外层的设置里就是新的那一把
- */
-export function JoinKeyRotate({
-  fromEnv,
-  onRotate,
-}: {
-  fromEnv: boolean;
-  onRotate: () => Promise<unknown> | void;
-}) {
-  const [confirming, setConfirming] = useState(false);
-  const rotate = useAction(onRotate);
-  if (fromEnv)
-    return (
-      <FieldHint>
-        这把加入密钥来自 server 的环境变量 MINIBOT_JOIN_KEY，不能在这里更换。要换，改 server
-        的环境变量后重启 server。
-      </FieldHint>
-    );
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
-          更换加入密钥
-        </Button>
-        {rotate.done && !confirming && (
-          <span className="text-label-sm text-muted-foreground">
-            已更换。已经加入的机器不受影响，新机器加入时用新的。
-          </span>
-        )}
-      </div>
-      <Dialog
-        open={confirming}
-        onOpenChange={(open) => {
-          setConfirming(open);
-          if (open) rotate.reset();
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>更换加入密钥？</DialogTitle>
-            <DialogDescription>会生成一把新的，旧的立刻不能再用来加入。</DialogDescription>
-          </DialogHeader>
-          <ul className="flex list-disc flex-col gap-1.5 pl-5 text-body-sm">
-            <li>
-              已经加入的机器（连着的、离线的、主机）都不受影响：它们用各自的机器凭证连接，不用改任何设置。
-            </li>
-            <li>之后要加入的新机器用新密钥。</li>
-            <li>
-              装成服务的机器上，<code className="font-mono">/etc/minibot/minibot-runner.env</code>{" "}
-              里留着的是旧密钥，不影响它工作；以后在那台机器上重新安装服务时带上新的。
-            </li>
-          </ul>
-          {rotate.error && <FieldHint error>没有更换：{rotate.error}</FieldHint>}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirming(false)}>
-              取消
-            </Button>
-            <Button
-              disabled={rotate.pending}
-              onClick={() => void rotate.run().then((ok) => ok && setConfirming(false))}
-            >
-              更换加入密钥
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

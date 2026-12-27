@@ -9,6 +9,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
 import { onlinePi } from "#lib/skills/skills.ts";
+import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
@@ -28,7 +29,6 @@ import { DesignDoc, designDocs } from "./docs.tsx";
 import { Gallery } from "./gallery.tsx";
 import { DesignReads } from "./reads.tsx";
 import { actions, useDesign } from "./store.ts";
-import { addMachineCommands } from "#lib/machines/commands.ts";
 import {
   type TeamSection,
   type SettingsSection,
@@ -48,7 +48,13 @@ import { BotDetailsView } from "#views/bot/details.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
-import { MachinesView } from "#views/machines.tsx";
+import {
+  DesignDeviceApprovals,
+  DesignDevices,
+  useDesignDeviceMessages,
+  useDesignDeviceRoutines,
+  useDesignDeviceVariant,
+} from "./devices.tsx";
 import type { Bot, ChatImpact, FileRef, Owner, Skill } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "#views/auth/onboarding.tsx";
 import { ResetPasswordView } from "#views/auth/reset-password.tsx";
@@ -88,40 +94,34 @@ const renderDesignFileText = (file: FileRef) => <DesignFileText file={file} />;
 
 function useDir(): ConversationDirectory {
   const s = useDesign();
+  const meId = useDesignDeviceVariant() === "viewer" ? "li" : s.meId;
   return useMemo(
     () => ({
-      meId: s.meId,
+      meId,
       onRetry: actions.retry,
+      refreshWorkspace: actions.refreshWorkspace,
       providers: s.providers,
       defaultModel: s.defaultModel,
       bots: new Map(s.bots.map((b) => [b.id, b])),
       members: new Map(s.members.map((m) => [m.id, m])),
-      offline: new Set(
-        s.bots
-          .filter((b) => b.machineId && !s.machines.find((m) => m.id === b.machineId)?.online)
-          .map((b) => b.id),
-      ),
+      offline: new Set(s.bots.filter((b) => workspaceStatus(b) !== "ready").map((b) => b.id)),
       unavailable: unavailableModels(s.bots, s.providers, s.defaultModel),
       skills: DESIGN_SKILLS.list,
       pi: onlinePi(s.machines),
       connections: CONNECTION_IDS,
     }),
-    [s.meId, s.bots, s.members, s.machines, s.providers, s.defaultModel],
+    [meId, s.bots, s.members, s.machines, s.providers, s.defaultModel],
   );
 }
 
 function useCandidates(): MentionCandidate[] {
   const s = useDesign();
-  return s.bots.map((b) => {
-    const machine = s.machines.find((m) => m.id === b.machineId);
-    if (!b.machineId) return { name: b.name, botId: b.id, detail: "没有机器", online: true };
-    return {
-      name: b.name,
-      botId: b.id,
-      detail: machine?.name ?? "",
-      online: Boolean(machine?.online),
-    };
-  });
+  return s.bots.map((b) =>
+    botMentionCandidate(
+      b,
+      s.machines.find((m) => m.id === b.machineId),
+    ),
+  );
 }
 
 function DesignShell({ children }: { children: ReactNode }) {
@@ -135,12 +135,12 @@ function DesignShell({ children }: { children: ReactNode }) {
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
   const sidebarState = useDesignSidebar();
-  const me = s.members.find((m) => m.id === s.meId)!;
+  const viewer = useDesignDeviceVariant() === "viewer";
+  const me = s.members.find((m) => m.id === (viewer ? "li" : s.meId))!;
   const sidebar = (
     <Sidebar
       bots={s.bots}
       chats={s.chats}
-      machines={s.machines}
       {...sidebarState}
       me={me}
       now={now}
@@ -153,20 +153,17 @@ function DesignShell({ children }: { children: ReactNode }) {
       <FileTextProvider value={renderDesignFileText}>
         <Shell sidebar={sidebar}>
           <ChatSession
-            key={s.meId}
+            key={me.id}
             chats={s.chats}
             bots={s.bots}
-            machines={s.machines}
-            onMoveBot={actions.moveBot}
             upload={designUpload}
             onNewBot={() => setNewBot(true)}
           >
-            {children}
+            <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
           </ChatSession>
           <NewBotDialog
             open={newBot}
             onOpenChange={setNewBot}
-            machines={s.machines}
             providers={s.providers}
             defaultModel={s.defaultModel}
             takenNames={new Set(s.bots.map((b) => b.name))}
@@ -175,7 +172,8 @@ function DesignShell({ children }: { children: ReactNode }) {
           <NewChatDialog
             open={newChat}
             onOpenChange={setNewChat}
-            onCreate={(name) => navigate(to.chat(actions.createChat(name)))}
+            bots={{ data: s.bots }}
+            onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
           />
         </Shell>
       </FileTextProvider>
@@ -186,14 +184,17 @@ function DesignShell({ children }: { children: ReactNode }) {
 function DesignBot({ tab }: { tab: BotTab }) {
   const s = useDesign();
   const dir = useDir();
+  const candidates = useCandidates();
   const now = useNow(false);
   const navigate = useNavigate();
   const { botId } = useParams();
   const bot = s.bots.find((b) => b.id === botId);
+  const deviceMessages = useDesignDeviceMessages(bot?.chatId);
+  const deviceRoutines = useDesignDeviceRoutines(s.routines);
   if (!bot) return <NotFound what=" Bot" />;
   const machine = s.machines.find((m) => m.id === bot.machineId);
-  const routines = s.routines.filter((r) => r.botId === bot.id);
-  const messages = s.messages.filter((m) => m.chatId === bot.chatId);
+  const routines = deviceRoutines.filter((r) => r.botId === bot.id);
+  const messages = [...s.messages.filter((m) => m.chatId === bot.chatId), ...deviceMessages];
   // file-server 的对话末尾多一条带文件卡片的回复（D2），和 `design/deliverables.ts` 里的假成果对应。
   if (bot.id === "bot-fs-26") {
     const demo = designDeliverMessage(bot.chatId, bot.id, now);
@@ -211,12 +212,11 @@ function DesignBot({ tab }: { tab: BotTab }) {
     <BotFrame
       key={bot.id}
       bot={bot}
-      machine={machine}
       active={tab}
       chat={
         <BotChatView
           bot={bot}
-          machine={machine}
+          candidates={candidates}
           running={messages.some((m) => m.run?.status === "running")}
           messages={messages}
           dir={dir}
@@ -261,11 +261,11 @@ function DesignBot({ tab }: { tab: BotTab }) {
         <BotSettingsView
           bot={bot}
           machine={machine}
-          machines={s.machines}
+          machines={{ data: s.machines }}
           providers={s.providers}
           defaultModel={s.defaultModel}
           takenNames={new Set(s.bots.filter((b) => b.id !== bot.id).map((b) => b.name))}
-          routineCount={routines.length}
+          routines={{ data: routines }}
           onSave={(draft) => actions.updateBot(bot.id, draft)}
           onMove={(machineId) => actions.moveBot(bot.id, machineId)}
           onDelete={() => {
@@ -285,6 +285,7 @@ function DesignChat() {
   const now = useNow(false);
   const navigate = useNavigate();
   const { chatId } = useParams();
+  const deviceMessages = useDesignDeviceMessages(chatId);
   // 确认弹窗打开时算一次要删掉什么，和正式页面打开时才向 server 要一样。
   const [impact, setImpact] = useState<ChatImpact>();
   const chat = s.chats.find((c) => c.id === chatId);
@@ -293,11 +294,13 @@ function DesignChat() {
     <GroupChatView
       key={chat.id}
       chat={chat}
-      messages={s.messages.filter((m) => m.chatId === chat.id)}
+      bots={{ data: s.bots }}
+      messages={[...s.messages.filter((m) => m.chatId === chat.id), ...deviceMessages]}
       dir={dir}
       now={now}
       candidates={candidates}
       onSend={(text, _files, replyTo) => actions.send(chat.id, text, replyTo)}
+      onSave={(body) => actions.updateChat(chat.id, body)}
       onFillSecret={designFillSecret}
       upload={designUpload}
       menu={{
@@ -313,36 +316,6 @@ function DesignChat() {
         },
       }}
     />
-  );
-}
-
-function DesignMachines() {
-  const s = useDesign();
-  const now = useNow(false);
-  const navigate = useNavigate();
-  const [newBotOn, setNewBotOn] = useState<string>();
-  return (
-    <>
-      <MachinesView
-        machines={s.machines}
-        bots={s.bots}
-        addCommands={addMachineCommands(s.serverUrl, s.joinKey)}
-        now={now}
-        onRename={actions.renameMachine}
-        onRemove={actions.removeMachine}
-        onNewBot={setNewBotOn}
-      />
-      <NewBotDialog
-        open={Boolean(newBotOn)}
-        onOpenChange={(open) => !open && setNewBotOn(undefined)}
-        machineId={newBotOn}
-        machines={s.machines}
-        providers={s.providers}
-        defaultModel={s.defaultModel}
-        takenNames={new Set(s.bots.map((b) => b.name))}
-        onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
-      />
-    </>
   );
 }
 
@@ -502,8 +475,6 @@ function DesignSettings({ section }: { section: SettingsSection }) {
   const navigate = useNavigate();
   const now = useNow(false);
   const [updatedAt, setUpdatedAt] = useState(Date.now);
-  // 地址带 ?env 时假装加入密钥来自 server 的环境变量 MINIBOT_JOIN_KEY。
-  const [params] = useSearchParams();
   return (
     <SettingsView
       section={section}
@@ -531,8 +502,6 @@ function DesignSettings({ section }: { section: SettingsSection }) {
           timezone: s.timezone,
           timezones: TIMEZONES,
           commonTimezones: commonTimezones(s.timezone, "Asia/Shanghai"),
-          joinKey: s.joinKey,
-          joinKeyFromEnv: params.has("env"),
           fileBytes: 67 * 1024,
         },
       }}
@@ -547,7 +516,6 @@ function DesignSettings({ section }: { section: SettingsSection }) {
       onChangePassword={actions.changePassword}
       onReset={actions.createReset}
       onRemove={actions.removeMember}
-      onRotateJoinKey={actions.rotateJoinKey}
     />
   );
 }
@@ -651,7 +619,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
-        <Route path="machines" element={page(<DesignMachines />)} />
+        <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

@@ -28,13 +28,14 @@ type QueryOf<K extends keyof Api> = Api[K] extends { query: infer Query }
  * 调一个接口时要给的东西：路径里有 `:xxx` 的给 `params`，带请求体的给 `body`，有查询参数的可以给 `query`。
  * 三样都没有的接口不用传。
  */
-type ApiRequest<K extends keyof Api> = ParamsOf<K> & BodyOf<K> & QueryOf<K>;
+type TransportOptions = { signal?: AbortSignal; cache?: RequestCache };
+type ApiRequest<K extends keyof Api> = ParamsOf<K> & BodyOf<K> & QueryOf<K> & TransportOptions;
 
 type ApiArgs<K extends keyof Api> =
   Record<never, never> extends ApiRequest<K> ? [request?: ApiRequest<K>] : [request: ApiRequest<K>];
 
 // 调用方的类型已经保证了 `request` 里有什么，这里按最宽的样子读。
-type LooseRequest = {
+type LooseRequest = TransportOptions & {
   params?: Record<string, string>;
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined>;
@@ -76,6 +77,8 @@ export async function api<K extends keyof Api>(
   const [method, path] = key.split(" ") as [string, string];
   const loose: LooseRequest = request ?? {};
   const init: RequestInit = { method };
+  if (loose.signal) init.signal = loose.signal;
+  if (loose.cache) init.cache = loose.cache;
   if (loose.body !== undefined) {
     init.headers = { "content-type": "application/json" };
     init.body = JSON.stringify(loose.body);

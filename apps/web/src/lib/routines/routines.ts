@@ -5,6 +5,25 @@
  */
 import type { Bot, Chat, Part, Routine } from "@minibot/protocol/api";
 
+/** 定时规则与一次性时间都使用调度时区，避免把浏览器本地时间当成执行时间。 */
+export function scheduleText(routine: Pick<Routine, "schedule">) {
+  const s = routine.schedule;
+  if (!s) return undefined;
+  if (s.kind === "cron") return `${s.text}（${s.timezone}）`;
+  try {
+    const at = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: s.timezone,
+      dateStyle: "medium",
+      timeStyle: "short",
+      hourCycle: "h23",
+    }).format(s.at);
+    return `${at}（${s.timezone}），只触发一次`;
+  } catch {
+    // 浏览器的时区表可能比服务端旧，改用含 UTC 标识的绝对时间。
+    return `${new Date(s.at).toISOString()}，只触发一次`;
+  }
+}
+
 /** 例行任务发到哪里：`own` 是这个 Bot 自己的对话，`group` 是群聊，`gone` 是对话列表里已经没有它了。 */
 export type RoutineTarget =
   | { kind: "own" }

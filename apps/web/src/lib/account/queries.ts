@@ -6,6 +6,7 @@
 import type { AccountBody, ChangePasswordBody, LoginBody, SignedIn } from "@minibot/protocol/api";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
+import { announceSessionChange } from "./session-notice.ts";
 
 /**
  * 账号这一类数据的查询。`allInvites`、`allResets` 只有键，是每条邀请、每条重置链接的键的前缀；其余的直接交给 `useQuery`。
@@ -13,7 +14,10 @@ import { api } from "#lib/api.ts";
 export const accountQueries = {
   /** 登录状态：还没有账号、没登录、已登录三种。网页打开时先取它。 */
   session: () =>
-    queryOptions({ queryKey: ["session"] as const, queryFn: () => api("GET /api/session") }),
+    queryOptions({
+      queryKey: ["session"] as const,
+      queryFn: ({ signal }) => api("GET /api/session", { signal, cache: "no-store" }),
+    }),
   /** 成员列表。 */
   members: () =>
     queryOptions({ queryKey: ["members"] as const, queryFn: () => api("GET /api/members") }),
@@ -44,6 +48,7 @@ const PUBLIC_KEYS: unknown[] = [
 function signedIn(client: QueryClient, session: SignedIn) {
   client.removeQueries({ predicate: (query) => !PUBLIC_KEYS.includes(query.queryKey[0]) });
   client.setQueryData(accountQueries.session().queryKey, session);
+  announceSessionChange();
 }
 
 /** 邮箱加密码登录。成功后登录状态变成已登录；邮箱或密码不对时失败原因是 server 给的那一句。 */
@@ -79,7 +84,10 @@ export function useLogout() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => api("POST /api/logout"),
-    onSuccess: () => client.setQueryData(accountQueries.session().queryKey, { state: "signedOut" }),
+    onSuccess: () => {
+      client.setQueryData(accountQueries.session().queryKey, { state: "signedOut" });
+      announceSessionChange();
+    },
   });
 }
 

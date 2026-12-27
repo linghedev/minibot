@@ -18,7 +18,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { docNotices } from "./docs.ts";
 import { applyEvent, chatOfEvent, parseEvent, refreshAfterConnect } from "./events.ts";
 import { accountQueries } from "#lib/account/queries.ts";
+import { watchSessionChanges } from "#lib/account/session-notice.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
+import { clearDeviceQueries, deviceQueries, type DeviceConnection } from "#lib/devices/queries.ts";
 import { mergeDeltas } from "#lib/chats/messages.ts";
 import { connectSocket, type SocketStatus } from "./socket.ts";
 
@@ -33,6 +35,8 @@ export type LiveListener = {
 
 let socket: ReturnType<typeof connectSocket> | undefined;
 let status: SocketStatus = "connecting";
+let deviceConnection: DeviceConnection | undefined;
+let deviceGeneration = 0;
 const listeners = new Set<LiveListener>();
 const statusListeners = new Set<() => void>();
 
@@ -41,10 +45,15 @@ function setStatus(next: SocketStatus) {
   for (const listener of statusListeners) listener();
 }
 
+function setDeviceConnection(next: DeviceConnection | undefined) {
+  deviceConnection = next;
+  for (const listener of statusListeners) listener();
+}
+
 type Delta = Extract<ServerEvent, { type: "part.delta" }>;
 
 /** 把事件改进缓存并通知订阅者，同时处理「消息正在取」的那段时间。返回 `flush` 和 `stop`。 */
-function eventSink(client: QueryClient) {
+function eventSink(client: QueryClient, memberId: string | undefined) {
   const documents = docNotices(client);
   let deltas: Delta[] = [];
   let frame: number | undefined;
@@ -71,7 +80,13 @@ function eventSink(client: QueryClient) {
       }
     }
     if (event.type === "doc.changed") documents.receive(event);
-    else applyEvent(client, event);
+    else {
+      if (event.type === "device.request" && memberId)
+        void client.cancelQueries({ queryKey: deviceQueries.requests(memberId).queryKey });
+      if (event.type === "changed" && event.resource === "devices")
+        void client.cancelQueries({ queryKey: deviceQueries.all() });
+      applyEvent(client, event, memberId);
+    }
     for (const listener of listeners) listener.onEvent?.(event);
   };
 
@@ -121,14 +136,43 @@ function eventSink(client: QueryClient) {
  * 每次断开或没连上时重新取登录状态：登录失效时握手会被拒绝，这样能回到登录页，而不是一直重连。
  * @returns 关掉连接的函数
  */
-function startLive(client: QueryClient): () => void {
+function startLive(client: QueryClient, memberId: string | undefined): () => void {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  const sink = eventSink(client);
+  const sink = eventSink(client, memberId);
+  let controller: AbortController | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const session = accountQueries.session();
+
+  const clearDevices = () => {
+    clearTimeout(retry);
+    controller?.abort();
+    controller = undefined;
+    clearDeviceQueries(client);
+    setDeviceConnection(undefined);
+  };
+  const verifyMember = (id: string, signal: AbortSignal) =>
+    void client.fetchQuery({ ...session, staleTime: 0 }).then(
+      (data) => {
+        if (!signal.aborted && data.state === "signedIn" && data.member.id === id)
+          setDeviceConnection({ memberId: id, generation: ++deviceGeneration, signal });
+      },
+      () => {
+        if (!signal.aborted) retry = setTimeout(() => verifyMember(id, signal), 5000);
+      },
+    );
   const current = connectSocket({
     url: `${scheme}://${location.host}/ws`,
-    onOpen: () => refreshAfterConnect(client),
+    onOpen: () => {
+      if (memberId) void client.cancelQueries({ queryKey: session.queryKey });
+      refreshAfterConnect(client);
+      if (memberId) {
+        controller = new AbortController();
+        verifyMember(memberId, controller.signal);
+      }
+    },
     onDown: () => {
-      void client.invalidateQueries({ queryKey: accountQueries.session().queryKey });
+      clearDevices();
+      void client.invalidateQueries({ queryKey: session.queryKey });
       for (const listener of listeners) listener.onDown?.();
     },
     onMessage: (data) => {
@@ -138,18 +182,37 @@ function startLive(client: QueryClient): () => void {
     onStatus: setStatus,
   });
   socket = current;
+  const stopWatchingAccount = watchSessionChanges(() => {
+    clearDevices();
+    void client.cancelQueries({ queryKey: session.queryKey });
+    if (memberId && status === "open") {
+      controller = new AbortController();
+      verifyMember(memberId, controller.signal);
+    } else {
+      void client.invalidateQueries({ queryKey: session.queryKey });
+    }
+  });
+  const stopWatchingSession = client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.query.queryKey[0] !== session.queryKey[0] || !controller)
+      return;
+    const account = client.getQueryData(session.queryKey);
+    if (account?.state !== "signedIn" || account.member.id !== memberId) clearDevices();
+  });
   return () => {
     current.close();
+    stopWatchingSession();
+    stopWatchingAccount();
+    clearDevices();
     sink.stop();
     if (socket === current) socket = undefined;
     setStatus("connecting");
   };
 }
 
-/** 这个组件挂着的时候保持 `/ws` 连接。同一时刻只应该有一个组件用它。 */
-export function useLiveConnection(): void {
+/** 保持一条 `/ws` 连接。传入登录成员时，连上后核对当前账号再开放私有设备数据。 */
+export function useLiveConnection(memberId?: string): void {
   const client = useQueryClient();
-  useEffect(() => startLive(client), [client]);
+  useEffect(() => startLive(client, memberId), [client, memberId]);
 }
 
 /**
@@ -177,4 +240,9 @@ const subscribeStatus = (listener: () => void) => {
 /** 连接现在的状态，变化时重新渲染。`reconnecting` 时页面上的数据可能不是最新的。 */
 export function useLiveStatus(): SocketStatus {
   return useSyncExternalStore(subscribeStatus, () => status);
+}
+
+/** 账号核对完成后才给设备页和审批卡片开放私有数据。连接断开时立即失效。 */
+export function useDeviceConnection(): DeviceConnection | undefined {
+  return useSyncExternalStore(subscribeStatus, () => deviceConnection);
 }

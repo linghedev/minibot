@@ -163,8 +163,7 @@ function MemberFields({
 }
 
 /**
- * 修改类的回调（`onTimezone`、`onInvite`、`onLogout`、`onChangePassword`、`onReset`、`onRemove`、
- * `onRotateJoinKey`）返回 Promise 时，等它结束之前对应的控件不可用，被拒绝时在控件旁边显示它的原因。
+ * 修改回调返回 Promise 时，等它结束之前对应的控件不可用，被拒绝时在控件旁边显示原因。
  * @param props.me 当前登录的成员，成员列表里自己那一行没有「生成重置链接」和「移除」
  * @param props.resets 这一页上生成过的重置链接，每个成员最多一条（最新的）
  * @param props.invite 已经生成的邀请；没有时只显示「生成邀请链接」按钮
@@ -186,7 +185,6 @@ export function SettingsView({
   onChangePassword,
   onReset,
   onRemove,
-  onRotateJoinKey,
 }: {
   section: SettingsSection;
   models: Loaded<ModelSettings>;
@@ -202,7 +200,6 @@ export function SettingsView({
   onChangePassword: (body: { current: string; password: string }) => Promise<unknown> | void;
   onReset: (memberId: string) => Promise<unknown> | void;
   onRemove: (memberId: string) => Promise<unknown> | void;
-  onRotateJoinKey: () => Promise<unknown> | void;
 }) {
   return (
     <SettingsContent section={section}>
@@ -225,9 +222,7 @@ export function SettingsView({
       )}
       {section === "team" && (
         <Section title="团队配置" source={team}>
-          {(data) => (
-            <TeamFields {...data} onTimezone={onTimezone} onRotateJoinKey={onRotateJoinKey} />
-          )}
+          {(data) => <TeamFields {...data} onTimezone={onTimezone} />}
         </Section>
       )}
       {section === "members" && (
@@ -236,7 +231,9 @@ export function SettingsView({
             <section className="space-y-3">
               <h2 className="px-3 text-headline-md">团队成员</h2>
               <Card>
-                <CardDescription>所有成员权限相同，都可以管理机器和 Bot。</CardDescription>
+                <CardDescription>
+                  成员共享 Bot 和对话。只有设备所有者能审批请求、管理授权。
+                </CardDescription>
                 <MemberFields
                   members={data}
                   meId={me.id}

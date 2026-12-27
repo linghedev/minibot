@@ -11,7 +11,7 @@ import { ChatPage } from "#pages/chat.tsx";
 import { Gate } from "#pages/auth/gate.tsx";
 import { HomePage } from "#pages/home.tsx";
 import { InvitePage } from "#pages/auth/invite.tsx";
-import { MachinesPage } from "#pages/machines.tsx";
+import { DevicesPage } from "#pages/devices.tsx";
 import { ResetPage } from "#pages/auth/reset.tsx";
 import { SettingsPage } from "#pages/settings.tsx";
 import { SetupPage } from "#pages/auth/setup.tsx";
@@ -37,7 +37,7 @@ export const router = createBrowserRouter([
       { path: "bots/:botId/library", element: <BotPage tab="library" /> },
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
-      { path: "machines", element: <MachinesPage /> },
+      { path: "devices", element: <DevicesPage /> },
       { path: "library", element: <LibraryPage /> },
       {
         path: "docs/:docId",

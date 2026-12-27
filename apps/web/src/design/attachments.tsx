@@ -41,7 +41,7 @@ const done = (key: string, name: string, size: number): PendingAttachment => ({
 
 // 一张 1x1 的灰色 PNG，当图片附件的缩略图。
 const THUMB =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/+F9PQAJYgN6M3Qh2gAAAABJRU5ErkJggg==";
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/+F9PQAI8wNPvd7POQAAAABJRU5ErkJggg==";
 
 const SEVERAL: PendingAttachment[] = [
   done("p1", "nginx-error.log", 48 * 1024),

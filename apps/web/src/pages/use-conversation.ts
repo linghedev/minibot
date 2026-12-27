@@ -9,13 +9,14 @@ import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import { accountQueries } from "#lib/account/queries.ts";
+import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
 import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
-import { errorText } from "#lib/errors.ts";
+import { ApiFailure, errorText } from "#lib/errors.ts";
 import { uploadFile } from "#lib/files/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { onlinePi } from "#lib/skills/skills.ts";
@@ -41,14 +42,29 @@ export function useConversation(chatId: string) {
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
+  const { refetch: refetchBots } = bots;
+  const refreshWorkspace = useCallback(() => refetchBots({ throwOnError: true }), [refetchBots]);
   const onSend = useCallback(
-    (text: string, attachments: string[], replyTo?: string) =>
-      sendBody({
-        text,
-        ...(replyTo && { replyTo }),
-        ...(attachments.length > 0 && { attachments }),
-      }),
-    [sendBody],
+    async (
+      text: string,
+      attachments: string[],
+      replyTo: string | undefined,
+      clientMessageId: string,
+    ) => {
+      try {
+        return await sendBody({
+          text,
+          ...(replyTo && { replyTo }),
+          ...(attachments.length > 0 && { attachments }),
+          clientMessageId,
+        });
+      } catch (error) {
+        // 点发送到请求到达期间，工作环境可能刚断线。重新读取 Bot 状态，草稿由输入框保留。
+        if (error instanceof ApiFailure && error.status === 409) void refetchBots();
+        throw error;
+      }
+    },
+    [refetchBots, sendBody],
   );
 
   const messages = useMemo(() => flattenMessages(query.data), [query.data]);
@@ -61,19 +77,18 @@ export function useConversation(chatId: string) {
 
   const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
   const dir = useMemo<ConversationDirectory>(() => {
-    const online = new Set(machines.data?.filter((m) => m.online).map((m) => m.id));
     return {
       meId,
       onRetry,
+      refreshWorkspace,
       providers: providers.data ?? [],
       defaultModel: settings.data?.defaultModel,
       skills: skills.data,
       pi: onlinePi(machines.data),
       bots: new Map(bots.data?.map((b) => [b.id, b])),
       members: new Map(members.data?.map((m) => [m.id, m])),
-      // 没有机器的 Bot 不算离线（D1）：它没睡，只是没地方干活，头像是空闲的神态。
       offline: new Set(
-        bots.data?.filter((b) => b.machineId && !online.has(b.machineId)).map((b) => b.id),
+        bots.data?.filter((bot) => workspaceStatus(bot) !== "ready").map((bot) => bot.id),
       ),
       unavailable:
         settings.data && providers.data
@@ -84,6 +99,7 @@ export function useConversation(chatId: string) {
   }, [
     meId,
     onRetry,
+    refreshWorkspace,
     bots.data,
     members.data,
     skills.data,
@@ -95,17 +111,12 @@ export function useConversation(chatId: string) {
 
   const candidates = useMemo<MentionCandidate[]>(
     () =>
-      (bots.data ?? []).map((b) => {
-        const machine = machines.data?.find((m) => m.id === b.machineId);
-        // 没有机器的写「没有机器」，不再加「离线」（`online` 只决定后面写不写「· 离线」和头像的神态）。
-        if (!b.machineId) return { name: b.name, botId: b.id, detail: "没有机器", online: true };
-        return {
-          name: b.name,
-          botId: b.id,
-          detail: machine?.name ?? "",
-          online: Boolean(machine?.online),
-        };
-      }),
+      (bots.data ?? []).map((b) =>
+        botMentionCandidate(
+          b,
+          machines.data?.find((m) => m.id === b.machineId),
+        ),
+      ),
     [bots.data, machines.data],
   );
 

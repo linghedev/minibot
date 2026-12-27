@@ -17,14 +17,14 @@ import { Sidebar } from "#components/layout/sidebar.tsx";
 import { errorText } from "#lib/errors.ts";
 import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
-import { botQueries, useUpdateBot } from "#lib/bots/queries.ts";
+import { botQueries } from "#lib/bots/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
 import { fileQueries, uploadFile } from "#lib/files/queries.ts";
-import { machineQueries } from "#lib/machines/queries.ts";
 import { useNotifications } from "#lib/notify/use-notifications.ts";
 import { useNow } from "#lib/use-now.ts";
 import { ArchiveReader } from "#views/docs/reader.tsx";
+import { DeviceApprovalsShell } from "./device-approvals.tsx";
 import { NewBot } from "./new-bot.tsx";
 
 // 预览里按文字显示的文件，内容向 server 取，取过的不再取（见 `fileQueries.text`）。
@@ -86,7 +86,7 @@ function useFavicon(bot: Bot | undefined) {
  * @param props.me 当前登录的成员
  */
 export function AppShell({ me }: { me: Member }) {
-  useLiveConnection();
+  useLiveConnection(me.id);
   const live = useLiveStatus();
   const paths = usePaths();
   const navigate = useNavigate();
@@ -104,8 +104,6 @@ export function AppShell({ me }: { me: Member }) {
     select: (list) => list.flatMap((b) => (b.avatar ? [[b.id, b.avatar] as const] : [])),
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
-  const machines = useQuery(machineQueries.list());
-  const updateBot = useUpdateBot();
   const chats = useQuery(chatQueries.list());
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
@@ -113,15 +111,14 @@ export function AppShell({ me }: { me: Member }) {
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
 
-  // 侧栏的一行要同时知道 Bot、它所在的机器和它的对话，三样都取到才画；有一样没取到就显示原因。
-  const lists = [bots, machines, chats];
+  // Bot 自带工作环境状态，承载它的主机列表只在高级设置等页面需要。
+  const lists = [bots, chats];
   const failed = lists.find((q) => q.isError && !q.data);
-  const ready = bots.data && machines.data && chats.data;
+  const ready = bots.data && chats.data;
   const sidebar = (
     <Sidebar
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
-      machines={machines.data}
       side={side}
       search={{
         items: hits.data?.pages.flatMap((page) => page.items) ?? [],
@@ -157,21 +154,27 @@ export function AppShell({ me }: { me: Member }) {
             key={me.id}
             chats={chats.data}
             bots={bots.data}
-            machines={machines.data}
-            machineError={machines.isError ? errorText(machines.error) : undefined}
-            onRetryMachines={() => void machines.refetch()}
-            onMoveBot={(id, machineId) => updateBot.mutateAsync({ id, machineId })}
             upload={uploadFile}
             onNewBot={() => setNewBot(true)}
           >
-            <Outlet />
+            <DeviceApprovalsShell memberId={me.id}>
+              <Outlet />
+            </DeviceApprovalsShell>
           </ChatSession>
           <NewBot open={newBot} onOpenChange={setNewBot} />
           <NewChatDialog
             open={newChat}
             onOpenChange={setNewChat}
-            onCreate={async (name) => {
-              const chat = await createChat.mutateAsync(name);
+            bots={
+              bots.data
+                ? { data: bots.data }
+                : {
+                    error: bots.isError ? errorText(bots.error) : undefined,
+                    onRetry: () => void bots.refetch(),
+                  }
+            }
+            onCreate={async (body) => {
+              const chat = await createChat.mutateAsync(body);
               await navigate(paths.chat(chat.id));
             }}
           />

@@ -5,6 +5,8 @@
 import { fileIdOfImageSrc } from "@minibot/protocol";
 import type { ReactNode } from "react";
 import type { ConversationDirectory } from "./conversation.tsx";
+import { ConversationDeviceOperation } from "#components/devices/requests.tsx";
+import { DelegationPart } from "./delegation.tsx";
 import { DocumentCard } from "./document-card.tsx";
 import { DeliverableCard } from "./deliverable-card.tsx";
 import { MessageImage } from "./message-image.tsx";
@@ -18,18 +20,19 @@ import { connectionEventText, hidesToolLine } from "#lib/connections/connections
 import { routineEventText } from "#lib/routines/routines.ts";
 import { skillEventText } from "#lib/skills/skills.ts";
 import { zh } from "#lib/text/spacing.ts";
-import type { Part } from "@minibot/protocol/api";
+import type { Message, Part } from "@minibot/protocol/api";
 
 /**
  * 画一段时要知道的：是不是当前成员自己说的话（靠右），要高亮的 `@名称`，按 id 查成员和 Bot 的名称、连接还在不在（`dir`），
- * 这条消息的全部段落（成果卡片要和交付它的那次 `deliver` 调用对上，正文里的图片要找到交付它的成果，见 `lib/chats/deliverables.ts`），
+ * 消息的对话地址和全部段落（分派可定位同一对话中的回复，成果卡片要和交付它的那次 `deliver` 调用对上），
  * 以及凭证卡片保存时调用的 `onFillSecret`。
  */
 export type PartContext = {
   self: boolean;
   mentions: ReadonlySet<string>;
   dir: Pick<ConversationDirectory, "bots" | "members" | "connections">;
-  parts: readonly Part[];
+  message: Message;
+  group: boolean;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 };
 
@@ -42,7 +45,7 @@ type PartView<K extends Part["kind"]> = (
 // 一段文字按 Markdown 分块，每块一个气泡：代码块和表格可以撑满整行。
 // 单独一行、指向 server 上文件的图片不放进气泡，直接显示图片；别的地址的图片留在气泡里按原文显示。
 const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
-  text: (part, key, { self, mentions, parts }) =>
+  text: (part, key, { self, mentions, message: { parts } }) =>
     parseBlocks(part.text).map((block, b) => {
       const image = block.kind === "image" ? block : undefined;
       const fileId = image && fileIdOfImageSrc(image.src);
@@ -72,11 +75,24 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       {part.text}
     </Bubble>
   ),
-  // 普通工具调用已由 `splitWork` 收进工作时间下的步骤。这里仅处理事件、成果和凭证。
-  tool: (part, _key, { parts, dir }) => {
+  // 普通工具调用已由 `splitWork` 收进工作时间下的步骤。
+  tool: (part, _key, { message, group, dir }) => {
+    if (part.tool === "device")
+      return (
+        <ConversationDeviceOperation
+          key={part.id}
+          device={part.device}
+          chatId={message.chatId}
+          state={part.state}
+        />
+      );
+    if (part.tool === "delegate_task")
+      return (
+        <DelegationPart key={part.id} part={part} message={message} group={group} bots={dir.bots} />
+      );
     if (hidesToolLine(part)) return null;
     // `deliver` 成功了：这一行换成它交付的卡片；交付的图片写进了正文时是空的，这一行什么都不画。
-    const cards = placeDeliverables(parts).byCall.get(part.id);
+    const cards = placeDeliverables(message.parts).byCall.get(part.id);
     if (cards) return cards.map((card) => <DeliverableCard key={card.deliverableId} part={card} />);
     if (
       part.tool === "team_memory" &&
@@ -112,7 +128,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       );
     return null;
   },
-  deliverable: (part, key, { parts }) =>
+  deliverable: (part, key, { message: { parts } }) =>
     placeDeliverables(parts).placed.has(part.deliverableId) ? null : (
       <DeliverableCard key={key} part={part} />
     ),
@@ -132,7 +148,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
     const who = dir.members.get(part.memberId)?.name ?? "已离开的成员";
     return (
       <EventLine key={key} icon="machine">
-        {part.machine ? zh`${who}把它换到了${part.machine}` : zh`${who}取消了它的机器`}
+        {part.machine ? zh`${who}把工作环境换到了${part.machine}` : zh`${who}移除了原工作环境`}
       </EventLine>
     );
   },

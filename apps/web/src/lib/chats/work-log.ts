@@ -1,24 +1,31 @@
 /**
  * 一条回复只有一次任务计时。把散在正文中的执行步骤按顺序收在一起，交给 `components/chat/work-log.tsx` 展示。
- * 事件和成果卡片留在正文里，判断规则和 `components/chat/part-kinds.tsx` 里 `tool` 那一行一致。
+ * 事件、成果卡片和 Bot 分派留在正文里，判断规则和 `components/chat/part-kinds.tsx` 里 `tool` 那一行一致。
  */
-import type { Part, Run } from "@minibot/protocol/api";
+import { type Message, messageText, type Part, type Run } from "@minibot/protocol/api";
 import { connectionEventText, hidesToolLine, toolArgs } from "#lib/connections/connections.ts";
 import { routineEventText } from "#lib/routines/routines.ts";
 import { skillEventText } from "#lib/skills/skills.ts";
 import { formatDuration } from "#lib/text/format.ts";
 import { isFileDelivery } from "./deliverables.ts";
+import { replyIssue, runResult } from "./run-result.ts";
 
 /** 一次工具调用。 */
 export type ToolPart = Extract<Part, { kind: "tool" }>;
 
 /**
  * 这一段是不是工作记录里的一步。显示成事件行（例行任务、技能、连接、团队记忆的改动）、
- * 换成成果卡片（成功的 `deliver`）或者不显示（`request_secret`）的工具调用不是。
+ * 显示分派、换成成果卡片（成功的 `deliver`）或者不显示（`request_secret`）的工具调用不在其中。
  * @param parts 这条消息的全部段落，用来判断 `deliver` 有没有对应的成果
  */
 function isWorkStep(part: Part, parts: readonly Part[]): part is ToolPart {
-  if (part.kind !== "tool" || hidesToolLine(part)) return false;
+  if (
+    part.kind !== "tool" ||
+    part.tool === "device" ||
+    part.tool === "delegate_task" ||
+    hidesToolLine(part)
+  )
+    return false;
   if (
     isFileDelivery(part) &&
     parts.some((p) => p.kind === "deliverable" && p.toolCallId === part.id)
@@ -44,6 +51,63 @@ export function splitWork(parts: readonly Part[]) {
     else body.push({ part, index });
   });
   return { steps, body };
+}
+
+type ConfirmedDelegation = ToolPart & { delegation: NonNullable<ToolPart["delegation"]> };
+
+function matchesDelegation(
+  part: Part,
+  source: Message,
+  reply: Message,
+): part is ConfirmedDelegation {
+  return (
+    part.kind === "tool" &&
+    part.tool === "delegate_task" &&
+    part.delegation?.messageId === reply.id &&
+    source.id !== reply.id &&
+    source.chatId === reply.chatId &&
+    source.author.kind === "bot" &&
+    reply.author.kind === "bot" &&
+    part.delegation.botId === reply.author.id &&
+    reply.reference?.id === source.id &&
+    reply.reference.author.kind === "bot" &&
+    reply.reference.author.id === source.author.id
+  );
+}
+
+/** 从已加载的分派者回复中取出对应分派。普通引用只有来处，没有互相吻合的工具记录。 */
+export function delegationOfReply(reply: Message, source: Message | undefined) {
+  return source?.parts.find((part) => matchesDelegation(part, source, reply))?.delegation;
+}
+
+/** 分派确认后按子任务状态显示结果。回复还没加载时，可按确认的消息 id 定位。 */
+export function delegationResult(part: ToolPart, source: Message, reply: Message | undefined) {
+  if (!part.delegation)
+    return {
+      kind: part.state === "error" ? "rejected" : "unconfirmed",
+      replyId: undefined,
+    } as const;
+  if (!reply)
+    return {
+      kind: part.state === "error" ? "resultMissing" : "assigned",
+      replyId: part.delegation.messageId,
+    } as const;
+  if (!matchesDelegation(part, source, reply))
+    return { kind: "assigned", replyId: undefined } as const;
+  const kind = reply.run
+    ? runResult(reply.run.status, reply.parts).kind
+    : replyIssue(reply)
+      ? "failed"
+      : reply.parts.length > 0
+        ? "succeeded"
+        : "assigned";
+  return {
+    kind:
+      kind === "succeeded" && (part.state === "error" || !messageText(reply))
+        ? "resultMissing"
+        : kind,
+    replyId: reply.id,
+  } as const;
 }
 
 /** 只给仍在处理或失联的任务计时。旧消息缺少结束时间时不拿当前时刻推算。 */

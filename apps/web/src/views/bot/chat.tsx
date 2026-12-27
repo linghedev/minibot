@@ -1,10 +1,10 @@
 /**
  * Bot 页常驻的对话（PRD C-1 ~ C-8）。只接收数据和回调，不取数据：正式页面和设计稿（`/design`）共用它。
- * 在这里发的消息都是给这个 Bot 的，不用 @。它执行时再发一条等于插话。
+ * 消息由当前 Bot 接收，正文可以 @ 其他 Bot，请它联系同事。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
-import { Composer } from "#components/chat/composer.tsx";
+import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
 import {
   Conversation,
@@ -13,11 +13,12 @@ import {
 } from "#components/chat/conversation.tsx";
 import { EmptyState } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
-import type { Bot, Machine, Message } from "@minibot/protocol/api";
+import type { Bot, Message } from "@minibot/protocol/api";
 import type { Send } from "#lib/chats/draft.ts";
 import type { Uploader } from "#lib/chats/attachments.ts";
 
 import { useChatState } from "#components/chat/session.tsx";
+import { workspaceStatus } from "#lib/bots/workspace.ts";
 import { zh } from "#lib/text/spacing.ts";
 
 const SUGGESTIONS = ["你能帮我做什么？", "帮我拟一份周会议程", "每个工作日 9 点提醒我整理待办"];
@@ -32,7 +33,7 @@ const SUGGESTIONS = ["你能帮我做什么？", "帮我拟一份周会议程", 
  */
 export function BotChatView({
   bot,
-  machine,
+  candidates,
   running,
   messages,
   older,
@@ -43,7 +44,7 @@ export function BotChatView({
   upload,
 }: {
   bot: Bot;
-  machine?: Machine | undefined;
+  candidates: readonly MentionCandidate[];
   running: boolean;
   messages: readonly Message[];
   older?: OlderMessages;
@@ -54,12 +55,12 @@ export function BotChatView({
   upload: Uploader;
 }) {
   const state = useChatState(bot.chatId);
-
   const footer = (
     <div className="flex flex-col gap-2">
       <Composer
         dir={dir}
         botId={bot.id}
+        candidates={candidates.filter((other) => other.botId !== bot.id)}
         running={new Set(running ? [bot.id] : [])}
         placeholder={running ? zh`${bot.name}还在做，可以接着补充` : zh`跟${bot.name}说点什么`}
         draft={state.draft}
@@ -79,7 +80,7 @@ export function BotChatView({
       {messages.length === 0 ? (
         <EmptyState botId={bot.id} title={bot.name}>
           <p>告诉它负责什么、要注意什么，它会自己记住。</p>
-          {machine?.online && (
+          {workspaceStatus(bot) === "ready" && (
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               {SUGGESTIONS.map((text) => (
                 <Button

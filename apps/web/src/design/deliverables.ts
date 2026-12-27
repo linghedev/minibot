@@ -4,6 +4,7 @@
  * 取不到缩略图时资料库使用文件图标，正文里的图片显示「图片取不到」。
  */
 import type { Deliverable, FileRef, Message } from "@minibot/protocol/api";
+import { DESIGN_MEMBER } from "./fixtures.ts";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -25,7 +26,7 @@ const SHIFTS = file("f-shifts", "值班记录.csv", 94, "text/csv", "text");
 const SCRIPT = file("f-script", "cleanup.sh", 1_204, "text/plain", "text");
 
 const TEXTS: Record<string, string> = {
-  [SHIFTS.id]: "日期,值班人,交接说明\n周六,小王,已完成巡检\n周日,小李,已核对备份\n",
+  [SHIFTS.id]: `日期,值班人,交接说明\n周六,${DESIGN_MEMBER.name},已完成巡检\n周日,小李,已核对备份\n`,
   [REPORT.id]: `# 磁盘和内存检查报告
 
 ## 结论

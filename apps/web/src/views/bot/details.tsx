@@ -1,13 +1,16 @@
 /**
- * Bot 详情复用对话里的机器选择。职责和记忆来自 Bot，自有技能和连接由页面按归属筛选。
+ * Bot 详情展示工作环境状态。职责和记忆来自 Bot，自有技能和连接由页面按归属筛选。
  */
 import { StartActions } from "#components/chat/start-actions.tsx";
-import { MachinePicker } from "#components/bots/machine-picker.tsx";
+import { Link } from "react-router";
+import { WorkspaceStatus } from "#components/bots/workspace-status.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { usePaths } from "#lib/paths.ts";
 import type { Bot, Machine } from "@minibot/protocol/api";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
-import { botLook } from "#lib/bots/machine.ts";
+import { workspaceMood, workspaceProblem } from "#lib/bots/workspace.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { BotConnectionsSection, type OwnConnections } from "./connections.tsx";
 import { BotSkillsSection, type OwnSkills } from "./skills.tsx";
@@ -26,12 +29,18 @@ export function BotDetailsView({
   skills: OwnSkills;
   connections: OwnConnections;
 }) {
+  const paths = usePaths();
+  const problem = workspaceProblem(bot);
   return (
     <div className="flex flex-col gap-4">
       <section className="flex flex-col items-center gap-2 px-2 py-3 text-center">
-        <BotAvatar id={bot.id} size={56} mood={botLook(machine, bot.running).mood} />
+        <BotAvatar id={bot.id} size={56} mood={workspaceMood(bot)} />
         <h2 className="text-headline-md">{bot.name}</h2>
-        <MachinePicker bot={bot} location="details" />
+        <WorkspaceStatus bot={bot} machine={machine} />
+        {problem && <p className="text-body-sm text-muted-foreground">{problem}</p>}
+        <Button variant="ghost" size="sm" asChild>
+          <Link to={paths.botSettings(bot.id, "machine")}>高级设置</Link>
+        </Button>
         <p className="text-body-sm whitespace-pre-wrap text-muted-foreground">
           {bot.prompt.trim() || "还没有填写职责说明。"}
         </p>

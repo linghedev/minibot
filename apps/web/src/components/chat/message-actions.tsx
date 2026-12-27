@@ -21,6 +21,7 @@ import {
 import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
+import { workspaceStatus } from "#lib/bots/workspace.ts";
 import type { ConversationDirectory } from "./conversation.tsx";
 import { useChatState } from "./session.tsx";
 
@@ -65,7 +66,7 @@ export function RetryAction({ message, dir }: { message: Message; dir: Conversat
     dir.onRetry({ id: message.id, body: { runId: message.run?.id ?? null, model } }),
   );
   const bot = message.author.kind === "bot" && dir.bots.get(message.author.id);
-  if (!bot || !bot.machineId || dir.offline.has(bot.id)) return null;
+  if (!bot || workspaceStatus(bot) !== "ready") return null;
   const current = bot.model ?? dir.defaultModel;
   const models = dir.providers
     .filter((p) => p.connected)
@@ -128,11 +129,13 @@ export function RetryAction({ message, dir }: { message: Message; dir: Conversat
 export function MessageActions({
   message,
   group,
+  groupBotIds,
   self,
   dir,
 }: {
   message: Message;
   group: boolean;
+  groupBotIds?: ReadonlySet<string> | undefined;
   self: boolean;
   dir: ConversationDirectory;
 }) {
@@ -156,17 +159,19 @@ export function MessageActions({
     message.run?.status === "lost"
   )
     return null;
-  const mention = group && bot ? "@" + bot.name + " " : "";
   const original = author.kind === "bot" ? message.reference : undefined;
   const ref = text ? messageReference(message) : undefined;
+  const canRegenerate =
+    bot && author.kind === "bot" && !failed && (!group || groupBotIds?.has(bot.id));
   const prepare = (label: string, value: string, regenerate = false) => {
     const hint =
       regenerate && !original ? "请核对原任务的具体要求。如果信息不足，先问我。确认后，" : "请";
-    const select = group && !mention ? " @" : "";
+    // 引用原请求时要点名原回复的 Bot。换行隔开指令，避免指令开头恰好能补成别的 Bot 名。
+    const mention = group && regenerate && original && canRegenerate ? `@${bot.name}\n` : "";
     if (
       !draft.prepare(
         label,
-        mention + hint + value + select,
+        mention + hint + value,
         regenerate ? (original ?? ref) : ref,
         regenerate,
       )
@@ -208,7 +213,7 @@ export function MessageActions({
             <Icon name={copy === "已复制" ? "check" : "copy"} />
           </Button>
           {copy && <span role="status">{copy}</span>}
-          <Button variant="ghost" size="sm" onClick={() => draft.quote(ref, mention)}>
+          <Button variant="ghost" size="sm" onClick={() => draft.quote(ref)}>
             引用回复
           </Button>
           <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -223,7 +228,7 @@ export function MessageActions({
               >
                 继续处理
               </DropdownMenuItem>
-              {bot && author.kind === "bot" && !failed && (
+              {canRegenerate && (
                 <DropdownMenuItem
                   onSelect={() =>
                     prepare("重新生成", "重新生成一份回复，不要重复执行已经完成的操作。", true)

@@ -12,6 +12,9 @@ function AlertDialog(props: React.ComponentProps<typeof AlertDialogPrimitive.Roo
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
 }
 
+/** 由打开按钮触发确认，关闭后焦点回到该按钮。 */
+const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
+
 /** 确认弹窗本体。 */
 function AlertDialogContent({
   className,
@@ -108,4 +111,5 @@ export {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogTitle,
+  AlertDialogTrigger,
 };

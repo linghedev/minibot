@@ -1,6 +1,6 @@
 /**
  * Bot 页的对话常驻，按地址在旁边打开详情、例行任务、资料库或设置（PRD P-2）。
- * Bot 可以没有机器（D1），这时 `machine` 是 `undefined`，各标签按离线显示。
+ * 工作环境状态来自 Bot；Runner 名称和高级设置的备选环境单独读取。
  */
 import type { Bot, Machine, Owner } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
@@ -33,7 +33,7 @@ import { LibraryPage } from "./library.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 
-function BotConversation({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
+function BotConversation({ bot }: { bot: Bot }) {
   const now = useNow(false);
   const c = useConversation(bot.chatId);
   if (c.loading)
@@ -41,7 +41,7 @@ function BotConversation({ bot, machine }: { bot: Bot; machine: Machine | undefi
   return (
     <BotChatView
       bot={bot}
-      machine={machine}
+      candidates={c.candidates}
       running={c.messages.some((m) => isRunning(m, bot.id))}
       messages={c.messages}
       older={c.older}
@@ -158,11 +158,19 @@ function SettingsTab({ bot, machine }: { bot: Bot; machine: Machine | undefined 
     <BotSettingsView
       bot={bot}
       machine={machine}
-      machines={machines.data ?? []}
+      machines={{
+        data: machines.data,
+        error: machines.isError ? errorText(machines.error) : undefined,
+        onRetry: () => void machines.refetch(),
+      }}
       providers={providers.data}
       defaultModel={settings.data.defaultModel}
       takenNames={new Set(bots.data?.filter((b) => b.id !== bot.id).map((b) => b.name))}
-      routineCount={routines.data?.length}
+      routines={{
+        data: routines.data,
+        error: routines.isError ? errorText(routines.error) : undefined,
+        onRetry: () => void routines.refetch(),
+      }}
       onSave={(draft) => updateBot.mutateAsync({ id: bot.id, ...botPatch(bot, draft) })}
       onMove={(machineId) => updateBot.mutateAsync({ id: bot.id, machineId })}
       onDelete={async () => {
@@ -181,29 +189,21 @@ export function BotPage({ tab }: { tab: BotTab }) {
   const { botId } = useParams();
   const bots = useQuery(botQueries.list());
   const machines = useQuery(machineQueries.list());
-  if (!bots.data || !machines.data) {
-    const failed = [bots, machines].find((q) => q.isError);
-    return failed ? (
+  if (!bots.data)
+    return bots.isError ? (
       <LoadError
         what="这个 Bot"
-        error={errorText(failed.error)}
-        onRetry={() => void failed.refetch()}
+        error={errorText(bots.error)}
+        onRetry={() => void bots.refetch()}
       />
     ) : (
       <Loading />
     );
-  }
   const bot = bots.data.find((b) => b.id === botId);
   if (!bot) return <NotFound what=" Bot" />;
-  const machine = machines.data.find((m) => m.id === bot.machineId);
+  const machine = machines.data?.find((m) => m.id === bot.machineId);
   return (
-    <BotFrame
-      key={bot.id}
-      bot={bot}
-      machine={machine}
-      active={tab}
-      chat={<BotConversation bot={bot} machine={machine} />}
-    >
+    <BotFrame key={bot.id} bot={bot} active={tab} chat={<BotConversation bot={bot} />}>
       {tab === "details" && <DetailsTab bot={bot} machine={machine} />}
       {tab === "routines" && <RoutinesTab bot={bot} />}
       {tab === "library" && <LibraryPage bot={bot} />}
