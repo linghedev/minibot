@@ -16,6 +16,7 @@ import type { Db } from "#core/db/client.ts";
 import { AppError, type AppErrorKind } from "#core/errors.ts";
 import { createLogins, listProviders, type Models } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
+import { revokeDestinations } from "#features/devices/operations.repository.ts";
 import { clearDefaultModelOf } from "./settings.repository.ts";
 
 // `core/llm/llm.ts` 拒绝发起接入或退出时给的是 HTTP 状态码，这里换成对应的 `AppError` 种类。
@@ -76,6 +77,7 @@ export function createProvidersService({
     async logout(providerId: string): Promise<void> {
       const result = await logins.logout(providerId);
       if (!result.ok) throw new AppError(KIND[result.status], result.reason);
+      if (!result.connected) await revokeDestinations(db, { provider: providerId });
       if (!result.connected && (await clearDefaultModelOf(db, providerId)))
         events.publish({ type: "changed", resource: "settings" });
       events.publish({ type: "changed", resource: "providers" });

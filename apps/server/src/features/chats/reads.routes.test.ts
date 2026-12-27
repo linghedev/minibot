@@ -185,7 +185,7 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
     assert.equal((await chatOf(a, bot.chatId)).unread, false);
   });
 
-  test("server 替 Bot 说的提示（机器离线）也是未读", async () => {
+  test("工作环境离线时拒收消息，不改变已读状态", async () => {
     runner.close();
     await deps.persist.settled();
     await b.post(`/api/chats/${bot.chatId}/read`, {
@@ -193,11 +193,13 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
         await b.get<{ messages: Message[] }>(`/api/chats/${bot.chatId}/messages`)
       ).body.messages.at(-1)!.id,
     });
-    await b.post<Message>(`/api/chats/${bot.chatId}/messages`, { text: "在吗" });
-    const all = (await b.get<{ messages: Message[] }>(`/api/chats/${bot.chatId}/messages`)).body
-      .messages;
-    assert.equal(all.at(-1)!.parts[0]?.kind, "notice");
-    assert.equal((await chatOf(b, bot.chatId)).unread, true);
+    const path = `/api/chats/${bot.chatId}/messages`;
+    const before = await b.get<{ messages: Message[] }>(path);
+    const offline = await b.post<{ error: string }>(path, { text: "在吗" });
+    assert.equal(offline.status, 409);
+    assert.match(offline.body.error, /工作环境/);
+    assert.deepEqual((await b.get(path)).body, before.body);
+    assert.equal((await chatOf(b, bot.chatId)).unread, false);
   });
 
   test("一次查询取全部对话；读到的消息被删时 readAt 照旧；成员被删时记录跟着删", async () => {

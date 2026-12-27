@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { REJECT_CODE } from "@minibot/protocol";
+import { REJECT_CODE, REJECT_REASON } from "@minibot/protocol";
 import type { ServerEvent, Settings } from "@minibot/protocol/api";
 import { createJoinKeyService } from "./join-key.service.ts";
 import { settings } from "#core/db/schema/index.ts";
@@ -32,12 +32,13 @@ describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
 
     const res = await web.post<Settings>("/api/settings/join-key");
     assert.equal(res.status, 200);
-    const key = res.body.joinKey;
+    assert.equal("joinKey" in res.body, false);
+    const key = deps.joinKey.current();
     assert.match(key, /^[0-9a-f]{32}$/);
     assert.notEqual(key, TEST_JOIN_KEY);
     assert.equal(res.body.joinKeyFromEnv, undefined);
     assert.deepEqual(events, [{ type: "changed", resource: "settings" }]);
-    assert.equal((await web.get<Settings>("/api/settings")).body.joinKey, key);
+    assert.equal("joinKey" in (await web.get<Settings>("/api/settings")).body, false);
     const [row] = await t.db.select().from(settings);
     assert.equal(row!.joinKey, key);
 
@@ -53,8 +54,13 @@ describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal(back.closed, undefined);
     assert.deepEqual(back.sent[0], { type: "welcome", acked: {} });
 
-    // 新机器用旧密钥加入被拒绝（runner 收到 REJECT_CODE 后退出，不重连）；用新密钥可以。
-    const stale = await joinRunner(deps.hub, { machineId: "m3", name: "web-01", host: false });
+    // 新旧团队密钥均不能登记工作环境。有效的旧式配置会返回工作环境升级说明。
+    const stale = await joinRunner(deps.hub, {
+      joinKey: TEST_JOIN_KEY,
+      machineId: "m3",
+      name: "web-01",
+      host: false,
+    });
     assert.deepEqual(stale.closed, { code: REJECT_CODE, reason: "加入密钥不对" });
     assert.ok(!deps.hub.isOnline("m3"));
     const fresh = await joinRunner(deps.hub, {
@@ -63,12 +69,14 @@ describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
       host: false,
       joinKey: key,
     });
-    assert.equal(fresh.closed, undefined);
-    assert.equal(fresh.sent[0]?.type, "welcome");
+    assert.deepEqual(fresh.closed, { code: REJECT_CODE, reason: REJECT_REASON.workspace });
+    const registered = await joinRunner(deps.hub, { machineId: "m3", name: "web-01", host: false });
+    assert.equal(registered.sent[0]?.type, "welcome");
     assert.ok(deps.hub.isOnline("m3"));
 
     // 再换一次，上一把也不能用了。
-    const again = (await web.post<Settings>("/api/settings/join-key")).body.joinKey;
+    await web.post<Settings>("/api/settings/join-key");
+    const again = deps.joinKey.current();
     assert.notEqual(again, key);
     const old = await joinRunner(deps.hub, {
       machineId: "m4",
@@ -86,20 +94,20 @@ describe("更换加入密钥的接口", { skip: skipWithoutDatabase }, () => {
     const client = testClient(envDeps.http);
     await client.post("/api/login", boss);
     const current = await client.get<Settings>("/api/settings");
-    assert.deepEqual([current.body.joinKey, current.body.joinKeyFromEnv], ["from-env", true]);
+    assert.deepEqual(["joinKey" in current.body, current.body.joinKeyFromEnv], [false, true]);
     const res = await client.post("/api/settings/join-key");
     assert.equal(res.status, 409);
     assert.match((res.body as { error: string }).error, /MINIBOT_JOIN_KEY/);
     const [after] = await t.db.select().from(settings);
     assert.equal(after!.joinKey, before!.joinKey);
     await assert.rejects(fixed.rotate(), /MINIBOT_JOIN_KEY/);
-    // 新机器加入也按环境变量的那一把核对。
+    // 环境变量中的旧式密钥也不能获得工作环境权限。
     const joined = await joinRunner(envDeps.hub, {
       machineId: "m8",
       host: false,
       joinKey: "from-env",
     });
-    assert.equal(joined.closed, undefined);
+    assert.equal(joined.closed?.reason, REJECT_REASON.workspace);
     const refused = await joinRunner(envDeps.hub, {
       machineId: "m9",
       host: false,

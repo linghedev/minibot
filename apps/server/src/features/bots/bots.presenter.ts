@@ -6,9 +6,12 @@ import type { BotRow } from "./bots.repository.ts";
 
 /**
  * 把一行 Bot 转成接口里的 `Bot`。空着的列（机器、模型、头像、记忆的改动时间）不写进结果；`Date` 在这里转成毫秒。
- * @param extra 行里没有的：`chatId` 是它自己的对话，`running` 是它现在有没有正在执行的任务（来自 hub）
+ * @param extra 行里没有的对话 ID、实时执行状态与工作环境状态
  */
-export function presentBot(row: BotRow, extra: { chatId: string; running: boolean }): Bot {
+export function presentBot(
+  row: BotRow,
+  extra: { chatId: string; running: boolean; workspace: NonNullable<Bot["workspace"]> },
+): Bot {
   return {
     id: row.id,
     name: row.name,
@@ -21,6 +24,7 @@ export function presentBot(row: BotRow, extra: { chatId: string; running: boolea
         },
       }),
     ...(row.machineId !== null && { machineId: row.machineId }),
+    workspace: extra.workspace,
     prompt: row.prompt,
     ...(row.model !== null && { model: row.model }),
     thinking: row.thinking,

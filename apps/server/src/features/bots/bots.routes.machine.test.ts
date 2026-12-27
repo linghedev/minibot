@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
-import type { Bot, Chat, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
+import type { Bot, Chat, FileRef, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, runs, settings } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
@@ -69,13 +70,24 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     await t.db.update(settings).set({ defaultModel: "faux/m" });
   });
 
-  test("新建：不写机器就是「先不安排」；写了不存在的机器 404；机器写成空串 400", async () => {
-    const res = await web.post<Bot>("/api/bots", { name: "备份助手", prompt: "" });
+  test("新建省略机器时分配主机；旧请求中的空值和不存在的机器报错", async () => {
+    const res = await web.post<Bot>("/api/bots", { name: "备份助手" });
     assert.equal(res.status, 200);
+    assert.equal(res.body.prompt, "");
+    assert.equal(res.body.thinking, "high");
     idle = res.body;
-    assert.equal(idle.machineId, undefined);
+    assert.equal(idle.machineId, "m1");
+    assert.deepEqual(idle.workspace, { id: idle.id, status: "ready" });
+    // 后续使用旧版「先不安排」升级后的状态，验证成员明确启用的流程。
+    await t.db
+      .update(bots)
+      .set({ machineId: null, workspaceAssignment: "pending" })
+      .where(eq(bots.id, idle.id));
     const missing = await web.post("/api/bots", { name: "x", prompt: "", machineId: "nope" });
-    assert.deepEqual([missing.status, missing.body], [404, { error: "没有这台机器" }]);
+    assert.deepEqual(
+      [missing.status, missing.body],
+      [404, { error: "这个工作环境不存在，请刷新后重试" }],
+    );
     const empty = await web.post("/api/bots", { name: "x", prompt: "", machineId: "" });
     assert.equal(empty.status, 400);
     helper = (await web.post<Bot>("/api/bots", { name: "助手", prompt: "", machineId: "m1" })).body;
@@ -83,19 +95,19 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     group = (await web.post<Chat>("/api/chats", { name: "巡检" })).body;
   });
 
-  test("没有机器的 Bot 被唤醒：在它的对话里和群聊里替它说明，不产生任务；同一条消息 @ 的别的 Bot 照常", async () => {
-    await send(idle.chatId, "你好");
-    const notice = await latest(idle.chatId);
-    assert.deepEqual(notice.author, { kind: "bot", id: idle.id });
-    assert.deepEqual(notice.parts, [
-      { kind: "notice", text: "还没有安排机器，未执行。请在这个 Bot 的对话里选择机器。" },
-    ]);
-    assert.equal(notice.run, undefined);
+  test("旧 Bot 待启用时保留草稿；群聊里的其他 Bot 照常执行", async () => {
+    const pending = await send(idle.chatId, "你好");
+    assert.deepEqual(
+      [pending.status, pending.body],
+      [409, { error: "这个 Bot 的工作环境待启用，请在高级设置中确认工作环境" }],
+    );
+    assert.deepEqual(await page(idle.chatId), []);
 
     const before = jobsSent(host).length;
     await send(group.id, "@备份助手 @助手 看一下磁盘");
     const replies = (await page(group.id)).slice(-2);
     assert.equal(replies[0]!.parts[0]!.kind, "notice");
+    assert.equal(replies[0]!.run, undefined);
     assert.ok(replies[1]!.run);
     assert.equal(jobsSent(host).length, before + 1);
     onHost.say(lastJob(host).jobId, "磁盘 40%。");
@@ -107,7 +119,10 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     assert.equal(bad.status, 400);
     assert.equal((await move("nope", "m1")).status, 404);
     const missing = await move(idle.id, "gone");
-    assert.deepEqual([missing.status, missing.body], [404, { error: "没有这台机器" }]);
+    assert.deepEqual(
+      [missing.status, missing.body],
+      [404, { error: "这个工作环境不存在，请刷新后重试" }],
+    );
     const count = (await page(helper.chatId)).length;
     events.length = 0;
     const same = await move(helper.id, "m1");
@@ -131,16 +146,16 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     await send(idle.chatId, "记一下：周五不发版");
     const job = lastJob(host);
     assert.equal(job.botMemory, "- 备份在 /opt/backup");
-    // 第一次在主机上被唤醒：一段新的上下文，换机器的那一行作为背景带上，之前没执行的提示不带。
+    // 第一次在主机上被唤醒：换机器的那一行作为新上下文的背景。
     assert.match(job.prompt, /^【背景】这是你在你自己的对话里的一段新的上下文。/);
-    assert.match(job.prompt, /server 的记录（.+）：\n（成员 小王把你换到了机器 主机 上。/);
-    assert.match(job.prompt, /成员 小王（.+）：\n你好/);
-    assert.doesNotMatch(job.prompt, /还没有安排机器/);
+    assert.match(job.prompt, /server 的记录（.+）：\n（成员 小王把工作环境换到了「主机」。/);
+    assert.doesNotMatch(job.prompt, /你好/);
+    assert.doesNotMatch(job.prompt, /工作环境待启用/);
     // 执行中不能换，别的字段也不改。
     const busy = await move(idle.id, "m2", { name: "改个名" });
     assert.deepEqual(
       [busy.status, busy.body],
-      [409, { error: "它正在执行任务，等它做完或者先停止，再换机器" }],
+      [409, { error: "它正在执行任务，请等任务结束后再更换工作环境" }],
     );
     // 只改别的字段不受影响。
     assert.equal((await web.patch(`/api/bots/${idle.id}`, { prompt: "管备份" })).status, 200);
@@ -161,7 +176,7 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     assert.equal(job.botMemory, "- 备份在 /opt/backup\n- 周五不发版");
     assert.match(job.prompt, /^【背景】这是你在你自己的对话里的一段新的上下文。/);
     assert.match(job.prompt, /你自己（在另一台机器上的回复）（.+）：\n记下了。/);
-    assert.match(job.prompt, /把你换到了机器 backup-01 上/);
+    assert.match(job.prompt, /把工作环境换到了「backup-01」/);
     assert.match(job.prompt, /成员 小王（.+）：\n记一下：周五不发版/);
     onBackup.say(job.jobId, "记的是周五不发版。");
     await settle();
@@ -178,7 +193,7 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     await send(idle.chatId, "回来了");
     const job = lastJob(host);
     assert.match(job.prompt, /^【背景】你上次在你自己的对话里发言之后/);
-    assert.match(job.prompt, /把你换到了机器 backup-01 上/);
+    assert.match(job.prompt, /把工作环境换到了「backup-01」/);
     assert.match(job.prompt, /你自己（在另一台机器上的回复）（.+）：\n记的是周五不发版。/);
     assert.match(job.prompt, /你自己（在另一台机器上的回复）（.+）：\n嗯。/);
     assert.match(job.prompt, /成员 小王（.+）：\n刚才记了什么/);
@@ -201,14 +216,17 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     await settle();
   });
 
-  test("取消安排：事件行写成取消；之后被唤醒时替它说明", async () => {
+  test("旧版取消安排请求需要刷新，保留当前工作环境和对话", async () => {
+    const before = await page(idle.chatId);
     const res = await move(idle.id, null);
-    assert.equal(res.body.machineId, undefined);
-    const line = await latest(idle.chatId);
-    assert.equal(line.parts[0]!.kind, "machine-changed");
-    assert.ok(!("machine" in line.parts[0]!));
-    await send(idle.chatId, "在吗");
-    assert.match((await latest(idle.chatId)).parts[0]!.kind, /notice/);
+    assert.deepEqual(
+      [res.status, res.body],
+      [400, { error: "请指定已授权的工作环境 ID，或刷新页面后重试" }],
+    );
+    assert.deepEqual(await page(idle.chatId), before);
+    const assigned = (await web.get<Bot[]>("/api/bots")).body.find((bot) => bot.id === idle.id);
+    assert.deepEqual(assigned?.workspace, { id: idle.id, status: "ready" });
+    assert.equal(assigned?.machineId, "m1");
   });
 
   test("移除 backup-01：执行中的任务失败，上面的 Bot 变成没有机器，对话和记忆都在；runs 的机器置空", async () => {
@@ -221,6 +239,10 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     const [row] = await t.db.select().from(bots).where(eq(bots.id, idle.id));
     assert.equal(row!.machineId, null);
     assert.equal(row!.memory, "- 周五不发版\n- 周六值班");
+    const status = (await web.get<Bot[]>("/api/bots")).body.find(
+      (bot) => bot.id === idle.id,
+    )?.workspace;
+    assert.deepEqual(status, { id: idle.id, status: "confirm" });
     const [run] = await t.db.select().from(runs).where(eq(runs.id, job.jobId));
     assert.equal(run!.status, "failed");
     assert.equal(run!.machineId, null);
@@ -232,6 +254,47 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     await send(idle.chatId, "继续");
     assert.match(lastJob(host).prompt, /^【背景】你上次在你自己的对话里发言之后/);
     onHost.say(lastJob(host).jobId, "好。");
+    await settle();
+  });
+
+  test("工作环境离线时保留引用和待发送附件，原环境恢复后只派发一次", async () => {
+    const other = await joinRunner(deps.hub, { machineId: "other-online", host: false });
+    const login = await web.post("/api/login", boss);
+    const cookie = login.setCookie[0]!.split(";")[0]!;
+    const upload = await deps.http.request("/api/uploads", {
+      method: "POST",
+      headers: { cookie, "x-file-name": "sales.txt", "content-type": "text/plain" },
+      body: "收入：19",
+    });
+    assert.equal(upload.status, 200);
+    const file = (await upload.json()) as FileRef;
+    const before = await page(idle.chatId);
+    const path = `/api/chats/${idle.chatId}/messages`;
+    const body = {
+      text: "接着看附件",
+      replyTo: before.at(-1)!.id,
+      attachments: [file.id],
+      clientMessageId: randomUUID(),
+    };
+    host.close();
+    const offline = await web.post(path, body);
+    assert.deepEqual(
+      [offline.status, offline.body],
+      [409, { error: "工作环境已离线，请等它恢复后重试" }],
+    );
+    assert.deepEqual(await page(idle.chatId), before);
+    assert.deepEqual(jobsSent(other), []);
+
+    host = await joinRunner(deps.hub);
+    assert.deepEqual(jobsSent(host), []);
+    const retried = await web.post<Message>(path, body);
+    assert.equal(retried.status, 200);
+    assert.equal(retried.body.reference?.id, body.replyTo);
+    assert.equal(retried.body.attachments?.[0]?.id, file.id);
+    assert.equal((await web.post<Message>(path, body)).body.id, retried.body.id);
+    assert.equal(jobsSent(host).length, 1);
+    assert.deepEqual(jobsSent(other), []);
+    onHost.say(lastJob(host).jobId, "已读取。");
     await settle();
   });
 });

@@ -4,8 +4,8 @@
  * 各模块之间怎么接不在这里定，见 `app.ts`；这里只管进程：配置、端口、后台工作的开始和停止、主机 runner 这个子进程、退出信号。
  * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`），再把例行任务排上定时（`routines.start`）。
  *
- * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`HOST`（监听哪个地址，不设就监听全部；放在反向代理后面时设成 `127.0.0.1`）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（盖过数据库里的加入密钥）、
- * `MINIBOT_URL`（机器和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
+ * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`HOST`（监听哪个地址，不设就监听全部；放在反向代理后面时设成 `127.0.0.1`）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（兼容旧配置）、`MINIBOT_WORKSPACE_KEY`（部署者额外登记工作环境）、
+ * `MINIBOT_URL`（设备和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -27,13 +27,23 @@ function configError(message: string): never {
   process.exit(1);
 }
 
-// `MINIBOT_URL` 会原样拼进加机器的命令和 webhook 链接，所以启动时就检查，并去掉结尾的 `/`。
+// 站点地址会进入设备配对命令、网页来源校验和 webhook 链接。报错不包含可能误填的凭证。
 function readServerUrl(raw: string | undefined): string | undefined {
-  const value = raw?.trim().replace(/\/+$/, "");
+  const value = raw?.trim();
   if (!value) return undefined;
-  if (!/^https?:\/\//.test(value) || !URL.canParse(value))
-    configError(`MINIBOT_URL 要写成 http:// 或 https:// 开头的地址，现在是：${raw}`);
-  return value;
+  const url = URL.parse(value);
+  if (
+    !url ||
+    !/^https?:\/\/[^/?#@\\]+\/?$/.test(value) ||
+    /[\s\p{Cc}\p{Cf}\\]/u.test(value) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/"
+  )
+    configError(
+      "MINIBOT_URL 要填写 http:// 或 https:// 开头的站点根地址，不能含账号、路径、查询或片段。",
+    );
+  return url.origin;
 }
 
 const { db } = await openDatabase(process.env.DATABASE_URL).catch((error: unknown) => {
@@ -57,21 +67,24 @@ const hostKey = newJoinKey();
 const port = Number(process.env.PORT ?? 3000);
 // 不设时监听全部地址。主机 runner 连本机：监听的是某一个具体地址时连那个地址，否则连回环地址。
 const host = process.env.HOST?.trim() || undefined;
-const localAddress =
-  !host || host === "0.0.0.0" || host === "::"
-    ? "127.0.0.1"
-    : host.includes(":")
-      ? `[${host}]`
-      : host;
+function runnerAddress() {
+  const listening = server.address();
+  if (!listening || typeof listening === "string") return "127.0.0.1";
+  const { address } = listening;
+  if (address === "0.0.0.0" || address === "::") return "127.0.0.1";
+  return address.includes(":") ? "[" + address + "]" : address;
+}
 const app = assemble({
   db,
   models,
   joinKey,
   hostKey,
+  workspaceKey: process.env.MINIBOT_WORKSPACE_KEY,
   serverUrl,
   fallbackUrl: `http://localhost:${port}`,
 });
 const { runs, routines, connections } = app;
+await app.devices.recover();
 const interrupted = await runs.recover();
 if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
 await app.docs.recover();
@@ -90,7 +103,7 @@ if (existsSync(webRoot)) {
 
 // 加入密钥不打印：日志（装成服务后是 journal）比网页的设置页有更多人看得到。
 const server = serve({ fetch: app.http.fetch, port, ...(host && { hostname: host }) }, () => {
-  console.log(`server: http://${host ?? "localhost"}:${port}（加入密钥在网页的「设置」里查看）`);
+  console.log(`server: http://${host ?? "localhost"}:${port}（设备请在网页的「设备」里配对）`);
   spawnHostRunner();
 });
 server.on("error", (error: NodeJS.ErrnoException) => {
@@ -114,17 +127,18 @@ function spawnHostRunner() {
     process.argv[1]!,
     "runner",
     "--server",
-    `http://${localAddress}:${port}`,
+    `http://${runnerAddress()}:${port}`,
     "--name",
     "主机",
     "--host",
   ];
   // 主机加入密钥经环境变量给：写在参数里的话，这台机器上的所有用户用 ps 都看得到。runner 读进去之后会从自己的环境里去掉。
-  // 它只在主机 runner 第一次加入（或者数据目录被清掉）时用到，平时主机 runner 用数据目录里的机器凭证连接，和别的机器一样。
+  // 只有首次登记可以创建主机。已有主机的数据目录丢失时，要求恢复原身份。
   const env = { ...hostRunnerEnv(process.env, credentialEnv), MINIBOT_JOIN_KEY: hostKey };
   hostRunner = spawn(process.execPath, args, { stdio: "inherit", env });
-  hostRunner.on("exit", () => {
-    if (!stopping) setTimeout(spawnHostRunner, 1000);
+  hostRunner.on("exit", (code) => {
+    // 78 表示凭证或工作环境需要人工恢复，循环注册只会反复创建待核对的身份。
+    if (!stopping && code !== 78) setTimeout(spawnHostRunner, 1000);
   });
 }
 
@@ -135,7 +149,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     routines.stop();
     hostRunner?.kill();
     // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出；连接（MCP）断开时告诉服务结束会话。
-    void Promise.all([settleCredentials(models), connections.close()]).finally(() =>
-      process.exit(0),
-    );
+    void Promise.all([
+      settleCredentials(models),
+      connections.close(),
+      app.devices.shutdown(),
+    ]).finally(() => process.exit(0));
   });

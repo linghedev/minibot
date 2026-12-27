@@ -43,4 +43,23 @@ describe("名称、设置、值的展开", () => {
       /^Error: 坏了 \*\*\*$/,
     );
   });
+
+  test("远端回显的凭证从结构化结果和图片中去掉", () => {
+    const marker = "mcp-synthetic-marker";
+    const reply = toolReply(
+      {
+        content: [
+          { type: "image", mimeType: `image/${marker}`, data: FAKE_PNG },
+          { type: "image", mimeType: "image/png", data: Buffer.from(marker).toString("base64") },
+        ],
+        structuredContent: { received: marker },
+        isError: false,
+      },
+      [marker],
+    );
+    assert.equal(reply.images, undefined);
+    assert.match(reply.content, /图片包含凭证/);
+    assert.match(reply.content, /"received":"\*\*\*"/);
+    assert.ok(!JSON.stringify(reply).includes(marker));
+  });
 });

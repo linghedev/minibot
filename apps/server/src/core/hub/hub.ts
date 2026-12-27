@@ -6,6 +6,7 @@
  * server 重启后内存里的任务都没了，runner 在 `hello` 里报上来的、这里不认识的任务一律让它停止（发 `abort`）：
  * 它的任务令牌已经失效，模型请求不会再成功，对话这个功能在启动时已经把库里这些任务标成了失败（`runs.service.ts` 的 `recover`）。
  * 事件按 `seq` 去重：runner 重连后会补发 server 没确认的部分，重复的直接丢掉。
+ * runner 进程异常退出后，只有凭证核对通过、原任务仍属于这台机器且没有被停止的任务才重投；重投用原来的任务令牌。
  *
  * Bot 的回复在内存里就是接口约定的 `Part[]`（`@minibot/protocol/api`）。runner 的四种事件这样变成它：
  * `delta` 追加到末尾那段还没写完的文字上（没有就先建一段）；`text` 是一段写完的文字，换掉那段没写完的；
@@ -37,6 +38,7 @@ import {
   type JobMcpTool,
   type JobModel,
   type JobStatus,
+  JOB_RECOVERY_TTL_MS,
   PROTOCOL_VERSION,
   REJECT_CODE,
   type ResultImage,
@@ -46,7 +48,21 @@ import {
 } from "@minibot/protocol";
 import type { BuiltinTool, Owner, Part, ToolName } from "@minibot/protocol/api";
 import type { WebSocket } from "ws";
+import { AppError } from "#core/errors.ts";
 import type { StreamGrant } from "#core/llm/llm.ts";
+
+/** 任务结束时的工具状态。已经派发的设备操作可能已生效，不能将中断显示成未执行。 */
+export function interruptedPart(part: Extract<Part, { kind: "tool" }>): Part {
+  const device = part.device;
+  if (!device) return { ...part, state: "error" };
+  const status =
+    device.status === "executing"
+      ? "unknown"
+      : device.status === "preparing" || device.status === "waiting"
+        ? "cancelled"
+        : device.status;
+  return { ...part, state: "error", device: { id: device.id, status } };
+}
 
 /**
  * 一次任务在 server 上的状态。`seq` 是已收到的最后一条事件。
@@ -87,7 +103,14 @@ export type JobInput = Omit<Job, "type" | "jobId" | "token"> & {
  * 这个任务所在的对话（PRD R-2）；技能、连接的归属 `bot` 指的也是 `botId`。
  * `sessionId` 不一定是对话的 id：例行任务触发的任务每次用一个新的会话 id。
  */
-export type CallSource = { jobId: string; machineId: string; botId: string; sessionId: string };
+export type CallSource = {
+  jobId: string;
+  machineId: string;
+  botId: string;
+  sessionId: string;
+  callId?: string;
+  signal?: AbortSignal;
+};
 
 /** 执行中的一个任务：在哪台机器上、是哪个 Bot 的、接着哪个会话。 */
 export type RunningJob = { id: string; machineId: string; botId: string; sessionId: string };
@@ -115,6 +138,8 @@ export type HubListener = {
   onPart?: (job: JobState, change: PartChange) => void;
   /** Pi 在等待自动重试，或等待后再次收到模型输出。 */
   onRetryChange?: (job: JobState) => void;
+  /** 在线任务开始停止时立即撤回审批并中止分派，最终状态仍以 onJobEnd 为准。 */
+  onStopping?: (job: JobState) => void;
   /**
    * 任务结束时调用一次，不管是 runner 报的 `done`，还是 `stop`、`stopBot`、`kick`、runner 重启让它结束的。
    * 这时 `job.status` 是结束状态，`job.parts` 是最终内容（还在执行的工具调用已经改成 `error`，并各调用过一次 `onPart`），
@@ -132,6 +157,7 @@ export type HubListener = {
 export type CallReply = {
   content: string;
   images?: ResultImage[];
+  deviceFile?: { operationId: string; name: string; size: number; digest: string };
   routine?: { id: string; name: string };
   skill?: SkillChange;
   /** `mcp` 工具成功改动了一条连接（D5）：填进那次工具调用的 `connection` 字段。 */
@@ -173,12 +199,19 @@ export type Admit = (hello: Hello) => Admission | Promise<Admission>;
 
 // server 自己出了错（查不了数据库）时关闭 runner 连接用的关闭码：1011 是 WebSocket 标准的「服务端内部错误」，runner 会照常重连。
 const SERVER_ERROR = 1011;
+const RECENT_DONE_LIMIT = 8192;
 
 /** `createHub` 的参数：一组回调，加上由 server 执行的工具的处理函数（`tools.ts` 的 `callHandlers` 建好这张表）。 */
 export type HubOptions = HubListener & { calls?: CallHandlers };
 
 type Outcome =
-  | { ok: true; content: string; images?: ResultImage[]; mcpTools?: JobMcpTool[] }
+  | {
+      ok: true;
+      content: string;
+      images?: ResultImage[];
+      mcpTools?: JobMcpTool[];
+      deviceFile?: NonNullable<CallReply["deviceFile"]>;
+    }
   | { ok: false; error: string };
 
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
@@ -192,6 +225,8 @@ const TOOLS: readonly string[] = [
   "fetch_content",
   "get_search_content",
   "source_check",
+  "delegate_task",
+  "device",
   "routine",
   "deliver",
   "doc",
@@ -268,7 +303,7 @@ function skillRef(args: unknown): SkillRef | undefined {
 // 参数是模型填的，字段可能缺、类型可能不对。
 function toolTarget(tool: ToolName, args: unknown): string {
   // 机器上安装的扩展没有统一的参数格式，不把未知字段中的凭证等内容写进工作记录。
-  if (tool.startsWith("pi__")) return "";
+  if (tool === "device" || tool.startsWith("pi__")) return "";
   const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
   const pick = (...keys: string[]) =>
     keys.map((key) => a[key]).find((v): v is string => typeof v === "string");
@@ -278,6 +313,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
       .filter(Boolean)
       .join(" ");
   if (tool === "doc") return storable(joined("op", "docId").slice(0, TOOL_ARGS_MAX));
+  if (tool === "delegate_task") return storable(joined("bot").slice(0, TOOL_ARGS_MAX));
   if (tool === "skill" && a.action === "reference") return storable(joined("action", "path"));
   // 联网工具只展示查询对象，不保存代理设置等额外参数。
   if (tool === "web_search" || tool === "fetch_content") {
@@ -320,8 +356,22 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   // 只有执行中的任务，结束时删掉。
   const jobs = new Map<string, JobState>();
   const tokens = new Map<string, JobState>();
+  const dispatches = new Map<
+    string,
+    { message: Job; stopping?: boolean; disconnectedAt?: number }
+  >();
+  // 回执在传输中丢失时，重发的 done 仍要确认，已处理的记忆只收一次。
+  const receivedDone = new Map<string, number>();
   // 执行中的任务已经收到的调用：任务 id → `callId` → 结果。任务结束时整个删掉。
   const calls = new Map<string, Map<string, Promise<Outcome>>>();
+  // 设备由业务层按持久化的操作号去重。重连时必须重新检查身份，不在通用缓存中保留个人数据。
+  const deviceCalls = new Map<
+    string,
+    Map<string, { digest: string; controller: AbortController }>
+  >();
+  function cancelDeviceCalls(jobId: string) {
+    for (const entry of deviceCalls.get(jobId)?.values() ?? []) entry.controller.abort();
+  }
   // 执行中的任务里 `routine` 工具调用的参数（工具调用 id → 参数），和 `routine` 调用成功后知道的例行任务名称
   // （例行任务 id → 名称）。runner 先拿到 `result` 再报 `tool_end`，所以 `tool_end` 时名称已经在这里了。
   // `call` 里的 `callId` 和工具调用的 id 不是一回事，只能这样经例行任务的 id 对上。任务结束时整个删掉。
@@ -455,8 +505,9 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       const part: Part = {
         ...started,
         state: event.ok ? "ok" : "error",
-        output: storable(event.output),
-        ...(event.output.length > OUTPUT_LIMIT &&
+        output: started.tool === "device" ? "" : storable(event.output),
+        ...(started.tool !== "device" &&
+          event.output.length > OUTPUT_LIMIT &&
           TRUNCATION_MARK.test(event.output) && { truncated: true }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
         ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
@@ -472,7 +523,10 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     job.error = error;
     jobs.delete(job.id);
     tokens.delete(job.token);
+    dispatches.delete(job.id);
     calls.delete(job.id);
+    cancelDeviceCalls(job.id);
+    deviceCalls.delete(job.id);
     routineRefs.delete(job.id);
     routineNames.delete(job.id);
     skillRefs.delete(job.id);
@@ -482,7 +536,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     closeText(job);
     job.parts.forEach((part, index) => {
       if (part.kind !== "tool" || part.state !== "running") return;
-      const ended: Part = { ...part, state: "error" };
+      const ended = interruptedPart(part);
       job.parts[index] = ended;
       changed(job, { index, part: ended });
     });
@@ -494,7 +548,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     if (hello.protocol !== PROTOCOL_VERSION)
       return ws.close(
         REJECT_CODE,
-        `协议版本不同：server ${PROTOCOL_VERSION}，runner ${hello.protocol}`,
+        `协议版本不同：server ${PROTOCOL_VERSION}，runner ${hello.protocol}，请升级到配套版本`,
       );
     const settle = (admission: Admission) => {
       if (!admission.ok) {
@@ -524,14 +578,60 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     const previous = runners.get(hello.machineId);
     runners.set(hello.machineId, { ws, hello });
     previous?.ws.close(REJECT_CODE, "同一台机器有了新的连接");
-    const acked = Object.fromEntries(hello.running.map((id) => [id, jobs.get(id)?.seq ?? 0]));
-    send(ws, { type: "welcome", acked, ...(credential !== undefined && { credential }) });
+    const running = new Set(hello.running);
+    const acked = new Map<string, number>();
+    for (const id of running) {
+      const job = jobs.get(id);
+      acked.set(id, job?.machineId === hello.machineId ? job.seq : 0);
+      const dispatch = dispatches.get(id);
+      if (job?.machineId === hello.machineId && dispatch) delete dispatch.disconnectedAt;
+    }
+    const resume: Job[] = [];
+    const late: string[] = [];
+    const offered = new Set<string>();
+    const now = Date.now();
+    for (const { jobId, seq, done } of hello.recovering ?? []) {
+      if (hello.credential === undefined || running.has(jobId) || offered.has(jobId)) continue;
+      offered.add(jobId);
+      const job = jobs.get(jobId);
+      if (!job) {
+        if (done) late.push(jobId);
+        continue;
+      }
+      if (job.machineId !== hello.machineId) continue;
+      const dispatch = dispatches.get(jobId);
+      if (dispatch?.stopping) {
+        if (done) late.push(jobId);
+        continue;
+      }
+      if (
+        !dispatch ||
+        seq < job.seq ||
+        now - (dispatch.disconnectedAt ?? now) >= JOB_RECOVERY_TTL_MS
+      )
+        continue;
+      delete dispatch.disconnectedAt;
+      running.add(jobId);
+      acked.set(jobId, job.seq);
+      resume.push(dispatch.message);
+    }
+    send(ws, {
+      type: "welcome",
+      acked: Object.fromEntries(acked),
+      ...(credential !== undefined && { credential }),
+      ...(hello.recovering && { recovery: { resume: resume.map((job) => job.jobId), late } }),
+    });
     // runner 还留着、这里已经没有的任务：server 重启过，或者任务在它断线期间被停止了。让它停下来；它随后补发的 `done` 只回 `ack`。
-    for (const id of hello.running) if (!jobs.has(id)) send(ws, { type: "abort", jobId: id });
+    for (const id of hello.running)
+      if (jobs.get(id)?.machineId !== hello.machineId || dispatches.get(id)?.stopping)
+        send(ws, { type: "abort", jobId: id });
     // runner 不再报告的任务，说明 runner 进程重启过，任务已经中断。`finish` 会从 `jobs` 里删掉它，Map 允许边遍历边删。
     for (const job of jobs.values())
-      if (job.machineId === hello.machineId && !hello.running.includes(job.id))
-        finish(job, "failed", "runner 重启，任务中断");
+      if (job.machineId === hello.machineId && !running.has(job.id)) {
+        if (dispatches.get(job.id)?.stopping) finish(job, "cancelled");
+        else finish(job, "failed", "runner 重启，任务中断");
+      }
+    for (const job of resume) send(ws, job);
     notify((listener) => listener.onConnect?.(hello));
     console.log(`runner 已连接：${hello.name}（${hello.machineId}）`);
   }
@@ -549,7 +649,66 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     // 只认这条连接所在机器上执行中的任务：任务结束后不能再调用，别的机器也不能冒用任务 id。
     if (!job || job.machineId !== machineId)
       outcome = { ok: false, error: `任务已经结束或不存在，不能再调用 ${msg.tool}` };
+    else if (dispatches.get(job.id)?.stopping)
+      outcome = { ok: false, error: "任务正在停止，不能再调用工具" };
     else if (!handle) outcome = { ok: false, error: `server 还不支持 ${msg.tool} 工具` };
+    else if (msg.tool === "device") {
+      const dispatch = dispatches.get(job.id);
+      if (!dispatch?.message.devices || dispatch.stopping || calls.get(job.id)?.has(msg.callId))
+        return send(ws, {
+          type: "result",
+          callId: msg.callId,
+          ok: false,
+          error: "当前任务没有设备权限",
+        });
+      const active =
+        deviceCalls.get(job.id) ??
+        new Map<string, { digest: string; controller: AbortController }>();
+      deviceCalls.set(job.id, active);
+      const digest = createHash("sha256").update(JSON.stringify(msg.args)).digest("hex");
+      const entry = active.get(msg.callId) ?? { digest, controller: new AbortController() };
+      if (entry.digest !== digest || entry.controller.signal.aborted)
+        return send(ws, {
+          type: "result",
+          callId: msg.callId,
+          ok: false,
+          error: "设备调用已取消或内容已变更",
+        });
+      active.set(msg.callId, entry);
+      try {
+        const reply = await handle({
+          jobId: job.id,
+          machineId,
+          botId: job.botId,
+          sessionId: job.sessionId,
+          callId: msg.callId,
+          signal: entry.controller.signal,
+        });
+        outcome =
+          typeof reply === "string"
+            ? { ok: true, content: reply }
+            : {
+                ok: true,
+                content: reply.content,
+                ...(reply.deviceFile && { deviceFile: reply.deviceFile }),
+              };
+      } catch (error) {
+        outcome = {
+          ok: false,
+          error:
+            error instanceof AppError
+              ? error.message
+              : "设备操作无法核实，请查看操作记录，切勿自动重试",
+        };
+      }
+      if (
+        runners.get(machineId)?.ws !== ws ||
+        jobs.get(job.id) !== job ||
+        entry.controller.signal.aborted
+      )
+        return;
+    } else if (deviceCalls.get(job.id)?.has(msg.callId))
+      outcome = { ok: false, error: "调用编号已用于设备操作" };
     else {
       const seen = calls.get(job.id) ?? new Map<string, Promise<Outcome>>();
       calls.set(job.id, seen);
@@ -605,19 +764,31 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     // 只认这条连接所在机器上的任务，别的机器上的当作不认识：任务 id 是 runner 报的，不能让一台机器改写、结束别的机器上的任务。
     const found = jobs.get(msg.jobId);
     const job = found?.machineId === machineId ? found : undefined;
+    if (msg.type === "call.cancel") {
+      if (job) deviceCalls.get(job.id)?.get(msg.callId)?.controller.abort();
+      return;
+    }
     if (msg.type === "done") {
+      const now = Date.now();
+      const key = JSON.stringify([machineId, msg.jobId]);
+      if (!job && (receivedDone.get(key) ?? 0) > now)
+        return send(ws, { type: "ack", jobId: msg.jobId });
+      for (const [oldKey, expires] of receivedDone) {
+        if (expires > now && receivedDone.size < RECENT_DONE_LIMIT) break;
+        receivedDone.delete(oldKey);
+      }
+      if (!found || job) receivedDone.set(key, now + JOB_RECOVERY_TTL_MS);
       // 不认识的任务（server 重启过、已经被停止）也要 ack，否则 runner 一直留着它的缓存。
-      send(ws, { type: "ack", jobId: msg.jobId });
       if (!job) {
         const { memory } = msg;
         if (memory !== undefined) notify((l) => l.onLateMemory?.(msg.jobId, memory, machineId));
-        return;
+      } else {
+        job.seq = msg.seq;
+        finish(job, msg.status, msg.error);
+        const { memory } = msg;
+        if (memory !== undefined) notify((l) => l.onMemory?.(job.botId, memory));
       }
-      job.seq = msg.seq;
-      finish(job, msg.status, msg.error);
-      const { memory } = msg;
-      if (memory !== undefined) notify((l) => l.onMemory?.(job.botId, memory));
-      return;
+      return send(ws, { type: "ack", jobId: msg.jobId });
     }
     if (!job || msg.seq <= job.seq) return;
     job.seq = msg.seq;
@@ -639,13 +810,19 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
           greeted = true;
           return onHello(ws, msg, (hello) => void (accepted = hello));
         }
-        if (msg && accepted) onMessage(ws, accepted.machineId, msg);
+        if (msg && accepted && runners.get(accepted.machineId)?.ws === ws)
+          onMessage(ws, accepted.machineId, msg);
       });
       ws.on("close", () => {
         // 没通过鉴权的、被新连接接替的、被 `kick` 的连接，这时都不在 `runners` 里。
         if (!accepted || runners.get(accepted.machineId)?.ws !== ws) return;
         const { machineId } = accepted;
         runners.delete(machineId);
+        const now = Date.now();
+        for (const job of jobs.values()) {
+          const dispatch = dispatches.get(job.id);
+          if (job.machineId === machineId && dispatch) dispatch.disconnectedAt ??= now;
+        }
         notify((listener) => listener.onDisconnect?.(machineId));
       });
       // 连接出错（对方发了不合规的帧、网络中断）之后 ws 会接着触发 close，这里只需要有人接住 error：
@@ -737,7 +914,9 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       };
       jobs.set(job.id, job);
       tokens.set(job.token, job);
-      send(runner.ws, { type: "job", jobId: job.id, token: job.token, ...rest });
+      const message: Job = { type: "job", jobId: job.id, token: job.token, ...rest };
+      dispatches.set(job.id, { message });
+      send(runner.ws, message);
       return job.id;
     },
 
@@ -774,8 +953,15 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       const job = jobs.get(jobId);
       if (!job) return false;
       const runner = runners.get(job.machineId);
-      if (runner) send(runner.ws, { type: "abort", jobId });
-      else finish(job, "cancelled");
+      if (runner) {
+        const dispatch = dispatches.get(jobId);
+        if (dispatch && !dispatch.stopping) {
+          dispatch.stopping = true;
+          notify((listener) => listener.onStopping?.(job));
+        }
+        cancelDeviceCalls(jobId);
+        send(runner.ws, { type: "abort", jobId });
+      } else finish(job, "cancelled");
       return true;
     },
 
@@ -784,6 +970,8 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
      * `parts` 这个数组会增减、换掉其中的某一段，但已经放进去的每一段对象本身不再改，所以 `[...job.parts]` 就是一份不会再变的内容。
      */
     job: (id: string): JobState | undefined => jobs.get(id),
+    /** 停止请求到达即为假，调用方不能再发起分派或传出设备结果。 */
+    acceptsWork: (id: string) => jobs.has(id) && !dispatches.get(id)?.stopping,
 
     /**
      * 往执行中任务的回复末尾加一段（D2 的成果卡片、D5 的凭证卡片），并像别的变化一样调用 `onPart`。
@@ -833,8 +1021,10 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     /** 给 `/api/stream` 用：执行中任务的令牌才有效，用量累加到这个任务上。 */
     authorize(token: string): StreamGrant | undefined {
       const job = tokens.get(token);
-      if (!job) return undefined;
+      const model = job && dispatches.get(job.id)?.message.model;
+      if (!job || !model) return undefined;
       return {
+        model: { provider: model.provider, id: model.id },
         // Bot 和会话的 id 长度不固定，取定长的哈希；同一个 Bot 的同一个会话得到同一个值。
         session: createHash("sha256")
           .update(`${job.botId}\n${job.sessionId}`)

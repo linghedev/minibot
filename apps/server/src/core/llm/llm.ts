@@ -617,7 +617,11 @@ export function findJobModel(models: ModelRuntime, ref: string): JobModel | unde
  * 上游用它做路由和提示词缓存，opencode 没有它会直接拒绝请求。`onUsage` 在一次请求结束时（成功或失败）
  * 收到上游报告的用量，由调用方按任务累计。
  */
-export type StreamGrant = { session: string; onUsage: (usage: Usage) => void };
+export type StreamGrant = {
+  session: string;
+  model: Pick<JobModel, "provider" | "id">;
+  onUsage: (usage: Usage) => void;
+};
 
 /**
  * 生成 `POST /api/stream` 的处理函数。
@@ -643,6 +647,8 @@ export function streamHandler(
       !Array.isArray(body?.context?.messages)
     )
       return Response.json({ error: "请求体缺少 model 或 context" }, { status: 400 });
+    if (ref.provider !== grant.model.provider || ref.id !== grant.model.id)
+      return Response.json({ error: "当前任务没有获准使用这个模型" }, { status: 403 });
     const model = models.getModel(ref.provider, ref.id);
     if (!model)
       return Response.json(

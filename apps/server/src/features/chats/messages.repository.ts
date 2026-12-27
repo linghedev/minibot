@@ -27,6 +27,25 @@ function rejected(error: unknown): never {
 /** `messages` 表的一行。 */
 export type MessageRow = typeof messages.$inferSelect;
 
+/** 仅在同一成员范围内查发送回执，防止断线重发创建第二次任务。 */
+export async function findSentMessage(
+  db: Executor,
+  memberId: string,
+  clientMessageId: string,
+): Promise<MessageRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.authorKind, "member"),
+        eq(messages.authorId, memberId),
+        eq(messages.clientMessageId, clientMessageId),
+      ),
+    );
+  return row;
+}
+
 /** 插一条消息时写的列；不写的列用表的默认值（id、时间，`parts` 为空）。 */
 export type NewMessage = typeof messages.$inferInsert;
 
@@ -169,13 +188,13 @@ export async function messagesByIds(
     .where(inArray(messages.id, [...ids]));
 }
 
-/** 这几次任务的回复：id 和存着的段落。 */
+/** 未完成任务对应的回复及原任务编号，用于重启时核对已派发的操作。 */
 export async function repliesOfRuns(
   db: Executor,
   runIds: readonly string[],
-): Promise<{ id: string; parts: Part[] }[]> {
+): Promise<{ id: string; runId: string | null; parts: Part[] }[]> {
   return db
-    .select({ id: messages.id, parts: messages.parts })
+    .select({ id: messages.id, runId: messages.runId, parts: messages.parts })
     .from(messages)
     .where(inArray(messages.runId, [...runIds]));
 }

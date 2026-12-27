@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Hello, REJECT_CODE } from "@minibot/protocol";
+import { type Hello, JOB_RECOVERY_TTL_MS, REJECT_CODE } from "@minibot/protocol";
 import {
   type Admission,
   type CallSource,
@@ -124,6 +124,97 @@ test("重连时 welcome 带回已收到的 seq，没再报告的任务标为失�
 
 test("机器不在线时不创建任务", () => {
   assert.equal(createHub(joinKeyOnly("k")).startJob(input), undefined);
+});
+
+test("凭证核对后只重投本机仍在执行的恢复任务，保留原令牌和序号", () => {
+  const hub = createHub((hello) => {
+    if (hello.credential === `proof-${hello.machineId}`) return { ok: true, hello };
+    return joinKeyOnly(key)(hello);
+  });
+  const first = connect(hub);
+  const kept = hub.startJob(input)!;
+  const original = first.sent.at(-1);
+  const cancelled = hub.startJob(input)!;
+  const behind = hub.startJob(input)!;
+  first.receive({ type: "event", jobId: kept, seq: 1, event: { kind: "delta", text: "第" } });
+  first.receive({ type: "event", jobId: behind, seq: 1, event: { kind: "delta", text: "第" } });
+  hub.stop(cancelled);
+  first.close();
+  const recovering = [
+    { jobId: kept, seq: 2, done: false },
+    { jobId: cancelled, seq: 0, done: false },
+    { jobId: behind, seq: 0, done: false },
+    { jobId: "unknown", seq: 0, done: false },
+  ];
+  const denied = connectRunner(hub, { credential: "wrong", recovering });
+  assert.equal(denied.closed?.code, REJECT_CODE);
+  assert.deepEqual(denied.sent, []);
+  const other = connectRunner(hub, { machineId: "m2", credential: "proof-m2", recovering });
+  assert.deepEqual(other.sent, [
+    { type: "welcome", acked: {}, recovery: { resume: [], late: [] } },
+  ]);
+  const accepted = connectRunner(hub, { credential: "proof-m1", recovering });
+  assert.deepEqual(accepted.sent, [
+    { type: "welcome", acked: { [kept]: 1 }, recovery: { resume: [kept], late: [] } },
+    original,
+  ]);
+  assert.equal(hub.job(cancelled), undefined);
+  assert.equal(hub.job(behind), undefined);
+  accepted.receive({ type: "event", jobId: kept, seq: 2, event: { kind: "text", text: "结果" } });
+  accepted.receive({ type: "event", jobId: kept, seq: 2, event: { kind: "text", text: "重复" } });
+  assert.deepEqual(hub.job(kept)?.parts, [{ kind: "text", text: "结果" }]);
+});
+
+test("离线超期的任务不能因进程重启而重投", (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const hub = createHub((hello) => ({ ok: true, hello }));
+  const first = connect(hub);
+  const jobId = hub.startJob(input)!;
+  first.close();
+  t.mock.timers.tick(JOB_RECOVERY_TTL_MS);
+  const recovered = connectRunner(hub, {
+    credential: "proof-m1",
+    recovering: [{ jobId, seq: 0, done: false }],
+  });
+  assert.deepEqual(recovered.sent, [
+    { type: "welcome", acked: {}, recovery: { resume: [], late: [] } },
+  ]);
+  assert.equal(hub.job(jobId), undefined);
+});
+
+test("已经收到的 done 重发时只回 ack，未知任务的 done 仍交给迟到记忆处理", () => {
+  const memory: string[] = [];
+  const late: string[] = [];
+  const hub = createHub((hello) => ({ ok: true, hello }), {
+    onMemory: (_, text) => void memory.push(text),
+    onLateMemory: (_, text) => void late.push(text),
+  });
+  const first = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const done = { type: "done", jobId, seq: 1, status: "succeeded", memory: "完成" };
+  first.receive(done);
+  const unknown = "unknown-after-restart";
+  const recovered = connectRunner(hub, {
+    credential: "proof-m1",
+    recovering: [
+      { jobId, seq: 1, done: true },
+      { jobId: unknown, seq: 1, done: true },
+    ],
+  });
+  assert.deepEqual(recovered.sent, [
+    { type: "welcome", acked: {}, recovery: { resume: [], late: [jobId, unknown] } },
+  ]);
+  recovered.receive(done);
+  const lateDone = { ...done, jobId: unknown, memory: "迟到" };
+  recovered.receive(lateDone);
+  recovered.receive(lateDone);
+  assert.deepEqual(memory, ["完成"]);
+  assert.deepEqual(late, ["迟到"]);
+  assert.deepEqual(recovered.sent.slice(1), [
+    { type: "ack", jobId },
+    { type: "ack", jobId: unknown },
+    { type: "ack", jobId: unknown },
+  ]);
 });
 
 test("同一个 Bot 的同一个会话，每个任务给上游的会话标识相同；换了会话或 Bot 就不同", () => {

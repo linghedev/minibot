@@ -17,6 +17,7 @@ export function presentRoutine(
   const zone = row.timezone ?? extra.timezone;
   return {
     id: row.id,
+    revision: row.revision,
     botId: row.botId,
     name: row.name,
     instruction: row.instruction,

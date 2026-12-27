@@ -34,12 +34,14 @@ export function createDocsService({
   runs,
   hub,
   deliverFile,
+  routineChanged,
 }: {
   db: Db;
   events: Events;
   runs: RunsService;
   hub: Hub;
   deliverFile: DeliverablesService["deliver"];
+  routineChanged: (id: string) => void;
 }) {
   const actions = createActionsService(db, events, runs);
   const changes = createChangesService(db, events, actions);
@@ -249,10 +251,16 @@ export function createDocsService({
       case "receipt":
         return actions.complete(botId, args);
       case "bindRoutine": {
-        const doc = await docRepo.get(db, args.docId);
-        active(doc);
-        canWrite(doc.access, botId);
-        await docRepo.bindRoutine(db, args.docId, args.routineId, botId, args.detach);
+        const changed = await db.transaction(async (tx) => {
+          const doc = await docRepo.get(tx, args.docId, true);
+          active(doc);
+          canWrite(doc.access, botId);
+          return docRepo.bindRoutine(tx, args.docId, args.routineId, botId, args.detach);
+        });
+        if (changed) {
+          routineChanged(args.routineId);
+          events.publish({ type: "changed", resource: "routines", botId });
+        }
         return { bound: !args.detach };
       }
       case "registerComponent":

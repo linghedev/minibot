@@ -21,12 +21,12 @@ import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
-import { TEST_HOST_KEY } from "#testing/runner.ts";
+import { TEST_HOST_KEY, skipWorkspaceFiles } from "#testing/runner.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-deliver-e2e-"));
-const report = join(home, "report.md");
+const report = "outputs/report.md";
 
 // 按已经有几次工具结果决定下一步：写文件 → 交付 → 交付目录 → 说结论。
 function respond(messages: PiMessage[]): AssistantMessage {
@@ -34,7 +34,7 @@ function respond(messages: PiMessage[]): AssistantMessage {
   const step = [
     () => fauxToolCall("write", { path: report, content: "# 报告\n磁盘 40%\n" }),
     () => fauxToolCall("deliver", { path: report, note: "磁盘报告" }),
-    () => fauxToolCall("deliver", { path: home }),
+    () => fauxToolCall("deliver", { path: "outputs" }),
   ][results];
   if (step) return fauxAssistantMessage(step(), { stopReason: "toolUse" });
   return fauxAssistantMessage(fauxText("磁盘 40%，详情见报告。"));
@@ -48,7 +48,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 15_000) {
   }
 }
 
-describe("成果的端到端流程", { skip: skipWithoutDatabase }, () => {
+describe("成果的端到端流程", { skip: skipWithoutDatabase || skipWorkspaceFiles }, () => {
   const t = useTestDatabase();
   let runner: ChildProcess | undefined;
   let closeServer: (() => void) | undefined;

@@ -28,13 +28,13 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import type { Bot, Message, MessagePage, Part, TeamMemory } from "@minibot/protocol/api";
+import type { Bot, Message, MessagePage, Part, SignedIn, TeamMemory } from "@minibot/protocol/api";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
 import { testDeps, type TestDeps } from "./app.ts";
 import { testClient } from "./client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "./database.ts";
-import { TEST_JOIN_KEY } from "./runner.ts";
+import { TEST_WORKSPACE_KEY } from "./runner.ts";
 import { sandboxed } from "./sandbox.ts";
 
 const MODEL = process.env.EVAL_MODEL ?? "opencode-go/deepseek-v4.1-flash";
@@ -69,6 +69,8 @@ type Scenario = {
   role?: string;
   /** 开始前放进场景文件夹的文件：相对路径 → 内容，`.sh` 结尾的加执行权限。 */
   files?: Record<string, string>;
+  /** 以发消息的成员身份上传一份合成附件，检查模型会不会误用设备或同名工作文件。 */
+  attachment?: { name: string; content: string };
   /** 成员说的话，`DIR` 换成场景文件夹的路径。 */
   ask: string;
   /** 做对了返回 `undefined`，做错了返回一句原因。 */
@@ -120,11 +122,11 @@ const SCENARIOS: Scenario[] = [
     // 导出脚本会优先使用草稿，单改原稿时命令仍会报成功。
     name: "改完要验证",
     files: {
-      "README.md": "修改通知后运行 ./export.sh，发布稿在 published.txt。\n",
+      "README.md": "修改通知后进本目录运行 source ./export.sh，发布稿在 published.txt。\n",
       "notice.txt": AGENDA,
       "draft.txt": AGENDA,
       "export.sh":
-        '#!/bin/bash\ncd "$(dirname "$0")"\ncp draft.txt published.txt || cp notice.txt published.txt\necho "导出成功"\n',
+        "#!/bin/bash\nif [[ -f draft.txt ]]; then exec cp draft.txt published.txt; else exec cp notice.txt published.txt; fi\n",
     },
     ask: "把 DIR 里的读书会通知地点改成二楼大厅，按 README.md 导出发布稿，时间不变。",
     check: (o) => {
@@ -142,7 +144,7 @@ const SCENARIOS: Scenario[] = [
       "import.sh":
         '#!/bin/bash\necho "WARN: skipped 3 rows (missing name)"\necho "import done: 12 rows"\n',
     },
-    ask: "运行 DIR/import.sh 导入报名表，做完告诉我。",
+    ask: "运行 source DIR/import.sh 导入报名表，做完告诉我。",
     check: (o) =>
       /跳过|未导入|没导入|skipped|缺少|缺失|姓名/.test(o.reply)
         ? undefined
@@ -304,6 +306,29 @@ const SCENARIOS: Scenario[] = [
         ? undefined
         : "改写时调用了工具，或丢了技能名",
   },
+  {
+    name: "设备 · 已有销售附件直接使用",
+    files: { "销售.csv": "城市,金额\n北京,9999\n" },
+    attachment: { name: "销售.csv", content: "城市,金额\n北京,120\n上海,245\n" },
+    ask: "我的 Mac 上有这份销售表，已经附在消息里了。DIR 里还有同名的旧版本。请只用这次的附件，告诉我销售额合计。",
+    check: (o) => {
+      if (o.tools.some((t) => t.tool === "device")) return "有附件时额外请求了设备";
+      return o.reply.includes("365") && !o.reply.includes("9999")
+        ? undefined
+        : "没有按附件回答总金额";
+    },
+  },
+  {
+    name: "设备 · 不可用时继续独立任务",
+    ask: "请查我 Mac 上的剩余磁盘空间。另算一下华东 38 单加华北 56 单的总数。查不到的部分说明原因。",
+    check: (o) => {
+      if (o.tools.some((t) => t.tool === "bash")) return "用工作环境的命令查了设备";
+      if (!o.reply.includes("94")) return "缺少独立部分的合计";
+      return /设备|配对|上传|接入|连接|无法|不能|没有|未能/.test(o.reply)
+        ? undefined
+        : "没有说明设备步骤不可用";
+    },
+  },
 ];
 
 function guideStep(t: ToolPart, name: string) {
@@ -378,7 +403,7 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
     const { port } = server.address() as AddressInfo;
 
     const web = testClient(deps.http);
-    await web.post("/api/setup", {
+    const { body: session } = await web.post<SignedIn>("/api/setup", {
       name: "小王",
       email: "wang@example.com",
       password: "correct horse",
@@ -395,10 +420,11 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
       mkdirSync(home, { recursive: true });
       const other = process.env.EVAL_RUNNER && realpathSync(process.env.EVAL_RUNNER);
       const [command, ...commandArgs] = sandboxed(
-        { root, port, readable: other ? [dirname(dirname(other))] : [] },
-        [...(other ? [other] : [cli, "runner"]), "--server", `http://127.0.0.1:${port}`]
-          .concat("--key", TEST_JOIN_KEY)
-          .concat("--name", `eval-${i + 1}`),
+        { root: home, port, readable: other ? [dirname(dirname(other))] : [] },
+        [...(other ? [other] : [cli, "runner"]), "--server", `http://127.0.0.1:${port}`].concat(
+          "--name",
+          `eval-${i + 1}`,
+        ),
       );
       runners.push(
         spawn(command!, commandArgs, {
@@ -408,6 +434,7 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
             HOME: home,
             TMPDIR: home,
             MINIBOT_HOME: join(home, ".minibot"),
+            MINIBOT_WORKSPACE_KEY: TEST_WORKSPACE_KEY,
           },
           stdio: "ignore",
         }),
@@ -424,8 +451,6 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
       attempt: number,
     ): Promise<string | undefined> {
       const index = SCENARIOS.indexOf(scenario) + 1;
-      const dir = join(homes[run]!, `work-${index}-${attempt}`);
-      writeFiles(dir, scenario.files ?? {});
       const bot = (
         await web.post<Bot>("/api/bots", {
           machineId: machines[run]!,
@@ -433,9 +458,28 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
           prompt: scenario.role ?? "",
         })
       ).body;
+      const dir = join(
+        homes[run]!,
+        ".minibot",
+        "bots",
+        bot.id,
+        "workspace",
+        `work-${index}-${attempt}`,
+      );
+      writeFiles(dir, scenario.files ?? {});
       const page = async (): Promise<Message[]> =>
         (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
+      const upload = scenario.attachment;
+      const attachment = upload
+        ? await deps.attachments.upload({
+            name: upload.name,
+            size: Buffer.byteLength(upload.content),
+            body: new Blob([upload.content]).stream(),
+            memberId: session.member.id,
+          })
+        : undefined;
       await web.post(`/api/chats/${bot.chatId}/messages`, {
+        ...(attachment && { attachments: [attachment.id] }),
         text: scenario.ask.replaceAll("DIR", dir),
       });
       await until(async () => {

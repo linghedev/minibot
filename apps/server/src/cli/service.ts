@@ -6,7 +6,7 @@
  * - `DATABASE_URL` 等环境变量在安装时从当前环境抄进环境变量文件。模型的 API key 这类 pi 认的环境变量不会自动抄，
  *   要用的话手动加进那个文件，或者用 `minibot auth login` 把凭证存到数据目录。
  * - 停止或重启服务时结束它启动的全部进程：主机 runner 是 server 的子进程，server 被强行结束时不能留下它，
- *   否则重启后会有两个主机 runner。代价是主机上的 Bot 在后台启动的进程也会一起结束。
+ *   否则重启后会有两个主机 Runner。
  */
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -37,12 +37,13 @@ export function serverServiceSpec(
       PORT: env.PORT,
       MINIBOT_HOME: env.MINIBOT_HOME ? resolve(env.MINIBOT_HOME) : undefined,
       MINIBOT_JOIN_KEY: env.MINIBOT_JOIN_KEY,
+      MINIBOT_WORKSPACE_KEY: env.MINIBOT_WORKSPACE_KEY,
       MINIBOT_URL: env.MINIBOT_URL,
       HOST: env.HOST,
     },
     required: {
       DATABASE_URL:
-        "缺少 DATABASE_URL。sudo 默认不带环境变量，请写在 sudo 后面：sudo DATABASE_URL=postgres://… minibot server --install-service",
+        "缺少 DATABASE_URL。请先导出该变量，再执行 sudo --preserve-env=DATABASE_URL minibot server --install-service",
     },
     rerun,
   };

@@ -27,30 +27,37 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import { type CallSource, createHub, type JobState } from "#core/hub/hub.ts";
-import { joinKeyOnly } from "./runner.ts";
+import { skipWorkspaceFiles } from "./runner.ts";
 import { createModels, findJobModel, streamHandler } from "#core/llm/llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
-const file = join(home, "a.txt");
+const file = join(home, "bots", "bot-a", "workspace", "a.txt");
 const memories: [string, string][] = [];
 const routineCalls: [CallSource, unknown][] = [];
 // hub 只留着执行中的任务，结束的从 `onJobEnd` 收下来放在这里。
 const ended = new Map<string, JobState>();
-const hub = createHub(joinKeyOnly("k"), {
-  onJobEnd: (job) => ended.set(job.id, job),
-  onMemory: (botId, m) => memories.push([botId, m]),
-  calls: {
-    routine: async (source, args) => {
-      routineCalls.push([source, args]);
-      if (args.action !== "delete") return "已创建 r1，下次触发：明天 09:00";
-      // 执行到一半时断开 runner 的连接，等它重连之后才返回：结果只能靠 runner 重发的那条 call 取回。
-      for (const client of wss.clients) client.terminate();
-      await until(() => hub.machines().length === 0);
-      await until(() => hub.machines().length === 1);
-      return "已删除 r1";
+const hub = createHub(
+  (hello) => {
+    if (hello.credential === "m0-credential") return { ok: true, hello };
+    if (hello.joinKey === "k") return { ok: true, hello, credential: "m0-credential" };
+    return { ok: false, reason: "机器凭证不对" };
+  },
+  {
+    onJobEnd: (job) => ended.set(job.id, job),
+    onMemory: (botId, m) => memories.push([botId, m]),
+    calls: {
+      routine: async (source, args) => {
+        routineCalls.push([source, args]);
+        if (args.action !== "delete") return "已创建 r1，下次触发：明天 09:00";
+        // 执行到一半时断开 runner 的连接，等它重连之后才返回：结果只能靠 runner 重发的那条 call 取回。
+        for (const client of wss.clients) client.terminate();
+        await until(() => hub.machines().length === 0);
+        await until(() => hub.machines().length === 1);
+        return "已删除 r1";
+      },
     },
   },
-});
+);
 const wss = new WebSocketServer({ noServer: true });
 let runner: ChildProcess;
 let close: () => void;
@@ -94,11 +101,11 @@ function respond(messages: Message[]): AssistantMessage {
     return fauxAssistantMessage(fauxText(`内容：${text(nth(results, 2))}`));
   }
   if (tag === "B") {
-    if (step === 0) return call("bash", { command: "sleep 1; echo done-b" });
+    if (step === 0) return call("bash", { command: "echo done-b; exec sleep 1" });
     const steer = rest.find((m) => m.role === "user");
     return fauxAssistantMessage(fauxText(steer ? `收到插话：${text(steer)}` : "没有插话"));
   }
-  if (tag === "C") return call("bash", { command: "sleep 30" });
+  if (tag === "C") return call("bash", { command: "exec sleep 30" });
   if (tag === "M") {
     const path = join(home, "bots", "bot-m", "memory.md");
     if (step === 0) return call("write", { path, content: "老板喜欢简短的回复" });
@@ -189,7 +196,7 @@ const state = (id: string) => hub.job(id) ?? ended.get(id);
 const finished = (id: string) => () => ended.has(id);
 const lastText = (id: string) => state(id)?.parts.findLast((p) => p.kind === "text");
 
-test("两个 Bot 并发执行，插话和停止生效", async () => {
+test("两个 Bot 并发执行，插话和停止生效", { skip: skipWorkspaceFiles }, async () => {
   const a = start("bot-a", "[A] 写文件");
   const b = start("bot-b", "[B] 跑命令");
   const c = start("bot-c", "[C] 跑很久");
@@ -207,7 +214,7 @@ test("两个 Bot 并发执行，插话和停止生效", async () => {
   assert.deepEqual(lastText(b), { kind: "text", text: "收到插话：顺便看看内存" });
   const bash = state(b)?.parts.find((p) => p.kind === "tool");
   assert.ok(bash?.kind === "tool" && bash.state === "ok" && bash.output?.includes("done-b"));
-  assert.equal(bash.target, "sleep 1; echo done-b");
+  assert.equal(bash.target, "echo done-b; exec sleep 1");
   assert.equal(state(c)?.status, "cancelled");
 
   const sessions = join(home, "bots", "bot-a", "sessions");
@@ -220,36 +227,42 @@ test("两个 Bot 并发执行，插话和停止生效", async () => {
 });
 
 test("同一会话的下一个任务带着之前的上下文", async () => {
-  const id = start("bot-a", "[A2] 还记得吗");
+  const first = start("bot-context", "[A2] 第一条消息");
+  await until(finished(first));
+  const id = start("bot-context", "[A2] 还记得吗");
   await until(finished(id));
   assert.equal(state(id)?.status, "succeeded", state(id)?.error);
   assert.deepEqual(lastText(id), { kind: "text", text: "看到 2 条任务" });
 
-  const other = start("bot-a", "[A2] 新会话", "t2");
+  const other = start("bot-context", "[A2] 新会话", "t2");
   await until(finished(other));
   assert.deepEqual(lastText(other), { kind: "text", text: "看到 1 条任务" });
 });
 
-test("Bot 写的记忆在任务结束时上报，下一个任务的提示词里带着它", async () => {
-  const id = start("bot-m", "[M] 记一下");
-  await until(finished(id));
-  assert.equal(state(id)?.status, "succeeded", state(id)?.error);
-  assert.deepEqual(memories, [["bot-m", "老板喜欢简短的回复"]]);
+test(
+  "Bot 写的记忆在任务结束时上报，下一个任务的提示词里带着它",
+  { skip: skipWorkspaceFiles },
+  async () => {
+    const id = start("bot-m", "[M] 记一下");
+    await until(finished(id));
+    assert.equal(state(id)?.status, "succeeded", state(id)?.error);
+    assert.deepEqual(memories, [["bot-m", "老板喜欢简短的回复"]]);
 
-  // 下一个任务带着 server 存下的主本，没改就不再报回。
-  const next = start("bot-m", "[M2] 还记得吗", "t9", "老板喜欢简短的回复");
-  await until(finished(next));
-  assert.deepEqual(lastText(next), { kind: "text", text: "记得" });
-  assert.equal(memories.length, 1);
+    // 下一个任务带着 server 存下的主本，没改就不再报回。
+    const next = start("bot-m", "[M2] 还记得吗", "t9", "老板喜欢简短的回复");
+    await until(finished(next));
+    assert.deepEqual(lastText(next), { kind: "text", text: "记得" });
+    assert.equal(memories.length, 1);
 
-  // 主本在 server（D1）：这台机器上从没写过记忆的 Bot（刚换过来），下发的记忆写成本地文件，系统提示词里带着它。
-  const moved = start("bot-n", "[M2] 还记得吗", "t10", "老板喜欢简短的回复");
-  await until(finished(moved));
-  assert.deepEqual(lastText(moved), { kind: "text", text: "记得" });
-  const written = join(home, "bots", "bot-n", "memory.md");
-  assert.equal(readFileSync(written, "utf8"), "老板喜欢简短的回复");
-  assert.equal(memories.length, 1);
-});
+    // 主本在 server（D1）：这台机器上从没写过记忆的 Bot（刚换过来），下发的记忆写成本地文件，系统提示词里带着它。
+    const moved = start("bot-n", "[M2] 还记得吗", "t10", "老板喜欢简短的回复");
+    await until(finished(moved));
+    assert.deepEqual(lastText(moved), { kind: "text", text: "记得" });
+    const written = join(home, "bots", "bot-n", "memory.md");
+    assert.equal(readFileSync(written, "utf8"), "老板喜欢简短的回复");
+    assert.equal(memories.length, 1);
+  },
+);
 
 test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返回的内容", async () => {
   const id = start("bot-r", "[R] 以后每个工作日 9 点巡检", "t-routine");

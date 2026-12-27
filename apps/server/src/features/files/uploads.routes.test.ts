@@ -257,7 +257,7 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     assert.deepEqual(job.attachments, []);
     assert.match(
       job.prompt,
-      /先放这里\n（附了 1 个文件：「旧日志\.log」。这些只是背景，文件没有下载到机器上；需要的话请成员重新发给你）/,
+      /先放这里\n（附了 1 个文件：「旧日志\.log」。这些只是背景，本次没有下载这些文件。需要时请成员重新发送）/,
     );
     done(host, job.jobId);
     await deps.runs.settled();

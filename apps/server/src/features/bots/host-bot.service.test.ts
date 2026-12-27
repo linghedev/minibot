@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Bot, Chat, Machine } from "@minibot/protocol/api";
+import type { Bot, Chat, Machine, ServerEvent } from "@minibot/protocol/api";
 import { bots, channels, machines, settings } from "#core/db/schema/index.ts";
 import { joinRunner } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -62,34 +62,53 @@ describe("主机 Bot：先建第一个账号，主机 runner 后连上", { skip:
     assert.equal((await web.post("/api/setup", boss)).status, 200);
     assert.deepEqual((await web.get("/api/bots")).body, []);
     assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, false);
+    const waiting = await web.post<Bot>("/api/bots", {
+      name: "日报助手",
+      prompt: "整理日报",
+      avatar: { shape: "cloud", color: 4 },
+      model: "faux/m",
+    });
+    assert.equal(waiting.status, 200);
+    assert.deepEqual(waiting.body.workspace, { id: waiting.body.id, status: "unavailable" });
+    assert.equal(waiting.body.machineId, undefined);
 
     // 不是主机的机器连上不算。
     await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     await deps.persist.settled();
-    assert.deepEqual((await web.get("/api/bots")).body, []);
+    assert.deepEqual((await web.get("/api/bots")).body, [waiting.body]);
 
-    const published: unknown[] = [];
+    const published: ServerEvent[] = [];
     const original = deps.events.publish;
     deps.events.publish = (event) => {
       published.push(event);
       original(event);
     };
-    await joinRunner(deps.hub);
+    const [, racing] = await Promise.all([
+      joinRunner(deps.hub),
+      web.post<Bot>("/api/bots", { name: "会议助手", prompt: "" }),
+    ]);
     await deps.persist.settled();
     const list = (await web.get<Bot[]>("/api/bots")).body;
-    assert.deepEqual(
-      list.map((b) => [b.name, b.machineId]),
-      [["团队助手", "m1"]],
-    );
-    assert.deepEqual(published.slice(-2), [
-      { type: "changed", resource: "bots" },
-      { type: "changed", resource: "chats" },
+    assert.equal(racing.status, 200);
+    assert.deepEqual(list.map((b) => [b.name, b.machineId, b.workspace?.status]).toSorted(), [
+      ["会议助手", "m1", "ready"],
+      ["团队助手", "m1", "ready"],
+      ["日报助手", "m1", "ready"],
     ]);
+    assert.deepEqual(
+      list.find((bot) => bot.id === waiting.body.id),
+      {
+        ...waiting.body,
+        machineId: "m1",
+        workspace: { id: waiting.body.id, status: "ready" },
+      },
+    );
+    assert.ok(published.some((event) => event.type === "changed" && event.resource === "bots"));
 
     // 之后主机每次重连都不会再建。
     await joinRunner(deps.hub);
     await deps.persist.settled();
-    assert.equal((await web.get<Bot[]>("/api/bots")).body.length, 1);
+    assert.equal((await web.get<Bot[]>("/api/bots")).body.length, 3);
   });
 });
 
@@ -131,6 +150,7 @@ describe("主机 Bot：条件满足后同时检查", { skip: skipWithoutDatabase
       runnerVersion: "0",
       credentialHash: "x",
       isHost: true,
+      workspace: true,
     });
     const results = await Promise.all(Array.from({ length: 8 }, () => deps.hostBot.ensure()));
     assert.deepEqual(results.filter(Boolean), [true]);

@@ -63,6 +63,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(rest, {
       name: "备份助手",
       machineId: "m2",
+      workspace: { id, status: "ready" },
       prompt: "专管备份脚本",
       model: "faux/m",
       thinking: "high",
@@ -91,12 +92,12 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
 
   test("新建时校验请求体；机器不存在 404", async () => {
     const cases: [Record<string, unknown>, number, string][] = [
-      [{ machineId: 42, name: "x" }, 400, "机器要写成机器的 id，不安排机器时不写这个字段"],
+      [{ machineId: 42, name: "x" }, 400, "请指定已授权的工作环境 ID，或刷新页面后重试"],
       [{ name: "" }, 400, "请填写名称"],
       [{ name: "长".repeat(41) }, 400, "名称不能超过 40 个字符"],
       [{ name: "a@b" }, 400, "名称要写在一行里，不能有 @"],
       [{ name: "两行\n名字" }, 400, "名称要写在一行里，不能有 @"],
-      [{ name: "x", prompt: undefined }, 400, "请填写职责说明"],
+      [{ name: "x", prompt: null }, 400, "请填写职责说明"],
       [{ name: "x", prompt: "长".repeat(20_001) }, 400, "职责说明不能超过 20000 个字符"],
       [{ name: "x", model: "faux/没有这个" }, 400, "server 上没有模型 faux/没有这个"],
       [
@@ -106,7 +107,7 @@ describe("Bot 的接口", { skip: skipWithoutDatabase }, () => {
       ],
       [{ name: "x", model: "没有斜杠" }, 400, "模型要写成 provider/id 的形式"],
       [{ name: "x", model: null }, 400, "模型要写成 provider/id 的形式"],
-      [{ name: "x", machineId: "no-such" }, 404, "没有这台机器"],
+      [{ name: "x", machineId: "no-such" }, 404, "这个工作环境不存在，请刷新后重试"],
     ];
     const before = (await list()).length;
     for (const [body, status, error] of cases) {

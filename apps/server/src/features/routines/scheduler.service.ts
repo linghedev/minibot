@@ -15,6 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Author, RunStatus } from "@minibot/protocol/api";
+import { usesScheduledGrant } from "#features/devices/operations.repository.ts";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
@@ -67,6 +68,7 @@ type FireDispatch = {
   author: Extract<Author, { kind: "routine" }>;
   text: string;
   mentionsIn: string;
+  routineRevision: number;
   fireId: string;
   sessionId: string;
   steer: false;
@@ -98,6 +100,7 @@ export type SchedulerDeps = {
 
 type Fire = {
   routineId: string;
+  deferredRemoval?: { onceAt: Date; botId: string };
   // `dispatch` 返回之前是 `undefined`：这期间做完的任务先放在 `early`。
   open?: Set<string>;
   early: EndedFireRun[];
@@ -190,7 +193,17 @@ export function createScheduler(deps: SchedulerDeps) {
       // 已经被删（含 Bot、机器被删时的级联删除）或停用了：定时器已经从 `timers` 里拿掉，不再排。
       if (!row || !row.enabled) return;
       if (row.onceAt) {
-        await startFire(row.id, "schedule");
+        const fireId = await startFire(row.id, "schedule");
+        // 删除定义会级联撤销设备权限。有授权的任务等本次执行结束后再删，期间仍允许所有者撤销。
+        if (fireId && (await usesScheduledGrant(db, id))) {
+          const active = fires.get(fireId);
+          if (active) {
+            active.deferredRemoval = { onceAt: row.onceAt, botId: row.botId };
+            await setNextAt(db, id, null);
+            changed(row.botId);
+            return;
+          }
+        }
         await deleteFiredOnce(db, row.id, row.onceAt);
         changed(row.botId);
         return;
@@ -232,6 +245,14 @@ export function createScheduler(deps: SchedulerDeps) {
       return;
     }
     fires.delete(fireId);
+    const remove = fire.deferredRemoval;
+    if (remove) {
+      enqueue(`删除已结束的一次性任务 ${fire.routineId}`, async () => {
+        await deleteFiredOnce(db, fire.routineId, remove.onceAt);
+        changed(remove.botId);
+      });
+      return;
+    }
     const status: FinalStatus = fire.failed ? "failed" : fire.cancelled ? "cancelled" : "succeeded";
     enqueue(`更新例行任务 ${fire.routineId} 的状态`, () => setStatus(fireId, status));
   }
@@ -291,6 +312,7 @@ export function createScheduler(deps: SchedulerDeps) {
         author: { kind: "routine", id, botId: row.botId, name: row.name, via },
         text: request ? webhookText(instruction, request) : instruction,
         mentionsIn: row.instruction,
+        routineRevision: row.revision,
         fireId,
         sessionId: randomUUID(),
         steer: false,

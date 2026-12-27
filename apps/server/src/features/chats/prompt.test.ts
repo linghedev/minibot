@@ -204,8 +204,8 @@ test("别的 Bot 的回复只取文字和提示，不带工具调用；没有文
     "查到一半\n\n（任务失败：超时）",
   );
   assert.equal(
-    replyText([{ kind: "notice", text: "机器离线，未执行。最后在线：昨天 23:47。" }]),
-    "（机器离线，未执行。最后在线：昨天 23:47。）",
+    replyText([{ kind: "notice", text: "工作环境离线，未执行。最后在线：昨天 23:47。" }]),
+    "（工作环境离线，未执行。最后在线：昨天 23:47。）",
   );
   assert.equal(replyText([tool], "succeeded"), "");
   const file = { id: "f1", name: "报告.md", size: 10, mime: "text/markdown" };
@@ -241,7 +241,7 @@ test("时间的写法：今天、昨天、更早、不是今年，都按团队�
 test("机器离线和没有模型时的提示", () => {
   assert.equal(
     offlineNotice(now - 11 * 60 * minute, now, tz),
-    "机器离线，未执行。最后在线：昨天 23:06。",
+    "工作环境离线，未执行。最后在线：昨天 23:06。",
   );
   assert.match(
     noModelNotice(undefined, undefined),
@@ -266,11 +266,11 @@ test("换机器的事件行在背景里写成一句说明，写明是谁换的�
       undefined,
       memberName,
     ),
-    "（成员 小王把你换到了机器 backup-01 上。你在别的机器上的会话和工作日志留在那台机器上，这里的文件和那里的不同）",
+    "（成员 小王把工作环境换到了「backup-01」。原工作环境的文件、会话和摘要留在原处）",
   );
   assert.equal(
     replyText([{ kind: "machine-changed", memberId: "gone" }], undefined, memberName),
-    "（一位成员取消了你的机器，你现在没有机器，被唤醒时不能执行任务）",
+    "（一位成员当时移除了原工作环境。当前工作环境以本次任务为准）",
   );
 });
 
@@ -278,6 +278,6 @@ test("attachmentNote 只写文件名", () => {
   assert.equal(attachmentNote([]), "");
   assert.equal(
     attachmentNote([{ name: "a.log" }, { name: "截图.png" }]),
-    "（附了 2 个文件：「a.log」、「截图.png」。这些只是背景，文件没有下载到机器上；需要的话请成员重新发给你）",
+    "（附了 2 个文件：「a.log」、「截图.png」。这些只是背景，本次没有下载这些文件。需要时请成员重新发送）",
   );
 });

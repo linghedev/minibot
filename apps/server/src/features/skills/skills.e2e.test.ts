@@ -1,8 +1,8 @@
-// 技能的端到端验证：真实的 runner 进程连上 server，Bot（faux 模型）用 skill 把机器上的一个文件夹装成技能（上传、call、校验、落库），
-// 再在下一次任务里 use 取回来（写进机器上的目录、恢复可执行位），照着用 bash 运行里面的脚本。不需要网络和凭证。
+// 技能的端到端验证：真实的 runner 进程连上 server，Bot（faux 模型）用 skill 把本 Bot 工作区的一个文件夹装成技能（上传、call、校验、落库），
+// 再在下一次任务里 use 取回来（写进本 Bot 工作区的目录、恢复可执行位），照着用 bash 运行里面的脚本。不需要网络和凭证。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,22 +21,24 @@ import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
-import { TEST_HOST_KEY } from "#testing/runner.ts";
+import { TEST_HOST_KEY, skipWorkspaceFiles } from "#testing/runner.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-skill-e2e-"));
-// 机器上准备好的技能文件夹，带一个可执行的脚本和一个应当被跳过的 .git。
-const source = join(mkdtempSync(join(tmpdir(), "minibot-skill-src-")), "disk-top");
-mkdirSync(join(source, "scripts"), { recursive: true });
-mkdirSync(join(source, ".git"), { recursive: true });
-writeFileSync(
-  join(source, "SKILL.md"),
-  "---\nname: disk-top\ndescription: |\n  列出最大的文件。\n  磁盘满了时用。\n---\n# 做法\n\n运行 scripts/top.sh\n",
-);
-writeFileSync(join(source, "scripts", "top.sh"), "#!/bin/sh\necho 脚本跑了\n");
-chmodSync(join(source, "scripts", "top.sh"), 0o755);
-writeFileSync(join(source, ".git", "HEAD"), "ref: refs/heads/main\n");
+// 当前 Bot 工作区准备好的技能文件夹，带一个可执行的脚本和一个应当被跳过的 .git。
+function writeSkill(root: string) {
+  const source = join(root, "disk-top");
+  mkdirSync(join(source, "scripts"), { recursive: true });
+  mkdirSync(join(source, ".git"), { recursive: true });
+  writeFileSync(
+    join(source, "SKILL.md"),
+    "---\nname: disk-top\ndescription: |\n  列出最大的文件。\n  磁盘满了时用。\n---\n# 做法\n\n运行 scripts/top.sh\n",
+  );
+  writeFileSync(join(source, "scripts", "top.sh"), "#!/bin/sh\necho 脚本跑了\n");
+  chmodSync(join(source, "scripts", "top.sh"), 0o755);
+  writeFileSync(join(source, ".git", "HEAD"), "ref: refs/heads/main\n");
+}
 
 const textOf = (m: PiMessage) =>
   typeof m.content === "string"
@@ -51,7 +53,7 @@ function respond(messages: PiMessage[]): AssistantMessage {
     const dir = /文件都在 (.+)：/.exec(result)?.[1];
     if (last.toolName === "skill" && dir)
       return fauxAssistantMessage(
-        fauxToolCall("bash", { command: `cd ${dir} && ./scripts/top.sh` }),
+        fauxToolCall("bash", { command: `source "${dir}/scripts/top.sh"` }),
         {
           stopReason: "toolUse",
         },
@@ -63,7 +65,7 @@ function respond(messages: PiMessage[]): AssistantMessage {
   if (ask.includes("[扩展]"))
     return fauxAssistantMessage(fauxToolCall("pi_probe", {}), { stopReason: "toolUse" });
   if (ask.includes("[装]"))
-    return fauxAssistantMessage(fauxToolCall("skill", { action: "install", path: source }), {
+    return fauxAssistantMessage(fauxToolCall("skill", { action: "install", path: "disk-top" }), {
       stopReason: "toolUse",
     });
   return fauxAssistantMessage(fauxToolCall("skill", { action: "use", name: "disk-top" }), {
@@ -79,7 +81,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 15_000) {
   }
 }
 
-describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
+describe("技能的端到端流程", { skip: skipWithoutDatabase || skipWorkspaceFiles }, () => {
   const t = useTestDatabase();
   let runner: ChildProcess | undefined;
   let closeServer: (() => void) | undefined;
@@ -90,7 +92,7 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     closeServer?.();
   });
 
-  test("Bot 装上机器上的技能文件夹 → 库里有了 → 下一次任务 use 取回并运行里面的脚本", async () => {
+  test("Bot 装上本 Bot 工作区的技能文件夹 → 库里有了 → 下一次任务 use 取回并运行里面的脚本", async () => {
     const models = await createModels(join(home, "pi"));
     const faux = fauxProvider({
       provider: "faux",
@@ -142,6 +144,7 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     });
     await web.patch("/api/settings", { defaultModel: "faux/e2e" });
     const [bot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
+    writeSkill(join(home, "bots", bot.id, "workspace"));
     const messages = async () =>
       (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
     const idle = () => deps!.hub.running().length === 0;
@@ -173,15 +176,18 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     const said = used.parts.findLast((p) => p.kind === "text");
     assert.ok(said?.kind === "text");
     assert.match(said.text, /脚本跑了/);
-    const script = join(home, "bots", bot.id, "skills", "disk-top", "scripts", "top.sh");
-    assert.equal(statSync(script).mode & 0o777, 0o755);
+    const dir = join(home, "bots", bot.id, "workspace-resources", "skills", "bot", "disk-top");
+    const versions = readdirSync(dir);
+    assert.equal(versions.length, 1);
+    const script = join(dir, versions[0]!, "scripts", "top.sh");
+    assert.equal(statSync(script).mode & 0o777, 0o700);
 
     const machine = (await web.get<Machine[]>("/api/machines")).body[0]!;
     assert.deepEqual(
       machine.pi?.skills.map((s) => s.name),
-      ["find-skills", "grill-me", "minibot-doc", "local"],
+      ["find-skills", "grill-me", "minibot-doc"],
     );
-    assert.ok(machine.pi?.extensions.includes("probe.js"));
+    assert.deepEqual(machine.pi?.extensions, []);
     const send = async (text: string, replyTo?: string) => {
       const count = (await messages()).length;
       await web.post(`/api/chats/${bot.chatId}/messages`, { text, replyTo });
@@ -195,7 +201,6 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
       ["/grill-me", "分轮追问方案"],
       ["/minibot-doc", "局部更新"],
       ["/skill:find-skills", "skills.sh"],
-      ["/local", "这是本机技能的内容"],
       ["/disk-top", "运行 scripts/top.sh"],
     ] as const) {
       const response = await send(command + " [原文]");
@@ -210,14 +215,13 @@ describe("技能的端到端流程", { skip: skipWithoutDatabase }, () => {
     const quote = (await messages()).at(-2)!;
     const plain = await send("帮我改写 /grill-me [原文]", quote.id);
     assert.doesNotMatch(JSON.stringify(plain.parts), /<skill name=/);
+    const local = await send("/local [原文]");
+    assert.doesNotMatch(JSON.stringify(local.parts), /这是本机技能的内容|<skill name="local"/);
     const plugin = await send("[扩展]");
     assert.ok(
-      plugin.parts.some(
-        (p) =>
-          p.kind === "tool" && p.tool === "pi__pi_probe" && p.state === "ok" && p.target === "",
-      ),
+      !plugin.parts.some((p) => p.kind === "tool" && p.tool === "pi__pi_probe" && p.state === "ok"),
     );
-    assert.ok(JSON.stringify(plugin.parts).includes("插件已执行"));
+    assert.doesNotMatch(JSON.stringify(plugin.parts), /插件已执行/);
     runner.kill();
     await until(() => deps!.hub.machines().length === 0);
     await deps.persist.settled();

@@ -15,7 +15,10 @@ export type WebClient = { sessionId: string; member: Member };
  * 发给所有在线网页的事件。`login` 只能用 `publishTo` 发给发起接入的那个登录会话，`read`（D3）只能用 `publishToMember`
  * 发给那个成员自己，所以都不在里面。
  */
-export type BroadcastEvent = Exclude<ServerEvent, { type: "login" } | { type: "read" }>;
+export type BroadcastEvent = Exclude<
+  ServerEvent,
+  { type: "login" } | { type: "read" } | { type: "device.request" }
+>;
 
 type Handler<T extends ClientMessage["type"]> = (
   message: Extract<ClientMessage, { type: T }>,

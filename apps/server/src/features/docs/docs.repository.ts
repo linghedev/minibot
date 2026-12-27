@@ -319,8 +319,14 @@ export const docRepo = {
     const [routine] = await db
       .select({ id: routines.id })
       .from(routines)
-      .where(and(eq(routines.id, routineId), eq(routines.botId, botId)));
+      .where(and(eq(routines.id, routineId), eq(routines.botId, botId)))
+      .for("update");
     if (!routine) throw new AppError("not-found", "找不到当前 Bot 的例行任务");
+    const [before] = await db
+      .select({ id: docRoutines.docId })
+      .from(docRoutines)
+      .where(eq(docRoutines.routineId, routineId));
+    if (detach ? before?.id !== docId : before?.id === docId) return false;
     if (detach)
       await db
         .delete(docRoutines)
@@ -330,5 +336,11 @@ export const docRepo = {
         .insert(docRoutines)
         .values({ docId, routineId })
         .onConflictDoUpdate({ target: docRoutines.routineId, set: { docId } });
+    // 绑定关系决定派发时追加的指令和维护目标，必须在同一事务内使原设备授权失效。
+    await db
+      .update(routines)
+      .set({ revision: sql`${routines.revision}+1` })
+      .where(eq(routines.id, routineId));
+    return true;
   },
 };

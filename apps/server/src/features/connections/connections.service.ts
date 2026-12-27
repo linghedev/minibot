@@ -17,6 +17,7 @@ import type { CallSource, Hub } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { MessagesService } from "#features/chats/messages.service.ts";
 import {
+  connectionOrigin,
   presentConnection,
   presentJobMcpTools,
   presentOwner,
@@ -26,8 +27,6 @@ import {
   type CardMessage,
   type ConnectionRow,
   deleteConnection,
-  deleteSecrets,
-  filledNames,
   findConnection,
   findLatestCardMessage,
   findUsableConnections,
@@ -46,7 +45,14 @@ import {
 } from "./connections.repository.ts";
 import type { McpCallResult, McpToolInfo } from "./mcp-client.ts";
 import type { ConnectionState, Outcome, Pool } from "./pool.service.ts";
-import { checkHints, checkName, checkTransport, HINT_MAX, secretRefs } from "./rules.ts";
+import {
+  checkHints,
+  checkName,
+  checkTransport,
+  HINT_MAX,
+  sameTransport,
+  secretRefs,
+} from "./rules.ts";
 
 type SecretPart = Extract<Part, { kind: "secret" }>;
 
@@ -105,6 +111,8 @@ export type ConnectionsService = ReturnType<typeof createConnectionsService>;
 /** 创建连接这一层。一个 server 进程只建一个（`app.ts`）。 */
 export function createConnectionsService(deps: ConnectionsServiceDeps) {
   const { db, hub, events, messages: notes, pool } = deps;
+  // 任务工具清单经 WebSocket 发送。连接的完整设置只在 Server 进程里留一份关联。
+  const toolTransports = new WeakMap<JobMcpTool, ConnectionTransport>();
 
   const changed = () => events.publish({ type: "changed", resource: "connections" });
 
@@ -167,7 +175,10 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
       connectionId: row.id,
       connection: row.name,
       name,
-      ...(hint?.trim() && { hint: hint.trim().slice(0, HINT_MAX) }),
+      hint: `凭证将发送到 ${connectionOrigin(row.url)}。${hint?.trim() ? ` ${hint.trim()}` : ""}`.slice(
+        0,
+        HINT_MAX,
+      ),
       state: "waiting",
     };
     hub.appendPart(source.jobId, part);
@@ -212,18 +223,22 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     return row;
   }
 
-  /**
-   * 这个 Bot 这次任务能用的连接工具：团队共享的加它自己的、已连上的连接提供的工具，同名的连接只留它自己的。
-   * @param botId 被唤醒的 Bot
-   */
-  async function jobTools(botId: string): Promise<JobMcpTool[]> {
+  async function connectionsForJob(botId: string): Promise<ConnectionRow[]> {
     const rows = await listUsableConnections(db, botId, true);
     const own = new Set(rows.filter((r) => r.ownerBotId !== null).map((r) => r.name));
-    const picked = rows.filter((r) => r.ownerBotId !== null || !own.has(r.name));
+    return rows.filter((r) => r.ownerBotId !== null || !own.has(r.name));
+  }
+
+  async function jobTools(botId: string): Promise<JobMcpTool[]> {
     const entries: { row: ConnectionRow; tool: McpToolInfo }[] = [];
-    for (const row of picked)
-      for (const tool of pool.tools(row.id) ?? []) entries.push({ row, tool });
-    return presentJobMcpTools(entries);
+    for (const row of await connectionsForJob(botId))
+      for (const tool of pool.tools(row) ?? []) entries.push({ row, tool });
+    const tools = presentJobMcpTools(entries);
+    for (const [index, tool] of tools.entries()) {
+      const row = entries[index]!.row;
+      toolTransports.set(tool, { url: row.url, headers: row.headers });
+    }
+    return tools;
   }
 
   // 改动成功之后的结果：改动后的连接、去连的结果，加上这次任务现在能用的工具清单。
@@ -269,7 +284,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
     },
 
     /**
-     * 改一条连接的名称或设置。不再引用的凭证删掉、它们还在等的卡片作废；新引用的、还没填的放一张卡片。改了设置的重新去连。
+     * 改一条连接的名称或设置。已请求过凭证的连接固定使用原地址和请求头，以免已有凭证或旧卡片改投别处。
      * 发 `changed: connections`。
      * @returns 改动后的连接；`before` 是改之前的名称
      * @throws 找不到时 `not-found`；两项都没写、名称或设置不合规时 `invalid`；重名时 `conflict`
@@ -282,22 +297,23 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
       if (!args.transport && !args.rename)
         throw new AppError("invalid", "update 至少要改 transport 或 rename 中的一项");
       const name = args.rename ? checkName(args.rename) : row.name;
-      const transport = args.transport ? checkTransport(args.transport) : undefined;
+      const checked = args.transport ? checkTransport(args.transport) : undefined;
+      const transport = checked && !sameTransport(checked, row) ? checked : undefined;
       const before = secretRefs(row.headers);
+      if (transport && before.length)
+        throw new AppError(
+          "conflict",
+          "这条连接已引用凭证，地址和请求头已固定。要更换设置，请新建连接并重新填写凭证",
+        );
       const after = transport ? secretRefs(transport.headers) : before;
       checkHints(args.secretHints, after);
       const updated = await updateConnection(db, row, { name, transport, updatedBy: source.botId });
-      const dropped = before.filter((n) => !after.includes(n));
-      if (dropped.length) {
-        await deleteSecrets(db, row.id, dropped);
-        await voidCards(row.id, dropped);
-      }
-      const filled = await filledNames(db, row.id);
-      for (const secret of after.filter((n) => !before.includes(n) && !filled.has(n)))
-        addCard(source, updated!, secret, args.secretHints?.[secret]);
+      if (!updated) throw new AppError("conflict", "连接已修改或删除，请重新查看连接");
+      for (const secret of after.filter((n) => !before.includes(n)))
+        addCard(source, updated, secret, args.secretHints?.[secret]);
       changed();
       const outcome = transport ? await connectNow(row.id) : pool.outcome(row.id);
-      return { ...(await changeOf(source, updated!, outcome)), before: row.name };
+      return { ...(await changeOf(source, updated, outcome)), before: row.name };
     },
 
     /**
@@ -364,6 +380,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
         );
       if ((args.hint?.length ?? 0) > HINT_MAX)
         throw new AppError("invalid", `hint 最多 ${HINT_MAX} 个字符`);
+      checkTransport({ url: row.url, headers: row.headers });
       addCard(source, row, secret, args.hint);
       return { connection: row.name, secret };
     },
@@ -387,7 +404,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
           row,
           filled.filter((f) => f.connectionId === row.id).map((f) => f.name),
         ),
-        tools: row.tools.map((t) => t.name),
+        tools: pool.listedTools(row).map((t) => t.name),
       }));
     },
 
@@ -400,9 +417,22 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
       source: CallSource,
       args: McpToolArgs,
     ): Promise<{ result: McpCallResult; hidden: ReadonlySet<string> }> {
-      const tool = hub.job(source.jobId)?.mcpTools.get(args.name);
-      if (!tool) throw new AppError("not-found", `这次任务里没有工具 ${args.name}`);
-      return pool.call(tool, args.arguments);
+      const job = hub.job(source.jobId);
+      const tool = job?.mcpTools.get(args.name);
+      const issued = tool && toolTransports.get(tool);
+      if (!job || !tool || !issued || job.botId !== source.botId)
+        throw new AppError("not-found", `这次任务里没有工具 ${args.name}`);
+      const row = (await connectionsForJob(job.botId)).find(
+        (entry) => entry.id === tool.connectionId,
+      );
+      if (
+        !row ||
+        !sameTransport(row, issued) ||
+        hub.job(source.jobId)?.mcpTools.get(args.name) !== tool
+      )
+        throw new AppError("conflict", "连接或任务的工具清单已变更，请重新发起任务");
+      checkTransport({ url: row.url, headers: row.headers });
+      return pool.call(row, tool.tool, args.arguments);
     },
 
     /**
@@ -424,7 +454,12 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
           mine.map((s) => s.name),
         );
         const card = status.status === "waiting" ? cards.get(row.id) : undefined;
-        return presentConnection(row, { status, secrets: mine, card });
+        return presentConnection(row, {
+          status,
+          secrets: mine,
+          card,
+          tools: pool.listedTools(row),
+        });
       });
     },
 
@@ -444,6 +479,7 @@ export function createConnectionsService(deps: ConnectionsServiceDeps) {
       if (!row) throw new AppError("not-found", "没有这条连接，可能已经被删了");
       if (!secretRefs(row.headers).includes(name))
         throw new AppError("not-found", "这条连接已经不需要这个凭证了");
+      checkTransport({ url: row.url, headers: row.headers });
       const filledAt = new Date();
       await upsertSecret(db, { connectionId, name, value, filledBy: memberId, filledAt });
       const touched = await updateCards(

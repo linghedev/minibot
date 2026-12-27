@@ -11,7 +11,7 @@ import { testDeps, type TestDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { loginableProvider } from "#testing/models.ts";
-import { FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
+import { FakeSocket } from "#testing/runner.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 // 只能填 API key 的假 provider，和 `providers.routes.test.ts` 用的不是同一个环境变量。
@@ -246,8 +246,8 @@ describe("设置和模型接入的契约", { skip: skipWithoutDatabase }, () => 
     const [unchanged] = await t.db.select().from(settings);
     assert.equal(unchanged!.joinKey, before!.joinKey);
     const shown = (await client.get<Settings>("/api/settings")).body;
-    assert.deepEqual([shown.joinKey, shown.joinKeyFromEnv], ["from-env", true]);
+    assert.deepEqual(["joinKey" in shown, shown.joinKeyFromEnv], [false, true]);
     // 原来那套 server 的加入密钥不受影响。
-    assert.equal((await web.get<Settings>("/api/settings")).body.joinKey, TEST_JOIN_KEY);
+    assert.equal("joinKey" in (await web.get<Settings>("/api/settings")).body, false);
   });
 });

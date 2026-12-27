@@ -1,21 +1,33 @@
 /**
  * 对话的接口（PRD C-1），挂在 `/api` 下：`GET /chats` 列出每个 Bot 自己的对话和全部群聊，`POST /chats` 建一个群聊，
- * `GET /chats/:id/impact` 和 `DELETE /chats/:id` 是删除群聊前的确认和删除。
+ * `PATCH /chats/:id` 编辑群聊设置，`GET /chats/:id/impact` 和 `DELETE /chats/:id` 是删除群聊前的确认和删除。
  * 请求体用 `@minibot/protocol/api` 里的 schema 校验；业务规则在 `chats.service.ts`。取消息、发消息的接口在 `messages.routes.ts`。
  */
-import { type Chat, type ChatImpact, createChatBodySchema, type Ok } from "@minibot/protocol/api";
+import {
+  type Chat,
+  type ChatImpact,
+  createChatBodySchema,
+  type Ok,
+  updateChatBodySchema,
+} from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { parseBody } from "#core/http/body.ts";
 import { type ApiEnv, currentMember } from "#core/http/env.ts";
 import type { ChatsService } from "./chats.service.ts";
 
-/** 对话的四个接口。 */
+/** 列出对话，创建、编辑和删除群聊。 */
 export function createChatsRoutes(chats: ChatsService) {
   return new Hono<ApiEnv>()
     .get("/chats", async (c) => c.json((await chats.list(currentMember(c).id)) satisfies Chat[]))
     .post("/chats", async (c) => {
       const body = await parseBody(c, createChatBodySchema);
       return c.json((await chats.create(body, currentMember(c).id)) satisfies Chat);
+    })
+    .patch("/chats/:id", async (c) => {
+      const body = await parseBody(c, updateChatBodySchema);
+      return c.json(
+        (await chats.update(c.req.param("id"), body, currentMember(c).id)) satisfies Chat,
+      );
     })
     .get("/chats/:id/impact", async (c) =>
       c.json((await chats.impact(c.req.param("id"))) satisfies ChatImpact),

@@ -6,17 +6,16 @@ import type { SettingsRow } from "./settings.repository.ts";
 
 /**
  * 把设置的那一行转成接口里的 `Settings`。还没选默认模型时没有 `defaultModel`；加入密钥不来自环境变量时没有 `joinKeyFromEnv`。
- * @param extra 行里没有的：`joinKey` 是实际生效的加入密钥（来自环境变量时和库里的不同），`joinKeyFromEnv` 是它是不是来自环境变量，
+ * @param extra 行里没有的：`joinKeyFromEnv` 只说明旧密钥是否来自环境变量，
  *   `serverUrl` 是机器连 server 用的地址
  */
 export function presentSettings(
   row: SettingsRow,
-  extra: { joinKey: string; joinKeyFromEnv: boolean; serverUrl: string },
+  extra: { joinKeyFromEnv: boolean; serverUrl: string },
 ): Settings {
   return {
     ...(row.defaultModel !== null && { defaultModel: row.defaultModel }),
     timezone: row.defaultTimezone,
-    joinKey: extra.joinKey,
     serverUrl: extra.serverUrl,
     ...(extra.joinKeyFromEnv && { joinKeyFromEnv: true as const }),
   };

@@ -455,7 +455,7 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     const offline = (await byFire(group.id, again.fireId)).find(
       (m) => m.author.kind === "bot" && m.author.id === db01.id,
     )!;
-    assert.match(offline.parts[0]!.kind === "notice" ? offline.parts[0]!.text : "", /机器离线/);
+    assert.match(offline.parts[0]!.kind === "notice" ? offline.parts[0]!.text : "", /工作环境离线/);
     await settle();
     assert.equal((await row(id))!.lastStatus, "failed");
     say(host, jobs(host).at(-1).jobId, "12:01");

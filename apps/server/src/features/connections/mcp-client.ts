@@ -6,8 +6,12 @@
  * 自己写更小，也方便控制重定向、超时和错误信息（错误信息会交给模型和网页，要写成中文，并且由调用方抹掉凭证）。
  *
  * 收到的内容一律不可信：响应要是 JSON-RPC 的格式，工具清单逐条校验，不合格的工具丢掉；单条消息超过上限时按出错处理。
- * 抛出的错误都是 `McpError`，`message` 是一句中文原因（可能夹带服务返回的文字，调用方负责抹掉凭证）。
+ * 抛出的 `McpError` 只包含本地生成的原因，服务返回的错误正文和重定向地址可能含凭证。
  */
+import type { IncomingMessage } from "node:http";
+import { checkTarget, McpNetworkPolicyError, requestRemote } from "./mcp-network.ts";
+import { scrub } from "./rules.ts";
+
 /** 发起连接时用的 MCP 协议版本。服务回的版本不同也接受，之后的请求头带服务回的那个。 */
 const PROTOCOL_VERSION = "2025-06-18";
 
@@ -57,37 +61,44 @@ export type McpClient = {
 export type ConnectOptions = {
   /** 握手和取工具清单各自最多等多久，毫秒。 */
   timeoutMs: number;
+  /** 连接被改动或关闭时立即停止尚未完成的握手。 */
+  signal?: AbortSignal | undefined;
+  /** 远端可能在工具清单中回显的凭证。 */
+  hidden?: ReadonlySet<string> | undefined;
 };
 
-type RpcResponse = { id: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } };
+type RpcResponse = { id: unknown; result?: unknown; error?: unknown };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-// JSON-RPC 的错误响应写成一句话。服务给的文字截短，免得一大段堆栈进了工具结果。
-function rpcError(error: RpcResponse["error"]): McpError {
-  const text = typeof error?.message === "string" ? error.message.slice(0, 500) : "未知错误";
-  return new McpError(`MCP 服务返回错误：${text}`);
-}
-
 function resultOf(response: RpcResponse): unknown {
-  if (response.error !== undefined) throw rpcError(response.error);
+  if (response.error !== undefined) throw new McpError("MCP 服务返回 JSON-RPC 错误");
   return response.result;
 }
 
 // 工具清单里的一项，不合格的返回 `undefined`（丢掉，不让整条连接失败）。
-function toolInfo(v: unknown): McpToolInfo | undefined {
+function toolInfo(v: unknown, hidden: ReadonlySet<string>): McpToolInfo | undefined {
   if (!isObject(v) || typeof v.name !== "string" || v.name.trim() === "") return undefined;
   const schema = isObject(v.inputSchema) ? v.inputSchema : {};
+  if (scrub(v.name, hidden) !== v.name) return undefined;
+  if (hidden.size) {
+    const json = JSON.stringify(schema);
+    for (const token of hidden)
+      if (json.includes(JSON.stringify(token).slice(1, -1))) return undefined;
+  }
   return {
     name: v.name.slice(0, 200),
     ...(typeof v.description === "string" &&
-      v.description.trim() && { description: v.description.slice(0, 4000) }),
+      v.description.trim() && { description: scrub(v.description, hidden).slice(0, 4000) }),
     inputSchema: { ...schema, type: "object" },
   };
 }
 
-async function listAll(request: (method: string, params: object) => Promise<unknown>) {
+async function listAll(
+  request: (method: string, params: object) => Promise<unknown>,
+  hidden: ReadonlySet<string>,
+) {
   const tools: McpToolInfo[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < LIST_PAGES_MAX; page++) {
@@ -95,7 +106,7 @@ async function listAll(request: (method: string, params: object) => Promise<unkn
     if (!isObject(result) || !Array.isArray(result.tools))
       throw new McpError("MCP 服务返回的工具清单格式不对");
     for (const item of result.tools) {
-      const tool = toolInfo(item);
+      const tool = toolInfo(item, hidden);
       if (tool && !tools.some((t) => t.name === tool.name)) tools.push(tool);
     }
     cursor = typeof result.nextCursor === "string" && result.nextCursor ? result.nextCursor : "";
@@ -122,8 +133,7 @@ const initializeParams = {
 };
 
 // 读一个响应体，超过上限时放弃。
-async function readCapped(body: ReadableStream<Uint8Array> | null): Promise<string> {
-  if (!body) return "";
+async function readCapped(body: IncomingMessage): Promise<string> {
   const decoder = new TextDecoder();
   let text = "";
   let size = 0;
@@ -136,20 +146,16 @@ async function readCapped(body: ReadableStream<Uint8Array> | null): Promise<stri
 }
 
 // 在 SSE 流里找 `id` 对应的响应。服务在响应之前可能先发通知或请求，跳过；流结束都没有等到时出错。
-async function readSse(body: ReadableStream<Uint8Array> | null, id: number): Promise<RpcResponse> {
-  if (!body) throw new McpError("MCP 服务的响应是空的");
+async function readSse(body: IncomingMessage, id: number): Promise<RpcResponse> {
   const decoder = new TextDecoder();
   let buffer = "";
   let data: string[] = [];
   let size = 0;
-  const reader = body.getReader();
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
+    for await (const chunk of body) {
+      size += chunk.byteLength;
       if (size > MESSAGE_MAX_BYTES) throw new McpError("MCP 服务返回的内容太大");
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(chunk, { stream: true });
       let newline: number;
       while ((newline = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newline).replace(/\r$/, "");
@@ -165,7 +171,7 @@ async function readSse(body: ReadableStream<Uint8Array> | null, id: number): Pro
     }
   } finally {
     // 拿到响应之后不再读剩下的流：服务可能一直开着它。
-    void reader.cancel().catch(() => {});
+    body.destroy();
   }
   throw new McpError("MCP 服务没有返回响应就结束了");
 }
@@ -179,14 +185,11 @@ function parseJson(text: string): unknown {
   }
 }
 
-// fetch 失败时的原因：Node 把 ECONNREFUSED 之类放在 `cause` 里。
 function networkReason(error: unknown, url: URL): string {
-  const cause = (error as { cause?: { code?: unknown; message?: unknown } }).cause;
-  const code = typeof cause?.code === "string" ? cause.code : undefined;
+  const code = (error as NodeJS.ErrnoException).code;
   if (code === "ECONNREFUSED") return `连不上 ${url.host}（拒绝连接）`;
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `连不上 ${url.host}（找不到这个地址）`;
-  if (code) return `连不上 ${url.host}（${code}）`;
-  return `连不上 ${url.host}（${error instanceof Error ? error.message : String(error)}）`;
+  return `连不上 ${url.host}`;
 }
 
 /**
@@ -200,79 +203,101 @@ export async function connectHttp(
   headers: Record<string, string>,
   options: ConnectOptions,
 ): Promise<McpClient> {
-  const target = new URL(url);
+  let target: URL;
+  try {
+    target = new URL(url);
+    checkTarget(target);
+  } catch (error) {
+    throw new McpSettingsError(
+      error instanceof McpNetworkPolicyError ? error.message : "MCP 地址格式不对",
+    );
+  }
   let nextId = 1;
   let sessionId: string | undefined;
   let version = PROTOCOL_VERSION;
   const closing = new AbortController();
 
-  async function post(body: object, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+  async function post<T>(
+    body: object,
+    timeoutMs: number,
+    signal: AbortSignal | undefined,
+    read: (response: IncomingMessage) => Promise<T>,
+  ): Promise<T> {
     const signals = [AbortSignal.timeout(timeoutMs), closing.signal];
     if (signal) signals.push(signal);
+    if (options.signal) signals.push(options.signal);
     const all = AbortSignal.any(signals);
-    let response: Response;
     try {
-      response = await fetch(target, {
-        method: "POST",
-        headers: {
+      const response = await requestRemote(
+        target,
+        "POST",
+        {
           ...headers,
           "content-type": "application/json",
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": version,
           ...(sessionId && { "mcp-session-id": sessionId }),
         },
-        body: JSON.stringify(body),
-        signal: all,
-        // 请求头里有凭证。fetch 跟随重定向时只去掉 `Authorization`、`Cookie`，别的请求头（如 `X-Api-Key`）照样带到新地址，
-        // 还可能从 https 跳到 http，所以不跟随，按出错处理，由 Bot 把地址改成最终的那个。
-        redirect: "manual",
-      });
+        all,
+        JSON.stringify(body),
+      );
+      const status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) return await read(response);
+      response.destroy();
+      if (status >= 300 && status < 400)
+        throw new McpSettingsError(
+          `MCP 服务返回了重定向（HTTP ${status}），不跟随：把地址改成重定向之后的那个`,
+        );
+      if (status === 401 || status === 403) throw new McpAuthError(`鉴权失败（HTTP ${status}）`);
+      if (status === 404 && sessionId)
+        throw new McpError("MCP 服务的会话已失效（HTTP 404），需要重新连接");
+      throw new McpError(`MCP 服务返回 HTTP ${status}`);
     } catch (error) {
-      if (signal?.aborted) throw new McpError("已停止");
+      if (error instanceof McpError) throw error;
+      if (error instanceof McpNetworkPolicyError) throw new McpSettingsError(error.message);
+      if (signal?.aborted || closing.signal.aborted || options.signal?.aborted)
+        throw new McpError("已停止");
       if (all.aborted)
         throw new McpError(`MCP 服务在 ${Math.round(timeoutMs / 1000)} 秒内没有响应`);
       throw new McpError(networkReason(error, target));
     }
-    if (response.ok) return response;
-    if (response.status >= 300 && response.status < 400) {
-      void response.body?.cancel();
-      const location = response.headers.get("location") ?? "";
-      throw new McpSettingsError(
-        `MCP 服务返回了重定向（HTTP ${response.status}${location ? ` 到 ${location.slice(0, 200)}` : ""}），不跟随：把地址改成重定向之后的那个`,
-      );
-    }
-    const text = (await readCapped(response.body).catch(() => "")).trim().slice(0, 300);
-    const detail = text ? `：${text}` : "";
-    if (response.status === 401 || response.status === 403)
-      throw new McpAuthError(`鉴权失败（HTTP ${response.status}）${detail}`);
-    if (response.status === 404 && sessionId)
-      throw new McpError("MCP 服务的会话已失效（HTTP 404），需要重新连接");
-    throw new McpError(`MCP 服务返回 HTTP ${response.status}${detail}`);
   }
 
   async function request(method: string, params: object, timeoutMs: number, signal?: AbortSignal) {
     const id = nextId++;
-    const response = await post({ jsonrpc: "2.0", id, method, params }, timeoutMs, signal);
-    if (method === "initialize") sessionId = response.headers.get("mcp-session-id") ?? undefined;
-    const type = response.headers.get("content-type") ?? "";
-    let message: unknown;
-    if (type.includes("text/event-stream")) message = await readSse(response.body, id);
-    else {
-      const parsed = parseJson(await readCapped(response.body));
-      message = Array.isArray(parsed) ? parsed.find((m) => isObject(m) && m.id === id) : parsed;
-    }
-    if (!isObject(message) || (!("result" in message) && !("error" in message)))
-      throw new McpError("返回的不是 MCP 的响应，地址对吗？");
-    return resultOf(message as RpcResponse);
+    return post({ jsonrpc: "2.0", id, method, params }, timeoutMs, signal, async (response) => {
+      const session = response.headers["mcp-session-id"];
+      if (method === "initialize" && typeof session === "string") sessionId = session;
+      const type = response.headers["content-type"] ?? "";
+      let message: unknown;
+      if (type.includes("text/event-stream")) message = await readSse(response, id);
+      else {
+        const parsed = parseJson(await readCapped(response));
+        message = Array.isArray(parsed) ? parsed.find((m) => isObject(m) && m.id === id) : parsed;
+      }
+      if (
+        !isObject(message) ||
+        message.id !== id ||
+        (!("result" in message) && !("error" in message))
+      )
+        throw new McpError("返回的不是 MCP 的响应，地址对吗？");
+      return resultOf(message as RpcResponse);
+    });
   }
 
   const init = await request("initialize", initializeParams, options.timeoutMs);
   if (isObject(init) && typeof init.protocolVersion === "string") version = init.protocolVersion;
   // 通知没有响应（服务回 202），失败也不影响之后的请求。
-  await post({ jsonrpc: "2.0", method: "notifications/initialized" }, options.timeoutMs)
-    .then((r) => r.body?.cancel())
-    .catch(() => {});
-  const tools = await listAll((method, params) => request(method, params, options.timeoutMs));
+  await post(
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    options.timeoutMs,
+    undefined,
+    async (response) => void response.destroy(),
+  ).catch(() => {});
+  const tools = await listAll(
+    (method, params) => request(method, params, options.timeoutMs),
+    options.hidden ?? new Set(),
+  );
 
   return {
     tools,
@@ -284,13 +309,13 @@ export async function connectHttp(
       closing.abort();
       // 告诉服务结束这个会话；失败没关系，服务自己也会过期清掉。
       if (sessionId)
-        await fetch(target, {
-          method: "DELETE",
-          headers: { ...headers, "mcp-session-id": sessionId },
-          signal: AbortSignal.timeout(2000),
-          redirect: "manual",
-        })
-          .then((r) => r.body?.cancel())
+        await requestRemote(
+          target,
+          "DELETE",
+          { ...headers, "mcp-session-id": sessionId },
+          AbortSignal.timeout(2000),
+        )
+          .then((r) => r.destroy())
           .catch(() => {});
     },
   };

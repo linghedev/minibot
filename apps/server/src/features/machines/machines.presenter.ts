@@ -22,6 +22,7 @@ export function presentMachine(
     name: row.name,
     online,
     isHost: row.isHost,
+    workspace: row.workspace,
     os: row.os,
     arch: row.arch,
     runnerVersion: row.runnerVersion,

@@ -11,10 +11,11 @@
 import type { Message, Part, SendMessageBody } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
-import type { Hub } from "#core/hub/hub.ts";
+import { type Hub, interruptedPart } from "#core/hub/hub.ts";
 import type { Models } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
+import { interruptedOperations } from "#features/devices/operations.repository.ts";
 import { createDispatcher, type JobContextOf } from "./dispatch.service.ts";
 import { createRunFinish } from "./finish.service.ts";
 import { createHistory } from "./history.service.ts";
@@ -43,6 +44,7 @@ export type RunsServiceDeps = {
   live: LiveRuns;
   /** 校验和存附件、任务的附件清单、能下载哪些附件（`features/files/`）。 */
   attachments: AttachmentsService;
+  invalidateDeviceAccess?: (jobId: string) => void;
   /** 成员发了消息之后标成读到了自己这条。 */
   reads: ReadsService;
   /** 取一次任务里由各条功能提供的字段（`app.ts` 交进来的 `job-context.ts`），开始任务时调用一次。 */
@@ -71,11 +73,14 @@ export function createRunsService(deps: RunsServiceDeps) {
     history,
     jobContext: deps.jobContext,
     ended: streaming.ended,
+    ...(deps.invalidateDeviceAccess && { invalidateDeviceAccess: deps.invalidateDeviceAccess }),
   });
 
   return {
     /** 见 `dispatch.service.ts` 的 `dispatch`：在一个对话里发一条消息并唤醒该唤醒的 Bot。 */
     dispatch: dispatcher.dispatch,
+    /** 只给这次任务有权联系的同事分派，等待对方独立的回复落库。 */
+    delegate: dispatcher.delegate,
 
     /** 在原回复上重试，不产生新消息或已读事件。 */
     retry: dispatcher.retry,
@@ -89,12 +94,12 @@ export function createRunsService(deps: RunsServiceDeps) {
      */
     async send(chatId: string, memberId: string, body: SendMessageBody): Promise<Message> {
       const ids = body.attachments ?? [];
-      await attachments.check(ids, memberId);
       const sent = await dispatcher.dispatch({
         chatId,
         author: { kind: "member", id: memberId },
         text: body.text,
         replyTo: body.replyTo,
+        clientMessageId: body.clientMessageId,
         attachments: ids,
       });
       if (!sent) throw new AppError("not-found", "没有这个对话");
@@ -140,8 +145,26 @@ export function createRunsService(deps: RunsServiceDeps) {
       if (interrupted.length === 0) return 0;
       for (const reply of await repliesOfRuns(db, interrupted)) {
         const parts: Part[] = reply.parts.map((part) =>
-          part.kind === "tool" && part.state === "running" ? { ...part, state: "error" } : part,
+          part.kind === "tool" && part.state === "running" ? interruptedPart(part) : part,
         );
+        // 设备已有持久回执而共享回复尚未定时存盘时，也必须显示结果并阻止无提示重试。
+        if (reply.runId) {
+          for (const item of await interruptedOperations(db, reply.runId)) {
+            const index = parts.findIndex(
+              (p) => p.kind === "tool" && p.tool === "device" && p.id === item.toolCallId,
+            );
+            const part: Part = {
+              kind: "tool",
+              tool: "device",
+              target: "",
+              id: item.toolCallId,
+              state: item.status === "succeeded" ? "ok" : "error",
+              device: { id: item.id, status: item.status },
+            };
+            if (index < 0) parts.push(part);
+            else parts[index] = part;
+          }
+        }
         parts.push({ kind: "notice", text: `任务失败：${RESTART_ERROR}` });
         await updateMessageParts(db, reply.id, parts);
       }

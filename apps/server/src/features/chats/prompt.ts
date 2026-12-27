@@ -82,12 +82,7 @@ export function friendlyTime(at: number, now: number, timezone: string): string 
 
 /** 机器离线时替 Bot 说的话（PRD C-7、R-6）。 */
 export function offlineNotice(lastSeenAt: number, now: number, timezone: string): string {
-  return `机器离线，未执行。最后在线：${friendlyTime(lastSeenAt, now, timezone)}。`;
-}
-
-/** Bot 没有安排机器时替它说的话（D1）。 */
-export function noMachineNotice(): string {
-  return "还没有安排机器，未执行。请在这个 Bot 的对话里选择机器。";
+  return `工作环境离线，未执行。最后在线：${friendlyTime(lastSeenAt, now, timezone)}。`;
 }
 
 /**
@@ -158,14 +153,14 @@ export function replyText(
 }
 
 /**
- * 换机器的事件行写给模型看的那句话（D1）。
+ * 更换记录是历史事件，不能据此推断当前任务有没有工作环境。
  * @param who 换的人，如「成员 小王」
- * @param machine 换到的机器的名称；没有就是取消了它的机器
+ * @param machine 当时换到的工作环境。缺少名称表示旧版移除了原关联
  */
 function machineChangeText(who: string, machine: string | undefined): string {
   return machine
-    ? `${who}把你换到了机器 ${machine} 上。你在别的机器上的会话和工作日志留在那台机器上，这里的文件和那里的不同`
-    : `${who}取消了你的机器，你现在没有机器，被唤醒时不能执行任务`;
+    ? `${who}把工作环境换到了「${machine}」。原工作环境的文件、会话和摘要留在原处`
+    : `${who}当时移除了原工作环境。当前工作环境以本次任务为准`;
 }
 
 function clip(text: string): string {
@@ -212,5 +207,5 @@ export function steerText(said: Spoken, timezone: string): string {
 export function attachmentNote(attached: readonly Pick<FileRef, "name">[]): string {
   if (attached.length === 0) return "";
   const names = attached.map((file) => `「${file.name}」`).join("、");
-  return `（附了 ${attached.length} 个文件：${names}。这些只是背景，文件没有下载到机器上；需要的话请成员重新发给你）`;
+  return `（附了 ${attached.length} 个文件：${names}。这些只是背景，本次没有下载这些文件。需要时请成员重新发送）`;
 }

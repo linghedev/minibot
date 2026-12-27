@@ -28,26 +28,38 @@ export function modelNames(pairs: { connection: string; tool: string }[]): strin
   });
 }
 
-/** 一条连接的设置，不带凭证的值：请求头是 Bot 写的原文，`${…}` 不展开。 */
-export function presentTransport(row: ConnectionRow): Connection["transport"] {
-  return { url: row.url, headers: row.headers };
+/** 供成员核对的连接地址。路径、查询参数和 URL 的用户信息都可能含旧版内联凭证。 */
+export function connectionOrigin(raw: string): string {
+  const url = URL.parse(raw);
+  return url && (url.protocol === "https:" || url.protocol === "http:") ? url.origin : "";
+}
+
+/** 一条连接的可展示设置。凭证名称另列，请求头只显示名称。 */
+export function presentTransport(
+  row: Pick<ConnectionRow, "url" | "headers">,
+): Connection["transport"] {
+  return {
+    url: connectionOrigin(row.url),
+    headers: Object.fromEntries(Object.keys(row.headers).map((name) => [name, "***"])),
+  };
 }
 
 /**
  * 网页里的一条连接（`GET /api/connections`）。
  * @param extra 行里没有的：`status` 是进程里的状态（`error` 只在出错时写进结果）；`secrets` 是这条连接填过的凭证；
- *   `card` 是状态为等待凭证时最近那张还在等的卡片在哪
+ *   `tools` 是本进程核验过的工具清单；`card` 是状态为等待凭证时最近那张还在等的卡片在哪
  */
 export function presentConnection(
   row: ConnectionRow,
   extra: {
     status: { status: ConnectionStatus; error?: string | undefined };
     secrets: SecretState[];
+    tools: McpToolInfo[];
     card?: { chatId: string; messageId: string } | undefined;
   },
 ): Connection {
   const { status } = extra;
-  const names = modelNames(row.tools.map((t) => ({ connection: row.name, tool: t.name })));
+  const names = modelNames(extra.tools.map((t) => ({ connection: row.name, tool: t.name })));
   return {
     id: row.id,
     name: row.name,
@@ -67,7 +79,7 @@ export function presentConnection(
           }
         : { name, filled: false };
     }),
-    tools: row.tools.map((t, i) => ({
+    tools: extra.tools.map((t, i) => ({
       name: t.name,
       ...(t.description && { description: t.description }),
       modelName: names[i]!,

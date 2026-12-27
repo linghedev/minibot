@@ -17,20 +17,26 @@ import {
   findMentions,
   skillCommand,
   type Message,
+  type MessageReference,
   messageReference,
   retryMode,
   type RetryMessageBody,
 } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
+import type { RunOrigin } from "#core/db/schema/index.ts";
+import { requireReadyWorkspace } from "#features/bots/workspace.service.ts";
 import { AppError } from "#core/errors.ts";
 import { type Hub, type JobState, storable } from "#core/hub/hub.ts";
 import { findJobModel, modelProblem, type Models } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import { type ChatRow, findChat } from "./chats.repository.ts";
+import { chatAllowsBot } from "./chats.service.ts";
+import { createDelegations } from "./delegation.service.ts";
 import type { History } from "./history.service.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import {
+  findSentMessage,
   insertMessage,
   messagesByIds,
   type MessageRow,
@@ -39,7 +45,6 @@ import {
 import type { MessagesService } from "./messages.service.ts";
 import {
   buildPrompt,
-  noMachineNotice,
   noModelNotice,
   offlineNotice,
   type Spoken,
@@ -51,6 +56,7 @@ import {
   findMachineLastSeen,
   findMachineName,
   insertRun,
+  markMixed,
   listWakeBots,
   readWakeSettings,
   type WakeBot,
@@ -67,6 +73,8 @@ export type DispatchInput = {
   author: Exclude<Author, { kind: "bot" }>;
   text: string;
   replyTo?: string | undefined;
+  clientMessageId?: string | undefined;
+  routineRevision?: number;
   /** 例行任务的触发标记：这条消息、被唤醒的 Bot 的回复和任务都带着它。 */
   fireId?: string;
   /** 任务接着哪段上下文。不写就是对话的 id：每个 Bot 在每个对话里固定是一段。例行任务每次触发传一个新的 id（PRD R-5）。 */
@@ -129,6 +137,64 @@ type Wake = {
   attachments: JobAttachment[];
 };
 
+/** 发给一位 Bot 的任务。成员派发和同事分派共用落库、推送、选取技能与机器的流程。 */
+export type Launch = {
+  chatId: string;
+  reference: MessageReference;
+  fireId?: string | undefined;
+  retry?: Wake["retry"];
+  skillCommand?: string | undefined;
+  teamMemory: string;
+  teammates?: Job["teammates"];
+  parentId?: string;
+  origin: RunOrigin;
+};
+
+// 私聊里提到同事只把对方列为可协作对象。群聊里多人已直接接单时，不再由负责人重复分派。
+function teammates(wake: Wake, botId: string) {
+  const { chat, input, allBots } = wake;
+  if (input.author.kind !== "member") return [];
+  const mentioned = findMentions(input.text, allBots);
+  if (chat.botId === null && (chat.leadBotId !== botId || mentioned.some((id) => id !== botId)))
+    return [];
+  return allBots
+    .filter(
+      (bot) =>
+        bot.id !== botId &&
+        (chat.botId === null ? chatAllowsBot(chat, bot.id) : mentioned.includes(bot.id)),
+    )
+    .map(({ id, name }) => ({ id, name }));
+}
+
+function memberMentions(chat: ChatRow, text: string, allBots: WakeBot[]): string[] {
+  const ids = findMentions(text, allBots);
+  const outside = ids.find((id) => !chatAllowsBot(chat, id));
+  if (outside !== undefined) {
+    const bot = allBots.find((candidate) => candidate.id === outside)!;
+    throw new AppError("invalid", `Bot「${bot.name}」不在这个群聊里`);
+  }
+  return ids;
+}
+
+function memberGroupTargets(
+  chat: ChatRow,
+  text: string,
+  mentioned: string[],
+  message: Pick<Message, "reference">,
+  allBots: WakeBot[],
+): string[] {
+  if (mentioned.length > 0) return mentioned;
+  // 纯文本提及没有 Bot id。有疑似提及但找不到名字时，可能是 Bot 已删或改名，不能按引用或负责人改派。
+  if (/(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return [];
+  const quoted = message.reference?.author;
+  const fallback = quoted?.kind === "bot" ? quoted.id : chat.leadBotId;
+  return fallback !== null &&
+    chatAllowsBot(chat, fallback) &&
+    allBots.some((bot) => bot.id === fallback)
+    ? [fallback]
+    : [];
+}
+
 /**
  * 创建唤醒和派发这一部分。由 `runs.service.ts` 建一次。
  * @param deps `messages` 存消息、替 Bot 发没执行的说明；`history` 找背景；`jobContext` 取一次任务里由各条功能提供的字段，
@@ -145,6 +211,7 @@ export function createDispatcher(deps: {
   history: History;
   jobContext: JobContextOf;
   ended: (job: JobState) => void;
+  invalidateDeviceAccess?: (jobId: string) => void;
 }) {
   const { db, hub, models, events, messages, live, attachments, history, jobContext } = deps;
 
@@ -170,47 +237,50 @@ export function createDispatcher(deps: {
 
   // 先让网页知道任务对应哪条回复，再交给 runner，避免第一段输出找不到位置。
   async function start(
-    wake: Wake,
+    task: Launch,
     bot: WakeBot,
     machineId: string,
     model: NonNullable<ReturnType<typeof findJobModel>>,
     sessionId: string,
     prompt: string,
-  ): Promise<Woken> {
+  ) {
     const id = randomUUID();
-    const fireId = wake.input.fireId ?? null;
-    const context = await jobContext({ bot, triggerId: wake.trigger.id });
+    const fireId = task.fireId ?? null;
+    const context = await jobContext({ bot, triggerId: task.reference.id });
     const machineName = await findMachineName(db, machineId);
     const { run, message } = await db.transaction(async (tx) => {
       const runRow = await insertRun(tx, {
         id,
-        channelId: wake.chat.id,
+        channelId: task.chatId,
         sessionId,
         botId: bot.id,
         machineId,
+        workspaceId: bot.id,
+        origin: task.origin,
+        modelRef: `${model.provider}/${model.id}`,
         fireId,
       });
-      const reply = wake.retry
-        ? await retryReply(tx, wake.retry.reply, id)
+      const reply = task.retry
+        ? await retryReply(tx, task.retry.reply, id)
         : await insertMessage(tx, {
-            channelId: wake.chat.id,
+            channelId: task.chatId,
             authorKind: "bot",
             authorId: bot.id,
             fireId,
             runId: id,
-            reference: messageReference(wake.message),
+            reference: task.reference,
             parts: [],
           });
       return { run: runRow, message: reply };
     });
-    if (wake.retry) {
+    if (task.retry) {
       events.publish({
         type: "run",
-        chatId: wake.chat.id,
+        chatId: task.chatId,
         messageId: message.id,
         botId: bot.id,
         run: presentRun(run),
-        retry: { previousRunId: wake.retry.reply.runId, parts: message.parts },
+        retry: { previousRunId: task.retry.reply.runId, parts: message.parts },
       });
     } else events.publish({ type: "message", message: live.message(message, run) });
 
@@ -218,21 +288,26 @@ export function createDispatcher(deps: {
     const thinking = bot.thinking !== "off" && model.reasoning === true ? bot.thinking : undefined;
     const wasRunning = hub.running().some((job) => job.botId === bot.id);
     attachments.grant(id, context.attachments);
-    hub.startJob(
-      {
-        machineId,
-        ...(machineName !== undefined && { machineName }),
-        sessionId,
-        bot: { id: bot.id, name: bot.name, prompt: bot.prompt },
-        model,
-        ...(thinking && { thinking }),
-        teamMemory: wake.teamMemory,
-        ...context,
-        ...(wake.skillCommand && { skillCommand: wake.skillCommand }),
-        prompt,
-      },
-      id,
-    );
+    if (!task.parentId || hub.acceptsWork(task.parentId))
+      hub.startJob(
+        {
+          machineId,
+          ...(machineName !== undefined && { machineName }),
+          sessionId,
+          bot: { id: bot.id, name: bot.name, prompt: bot.prompt },
+          model,
+          ...(task.origin.kind === "member" || task.origin.kind === "routine"
+            ? { devices: true }
+            : {}),
+          ...(thinking && { thinking }),
+          teamMemory: task.teamMemory,
+          ...context,
+          ...(task.teammates?.length && { teammates: task.teammates }),
+          ...(task.skillCommand && { skillCommand: task.skillCommand }),
+          prompt,
+        },
+        id,
+      );
     // 从判断在线到这里，机器刚好断开了：任务没有发出去，按失败收尾。
     const job: JobState = hub.job(id) ?? {
       id,
@@ -240,7 +315,10 @@ export function createDispatcher(deps: {
       botId: bot.id,
       sessionId,
       status: "failed",
-      error: "机器刚刚离线，任务没有发出去",
+      error:
+        task.parentId && !hub.acceptsWork(task.parentId)
+          ? "分派任务已结束"
+          : "工作环境刚刚离线，任务没有发出去",
       parts: [],
       partial: false,
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -253,11 +331,13 @@ export function createDispatcher(deps: {
     live.add({
       id,
       messageId: message.id,
-      chatId: wake.chat.id,
+      chatId: task.chatId,
       botId: bot.id,
       machineId,
       fireId,
       startedAt: run.startedAt,
+      origin: task.origin,
+      ...(task.teammates?.length && { teammates: task.teammates }),
       job,
     });
     if (job.status !== "running") deps.ended(job);
@@ -265,7 +345,7 @@ export function createDispatcher(deps: {
       events.publish({ type: "changed", resource: "machines" });
       if (!wasRunning) events.publish({ type: "changed", resource: "bots" });
     }
-    return { botId: bot.id, outcome: "started", messageId: message.id, runId: id };
+    return { botId: bot.id, outcome: "started" as const, messageId: message.id, runId: id };
   }
 
   async function wakeBot(wake: Wake, bot: WakeBot): Promise<Woken> {
@@ -276,16 +356,19 @@ export function createDispatcher(deps: {
     const sessionId = (chosen ? input.sessionId : undefined) ?? chat.id;
     const maySteer = chosen ? (input.steer ?? true) : true;
 
-    const { machineId } = bot;
-    if (!machineId) {
-      const message = await say(wake, bot.id, noMachineNotice());
-      return { botId: bot.id, outcome: "no-machine", messageId: message.id };
-    }
-    if (!hub.isOnline(machineId)) {
-      const lastSeenAt = (await findMachineLastSeen(db, machineId))?.getTime() ?? Date.now();
-      const notice = offlineNotice(lastSeenAt, Date.now(), wake.timezone);
+    let machineId: string;
+    try {
+      machineId = await requireReadyWorkspace(db, hub, bot);
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      const offline =
+        bot.machineId && !hub.isOnline(bot.machineId) && error.message.includes("离线");
+      const lastSeenAt = offline ? await findMachineLastSeen(db, bot.machineId!) : undefined;
+      const notice = lastSeenAt
+        ? offlineNotice(lastSeenAt.getTime(), Date.now(), wake.timezone)
+        : error.message + "。未执行。";
       const message = await say(wake, bot.id, notice);
-      return { botId: bot.id, outcome: "offline", messageId: message.id };
+      return { botId: bot.id, outcome: offline ? "offline" : "no-machine", messageId: message.id };
     }
 
     const said: Spoken = {
@@ -303,6 +386,16 @@ export function createDispatcher(deps: {
       );
       if (busy) {
         if (wake.retry) throw new AppError("conflict", "这个 Bot 还在处理当前对话");
+        if (
+          author.kind !== "member" ||
+          busy.origin?.kind !== "member" ||
+          busy.origin.memberId !== author.id
+        ) {
+          // 先作废正在等待的决定，再把不同主体的话交给模型。
+          busy.origin = { kind: "mixed" };
+          deps.invalidateDeviceAccess?.(busy.id);
+          await markMixed(db, busy.id);
+        }
         attachments.grant(busy.id, wake.attachments);
         if (hub.steer(busy.id, steerText(said, wake.timezone), wake.attachments, wake.skillCommand))
           return { botId: bot.id, outcome: "steered" };
@@ -340,7 +433,33 @@ export function createDispatcher(deps: {
       handoff: chosen ? input.handoff : undefined,
       timezone: wake.timezone,
     });
-    return start(wake, bot, machineId, model, sessionId, prompt);
+    return start(
+      {
+        chatId: chat.id,
+        reference: messageReference(wake.message),
+        origin:
+          author.kind === "member"
+            ? { kind: "member", memberId: author.id }
+            : chosen && input.routineRevision !== undefined
+              ? {
+                  kind: "routine",
+                  routineId: author.id,
+                  via: author.via,
+                  revision: input.routineRevision,
+                }
+              : { kind: "mixed" },
+        fireId: input.fireId,
+        retry: wake.retry,
+        skillCommand: wake.skillCommand,
+        teamMemory: wake.teamMemory,
+        teammates: teammates(wake, bot.id),
+      },
+      bot,
+      machineId,
+      model,
+      sessionId,
+      prompt,
+    );
   }
 
   async function prepareWake(
@@ -401,6 +520,8 @@ export function createDispatcher(deps: {
     const allBots = await listWakeBots(db);
     const bot = allBots.find((candidate) => candidate.id === reply.authorId);
     if (!bot) throw new AppError("not-found", "没有这个 Bot");
+    if (chat.botId === null && !chatAllowsBot(chat, bot.id))
+      throw new AppError("conflict", `Bot「${bot.name}」不在这个群聊里`);
     const attached = await attachments.of([trigger.id]);
     const message = live.message(trigger, null, attached.get(trigger.id));
     const wake = await prepareWake(chat, allBots, trigger, message, {
@@ -412,12 +533,77 @@ export function createDispatcher(deps: {
     await wakeBot({ ...wake, retry: { reply, model: body.model } }, bot);
   }
 
+  async function existingMessage(
+    input: DispatchInput,
+    memberId: string,
+    clientMessageId: string,
+  ): Promise<Message | undefined> {
+    const existing = await findSentMessage(db, memberId, clientMessageId);
+    if (!existing) return;
+    const files = (await attachments.of([existing.id])).get(existing.id) ?? [];
+    const text = existing.parts[0];
+    if (
+      existing.channelId !== input.chatId ||
+      text?.kind !== "text" ||
+      text.text !== storable(input.text) ||
+      existing.reference?.id !== input.replyTo ||
+      JSON.stringify(files.map((file) => file.id)) !== JSON.stringify(input.attachments ?? [])
+    )
+      throw new AppError("conflict", "这条消息已发送，内容已变更，请核对后再发");
+    return live.message(existing, null, files);
+  }
+
   async function dispatchNow(input: DispatchInput): Promise<Dispatched | undefined> {
     const chat = await findChat(db, input.chatId);
     if (!chat) return undefined;
     const { author } = input;
     const text = storable(input.text);
+    const mentionText = input.mentionsIn ?? text;
+    if (author.kind === "member" && input.clientMessageId) {
+      const prior = await existingMessage(input, author.id, input.clientMessageId);
+      if (prior) return { message: prior, woken: [] };
+    }
+    const allBots = await listWakeBots(db);
+    const mentioned =
+      author.kind === "member" && chat.botId === null
+        ? memberMentions(chat, mentionText, allBots)
+        : undefined;
     const fileIds = input.attachments ?? [];
+    if (author.kind === "member") {
+      await attachments.check(fileIds, author.id);
+      // 全部收件人不可用时不消耗附件、不落消息；部分成员可用时仍能在同一群聊独立处理。
+      const [quoted] = input.replyTo ? await messagesByIds(db, [input.replyTo]) : [];
+      const targetIds =
+        chat.botId !== null
+          ? [chat.botId]
+          : memberGroupTargets(
+              chat,
+              mentionText,
+              mentioned ?? [],
+              {
+                ...(quoted?.message.channelId === chat.id && {
+                  reference: messageReference(live.message(quoted.message, quoted.run)),
+                }),
+              },
+              allBots,
+            );
+      let pending: AppError | undefined;
+      for (const id of targetIds) {
+        const bot = allBots.find((item) => item.id === id);
+        if (!bot) continue;
+        try {
+          await requireReadyWorkspace(db, hub, bot);
+          pending = undefined;
+          break;
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          pending = error;
+        }
+      }
+      if (pending) throw pending;
+    } else if (chat.botId === null && !chatAllowsBot(chat, author.botId)) {
+      throw new AppError("conflict", "例行任务所属 Bot 不在这个群聊里");
+    }
     const { row: trigger, message } = await messages.store({
       chatId: chat.id,
       author,
@@ -425,13 +611,15 @@ export function createDispatcher(deps: {
       fireId: input.fireId,
       attachments: fileIds,
       replyTo: input.replyTo,
+      clientMessageId: input.clientMessageId,
     });
-
-    const allBots = await listWakeBots(db);
-    // Bot 自己的对话里消息只交给它；群聊里是被 @ 的。例行任务所属的 Bot 排在最前面，不用 @。
-    const mentioned =
-      chat.botId === null ? findMentions(input.mentionsIn ?? text, allBots) : [chat.botId];
-    const ids = new Set([...(author.kind === "routine" ? [author.botId] : []), ...mentioned]);
+    const targets =
+      mentioned !== undefined
+        ? memberGroupTargets(chat, mentionText, mentioned, message, allBots)
+        : chat.botId === null
+          ? findMentions(mentionText, allBots).filter((id) => chatAllowsBot(chat, id))
+          : [chat.botId];
+    const ids = new Set([...(author.kind === "routine" ? [author.botId] : []), ...targets]);
     const woken: Woken[] = [];
     if (ids.size === 0) return { message, woken };
 
@@ -458,6 +646,8 @@ export function createDispatcher(deps: {
   }
 
   return {
+    delegate: createDelegations({ db, hub, models, live, exclusive, start }),
+
     /** 只唤醒原回复的 Bot。和普通派发串行，重复点击或其他设备已重试时拒绝旧请求。 */
     retry(messageId: string, memberId: string, body: RetryMessageBody): Promise<void> {
       return exclusive(() => retryNow(messageId, memberId, body));
@@ -465,10 +655,11 @@ export function createDispatcher(deps: {
 
     /**
      * 在一个对话里发一条消息并唤醒该唤醒的 Bot：存下消息、发 `message` 事件，然后逐个唤醒（见本文件开头的五种结果）。
-     * 成员发消息和例行任务触发都走它。Bot 自己的对话里唤醒的是那个 Bot；群聊里是文字中 `@` 到的 Bot，一个都没有时只存消息。
+     * 成员在 Bot 自己的对话里发消息时唤醒它；群聊中先看点名，再看引用的 Bot，最后找默认负责人。
+     * 例行任务的所属 Bot 总会被唤醒。
      * 返回时被唤醒的 Bot 的任务已经下发，但还没有做完；做完时会发 `run` 事件，并调用 `onEnded` 登记的监听函数。
      * @returns 对话不存在时返回 `undefined`，什么都不做
-     * @throws 存这条消息时出错会抛出；消息存下之后唤醒某个 Bot 出的错不抛出，记在那个 Bot 的结果里（`failed`）
+     * @throws 成员在群聊里点名群外 Bot，或存消息出错时抛出；消息存下后唤醒 Bot 出错记为 `failed`
      */
     dispatch(input: DispatchInput): Promise<Dispatched | undefined> {
       return exclusive(() => dispatchNow(input));

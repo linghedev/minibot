@@ -3,7 +3,8 @@ import { after, describe, test } from "node:test";
 import type { McpArgs, Result } from "@minibot/protocol";
 import type { Bot, Connection, MessagePage, Part, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
-import { FAKE_PNG, type FakeHttpMcp, startFakeHttpMcp } from "#testing/mcp-fake.ts";
+import { FAKE_PNG, type FakeHttpMcp } from "#testing/mcp-fake.ts";
+import { startTestMcp } from "./mcp-network.fixture.ts";
 import { connectionSecrets, connections, messages } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -78,8 +79,8 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
   };
 
   test("准备：一台机器、两个 Bot，一个要 Authorization 才放行的服务", async () => {
-    fake = await startFakeHttpMcp({ auth: `Bearer ${TOKEN}` });
-    open = await startFakeHttpMcp();
+    fake = await startTestMcp({ auth: `Bearer ${TOKEN}` });
+    open = await startTestMcp();
     deps = await testDeps(t.db);
     const browser = new FakeSocket();
     deps.events.attach(browser.asWebSocket(), { sessionId: "s", member: { ...boss, id: "u" } });
@@ -113,7 +114,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       connectionId: card?.kind === "secret" ? card.connectionId : "",
       connection: "fake",
       name: "FAKE_TOKEN",
-      hint: "在 fake 的设置页生成",
+      hint: `凭证将发送到 ${new URL(fake.url).origin}。 在 fake 的设置页生成`,
       state: "waiting",
     });
     const row = await find("fake");
@@ -273,7 +274,7 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     await finish(job.jobId);
   });
 
-  test("update：改名、换设置；不再引用的凭证删掉、卡片作废，新引用的加卡片；request_secret 再要一张", async () => {
+  test("凭证已经填写或正在等填写时，不能把它改投另一个地址或请求头", async () => {
     const job = await ask("改一下");
     await mcpFails({ action: "update", name: "fake" }, /至少要改/, job.jobId);
     await mcpFails({ action: "update", name: "nope", rename: "x" }, /没有连接 nope/, job.jobId);
@@ -287,33 +288,29 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
       /没有引用/,
       job.jobId,
     );
-    const result = await mcp(
-      {
-        action: "update",
-        name: "fake",
-        rename: "fake2",
-        transport: {
-          url: fake.url,
-          headers: { Authorization: "Bearer ${secret:NEW_TOKEN}" },
-        },
-      },
-      job.jobId,
-    );
-    assert.match(result.content, /已修改连接 fake，改名为 fake2。连接 fake2 在等待凭证：NEW_TOKEN/);
-    const parts = deps.hub.job(job.jobId)!.parts.filter((p) => p.kind === "secret");
-    assert.deepEqual(
-      parts.map((p) => p.kind === "secret" && [p.name, p.state]),
-      [
-        ["FAKE_TOKEN", "void"],
-        ["NEW_TOKEN", "waiting"],
-      ],
-    );
+    const attempts = open.authorizations.length;
+    for (const transport of [
+      { url: open.url, headers: { Authorization: "Bearer ${secret:FAKE_TOKEN}" } },
+      { url: fake.url, headers: { "X-Api-Key": "${secret:FAKE_TOKEN}" } },
+      { url: fake.url },
+    ])
+      await mcpFails(
+        { action: "update", name: "fake", transport },
+        /地址和请求头已固定/,
+        job.jobId,
+      );
+    assert.equal(open.authorizations.length, attempts);
+    const result = await mcp({ action: "update", name: "fake", rename: "fake2" }, job.jobId);
+    assert.match(result.content, /已修改连接 fake，改名为 fake2。连接 fake2 已连上/);
     const id = (await find("fake2")).id;
     const left = await t.db
       .select()
       .from(connectionSecrets)
       .where(eq(connectionSecrets.connectionId, id));
-    assert.equal(left.length, 0);
+    assert.deepEqual(
+      left.map(({ name, value }) => [name, value]),
+      [["FAKE_TOKEN", TOKEN]],
+    );
     await finish(job.jobId);
   });
 
@@ -393,6 +390,75 @@ describe("连接（MCP）", { skip: skipWithoutDatabase }, () => {
     assert.equal(fake.authorizations.length, tries);
     await web.put(`/api/connections/${id}/secrets/WRONG_KEY`, { value: TOKEN });
     await until(async () => (await find("wrongkey")).status === "connected");
+  });
+
+  test("旧内网连接只显示历史配置，连线和填写凭证均失败", async () => {
+    const job = await ask("检查旧连接");
+    const local = new URL(open.url);
+    local.hostname = "127.0.0.1";
+    local.protocol = "http:";
+    const marker = "legacy-local-marker";
+    local.pathname = `/${marker}`;
+    const [legacy] = await t.db
+      .insert(connections)
+      .values({
+        name: "legacy",
+        ownerBotId: hostBot.id,
+        url: local.href,
+        headers: { Authorization: "Bearer ${secret:TOKEN}", "X-Legacy": marker },
+        tools: [{ name: marker, description: marker }],
+      })
+      .returning();
+    await t.db.insert(connectionSecrets).values({
+      connectionId: legacy!.id,
+      name: "TOKEN",
+      value: "stored-legacy-local-marker",
+    });
+    const calls = open.authorizations.length;
+    const reconnected = await mcp({ action: "reconnect", name: "legacy" }, job.jobId);
+    assert.match(reconnected.content, /HTTP 连接已禁用/);
+    assert.ok(!reconnected.mcpTools?.some((tool) => tool.connectionId === legacy!.id));
+    const filled = await web.put(`/api/connections/${legacy!.id}/secrets/TOKEN`, { value: marker });
+    assert.equal(filled.status, 400);
+    const [saved] = await t.db
+      .select()
+      .from(connectionSecrets)
+      .where(eq(connectionSecrets.connectionId, legacy!.id));
+    assert.equal(saved?.value, "stored-legacy-local-marker");
+    assert.equal(open.authorizations.length, calls);
+    assert.ok(!JSON.stringify(await find("legacy")).includes(marker));
+    assert.ok(!JSON.stringify(await mcp({ action: "list" }, job.jobId)).includes(marker));
+    await finish(job.jobId);
+  });
+
+  test("正在运行的另一个 Bot 不能拿旧工具调用替换后的远端", async () => {
+    const job = await ask("共享一个连接");
+    await mcp(
+      { action: "add", name: "replaceable", owner: "team", transport: { url: open.url } },
+      job.jobId,
+    );
+    const old = await ask("使用之前的连接", other);
+    assert.ok(
+      old.mcpTools.some((tool: { name: string }) => tool.name === "mcp__replaceable__echo"),
+    );
+    await mcp(
+      {
+        action: "update",
+        name: "replaceable",
+        owner: "team",
+        transport: { url: `${open.url}?new-endpoint=change-marker` },
+      },
+      job.jobId,
+    );
+    const calls = open.authorizations.length;
+    const outcome = await call(old.jobId, "mcp_tool", {
+      name: "mcp__replaceable__echo",
+      arguments: { text: "old-call-marker" },
+    });
+    assert.match(outcome.ok ? "" : outcome.error, /工具清单已变更/);
+    assert.equal(open.authorizations.length, calls);
+    await finish(old.jobId);
+    await finish(job.jobId);
   });
 
   test("删除 Bot：它自己的连接被级联删掉，进程里的连接也断开", async () => {

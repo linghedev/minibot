@@ -22,7 +22,8 @@ import type { Bot, Connection, MessagePage } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
-import { type FakeHttpMcp, startFakeHttpMcp } from "#testing/mcp-fake.ts";
+import { type FakeHttpMcp } from "#testing/mcp-fake.ts";
+import { startTestMcp } from "./mcp-network.fixture.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { TEST_HOST_KEY } from "#testing/runner.ts";
 import { testClient } from "#testing/client.ts";
@@ -100,8 +101,8 @@ describe("连接的端到端流程", { skip: skipWithoutDatabase }, () => {
   });
 
   test("一次任务里加上连接并马上调用；要凭证的填了凭证之后下一次任务能用", async () => {
-    fake = await startFakeHttpMcp({ auth: `Bearer ${TOKEN}` });
-    open = await startFakeHttpMcp();
+    fake = await startTestMcp({ auth: `Bearer ${TOKEN}` });
+    open = await startTestMcp();
     const models = await createModels(join(home, "pi"));
     const faux = fauxProvider({
       provider: "faux",
@@ -166,7 +167,10 @@ describe("连接的端到端流程", { skip: skipWithoutDatabase }, () => {
     await send("接上远程的服务", 4);
     const card = (await messages())[3]!.parts.find((p) => p.kind === "secret");
     assert.equal(card?.kind === "secret" && card.state, "waiting");
-    assert.equal(card?.kind === "secret" && card.hint, "在设置页生成");
+    assert.equal(
+      card?.kind === "secret" && card.hint,
+      `凭证将发送到 ${new URL(fake.url).origin}。 在设置页生成`,
+    );
     const remote = (await web.get<Connection[]>("/api/connections")).body.find(
       (c) => c.name === "remote",
     )!;

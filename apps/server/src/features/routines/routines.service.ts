@@ -68,6 +68,10 @@ export type RoutinesServiceDeps = {
   events: Events;
   /** 定时和触发（`scheduler.service.ts`）。 */
   scheduler: Scheduler;
+  /** 从所有者授权和当前连接计算可公开的设备依赖。 */
+  summarizeDevices?: (botId: string, rows: Routine[]) => Promise<void>;
+  /** 定义变化后立即取消在途请求，更新个人授权列表。 */
+  routineChanged?: (id: string) => void;
   /** 团队默认时区（设置里的 `defaultTimezone`），由 `app.ts` 接上。 */
   defaultTimezone: () => Promise<string>;
   /** 环境变量 `MINIBOT_URL` 的值，没设时是 `undefined`。 */
@@ -251,7 +255,10 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
           "改完之后就没有任何触发方式了，没有修改。要保留 webhook 就不要写 webhook: false；要保留定时就不要写 removeSchedule；要停掉这条例行任务就用 delete",
         );
       if (Object.keys(changes).length > 0) {
-        await updateRoutine(db, row.id, changes);
+        const saved = await updateRoutine(db, row.id, changes);
+        if (!saved) throw new AppError("not-found", "没有这条例行任务");
+        Object.assign(next, saved);
+        deps.routineChanged?.(row.id);
         await scheduler.reschedule(next, timezone);
         changed(source.botId);
       }
@@ -278,6 +285,7 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
       const row = await ownRoutine(source.botId, id);
       scheduler.disarm(row.id);
       await deleteRoutine(db, row.id);
+      deps.routineChanged?.(row.id);
       changed(source.botId);
       return { id: row.id, name: row.name, webhook: Boolean(row.webhookToken) };
     },
@@ -293,7 +301,12 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
       if (!(await botExists(db, botId))) throw new AppError("not-found", "没有这个 Bot");
       const rows = await listBotRoutines(db, botId);
       const timezone = await deps.defaultTimezone();
-      return rows.map((row) => presentRoutine(row, { timezone, base }));
+      const result = rows.map((row) => ({
+        ...presentRoutine(row, { timezone, base }),
+        ...(row.document && { document: row.document }),
+      }));
+      await deps.summarizeDevices?.(botId, result);
+      return result;
     },
 
     /**
@@ -313,12 +326,16 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
         return "expired";
       const timezone = await deps.defaultTimezone();
       if (row.enabled !== enabled) {
-        await updateRoutine(db, id, { enabled });
-        row.enabled = enabled;
+        const saved = await updateRoutine(db, id, { enabled });
+        if (!saved) return "missing";
+        Object.assign(row, saved);
+        deps.routineChanged?.(id);
         await scheduler.reschedule(row, timezone);
         changed(row.botId);
       }
-      return presentRoutine(row, { timezone, base });
+      const routine = presentRoutine(row, { timezone, base });
+      await deps.summarizeDevices?.(row.botId, [routine]);
+      return routine;
     },
 
     /**
@@ -330,6 +347,7 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
       scheduler.disarm(id);
       const botId = await deleteRoutine(db, id);
       if (botId === undefined) return false;
+      deps.routineChanged?.(id);
       changed(botId);
       return true;
     },
@@ -370,7 +388,8 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     /**
      * 团队默认时区改了之后调用：没写时区的例行任务按新时区重算下次触发时间，并给它们所属的 Bot 各发一次 `changed: routines`。
      */
-    async timezoneChanged(): Promise<void> {
+    async timezoneChanged(revised: readonly string[]): Promise<void> {
+      for (const id of revised) deps.routineChanged?.(id);
       const timezone = await deps.defaultTimezone();
       const rows = await listAllRoutines(db);
       const touched = new Set<string>();

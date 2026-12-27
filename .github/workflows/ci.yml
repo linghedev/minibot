@@ -60,7 +60,7 @@ jobs:
           test "$("$runner" --version)" = "$version"
 
           # server 用构建产物起（和发布出去的包是同一份），库是上面那个空库，启动时自己迁移。
-          PORT=3917 MINIBOT_JOIN_KEY=ci-join-key MINIBOT_HOME="$RUNNER_TEMP/server-home" \
+          PORT=3917 MINIBOT_WORKSPACE_KEY=ci-workspace-key MINIBOT_HOME="$RUNNER_TEMP/server-home" \
             node apps/cli/dist/cli.mjs server > "$RUNNER_TEMP/server.log" 2>&1 &
           for _ in $(seq 1 60); do
             curl -fsS http://127.0.0.1:3917/api/health > /dev/null 2>&1 && break
@@ -73,7 +73,7 @@ jobs:
             -d '{"name":"ci","email":"ci@example.com","password":"ci-password-123"}' \
             http://127.0.0.1:3917/api/setup > /dev/null
 
-          MINIBOT_JOIN_KEY=ci-join-key MINIBOT_HOME="$RUNNER_TEMP/runner-home" \
+          MINIBOT_WORKSPACE_KEY=ci-workspace-key MINIBOT_HOME="$RUNNER_TEMP/runner-home" \
             "$runner" --server http://127.0.0.1:3917 --name ci-binary > "$RUNNER_TEMP/runner.log" 2>&1 &
 
           online() {

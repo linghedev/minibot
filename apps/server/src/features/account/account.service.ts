@@ -64,6 +64,7 @@ import {
   setPasswordHash,
   userExists,
 } from "./account.repository.ts";
+import { disarmResetAccount } from "#features/devices/identity.repository.ts";
 import { hashPassword, hashToken, newToken, verifyPassword } from "./passwords.ts";
 
 /** 邀请链接的有效期，毫秒。 */
@@ -104,6 +105,8 @@ export type AccountServiceDeps = {
   events: Events;
   /** 建好第一个账号后检查要不要建主机 Bot。 */
   hostBot: HostBotService;
+  /** 删除成员或通过重置链接更换账号凭证后，立即使设备连接与未决审批失效。 */
+  removed?: (memberId: string) => void;
 };
 
 /** 账号这一层，见 `createAccountService`。 */
@@ -273,6 +276,7 @@ export function createAccountService(deps: AccountServiceDeps) {
         return sessionIds;
       });
       closeSessions(ended);
+      deps.removed?.(id);
       events.publish({ type: "changed", resource: "members" });
     },
 
@@ -338,6 +342,7 @@ export function createAccountService(deps: AccountServiceDeps) {
         if (userId === undefined) return undefined;
         const member = await setPasswordHash(tx, userId, passwordHash);
         if (!member) return undefined;
+        await disarmResetAccount(tx, member.id);
         return { member: presentMember(member), ended: await deleteUserSessions(tx, member.id) };
       });
       if (!result) {
@@ -345,6 +350,7 @@ export function createAccountService(deps: AccountServiceDeps) {
         throw new AppError("gone", status.valid ? "这条重置链接刚刚被用掉了" : status.reason);
       }
       closeSessions(result.ended);
+      deps.removed?.(result.member.id);
       return result.member;
     },
 

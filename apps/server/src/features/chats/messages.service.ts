@@ -57,6 +57,7 @@ export type StoreInput = {
   author: Exclude<Author, { kind: "bot" }>;
   text: string;
   replyTo?: string | undefined;
+  clientMessageId?: string | undefined;
   fireId?: string | undefined;
   attachments: readonly string[];
 };
@@ -137,6 +138,7 @@ export function createMessagesService(deps: {
         const inserted = await insertMessage(tx, {
           channelId: input.chatId,
           authorKind: author.kind,
+          clientMessageId: input.clientMessageId,
           authorId: author.kind === "routine" ? author.botId : author.id,
           ...(author.kind === "routine" && {
             routineId: author.id,

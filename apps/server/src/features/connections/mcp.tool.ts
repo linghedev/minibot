@@ -24,7 +24,7 @@ function describe(name: string, outcome: Outcome): string {
   if (outcome.status === "waiting")
     return `连接 ${name} 在等待凭证：${outcome.missing.join("、")}。已经在你的回复里放了凭证卡片，成员填好后 server 会自动去连，填完的结果会出现在对话里；不要让成员把值发在对话里。`;
   if (outcome.status === "disabled") return `连接 ${name} 已停用。`;
-  return `连接 ${name} 连不上：${outcome.error ?? "原因不明"}。server 会自动重试；设置写错了就用 update 改。`;
+  return `连接 ${name} 连不上：${outcome.error ?? "原因不明"}。用 mcp 的 list 查看当前状态。`;
 }
 
 // 改动成功之后的工具结果：去连的结果，加上这次任务里现在就能调用的它的工具。
@@ -45,7 +45,7 @@ function listText(rows: UsableConnection[]): string {
     .map((row) => {
       const lines = [`- ${row.name}（${ownerWord(row.owner)}）`];
       if (row.shadowed) lines.push("  你自己有一条同名的连接，用的是你自己的那条");
-      lines.push(`  地址：${row.transport.url}`);
+      if (row.transport.url) lines.push(`  地址：${row.transport.url}`);
       const names = Object.keys(row.transport.headers);
       if (names.length) lines.push(`  请求头：${names.join("、")}（值不显示）`);
       if (row.secrets.length) lines.push(`  凭证：${row.secrets.join("、")}`);

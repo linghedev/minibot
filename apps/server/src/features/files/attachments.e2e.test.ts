@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,7 +22,7 @@ import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
-import { TEST_HOST_KEY } from "#testing/runner.ts";
+import { TEST_HOST_KEY, skipWorkspaceFiles } from "#testing/runner.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-attach-e2e-"));
@@ -45,7 +45,7 @@ function respond(messages: PiMessage[]): AssistantMessage {
       return fauxAssistantMessage(fauxText(`插话里的附件在 ${path}`));
     }
     if (text.includes("等一下"))
-      return fauxAssistantMessage(fauxToolCall("bash", { command: "sleep 2" }), {
+      return fauxAssistantMessage(fauxToolCall("bash", { command: "exec sleep 2" }), {
         stopReason: "toolUse",
       });
     const path = /^- (\/\S+\.log)（/m.exec(text)?.[1];
@@ -67,7 +67,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 15_000) {
   }
 }
 
-describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
+describe("附件的端到端流程", { skip: skipWithoutDatabase || skipWorkspaceFiles }, () => {
   const t = useTestDatabase();
   let runner: ChildProcess | undefined;
   let closeServer: (() => void) | undefined;
@@ -163,9 +163,12 @@ describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
       kind: "text",
       text: "读到：upstream timed out (110)；看到 1 张图",
     });
-    const dir = join(home, "attachments", sent.id);
-    assert.equal(await readFile(join(dir, "nginx-error.log"), "utf8"), "upstream timed out (110)");
-    assert.deepEqual(await readFile(join(dir, "截图.png")), PNG);
+    const dir = join(home, "bots", bot!.id, "workspace-resources", "attachments", sent.id);
+    assert.equal(
+      await readFile(join(dir, log.id, "nginx-error.log"), "utf8"),
+      "upstream timed out (110)",
+    );
+    assert.deepEqual(await readFile(join(dir, shot.id, "截图.png")), PNG);
 
     // 执行中插话带一个附件：runner 下载后在插话后面写明路径。
     await post(`/api/chats/${bot!.chatId}/messages`, { text: "等一下" });
@@ -176,8 +179,20 @@ describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
       attachments: [extra.id],
     });
     const steered = await finished();
-    const path = join(home, "attachments", steer.id, "extra.txt");
-    assert.deepEqual(steered.parts.at(-1), { kind: "text", text: `插话里的附件在 ${path}` });
+    const path = join(
+      home,
+      "bots",
+      bot!.id,
+      "workspace-resources",
+      "attachments",
+      steer.id,
+      extra.id,
+      "extra.txt",
+    );
+    assert.deepEqual(steered.parts.at(-1), {
+      kind: "text",
+      text: `插话里的附件在 ${await realpath(path)}`,
+    });
     assert.equal(await readFile(path, "utf8"), "more");
 
     runner.kill();

@@ -1,29 +1,20 @@
 /**
- * runner 握手时的鉴权：认出 `hello` 来自哪台机器，或者把一台新机器登记进 `machines` 表（PRD D-5）。hub 收到 `hello` 后调用 `admit`。
- *
- * - 已经加入的机器用机器凭证证明自己：server 只存凭证的 SHA-256（`machines.credential_hash`），比较用恒定时间的比较。
- *   机器被移除时行删掉，凭证随之作废。是不是主机以表里的 `is_host` 为准，不看 `hello.host`。
- * - 新机器用加入密钥加入：server 生成一份机器凭证，存哈希、把凭证本身随 `welcome` 发给 runner，只发这一次。
- *   报的机器 id 已经有一台机器时拒绝：拿到加入密钥不等于能顶替已有的机器。
- * - 主机 runner 用的不是团队的加入密钥，是 server 每次启动时生成、只交给自己拉起的那个子进程的主机加入密钥（`hostKey`）。
- *   用团队的加入密钥不能以主机加入；用主机加入密钥加入的一定是主机。主机换了机器 id 时（数据目录被清掉、换了 `MINIBOT_HOME`），
- *   新的这台接替表里原来的主机：Bot 改挂过来，成员改过的名称带过来，原来那一行删掉，原来那份凭证随之作废。
- *
- * 加入密钥只用在新机器加入这一刻：更换加入密钥之后，已经加入的机器照常用机器凭证连接。
- * 凭证和密钥都不打印。
+ * 核验 Runner 的机器凭证，或使用部署者的密钥登记工作环境。Hub 只接纳已获工作环境授权的身份。
+ * 主机身份和远端工作环境分开验证。主机报告新 ID 时暂停旧环境，保留原身份、凭证及 Bot 关联供恢复。
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { type Hello, REJECT_REASON } from "@minibot/protocol";
 import type { Db } from "#core/db/client.ts";
 import { type Admission, storable } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
+import { assignDefaultWorkspace, lockHostBotCreated } from "#features/bots/bots.repository.ts";
 import {
-  deleteMachines,
+  enableWorkspace,
   findCredential,
   hasNamesake,
+  hasOtherHost,
   insertMachine,
-  moveBots,
-  otherHosts,
+  suspendHostWorkspaces,
 } from "./machines.repository.ts";
 
 const sha256 = (text: string): Buffer => createHash("sha256").update(text).digest();
@@ -43,80 +34,118 @@ export function sameSecret(a: string, b: string): boolean {
 }
 
 /**
- * 创建握手鉴权这一层，它的 `admit` 交给 `createHub`。一个 server 进程只建一个（`app.ts`）。
- * @param deps `joinKey` 取现在生效的团队加入密钥，每次有新机器加入时调用一次，所以更换后立刻按新的核对；
- *   `hostKey` 是主机加入密钥，只交给 server 自己拉起的主机 runner；`events` 用来在新机器登记好、主机接替之后往网页发 `changed`
+ * 创建供 Hub 使用的工作环境鉴权。
+ * @param deps `hostKey` 只交给 Server 拉起的主机 Runner；`workspaceKey` 由部署者配置给额外工作环境。
+ *   `joinKey` 用于识别旧版团队加入请求，并防止同一把密钥兼任工作环境密钥。
  */
 export function createMachineAuthService(deps: {
   db: Db;
   events: Events;
   joinKey: () => string;
   hostKey: string;
+  workspaceKey?: string | undefined;
 }) {
-  const { db, events, joinKey, hostKey } = deps;
+  const { db, events, joinKey, hostKey, workspaceKey } = deps;
 
-  async function reconnect(hello: Hello, credential: string): Promise<Admission> {
-    const row = await findCredential(db, hello.machineId);
-    if (!row) return { ok: false, reason: REJECT_REASON.unknown };
-    // 存的是十六进制的哈希，长度固定，直接比两段哈希的字节。
-    const ok = timingSafeEqual(
-      Buffer.from(hashCredential(credential), "hex"),
-      Buffer.from(row.hash, "hex"),
+  function authorizedKey(key: string | undefined): boolean {
+    return (
+      key !== undefined &&
+      workspaceKey !== undefined &&
+      workspaceKey.trim() !== "" &&
+      sameSecret(key, workspaceKey) &&
+      !sameSecret(key, joinKey())
     );
-    if (!ok) return { ok: false, reason: REJECT_REASON.credential };
+  }
+
+  function publishWorkspaceChange(): void {
+    events.publish({ type: "changed", resource: "machines" });
+    events.publish({ type: "changed", resource: "bots" });
+  }
+
+  async function reconnect(
+    hello: Hello,
+    credential: string,
+    key: string | undefined,
+  ): Promise<Admission> {
+    const id = hello.machineId;
+    const row = await findCredential(db, id);
+    if (!row) return { ok: false, reason: REJECT_REASON.unknown };
+    if (!sameSecret(hashCredential(credential), row.hash))
+      return { ok: false, reason: REJECT_REASON.credential };
+    if (!row.workspace) {
+      if (!row.isHost && !authorizedKey(key)) return { ok: false, reason: REJECT_REASON.workspace };
+      const restored = await db.transaction(async (tx) => {
+        if (row.isHost) await lockHostBotCreated(tx);
+        if (!(await enableWorkspace(tx, id, row.hash))) return false;
+        if (row.isHost) await assignDefaultWorkspace(tx, id);
+        return true;
+      });
+      if (!restored) return { ok: false, reason: REJECT_REASON.unknown };
+      publishWorkspaceChange();
+    }
     return { ok: true, hello: { ...hello, host: row.isHost } };
   }
 
-  async function join(hello: Hello, key: string): Promise<Admission> {
-    const host = sameSecret(key, hostKey);
-    if (!host && !sameSecret(key, joinKey())) return { ok: false, reason: REJECT_REASON.joinKey };
+  async function join(hello: Hello, key: string | undefined): Promise<Admission> {
+    const host = hello.joinKey !== undefined && sameSecret(hello.joinKey, hostKey);
     if (!host && hello.host) return { ok: false, reason: REJECT_REASON.notHost };
+    if (!host && !authorizedKey(key)) {
+      const legacy = hello.joinKey !== undefined && sameSecret(hello.joinKey, joinKey());
+      return {
+        ok: false,
+        reason: key !== undefined || legacy ? REJECT_REASON.workspace : REJECT_REASON.joinKey,
+      };
+    }
     const credential = newCredential();
     const id = hello.machineId;
-    const at = new Date();
+    const name = storable(hello.name);
     const result = await db.transaction(async (tx) => {
-      const replaced = host ? await otherHosts(tx, id) : [];
+      if (host) {
+        await lockHostBotCreated(tx);
+        if (await hasOtherHost(tx, id)) {
+          return { kind: "host-recovery", suspended: await suspendHostWorkspaces(tx) } as const;
+        }
+      }
       const inserted = await insertMachine(tx, {
         id,
-        // 文字来自 runner，存不进数据库的字符（0 字节等）去掉，不然这台机器一直加入不了。
-        name: replaced[0]?.name ?? storable(hello.name),
+        name,
         os: storable(hello.os),
         arch: storable(hello.arch),
         runnerVersion: storable(hello.version),
         isHost: host,
+        workspace: true,
         credentialHash: hashCredential(credential),
-        lastSeenAt: at,
+        lastSeenAt: new Date(),
       });
-      if (!inserted) return undefined;
-      let movedBots = 0;
-      if (replaced.length > 0) {
-        const old = replaced.map((machine) => machine.id);
-        movedBots = await moveBots(tx, old, id);
-        await deleteMachines(tx, old);
-      }
-      const namesake = host ? false : await hasNamesake(tx, hello.name, id);
-      return { movedBots, namesake };
+      if (!inserted) return { kind: "taken" } as const;
+      const assigned = host ? await assignDefaultWorkspace(tx, id) : 0;
+      const namesake = !host && (await hasNamesake(tx, name, id));
+      return { kind: "registered", assigned, namesake } as const;
     });
-    if (!result) return { ok: false, reason: REJECT_REASON.taken };
-    console.log(`新机器加入：${hello.name}（${id}）${host ? "，是主机" : ""}`);
+    if (result.kind === "taken") return { ok: false, reason: REJECT_REASON.taken };
+    if (result.kind === "host-recovery") {
+      if (result.suspended) publishWorkspaceChange();
+      return { ok: false, reason: REJECT_REASON.hostRecovery };
+    }
+    console.log(`工作环境接入：${name}（${id}）${host ? "，是主机" : ""}`);
     if (result.namesake)
-      console.log(
-        `已经有一台叫「${hello.name}」的机器。如果是同一台机器重装系统或删了数据目录后重新加入，原来那条记录不会再连上，请在网页的「机器」里移除它。`,
-      );
+      console.log(`已有同名工作环境「${name}」，请核对原工作环境及它的 Bot 是否需要迁移。`);
     events.publish({ type: "changed", resource: "machines" });
-    if (result.movedBots > 0) events.publish({ type: "changed", resource: "bots" });
-    return { ok: true, hello: { ...hello, host }, credential };
+    if (result.assigned > 0) events.publish({ type: "changed", resource: "bots" });
+    const { joinKey: _key, ...identity } = hello;
+    return { ok: true, hello: { ...identity, host }, credential };
   }
 
   return {
     /**
-     * 认一条 `hello`：带机器凭证的按凭证认，不带的按加入密钥（或主机加入密钥）当成新机器登记。
-     * @returns 接受时 `hello.host` 已换成表里记的值，新机器还带着发给它的凭证；拒绝时带着 `REJECT_REASON` 里的原因。
-     *   查库或写库出错时 Promise 失败，这时不该把 runner 当成被拒绝（它下次重连还能成功）
+     * 核验 Runner 来自已登记的工作环境，或登记部署者指定的新工作环境。
+     * @returns 接受时使用数据库中的主机身份，不下传部署密钥；新机器另带只发送一次的机器凭证。
+     *   拒绝时带有供 Runner 显示的原因，查库失误则让连接按服务端错误处理。
      */
     admit(hello: Hello): Promise<Admission> {
-      if (hello.credential !== undefined) return reconnect(hello, hello.credential);
-      return join(hello, hello.joinKey ?? "");
+      const { workspaceKey: key, ...identity } = hello;
+      if (identity.credential !== undefined) return reconnect(identity, identity.credential, key);
+      return join(identity, key);
     },
   };
 }

@@ -20,9 +20,13 @@ export async function insertSettingsRow(
   await db.insert(settings).values(values).onConflictDoNothing();
 }
 
-/** 那一行；还没有时是 `undefined`。 */
-export async function findSettingsRow(db: Executor): Promise<SettingsRow | undefined> {
-  const [row] = await db.select().from(settings);
+/** 读取设置，未初始化时返回 undefined。修改前用行锁确定旧值，使撤权与本次变更使用同一份依据。 */
+export async function findSettingsRow(
+  db: Executor,
+  lock = false,
+): Promise<SettingsRow | undefined> {
+  const query = db.select().from(settings);
+  const [row] = await (lock ? query.for("no key update") : query);
   return row;
 }
 

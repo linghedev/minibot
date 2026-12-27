@@ -3,7 +3,7 @@
  * 本功能的 `bots.service.ts`（Bot 的增删改查）和 `host-bot.service.ts`（首次初始化时建主机 Bot）共用。
  * 数据库拒绝写入时的错误码（重名、外键）在这里换成 `AppError`。
  */
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { type Executor, pgErrorCode } from "#core/db/client.ts";
 import { bots, channels, machines, settings, users } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
@@ -11,20 +11,22 @@ import { AppError } from "#core/errors.ts";
 /** `bots` 表的一行。 */
 export type BotRow = typeof bots.$inferSelect;
 
-/** 一个 Bot，和它自己的对话的 id。 */
-export type BotWithChat = { bot: BotRow; chatId: string };
+/** 一个 Bot、自己的对话 ID，以及当前机器是否获准承载工作环境。 */
+export type BotWithChat = { bot: BotRow; chatId: string; machineWorkspace: boolean | null };
 
 type BotColumns = typeof bots.$inferInsert;
 
 /** 新建 Bot 时写的列。职责说明、思考强度和记忆等未指定的列用表的默认值。 */
 export type NewBot = Pick<
   BotColumns,
-  "name" | "machineId" | "prompt" | "model" | "avatarShape" | "avatarColor"
+  "name" | "machineId" | "workspaceAssignment" | "prompt" | "model" | "avatarShape" | "avatarColor"
 >;
 
-/** 编辑 Bot 时能改的列，只改写了的。`machineId` 为 `null` 是变成没有机器，`model` 为 `null` 是改回默认模型。 */
+/** 编辑 Bot 时能改的列，只改写了的。`model` 为 `null` 是改回默认模型。 */
 export type BotChanges = {
-  [K in "name" | "prompt" | "model" | "thinking" | "machineId"]?: BotColumns[K] | undefined;
+  [K in "name" | "prompt" | "model" | "thinking" | "machineId" | "workspaceAssignment"]?:
+    | BotColumns[K]
+    | undefined;
 };
 
 // 写入被数据库拒绝时，换成给用户看的原因；别的错原样抛出。
@@ -33,25 +35,27 @@ function rejected(error: unknown, name: string | undefined): never {
   const code = pgErrorCode(error);
   if (code === "23505")
     throw new AppError("conflict", `已经有一个叫「${name}」的 Bot 了，换一个名称`);
-  if (code === "23503") throw new AppError("not-found", "没有这台机器");
+  if (code === "23503") throw new AppError("not-found", "这个工作环境不存在，请刷新后重试");
   throw error;
 }
 
 /** 全部 Bot 和各自对话的 id，按新建的先后（创建时间，同一时刻按 id）。 */
 export async function listBots(db: Executor): Promise<BotWithChat[]> {
   return db
-    .select({ bot: bots, chatId: channels.id })
+    .select({ bot: bots, chatId: channels.id, machineWorkspace: machines.workspace })
     .from(bots)
     .innerJoin(channels, eq(channels.botId, bots.id))
+    .leftJoin(machines, eq(machines.id, bots.machineId))
     .orderBy(asc(bots.createdAt), asc(bots.id));
 }
 
 /** 一个 Bot 和它自己的对话的 id；没有这个 Bot 时是 `undefined`。 */
 export async function findBot(db: Executor, id: string): Promise<BotWithChat | undefined> {
   const [row] = await db
-    .select({ bot: bots, chatId: channels.id })
+    .select({ bot: bots, chatId: channels.id, machineWorkspace: machines.workspace })
     .from(bots)
     .innerJoin(channels, eq(channels.botId, bots.id))
+    .leftJoin(machines, eq(machines.id, bots.machineId))
     .where(eq(bots.id, id));
   return row;
 }
@@ -63,38 +67,41 @@ export async function botExists(db: Executor, id: string): Promise<boolean> {
 }
 
 /**
- * Bot 的名称、现在在哪台机器上（`machineId` 为 `null` 是没有机器）、它自己的对话是哪个。
+ * Bot 的名称、模型、工作环境关联和自己的对话。`machineId` 为空时要结合分配记录判断是否待确认。
  * @returns 没有这个 Bot 时是 `undefined`
  */
 export async function findPlacement(
   db: Executor,
   id: string,
-): Promise<{ name: string; machineId: string | null; chatId: string } | undefined> {
+): Promise<
+  { name: string; model: string | null; machineId: string | null; chatId: string } | undefined
+> {
   const [row] = await db
-    .select({ name: bots.name, machineId: bots.machineId, chatId: channels.id })
+    .select({ name: bots.name, model: bots.model, machineId: bots.machineId, chatId: channels.id })
     .from(bots)
     .innerJoin(channels, eq(channels.botId, bots.id))
     .where(eq(bots.id, id));
   return row;
 }
 
-/** 一台机器的名称；没有这台机器时是 `undefined`。 */
-export async function findMachineName(
+/** 在分配事务内读取机器授权和名称，防止写入前它被移除或收回授权。 */
+export async function lockWorkspaceCandidate(
   db: Executor,
   machineId: string,
-): Promise<string | undefined> {
+): Promise<{ name: string; workspace: boolean } | undefined> {
   const [row] = await db
-    .select({ name: machines.name })
+    .select({ name: machines.name, workspace: machines.workspace })
     .from(machines)
-    .where(eq(machines.id, machineId));
-  return row?.name;
+    .where(eq(machines.id, machineId))
+    .for("share");
+  return row;
 }
 
 /**
  * 插一个 Bot（不含它的对话，见 `insertBotChat`）。
  * @returns 新 Bot 的 id
  * @throws 名称和已有的 Bot 重复（不分大小写）时抛 `AppError("conflict", …)`；
- *   `machineId` 指的机器不存在时抛 `AppError("not-found", "没有这台机器")`
+ *   `machineId` 指的机器不存在时抛 `AppError("not-found", "这个工作环境不存在，请刷新后重试")`
  */
 export async function insertBot(db: Executor, values: NewBot): Promise<string> {
   const [row] = await db
@@ -150,14 +157,25 @@ export async function hasMember(db: Executor): Promise<boolean> {
   return user !== undefined;
 }
 
-/** 主机那台机器的 id；主机 runner 还没连上过时是 `undefined`。 */
+/** 已授权的主机 ID。首台主机未接入或正在等待恢复原身份时返回 `undefined`。 */
 export async function findHostMachineId(db: Executor): Promise<string | undefined> {
   const [host] = await db
     .select({ id: machines.id })
     .from(machines)
-    .where(eq(machines.isHost, true))
+    .where(and(eq(machines.isHost, true), eq(machines.workspace, true)))
+    .orderBy(asc(machines.createdAt), asc(machines.id))
     .limit(1);
   return host?.id;
+}
+
+/** 持有 `settings` 行锁时，把等候默认环境的 Bot 分配到已获准的主机。旧版未安排的 Bot 不受影响。 */
+export async function assignDefaultWorkspace(db: Executor, machineId: string): Promise<number> {
+  const rows = await db
+    .update(bots)
+    .set({ machineId, workspaceAssignment: "assigned" })
+    .where(eq(bots.workspaceAssignment, "default"))
+    .returning({ id: bots.id });
+  return rows.length;
 }
 
 /** 全部 Bot 的名称，转成了小写（名称不分大小写地唯一）。 */

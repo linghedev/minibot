@@ -3,9 +3,17 @@
  * 本功能的 `routines.service.ts` 和 `scheduler.service.ts` 共用。
  */
 import type { Part, RunStatus } from "@minibot/protocol/api";
-import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
-import { bots, channels, messages, routines, runs } from "#core/db/schema/index.ts";
+import {
+  bots,
+  channels,
+  docRoutines,
+  documents,
+  messages,
+  routines,
+  runs,
+} from "#core/db/schema/index.ts";
 
 /** `routines` 表的一行。 */
 export type RoutineRow = typeof routines.$inferSelect;
@@ -39,12 +47,31 @@ export async function findBotRoutine(
 }
 
 /** 这个 Bot 名下的全部例行任务，按创建的先后排。 */
-export async function listBotRoutines(db: Executor, botId: string): Promise<RoutineRow[]> {
-  return db
-    .select()
+export async function listBotRoutines(db: Executor, botId: string) {
+  const rows = await db
+    .select({
+      row: routines,
+      docId: docRoutines.docId,
+      title: sql<
+        string | null
+      >`case when ${documents.deliveredAt} is not null and ${documents.trashedAt} is null then ${documents.manifest}->>'title' end`,
+      paused: sql<boolean>`${documents.id} is null or ${documents.trashedAt} is not null`,
+    })
     .from(routines)
+    .leftJoin(docRoutines, eq(docRoutines.routineId, routines.id))
+    .leftJoin(documents, eq(documents.id, docRoutines.docId))
     .where(eq(routines.botId, botId))
     .orderBy(asc(routines.createdAt), asc(routines.id));
+  return rows.map(({ row, docId, title, paused }) => ({
+    ...row,
+    ...(docId && {
+      document: {
+        ...(title && { id: docId }),
+        title: title ?? (paused ? "已移除的文档" : "未交付的文档"),
+        paused,
+      },
+    }),
+  }));
 }
 
 /** 全部例行任务，不排序。 */
@@ -93,13 +120,28 @@ export async function insertRoutine(db: Executor, values: NewRoutine): Promise<R
   return row!;
 }
 
-/** 改一条例行任务的几列。`changes` 不能是空的（空的 `set` 是一条不合法的 SQL）。 */
+/** 默认时区的变化会改变未指定时区的周期任务的实际触发时间。与设置在同一事务里换版，防止复用原授权。 */
+export async function reviseDefaultSchedules(tx: Executor) {
+  const rows = await tx
+    .update(routines)
+    .set({ revision: sql`${routines.revision}+1` })
+    .where(and(isNull(routines.timezone), isNotNull(routines.cron)))
+    .returning({ id: routines.id });
+  return rows.map((row) => row.id);
+}
+
+/** 修改定义并递增版本。返回实际写入的完整定义，已删除时返回 undefined。`changes` 不能是空的（空的 `set` 是一条不合法的 SQL）。 */
 export async function updateRoutine(
   db: Executor,
   id: string,
   changes: RoutineChanges,
-): Promise<void> {
-  await db.update(routines).set(changes).where(eq(routines.id, id));
+): Promise<RoutineRow | undefined> {
+  const [row] = await db
+    .update(routines)
+    .set({ ...changes, revision: sql`${routines.revision}+1` })
+    .where(eq(routines.id, id))
+    .returning();
+  return row;
 }
 
 /**

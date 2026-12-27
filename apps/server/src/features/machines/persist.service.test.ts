@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { ServerEvent } from "@minibot/protocol/api";
+import { REJECT_REASON } from "@minibot/protocol";
+import type { Bot, ServerEvent } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, channels, machines, runs, settings } from "#core/db/schema/index.ts";
 import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
+import { testClient } from "#testing/client.ts";
 
 // 接一条假的网页连接，收集发给网页的事件。
 function watch(deps: TestDeps): ServerEvent[] {
@@ -56,6 +58,7 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     assert.ok(row.lastSeenAt.getTime() >= before);
     assert.deepEqual(seen, [
       { type: "changed", resource: "machines" },
+      { type: "changed", resource: "bots" },
       { type: "machine", machineId: "m2", online: true, lastSeenAt: row.lastSeenAt.getTime() },
     ]);
   });
@@ -79,10 +82,10 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     );
     assert.deepEqual(
       seen.map((e) => e.type),
-      ["changed", "machine"],
+      ["changed", "changed", "machine"],
     );
 
-    // 什么都没变的重连只发上线事件，网页不用重新取列表。
+    // 机器属性不变时只发工作环境状态和上线事件。
     seen.length = 0;
     await joinRunner(deps.hub, {
       ...over,
@@ -93,7 +96,7 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     await deps.persist.settled();
     assert.deepEqual(
       seen.map((e) => e.type),
-      ["machine"],
+      ["changed", "machine"],
     );
     assert.equal((await t.db.select().from(machines)).length, 1);
   });
@@ -109,7 +112,10 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     await deps.persist.settled();
     const lastSeenAt = (await machine("m2"))!.lastSeenAt.getTime();
     assert.ok(lastSeenAt > connectedAt);
-    assert.deepEqual(seen, [{ type: "machine", machineId: "m2", online: false, lastSeenAt }]);
+    assert.deepEqual(seen, [
+      { type: "changed", resource: "bots" },
+      { type: "machine", machineId: "m2", online: false, lastSeenAt },
+    ]);
   });
 
   test("done 带回的 Bot 记忆和修改时间写进 bots 表，只通知 Bot 列表", async () => {
@@ -184,37 +190,52 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     assert.equal(await memoryOf(), "自己机器写的");
   });
 
-  test("主机换了机器 id：新的接替旧的，名称和 Bot 带过来，表里只有一台主机", async () => {
+  test("主机数据目录丢失时拒绝新身份，保留原凭证和工作区供恢复", async () => {
     const deps = await testDeps(t.db);
     (await joinRunner(deps.hub, { machineId: "host-1", name: "主机" })).close();
     await deps.persist.settled();
     await t.db.update(machines).set({ name: "办公室服务器" }).where(eq(machines.id, "host-1"));
     await t.db.insert(bots).values({ id: "hb", name: "总管", machineId: "host-1" });
     await t.db.insert(channels).values({ botId: "hb" });
+    const old = (await machine("host-1"))!;
+    const web = testClient(deps.http);
+    await web.post("/api/setup", {
+      name: "老板",
+      email: "boss@example.com",
+      password: "correct horse",
+    });
+    const status = async () =>
+      (await web.get<Bot[]>("/api/bots")).body.find((bot) => bot.id === "hb")!.workspace;
+    assert.deepEqual(await status(), { id: "hb", status: "offline" });
 
     const seen = watch(deps);
-    await joinRunner(deps.hub, { machineId: "host-2", name: "主机" });
+    const rejected = await joinRunner(deps.hub, { machineId: "host-2", name: "主机" });
     await deps.persist.settled();
 
-    assert.equal(await machine("host-1"), undefined);
-    const now = (await machine("host-2"))!;
-    assert.deepEqual([now.name, now.isHost], ["办公室服务器", true]);
-    const hosts = await t.db.select().from(machines).where(eq(machines.isHost, true));
-    assert.deepEqual(
-      hosts.map((m) => m.id),
-      ["host-2"],
-    );
+    assert.equal(rejected.closed?.reason, REJECT_REASON.hostRecovery);
+    assert.equal(await machine("host-2"), undefined);
+    assert.deepEqual(await machine("host-1"), { ...old, workspace: false });
     const [bot] = await t.db.select().from(bots).where(eq(bots.id, "hb"));
-    assert.equal(bot!.machineId, "host-2");
+    assert.equal(bot!.machineId, "host-1");
     assert.equal((await t.db.select().from(channels).where(eq(channels.botId, "hb"))).length, 1);
     // 别的机器和它上面的 Bot 不受影响。
     assert.equal((await machine("m2"))!.isHost, false);
     assert.equal((await t.db.select().from(bots).where(eq(bots.id, "b1")))[0]!.machineId, "m2");
-    assert.deepEqual(seen.slice(0, 3), [
+    assert.deepEqual(seen, [
       { type: "changed", resource: "machines" },
       { type: "changed", resource: "bots" },
-      { type: "machine", machineId: "host-2", online: true, lastSeenAt: now.lastSeenAt.getTime() },
     ]);
+    assert.deepEqual(await status(), { id: "hb", status: "confirm" });
+    const waiting = await web.post<Bot>("/api/bots", { name: "待分配", prompt: "" });
+    assert.deepEqual(waiting.body.workspace, { id: waiting.body.id, status: "unavailable" });
+    await joinRunner(deps.hub, { machineId: "host-1" });
+    await deps.persist.settled();
+    assert.deepEqual(await status(), { id: "hb", status: "ready" });
+    assert.equal((await machine("host-1"))!.credentialHash, old.credentialHash);
+    const assigned = (await web.get<Bot[]>("/api/bots")).body.find(
+      (candidate) => candidate.id === waiting.body.id,
+    );
+    assert.equal(assigned?.machineId, "host-1");
   });
 
   test("写库失败只打印，不抛出，也不耽误后面的写入", async () => {
@@ -236,7 +257,6 @@ describe("runner 上报的内容写进数据库", { skip: skipWithoutDatabase },
     assert.equal((await machine("m3"))?.os, "坏的");
     assert.equal((await machine("m4"))?.name, "db-01");
     assert.ok(deps.hub.isOnline("m3"));
-    // 这一组测试从头到尾没有账号，所以主机连上过也没有建主机 Bot。
-    assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, false);
+    assert.equal((await t.db.select().from(settings))[0]!.hostBotCreated, true);
   });
 });

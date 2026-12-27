@@ -6,7 +6,7 @@
 import type { McpTransportArgs } from "@minibot/protocol";
 import type { Part } from "@minibot/protocol/api";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { byBytes, type Executor, pgErrorCode } from "#core/db/client.ts";
+import { byBytes, type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
 import { bots, connectionSecrets, connections, messages } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 
@@ -31,14 +31,14 @@ export type CardMessage = {
 /** 含凭证卡片的一条消息：在哪、是谁的，和它的全部段落。 */
 export type CardMessageWithParts = CardMessage & { parts: Part[] };
 
-// 同一归属下重名时，换成给模型看的原因；别的错原样抛出。
+// Drizzle 的错误可能附带含凭证的查询参数。
 function rejected(error: unknown, name: string, ownerBotId: string | null): never {
   if (pgErrorCode(error) === "23505")
     throw new AppError(
       "conflict",
       `已经有一条${ownerBotId === null ? "团队共享的" : "你自己的"}连接叫 ${name}，要改它用 update`,
     );
-  throw error;
+  throw new Error("保存 MCP 连接设置失败");
 }
 
 // 设置写进哪几列。
@@ -143,15 +143,6 @@ export async function secretValues(
   return new Map(rows.map((row) => [row.name, row.value]));
 }
 
-/** 一条连接填过的凭证的名称。 */
-export async function filledNames(db: Executor, connectionId: string): Promise<Set<string>> {
-  const rows = await db
-    .select({ name: connectionSecrets.name })
-    .from(connectionSecrets)
-    .where(eq(connectionSecrets.connectionId, connectionId));
-  return new Set(rows.map((row) => row.name));
-}
-
 /** 记下一条连接最近一次连上时提供的工具（名称和说明）。 */
 export async function saveTools(
   db: Executor,
@@ -192,12 +183,12 @@ export async function insertConnection(
 
 /**
  * 改一条连接的名称和设置（不给 `transport` 时设置不变），记下改它的 Bot 和时间。
- * @returns 改完的整行；没有这一条时是 `undefined`
+ * @returns 改完的整行；没有这一条，或准备改设置时有别的调用已改过它的设置，则返回 `undefined`
  * @throws 改成的名称在同一归属下已经有了时抛 `AppError("conflict", …)`
  */
 export async function updateConnection(
   db: Executor,
-  row: Pick<ConnectionRow, "id" | "ownerBotId">,
+  row: Pick<ConnectionRow, "id" | "ownerBotId" | "url" | "headers">,
   change: { name: string; transport?: McpTransportArgs | undefined; updatedBy: string },
 ): Promise<ConnectionRow | undefined> {
   const [updated] = await db
@@ -208,7 +199,14 @@ export async function updateConnection(
       updatedBy: change.updatedBy,
       updatedAt: new Date(),
     })
-    .where(eq(connections.id, row.id))
+    .where(
+      and(
+        eq(connections.id, row.id),
+        change.transport
+          ? and(eq(connections.url, row.url), eq(connections.headers, row.headers))
+          : undefined,
+      ),
+    )
     .returning()
     .catch((error: unknown) => rejected(error, change.name, row.ownerBotId));
   return updated;
@@ -236,20 +234,7 @@ export async function deleteConnection(db: Executor, id: string): Promise<void> 
   await db.delete(connections).where(eq(connections.id, id));
 }
 
-/** 删掉一条连接的这几条凭证。 */
-export async function deleteSecrets(
-  db: Executor,
-  connectionId: string,
-  names: string[],
-): Promise<void> {
-  await db
-    .delete(connectionSecrets)
-    .where(
-      and(eq(connectionSecrets.connectionId, connectionId), inArray(connectionSecrets.name, names)),
-    );
-}
-
-/** 存一条凭证：已经填过的换成新的值、填的人和时间。 */
+/** 存一条凭证：已经填过的换成新的值、填的人和时间。连接并发删除时抛 `not-found`。 */
 export async function upsertSecret(
   db: Executor,
   secret: { connectionId: string; name: string; value: string; filledBy: string; filledAt: Date },
@@ -260,6 +245,11 @@ export async function upsertSecret(
     .onConflictDoUpdate({
       target: [connectionSecrets.connectionId, connectionSecrets.name],
       set: { value: secret.value, filledBy: secret.filledBy, filledAt: secret.filledAt },
+    })
+    .catch((error: unknown) => {
+      if (pgConstraint(error) === "connection_secrets_connection_id_connections_id_fk")
+        throw new AppError("not-found", "没有这条连接，可能已经被删了");
+      throw new Error("保存 MCP 凭证失败");
     });
 }
 

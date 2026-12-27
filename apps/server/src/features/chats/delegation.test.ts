@@ -1,0 +1,191 @@
+// 从成员消息到真实的派发和写库，只有网络连接和模型用测试替身。分派执行期间也能处理变更与停止。
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, describe, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Job, JobEvent } from "@minibot/protocol";
+import type { Bot, Chat, MessagePage } from "@minibot/protocol/api";
+import { testDeps, type TestDeps } from "#testing/app.ts";
+import { testClient } from "#testing/client.ts";
+import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
+import { joinRunner, type FakeSocket } from "#testing/runner.ts";
+
+async function wait<T>(read: () => T | undefined): Promise<T> {
+  const until = Date.now() + 4000;
+  while (true) {
+    const value = read();
+    if (value !== undefined) return value;
+    assert.ok(Date.now() < until, "分派超时");
+    await delay(10);
+  }
+}
+
+describe("同一对话内的 Bot 协作", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  let deps: TestDeps;
+  let web: ReturnType<typeof testClient>;
+  let runner: FakeSocket;
+  let lead: Bot, writer: Bot, reviewer: Bot;
+  const seq = new Map<string, number>();
+  before(async () => {
+    deps = await testDeps(t.db);
+    runner = await joinRunner(deps.hub);
+    await deps.persist.settled();
+    web = testClient(deps.http);
+    await web.post("/api/setup", {
+      name: "主持人",
+      email: "lead@example.test",
+      password: "correct horse",
+    });
+    await web.patch("/api/settings", { defaultModel: "faux/m" });
+    lead = (await web.get<Bot[]>("/api/bots")).body[0]!;
+    writer = (await web.post<Bot>("/api/bots", { name: "撰稿", prompt: "写作", model: "faux/m2" }))
+      .body;
+    reviewer = (await web.post<Bot>("/api/bots", { name: "复核", prompt: "复核" })).body;
+  });
+  after(async () => {
+    if (!deps) return;
+    deps.hub.stopJobs(deps.hub.running().map((job) => job.id));
+    await deps.runs.settled();
+    await deps.persist.settled();
+  });
+
+  async function group() {
+    const reply = await web.post<Chat>("/api/chats", {
+      name: "策划",
+      leadBotId: lead.id,
+      memberBotIds: [lead.id, writer.id],
+    });
+    assert.equal(reply.status, 200);
+    return reply.body.id;
+  }
+  async function send(id: string, text: string) {
+    const at = runner.sent.length;
+    const reply = await web.post("/api/chats/" + id + "/messages", { text });
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    const jobs = runner.sent.slice(at).filter((m): m is Job => m.type === "job");
+    assert.ok(jobs.length);
+    return jobs;
+  }
+  const next = (jobId: string) => {
+    const n = (seq.get(jobId) ?? 0) + 1;
+    seq.set(jobId, n);
+    return n;
+  };
+  function emit(jobId: string, event: JobEvent) {
+    runner.receive({ type: "event", jobId, seq: next(jobId), event });
+  }
+  function finish(jobId: string, text: string) {
+    if (text) emit(jobId, { kind: "text", text });
+    runner.receive({
+      type: "done",
+      jobId,
+      seq: next(jobId),
+      status: text ? "succeeded" : "cancelled",
+    });
+  }
+  function begin(job: Job, target: Bot, task: string) {
+    const id = randomUUID();
+    emit(job.jobId, {
+      kind: "tool_start",
+      name: "delegate_task",
+      args: { bot: target.name, task },
+      id,
+    });
+    return { toolCallId: id, botId: target.id, task };
+  }
+  function call(job: Job, args: ReturnType<typeof begin>) {
+    const callId = randomUUID();
+    runner.receive({ type: "call", tool: "delegate_task", callId, jobId: job.jobId, args });
+    return () => wait(() => runner.sent.find((m) => m.type === "result" && m.callId === callId));
+  }
+
+  test("群负责人只分派给群成员，同事使用独立会话和自己的模型，工具重发只执行一次", async () => {
+    const chat = await group();
+    const parent = (await send(chat, "请协作，原消息不应转发"))[0]!;
+    assert.deepEqual(parent.teammates, [{ id: writer.id, name: writer.name }]);
+    const task = "写出读书会的三项安排";
+    const args = begin(parent, writer, task);
+    const offset = runner.sent.length;
+    const first = call(parent, args);
+    const duplicate = call(parent, args);
+    const children = () => runner.sent.slice(offset).filter((m): m is Job => m.type === "job");
+    const child = await wait(() => children()[0]);
+    assert.equal(child.bot.id, writer.id);
+    assert.equal(child.model.id, "m2");
+    assert.notEqual(child.sessionId, parent.sessionId);
+    assert.equal(child.devices, undefined);
+    assert.equal(child.teammates, undefined);
+    assert.match(child.prompt, /写出读书会的三项安排/);
+    assert.doesNotMatch(child.prompt, /原消息不应转发/);
+    assert.equal((await call(child, begin(child, lead, "不能继续分派"))()).ok, false);
+    assert.equal((await call(parent, { ...args, task: "改为别的任务" })()).ok, false);
+    assert.equal((await call(parent, begin(parent, reviewer, task))()).ok, false);
+    finish(child.jobId, "议程、地点和时间");
+    const reply = await first();
+    assert.equal(reply.ok, true, reply.error);
+    assert.match(reply.content, /议程、地点和时间/);
+    assert.equal((await duplicate()).content, reply.content);
+    assert.equal((await call(parent, args)()).content, reply.content);
+    assert.equal((await call(parent, begin(parent, writer, task))()).ok, false);
+    assert.equal(children().length, 1);
+    emit(parent.jobId, { kind: "tool_end", id: args.toolCallId, ok: true, output: reply.content });
+    finish(parent.jobId, "已汇总");
+    await deps.runs.settled();
+    const messages = (await web.get<MessagePage>("/api/chats/" + chat + "/messages")).body.messages;
+    assert.equal(messages.length, 3);
+    const assignment = messages[1]!.parts.find(
+      (p) => p.kind === "tool" && p.id === args.toolCallId,
+    );
+    assert.ok(assignment?.kind === "tool");
+    assert.deepEqual(assignment.delegation, {
+      messageId: messages[2]!.id,
+      botId: writer.id,
+      name: writer.name,
+      task,
+    });
+    assert.equal(messages[2]!.reference?.id, messages[1]!.id);
+  });
+
+  test("群里直接点名多人时不再额外分派，收窄成员后旧名单失效", async () => {
+    const chat = await group();
+    const jobs = await send(chat, `@${lead.name} @${writer.name} 各写一段`);
+    assert.equal(jobs.length, 2);
+    for (const job of jobs) {
+      assert.equal(job.teammates, undefined);
+      finish(job.jobId, "完成");
+    }
+    await deps.runs.settled();
+    const parent = (await send(chat, "请协作"))[0]!;
+    const args = begin(parent, writer, "请整理");
+    assert.equal((await web.patch("/api/chats/" + chat, { memberBotIds: [lead.id] })).status, 200);
+    const result = await call(parent, args)();
+    assert.equal(result.ok, false);
+    assert.match(result.error, /变更/);
+    finish(parent.jobId, "成员已变化");
+    await deps.runs.settled();
+  });
+
+  test("单聊只允许明确点名的同事，停止父任务立即取消分派，未等到 done 也不能另派", async () => {
+    const plain = (await send(lead.chatId, "请整理今天的安排"))[0]!;
+    assert.equal(plain.teammates, undefined);
+    finish(plain.jobId, "已整理");
+    await deps.runs.settled();
+    const parent = (await send(lead.chatId, "请 @撰稿 和 @复核 协作"))[0]!;
+    assert.deepEqual(
+      parent.teammates?.map((p) => p.id).toSorted(),
+      [writer.id, reviewer.id].toSorted(),
+    );
+    const offset = runner.sent.length;
+    const result = call(parent, begin(parent, writer, "写初稿"));
+    const child = await wait(() => runner.sent.slice(offset).find((m) => m.type === "job"));
+    assert.ok(deps.hub.stop(parent.jobId));
+    assert.equal(deps.hub.job(child.jobId), undefined);
+    assert.ok(runner.sent.some((m) => m.type === "abort" && m.jobId === child.jobId));
+    assert.equal((await call(parent, begin(parent, reviewer, "检查初稿"))()).ok, false);
+    assert.equal((await result()).ok, false);
+    finish(parent.jobId, "");
+    await deps.runs.settled();
+    assert.equal(runner.sent.slice(offset).filter((m) => m.type === "job").length, 1);
+  });
+});

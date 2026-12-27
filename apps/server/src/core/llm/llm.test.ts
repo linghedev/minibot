@@ -18,13 +18,13 @@ import {
 } from "./llm.ts";
 import { loginableProvider } from "#testing/models.ts";
 
-async function setup() {
+async function setup(model = { provider: "faux", id: "m" }) {
   const models = await createModels(mkdtempSync(join(tmpdir(), "minibot-llm-")));
   const faux = fauxProvider({ provider: "faux", models: [{ id: "m" }] });
   models.registerNativeProvider(faux.provider);
   const usages: Usage[] = [];
   const handle = streamHandler(models, (token) =>
-    token === "ok" ? { session: "s1", onUsage: (u) => usages.push(u) } : undefined,
+    token === "ok" ? { session: "s1", model, onUsage: (u) => usages.push(u) } : undefined,
   );
   return { models, faux, usages, handle };
 }
@@ -65,12 +65,14 @@ test("转发去掉 partial，工具调用带 id 和名称，结束时记用量",
   assert.equal(usages.length, 1);
 });
 
-test("令牌无效返回 401，模型不存在返回 400", async () => {
+test("令牌无效返回 401，擅自换模型返回 403，获准的模型不存在返回 400", async () => {
   const { handle } = await setup();
   const body = { model: { provider: "faux", id: "m" }, context: { messages: [] } };
   assert.equal((await handle(request("bad", body))).status, 401);
   const missing = { ...body, model: { provider: "faux", id: "nope" } };
-  assert.equal((await handle(request("ok", missing))).status, 400);
+  assert.equal((await handle(request("ok", missing))).status, 403);
+  const unavailable = await setup(missing.model);
+  assert.equal((await unavailable.handle(request("ok", missing))).status, 400);
   assert.equal((await handle(request("ok", { model: {} }))).status, 400);
 });
 
@@ -83,7 +85,7 @@ test("findJobModel 去掉 headers", async () => {
 });
 
 test("模型的 provider 没有接入时，转发直接拒绝并写明原因", async () => {
-  const { models, handle } = await setup();
+  const { models, handle } = await setup({ provider: "acme", id: "a1" });
   models.registerNativeProvider(
     loginableProvider({ id: "acme", name: "Acme", models: ["a1"], envVar: "ACME_STREAM_KEY" }),
   );

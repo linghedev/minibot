@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import type { WebClient } from "./events.ts";
 import { mountSockets } from "./sockets.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
-import { TEST_JOIN_KEY } from "#testing/runner.ts";
+import { TEST_WORKSPACE_KEY } from "#testing/runner.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 
@@ -90,7 +90,7 @@ describe("/ws：网页的连接", { skip: skipWithoutDatabase }, () => {
       JSON.stringify({
         type: "hello",
         protocol: PROTOCOL_VERSION,
-        joinKey: TEST_JOIN_KEY,
+        workspaceKey: TEST_WORKSPACE_KEY,
         machineId: "m2",
         name: "file-server",
         os: "linux",
@@ -100,14 +100,18 @@ describe("/ws：网页的连接", { skip: skipWithoutDatabase }, () => {
         running: [],
       }),
     );
-    await until(() => page.received.length === 2);
+    await until(() => page.received.some((e) => e.type === "machine" && e.online));
+    const machineEvents = () =>
+      page.received.filter(
+        (e) => e.type === "machine" || (e.type === "changed" && e.resource === "machines"),
+      );
     assert.deepEqual(
-      page.received.map((e) => (e.type === "machine" ? [e.type, e.machineId, e.online] : e)),
+      machineEvents().map((e) => (e.type === "machine" ? [e.type, e.machineId, e.online] : e)),
       [{ type: "changed", resource: "machines" }, ["machine", "m2", true]],
     );
     runner.close();
-    await until(() => page.received.length === 3);
-    const last = page.received[2]!;
+    await until(() => machineEvents().length === 3);
+    const last = machineEvents()[2]!;
     assert.ok(last.type === "machine" && last.machineId === "m2" && !last.online);
   });
 

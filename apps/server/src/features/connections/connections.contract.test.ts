@@ -11,7 +11,8 @@ import type { Bot, Connection, Part, ServerEvent, SessionState } from "@minibot/
 import { testDeps, type TestDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
-import { type FakeHttpMcp, startFakeHttpMcp } from "#testing/mcp-fake.ts";
+import { type FakeHttpMcp } from "#testing/mcp-fake.ts";
+import { startTestMcp } from "./mcp-network.fixture.ts";
 import { FakeSocket, joinRunner } from "#testing/runner.ts";
 
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
@@ -91,8 +92,8 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
   };
 
   test("准备：两台机器、两个 Bot 各有一次任务，两个假的 MCP 服务", async () => {
-    open = await startFakeHttpMcp();
-    locked = await startFakeHttpMcp({ auth: `Bearer ${TOKEN}` });
+    open = await startTestMcp();
+    locked = await startTestMcp({ auth: `Bearer ${TOKEN}` });
     deps = await testDeps(t.db);
     web = testClient(deps.http);
     const host = await joinRunner(deps.hub);
@@ -129,6 +130,7 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
 
   test("add：名称和设置不对时的原文逐字，不建、不发事件", async () => {
     page.sent.length = 0;
+    const stdio = { ...http(open.url), kind: "stdio", command: "synthetic-marker" };
     const cases: [McpArgs, string][] = [
       [
         { action: "add", name: "Open", transport: http(open.url) },
@@ -140,8 +142,9 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
       ],
       [
         { action: "add", name: "x", transport: http("ftp://a") },
-        "地址要是 http:// 或 https:// 开头的完整地址：ftp://a",
+        "地址要是 https:// 开头的完整地址",
       ],
+      [{ action: "add", name: "x", transport: stdio }, "本地命令 MCP 没有受支持的沙箱，当前已禁用"],
       [
         { action: "add", name: "x", transport: http("https://a/?t=${secret:T}") },
         "地址里不能写 ${…}：凭证放在请求头里，如 Authorization: Bearer ${secret:TOKEN}",
@@ -245,7 +248,7 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
       connectionId: connection.id,
       connection: "locked",
       name: "LOCKED_TOKEN",
-      hint: "在设置页生成",
+      hint: `凭证将发送到 ${new URL(locked.url).origin}。 在设置页生成`,
       state: "waiting",
     } satisfies Part);
     assert.equal(connection.status, "waiting");
@@ -258,12 +261,12 @@ describe("连接的契约", { skip: skipWithoutDatabase }, () => {
       res.content,
       [
         "- locked（团队共享的）",
-        `  地址：${locked.url}`,
+        `  地址：${new URL(locked.url).origin}`,
         "  请求头：Authorization（值不显示）",
         "  凭证：LOCKED_TOKEN",
         "  状态：等待凭证（还缺 LOCKED_TOKEN）",
         "- open（你自己的）",
-        `  地址：${open.url}`,
+        `  地址：${new URL(open.url).origin}`,
         "  状态：已连上",
         `  工具：${TOOLS.join("、")}`,
       ].join("\n"),

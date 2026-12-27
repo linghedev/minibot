@@ -47,7 +47,11 @@ export function createHostBotService({ db, events }: { db: Db; events: Events })
         let name = HOST_BOT_NAME;
         for (let n = 2; names.has(name.toLowerCase()); n += 1) name = `${HOST_BOT_NAME} ${n}`;
 
-        const botId = await insertBot(tx, { name, machineId: hostId });
+        const botId = await insertBot(tx, {
+          name,
+          machineId: hostId,
+          workspaceAssignment: "assigned",
+        });
         await insertBotChat(tx, botId);
         await markHostBotCreated(tx);
         return true;

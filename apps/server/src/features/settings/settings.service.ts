@@ -3,7 +3,7 @@
  * `@minibot/protocol/api` 里的 schema 校验过；这里判断要看模型目录和时区数据才知道的事，写库，发事件。
  *
  * - 那一行在第一次启动时插入（`loadSettings`）：加入密钥随机生成，之后只在成员更换时变；默认时区取 server 这台机器的系统时区。
- * - `joinKey` 和 `serverUrl` 网页用来拼加机器的命令（PRD D-5）：`joinKey` 是实际生效的那一把（来自环境变量时带 `joinKeyFromEnv`），
+ * - 团队设置不返回任何密钥。旧加入密钥只用于识别需要升级的连接。
  *   `serverUrl` 的来源见 `core/http/server-url.ts` 的 `resolveServerUrl`。
  * - 默认模型只能选已接入的 provider 的模型；一旦选了就只能换，不能清空（退出 provider 时的清空在 `providers.service.ts` 里做）。
  * - 时区要是 server 这台机器上 Node 认识的 IANA 时区名，存的是规范写法（`features/settings/timezone.ts`）。
@@ -11,6 +11,8 @@
  */
 import type { Settings, UpdateSettingsBody } from "@minibot/protocol/api";
 import type { Db, Executor } from "#core/db/client.ts";
+import { reviseDefaultSchedules } from "#features/routines/routines.repository.ts";
+import { revokeDestinations } from "#features/devices/operations.repository.ts";
 import { AppError } from "#core/errors.ts";
 import { resolveServerUrl } from "#core/http/server-url.ts";
 import { type Models, modelProblem } from "#core/llm/llm.ts";
@@ -65,7 +67,7 @@ export type SettingsServiceDeps = {
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`），没设时是 `undefined`。 */
   serverUrl: string | undefined;
   /** 默认时区改了之后，没写时区的例行任务重排定时（`routines.timezoneChanged`）。 */
-  timezoneChanged: () => Promise<void>;
+  timezoneChanged: (revised: readonly string[]) => Promise<void>;
 };
 
 /** 设置这一层，见 `createSettingsService`。 */
@@ -78,7 +80,6 @@ export function createSettingsService(deps: SettingsServiceDeps) {
   async function read(header: RequestHeader): Promise<Settings> {
     const row = await readSettings(db);
     return presentSettings(row, {
-      joinKey: joinKey.current(),
       joinKeyFromEnv: joinKey.fromEnv,
       serverUrl: resolveServerUrl(serverUrl, header),
     });
@@ -107,16 +108,25 @@ export function createSettingsService(deps: SettingsServiceDeps) {
         changes.defaultTimezone = timezone;
       }
       if (Object.keys(changes).length > 0) {
-        await readSettings(db);
-        await updateSettingsRow(db, changes);
+        const revised = await db.transaction(async (tx) => {
+          const before = (await findSettingsRow(tx, true)) ?? (await loadSettings(tx));
+          await updateSettingsRow(tx, changes);
+          if (changes.defaultModel !== undefined && changes.defaultModel !== before.defaultModel)
+            await revokeDestinations(tx, { defaults: true });
+          if (
+            changes.defaultTimezone !== undefined &&
+            changes.defaultTimezone !== before.defaultTimezone
+          )
+            return reviseDefaultSchedules(tx);
+        });
         events.publish({ type: "changed", resource: "settings" });
-        if (changes.defaultTimezone !== undefined) await deps.timezoneChanged();
+        if (revised) await deps.timezoneChanged(revised);
       }
       return read(header);
     },
 
     /**
-     * 更换加入密钥：新的立刻生效，只影响之后加入的新机器。发 `changed: settings`。
+     * 更换加入密钥：仅兼容旧客户端的轮换请求，不授予新工作环境或设备权限。发 `changed: settings`。
      * @returns 换完之后的设置
      * @throws 加入密钥来自环境变量时 `conflict`，这时不改
      */

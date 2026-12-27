@@ -17,6 +17,11 @@ import { scrub } from "./rules.ts";
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+function containsCredential(encoded: string, credentials: string[]): boolean {
+  const data = Buffer.from(encoded, "base64");
+  return credentials.some((value) => data.includes(value));
+}
+
 /**
  * 把 MCP 服务的调用结果变成交给模型的内容（PRD X-6）：文字拼在一起，超过 `RESULT_TEXT_MAX` 截断并写明；
  * 图片最多 `RESULT_IMAGES_MAX` 张、每张不超过 `RESULT_IMAGE_MAX_BYTES`，多的和超大的写成一行说明；别的内容也写成一行说明。
@@ -25,6 +30,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
  *   原样交给模型
  */
 export function toolReply(result: McpCallResult, hidden: Iterable<string>): CallReply {
+  const credentials = [...hidden].filter(Boolean);
   const texts: string[] = [];
   const notes: string[] = [];
   const images: ResultImage[] = [];
@@ -39,6 +45,12 @@ export function toolReply(result: McpCallResult, hidden: Iterable<string>): Call
         notes.push(`（还有一张图片没有带上：一次最多 ${RESULT_IMAGES_MAX} 张）`);
       else if (bytes > RESULT_IMAGE_MAX_BYTES)
         notes.push(`（还有一张图片没有带上：超过 ${RESULT_IMAGE_MAX_BYTES / 1024 / 1024} MB）`);
+      else if (
+        scrub(mime, credentials) !== mime ||
+        scrub(item.data, credentials) !== item.data ||
+        (credentials.length && containsCredential(item.data, credentials))
+      )
+        notes.push("（图片包含凭证，已省略）");
       else images.push({ mime, data: item.data });
     } else if (item.type === "resource" && isObject(item.resource)) {
       const { text, uri } = item.resource;
@@ -50,7 +62,7 @@ export function toolReply(result: McpCallResult, hidden: Iterable<string>): Call
   }
   if (texts.length === 0 && result.structuredContent !== undefined)
     texts.push(JSON.stringify(result.structuredContent));
-  let content = scrub([...texts, ...notes].join("\n"), hidden);
+  let content = scrub([...texts, ...notes].join("\n"), credentials);
   if (content.length > RESULT_TEXT_MAX)
     content = `${content.slice(0, RESULT_TEXT_MAX)}\n…（结果太长，后面 ${content.length - RESULT_TEXT_MAX} 个字符没有带上）`;
   if (result.isError) throw new Error(content || "MCP 服务报告调用出错，没有给原因");

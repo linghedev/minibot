@@ -77,7 +77,10 @@ describe("移除成员的接口", { skip: skipWithoutDatabase }, () => {
     events.length = 0;
     const res = await admin.delete(`/api/members/${wangId}`);
     assert.deepEqual([res.status, res.body], [200, { ok: true }]);
-    assert.deepEqual(events, [{ type: "changed", resource: "members" }]);
+    assert.deepEqual(events, [
+      { type: "changed", resource: "devices" },
+      { type: "changed", resource: "members" },
+    ]);
     assert.equal(page.closed?.code, 4401);
     assert.deepEqual((await browser.get("/api/session")).body, { state: "signedOut" });
     assert.deepEqual(await t.db.select().from(sessions).where(eq(sessions.userId, wangId)), []);

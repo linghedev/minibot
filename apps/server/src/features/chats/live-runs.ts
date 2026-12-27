@@ -7,7 +7,9 @@
  * - 写库排成一条队列：hub 的回调里不等数据库，同一个任务的几次写入按先后执行。
  *   队列里一条出错只打印，不影响后面的。`settled` 等到当时已经排进去的都执行完。
  */
+import type { Job } from "@minibot/protocol";
 import type { FileRef, Message, Run } from "@minibot/protocol/api";
+import type { RunOrigin } from "#core/db/schema/index.ts";
 import type { Hub, JobState } from "#core/hub/hub.ts";
 import { presentMessage } from "./messages.presenter.ts";
 import type { MessageRow } from "./messages.repository.ts";
@@ -27,6 +29,9 @@ export type LiveRun = {
   fireId: string | null;
   startedAt: Date;
   job: JobState;
+  origin?: RunOrigin;
+  /** 由触发消息确定的名单。派发时还要再检查群聊最新设置。 */
+  teammates?: Job["teammates"];
   endedAt?: Date;
   flush?: NodeJS.Timeout | undefined;
 };

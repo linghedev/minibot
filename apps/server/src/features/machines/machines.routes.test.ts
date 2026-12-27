@@ -75,6 +75,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
       name: "file-server",
       online: true,
       isHost: false,
+      workspace: true,
       os: "linux",
       arch: "arm64",
       runnerVersion: "1.2.3",
@@ -162,7 +163,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal((await list()).length, 3);
   });
 
-  test("移除一台还连着的机器：连接被拒绝码断开，上面的 Bot 变成没有机器，对话、任务、例行任务都留着；之后不会自己再出现", async () => {
+  test("移除一台还连着的机器：连接被拒绝码断开，上面的 Bot 待确认，对话、任务、例行任务都留着；之后不会自己再出现", async () => {
     const [bot] = await t.db.select().from(bots).where(eq(bots.machineId, "m2"));
     const [chat] = await t.db.select().from(channels).where(eq(channels.botId, bot!.id));
     await t.db.insert(routines).values({
@@ -197,6 +198,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     assert.equal(kept!.machineId, null);
     const shown = (await web.get<Bot[]>("/api/bots")).body.find((b) => b.id === bot!.id)!;
     assert.ok(!("machineId" in shown));
+    assert.deepEqual(shown.workspace, { id: bot!.id, status: "confirm" });
     assert.equal((await t.db.select().from(routines)).length, 1);
     const chats = (await web.get<Chat[]>("/api/chats")).body;
     assert.ok(chats.some((c) => c.id === chat!.id));
@@ -205,7 +207,7 @@ describe("机器的接口", { skip: skipWithoutDatabase }, () => {
     const stale = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     assert.deepEqual(stale.closed, { code: REJECT_CODE, reason: REJECT_REASON.unknown });
     assert.ok(!deps.hub.isOnline("m2"));
-    // 在那台机器上删掉凭证再用加入密钥启动：作为一台新机器（新的机器 id）加入，上面没有 Bot。
+    // 从新目录以新身份登记，不能自动接管原来同名机器上的 Bot。
     await joinRunner(deps.hub, { machineId: "m2-new", name: "file-server", host: false });
     await deps.persist.settled();
     assert.deepEqual(

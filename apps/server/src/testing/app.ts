@@ -13,7 +13,7 @@ import type { Clock } from "#features/routines/scheduler.service.ts";
 import { createJoinKeyService, type JoinKeyService } from "#features/settings/join-key.service.ts";
 import { loadSettings } from "#features/settings/settings.service.ts";
 import { testModels } from "./models.ts";
-import { shareCredentials, TEST_HOST_KEY, TEST_JOIN_KEY } from "./runner.ts";
+import { shareCredentials, TEST_HOST_KEY, TEST_JOIN_KEY, TEST_WORKSPACE_KEY } from "./runner.ts";
 
 /** `testDeps` 装配出来的一套 server，和 `main.ts` 里的一样；`http` 可以直接交给 `testClient`。 */
 export type TestDeps = App;
@@ -38,6 +38,7 @@ export async function testDeps(
     models: over.models ?? (await testModels()),
     joinKey: over.joinKey ?? createJoinKeyService({ db, stored: TEST_JOIN_KEY }),
     hostKey: TEST_HOST_KEY,
+    workspaceKey: TEST_WORKSPACE_KEY,
     serverUrl: over.serverUrl,
     fallbackUrl: "http://localhost:3000",
     filesDir: mkdtempSync(join(tmpdir(), "minibot-test-files-")),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { REJECT_CODE, REJECT_REASON } from "@minibot/protocol";
+import { PROTOCOL_VERSION, REJECT_CODE, REJECT_REASON } from "@minibot/protocol";
 import { eq } from "drizzle-orm";
 import { hashCredential, sameSecret } from "./machine-auth.service.ts";
 import { bots, machines } from "#core/db/schema/index.ts";
@@ -10,6 +10,7 @@ import {
   joinRunner,
   TEST_HOST_KEY,
   TEST_JOIN_KEY,
+  TEST_WORKSPACE_KEY,
 } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testDeps } from "#testing/app.ts";
@@ -39,7 +40,7 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
   const row = async (id: string) =>
     (await t.db.select().from(machines).where(eq(machines.id, id)))[0];
 
-  test("新机器用加入密钥加入：welcome 里带机器凭证，库里只有它的哈希", async () => {
+  test("新工作环境用部署者密钥加入：welcome 里带机器凭证，库里只有它的哈希", async () => {
     const deps = await testDeps(t.db);
     const ws = await joinRunner(deps.hub, { machineId: "m2", name: "file-server", host: false });
     assert.equal(ws.closed, undefined);
@@ -49,6 +50,7 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
     assert.equal(saved.credentialHash, hashCredential(credential));
     assert.notEqual(saved.credentialHash, credential);
     assert.equal(saved.isHost, false);
+    assert.equal(saved.workspace, true);
     assert.ok(deps.hub.isOnline("m2"));
   });
 
@@ -72,11 +74,12 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
     const jobId = deps.hub.startJob(job)!;
     const before = (await row("m2"))!;
 
-    // 只有加入密钥：当成新机器加入，但这个 id 已经有机器了。
+    // 即使持有部署者的密钥，也不能用新身份顶替已经存在的机器。
     const intruder = await joinRunner(deps.hub, {
       machineId: "m2",
       host: false,
-      joinKey: TEST_JOIN_KEY,
+      joinKey: undefined,
+      workspaceKey: TEST_WORKSPACE_KEY,
       os: "darwin",
     });
     assert.deepEqual(intruder.closed, { code: REJECT_CODE, reason: REJECT_REASON.taken });
@@ -129,6 +132,69 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
     const ws = await joinRunner(deps.hub, { machineId: "m5", host: false, joinKey: "x" });
     assert.deepEqual(ws.closed, { code: REJECT_CODE, reason: REJECT_REASON.joinKey });
     assert.equal(await row("m5"), undefined);
+  });
+
+  test("团队加入密钥与旧版协议都不能接入工作环境", async () => {
+    const deps = await testDeps(t.db);
+    const team = await joinRunner(deps.hub, {
+      machineId: "team",
+      host: false,
+      joinKey: TEST_JOIN_KEY,
+    });
+    assert.equal(team.closed?.reason, REJECT_REASON.workspace);
+    assert.equal(await row("team"), undefined);
+    const old = await joinRunner(deps.hub, { machineId: "old", host: false, protocol: 3 });
+    assert.equal(
+      old.closed?.reason,
+      `协议版本不同：server ${PROTOCOL_VERSION}，runner 3，请升级到配套版本`,
+    );
+    assert.equal(await row("old"), undefined);
+  });
+
+  test("授权旧远端 Runner 需要专用密钥和原凭证，不重置原关联或凭证", async () => {
+    const deps = await testDeps(t.db);
+    const machineId = "legacy";
+    const credential = "original-credential";
+    const hash = hashCredential(credential);
+    await t.db.insert(machines).values({
+      id: machineId,
+      name: "原环境",
+      os: "linux",
+      arch: "x64",
+      runnerVersion: "0",
+      credentialHash: hash,
+    });
+    await t.db
+      .insert(bots)
+      .values({ id: "legacy-bot", name: "旧助手", machineId, workspaceAssignment: "assigned" });
+    const connect = (proof: Parameters<typeof joinRunner>[1]) =>
+      joinRunner(deps.hub, { machineId, host: false, ...proof });
+    assert.equal((await connect({ credential })).closed?.reason, REJECT_REASON.workspace);
+    assert.equal(
+      (await connect({ credential, workspaceKey: TEST_JOIN_KEY })).closed?.reason,
+      REJECT_REASON.workspace,
+    );
+    assert.equal(
+      (await connect({ workspaceKey: TEST_WORKSPACE_KEY })).closed?.reason,
+      REJECT_REASON.taken,
+    );
+    assert.equal(
+      (await connect({ credential: "other", workspaceKey: TEST_WORKSPACE_KEY })).closed?.reason,
+      REJECT_REASON.credential,
+    );
+    assert.equal((await row(machineId))!.workspace, false);
+    assert.equal(deps.hub.isOnline(machineId), false);
+    const authorized = await connect({ credential, workspaceKey: TEST_WORKSPACE_KEY });
+    assert.deepEqual(authorized.sent[0], { type: "welcome", acked: {} });
+    assert.equal((await row(machineId))!.workspace, true);
+    assert.equal((await row(machineId))!.credentialHash, hash);
+    assert.equal(
+      (await t.db.select().from(bots).where(eq(bots.id, "legacy-bot")))[0]!.machineId,
+      machineId,
+    );
+    authorized.close();
+    assert.deepEqual((await connect({ credential })).sent[0], { type: "welcome", acked: {} });
+    await deps.persist.settled();
   });
 
   test("主机：只能用主机加入密钥加入；之后是不是主机以库里记的为准，不看 hello", async () => {

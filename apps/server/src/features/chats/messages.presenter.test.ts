@@ -7,6 +7,7 @@ const at = new Date("2026-12-19T08:00:00Z");
 const row: MessageRow = {
   id: "m1",
   channelId: "c1",
+  clientMessageId: null,
   authorKind: "bot",
   authorId: "b1",
   routineId: null,

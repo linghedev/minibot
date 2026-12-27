@@ -508,7 +508,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     ended.length = 0;
   });
 
-  test("机器离线：立即替 Bot 回一条「机器离线」，不产生任务", async () => {
+  test("群聊部分工作环境离线，只替不可用的 Bot 说明原因", async () => {
     fileServer.close();
     await deps.persist.settled();
     events.length = 0;
@@ -518,7 +518,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.ok(!("run" in offline));
     assert.equal(offline.parts.length, 1);
     assert.equal(offline.parts[0]!.kind, "notice");
-    assert.match(texts(offline.parts)[0]!, /^机器离线，未执行。最后在线：\d\d:\d\d。$/);
+    assert.match(texts(offline.parts)[0]!, /^工作环境离线，未执行。最后在线：\d\d:\d\d。$/);
     assert.equal(online.run?.status, "running");
     assert.deepEqual(typesOf(events), [
       "message",

@@ -72,6 +72,7 @@ describe("例行任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(res.body, [
       {
         id: cronId,
+        revision: 1,
         botId: bot.id,
         name: "每日巡检",
         instruction: "查磁盘",
@@ -88,6 +89,7 @@ describe("例行任务的接口", { skip: skipWithoutDatabase }, () => {
       },
       {
         id: hookId,
+        revision: 1,
         botId: bot.id,
         name: "告警",
         instruction: "排查",

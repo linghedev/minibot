@@ -9,7 +9,9 @@
  */
 import type { McpTransportArgs } from "@minibot/protocol";
 import type { ConnectionStatus, ConnectionTransport } from "@minibot/protocol/api";
+import { isDeepStrictEqual } from "node:util";
 import { AppError } from "#core/errors.ts";
+import { checkTarget } from "./mcp-network.ts";
 
 // 连接名称最多几个字符（PRD X-2）。
 const CONNECTION_NAME_MAX = 32;
@@ -20,9 +22,15 @@ const PLACEHOLDER = /\$\{secret:([^}]*)\}/g;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const VALUE_MAX = 4096;
 const ENTRIES_MAX = 50;
+const ROUTING_HEADER =
+  /^(?:host|connection|keep-alive|te|trailer|transfer-encoding|upgrade|content-length|expect|forwarded|via|proxy-.*|x-forwarded-.*|x-real-ip|x-original-.*|x-rewrite-url|mcp-session-id|mcp-protocol-version)$/i;
 
 /** 凭证卡片上的说明（`secretHints`、`request_secret` 的 `hint`）最多几个字符。 */
 export const HINT_MAX = 500;
+
+/** 地址或任意请求头的值有变化时返回假。请求头对象的属性顺序不影响比较。 */
+export const sameTransport = (a: ConnectionTransport, b: ConnectionTransport): boolean =>
+  a.url === b.url && isDeepStrictEqual(a.headers, b.headers);
 
 /**
  * 检查连接的名称（规则同技能的 `name`，最多 32 个字符）。
@@ -71,7 +79,13 @@ function checkValue(value: string, where: string): string[] {
  * @returns 整理过的设置（去掉地址两端的空白，没写请求头时补成空的）
  * @throws 不合规时抛 `AppError("invalid", …)`，原因给模型看
  */
-export function checkTransport(t: McpTransportArgs): ConnectionTransport {
+export function checkTransport(t: McpTransportArgs & Record<string, unknown>): ConnectionTransport {
+  if (
+    (t.kind !== undefined && t.kind !== "http") ||
+    (t.type !== undefined && t.type !== "http") ||
+    ["command", "args", "cwd", "env"].some((name) => Object.hasOwn(t, name))
+  )
+    throw new AppError("invalid", "本地命令 MCP 没有受支持的沙箱，当前已禁用");
   const url = t.url.trim();
   if (url.includes("${"))
     throw new AppError(
@@ -79,13 +93,23 @@ export function checkTransport(t: McpTransportArgs): ConnectionTransport {
       "地址里不能写 ${…}：凭证放在请求头里，如 Authorization: Bearer ${secret:TOKEN}",
     );
   if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol))
-    throw new AppError("invalid", `地址要是 http:// 或 https:// 开头的完整地址：${url}`);
+    throw new AppError("invalid", "地址要是 https:// 开头的完整地址");
   const headers = t.headers ?? {};
   if (Object.keys(headers).length > ENTRIES_MAX)
     throw new AppError("invalid", `请求头最多 ${ENTRIES_MAX} 个`);
+  const names = new Set<string>();
   for (const [name, value] of Object.entries(headers)) {
     if (!HEADER_NAME.test(name)) throw new AppError("invalid", `请求头的名称不对：${name}`);
+    const key = name.toLowerCase();
+    if (ROUTING_HEADER.test(key) || names.has(key))
+      throw new AppError("invalid", `MCP 连接不能设置或重复设置请求头 ${name}`);
+    names.add(key);
     checkValue(value, `请求头 ${name}`);
+  }
+  try {
+    checkTarget(new URL(url));
+  } catch (error) {
+    throw new AppError("invalid", (error as Error).message);
   }
   return { url, headers };
 }
@@ -117,7 +141,7 @@ export function checkHints(hints: Record<string, string> | undefined, refs: stri
 
 /**
  * 把值里的 `${secret:NAME}` 换成真正的值。
- * @param hidden 换进去的值都加进这里，之后用来抹掉报错里的凭证
+ * @param hidden 换进去的值都加进这里，之后用来抹掉远端回显的凭证
  * @throws 凭证没填时抛 `AppError("invalid", …)`（调用方先确认都填了）
  */
 export function expand(
@@ -133,11 +157,17 @@ export function expand(
   });
 }
 
-/** 把文字里出现的凭证换成 `***`。长的先换，免得一个值是另一个的一部分时只换掉一半。 */
+/** 把文字里出现的凭证换成 `***`，也处理 JSON 转义的原值。长的先换。 */
 export function scrub(text: string, hidden: Iterable<string>): string {
   let out = text;
-  for (const value of [...hidden].toSorted((a, b) => b.length - a.length))
-    if (value) out = out.split(value).join("***");
+  const values = new Set<string>();
+  for (const value of hidden)
+    if (value) {
+      values.add(value);
+      values.add(JSON.stringify(value).slice(1, -1));
+    }
+  for (const value of [...values].toSorted((a, b) => b.length - a.length))
+    out = out.split(value).join("***");
   return out;
 }
 

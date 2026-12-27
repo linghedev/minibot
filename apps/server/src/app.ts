@@ -64,6 +64,11 @@ import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createFilesRoutes } from "#features/files/files.routes.ts";
 import { createFilesService, type FilesService } from "#features/files/files.service.ts";
 import { createUploadsRoutes } from "#features/files/uploads.routes.ts";
+import {
+  createDeviceOperations,
+  type DeviceOperations,
+} from "#features/devices/operations.service.ts";
+import { createDeviceRoutes } from "#features/devices/devices.routes.ts";
 import { createMachineAuthService } from "#features/machines/machine-auth.service.ts";
 import { createMachinesRoutes } from "#features/machines/machines.routes.ts";
 import {
@@ -109,6 +114,8 @@ export type AppConfig = {
   joinKey: JoinKeyService;
   /** 主机加入密钥：只交给 server 自己拉起的主机 runner，凭它以主机加入。 */
   hostKey: string;
+  /** 仅部署者配置，用于登记额外的工作环境。 */
+  workspaceKey?: string | undefined;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`），没设时是 `undefined`，按网页的请求推断。 */
   serverUrl: string | undefined;
   /** 还没有网页请求可以推断地址时，Bot 拿到的 webhook 链接用的地址，如 `http://localhost:3000`。 */
@@ -161,6 +168,8 @@ type Modules = {
   providers: ProvidersService;
   /** 机器的列表、改名、移除（machines）。 */
   machines: MachinesService;
+  devices: DeviceOperations;
+  deviceIdentity: DeviceOperations["identity"];
   /** runner 上报内容的落库队列（machines）：测试里用 `persist.settled()` 等落库完成。 */
   persist: PersistService;
   /** 例行任务（routines）：增删改查、webhook、定时器的开始和停止。 */
@@ -204,14 +213,22 @@ export function assemble(config: AppConfig): App {
     events,
     joinKey: joinKey.current,
     hostKey: config.hostKey,
+    workspaceKey: config.workspaceKey,
   });
   const hub = createHub(machineAuth.admit, {
-    onConnect: persist.connected,
-    onDisconnect: persist.disconnected,
+    onConnect(hello) {
+      persist.connected(hello);
+      events.publish({ type: "changed", resource: "bots" });
+    },
+    onDisconnect(machineId) {
+      persist.disconnected(machineId);
+      events.publish({ type: "changed", resource: "bots" });
+    },
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
-    calls: callHandlers(() => ({ routines, skills, connections, teamMemory, docs })),
+    calls: callHandlers(() => ({ runs, routines, skills, connections, teamMemory, docs, devices })),
   });
+  const devices = createDeviceOperations({ db, hub, events });
   const files = createFilesService({ db, dir: config.filesDir });
   const attachments = createAttachmentsService({ db, hub, files });
   const live = createLiveRuns(hub);
@@ -226,10 +243,18 @@ export function assemble(config: AppConfig): App {
     live,
     attachments,
     reads,
+    invalidateDeviceAccess: devices.invalidate,
     jobContext: (input) => jobContext({ skills, connections, attachments }, input),
   });
   const deliverables = createDeliverablesService({ db, hub, events, files });
-  const docs = createDocsService({ db, events, runs, hub, deliverFile: deliverables.deliver });
+  const docs = createDocsService({
+    db,
+    events,
+    runs,
+    hub,
+    deliverFile: deliverables.deliver,
+    routineChanged: devices.routineChanged,
+  });
   const skills = createSkillsService({ db, events });
   const pool = createPool({ db, events });
   const connections = createConnectionsService({
@@ -251,6 +276,8 @@ export function assemble(config: AppConfig): App {
     clock: config.clock,
   });
   const routines = createRoutinesService({
+    summarizeDevices: devices.grants.summarize,
+    routineChanged: devices.routineChanged,
     db,
     events,
     scheduler,
@@ -265,6 +292,7 @@ export function assemble(config: AppConfig): App {
     reads,
     settled: runs.settled,
     removeRoutine: (id) => routines.remove(id),
+    exclusive: runs.exclusive,
   });
   const bots = createBotsService({
     db,
@@ -277,17 +305,24 @@ export function assemble(config: AppConfig): App {
     pruneConnections: () => connections.prune(),
     onRemoved: docs.botRemoved,
   });
-  const account = createAccountService({ db, events, hostBot });
+  const account = createAccountService({ db, events, hostBot, removed: devices.removeMember });
   const settings = createSettingsService({
     db,
     models,
     events,
     joinKey,
     serverUrl,
-    timezoneChanged: () => routines.timezoneChanged(),
+    timezoneChanged: (ids) => routines.timezoneChanged(ids),
   });
   const providers = createProvidersService({ db, models, events });
-  const machines = createMachinesService({ db, hub, events, persist, settled: runs.settled });
+  const machines = createMachinesService({
+    db,
+    hub,
+    events,
+    persist,
+    settled: runs.settled,
+    exclusive: runs.exclusive,
+  });
   const deps: Modules = {
     db,
     hub,
@@ -310,6 +345,8 @@ export function assemble(config: AppConfig): App {
     joinKey,
     providers,
     machines,
+    devices,
+    deviceIdentity: devices.identity,
     persist,
     skills,
     teamMemory,
@@ -342,6 +379,8 @@ const PUBLIC: [method: string, path: RegExp][] = [
   // runner 交付成果、上传和取用技能、下载附件，用任务令牌鉴权（`core/http/runner-job.ts` 的 `runnerJob`）。
   ["GET", /^\/api\/runner\//],
   ["POST", /^\/api\/runner\//],
+  ["PUT", /^\/api\/device-transfer\/[\w-]+$/],
+  ["DELETE", /^\/api\/runner\/device-files\/[\w-]+$/],
   ["GET", /^\/api\/session$/],
   ["POST", /^\/api\/(setup|login|logout)$/],
   ["GET", /^\/api\/invites\/[^/]+$/],
@@ -388,6 +427,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createMembersRoutes(account),
     createPasswordRoutes(account),
     createMachinesRoutes(deps.machines),
+    createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),

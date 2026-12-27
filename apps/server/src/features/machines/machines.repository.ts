@@ -4,7 +4,7 @@
  * `persist.service.ts`（runner 上报的内容落库）共用。
  */
 import type { RunStatus } from "@minibot/protocol/api";
-import { and, asc, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, ne } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { bots, machines, runs } from "#core/db/schema/index.ts";
 
@@ -59,38 +59,46 @@ export async function renameMachine(db: Executor, id: string, name: string): Pro
   return updated.length > 0;
 }
 
+/** 移除远端工作环境时锁住该行，防止检查所属 Bot 后新建的关联漏掉变更通知。 */
+export async function lockMachineForRemoval(tx: Executor, id: string): Promise<void> {
+  await tx.select({ id: machines.id }).from(machines).where(eq(machines.id, id)).for("update");
+}
+
 /** 一台机器上有没有 Bot。 */
 export async function hasBots(db: Executor, machineId: string): Promise<boolean> {
   const [row] = await db.select({ id: bots.id }).from(bots).where(eq(bots.machineId, machineId));
   return row !== undefined;
 }
 
-/** 删掉一台机器。上面的 Bot 由外键把 `machine_id` 置空，变成「没有机器」；任务记下的 `machine_id` 也置空。 */
+/** 移除远端工作环境。外键清空关联的机器编号，原 Bot 保留 assigned，等待明确选择新环境。 */
 export async function deleteMachine(db: Executor, id: string): Promise<void> {
   await db.delete(machines).where(eq(machines.id, id));
 }
 
-/** 一台机器的凭证哈希和它是不是主机；没有这台机器时是 `undefined`。 */
+/** 认证所需的凭证哈希、主机身份和工作环境授权；没有这台机器时返回 `undefined`。 */
 export async function findCredential(
   db: Executor,
   id: string,
-): Promise<{ hash: string; isHost: boolean } | undefined> {
+): Promise<{ hash: string; isHost: boolean; workspace: boolean } | undefined> {
   const [row] = await db
-    .select({ hash: machines.credentialHash, isHost: machines.isHost })
+    .select({
+      hash: machines.credentialHash,
+      isHost: machines.isHost,
+      workspace: machines.workspace,
+    })
     .from(machines)
     .where(eq(machines.id, id));
   return row;
 }
 
-/** 除了 `id` 这台以外记成主机的机器：主机换了机器 id 时，新的这台要接替它们。 */
-export async function otherHosts(
-  db: Executor,
-  id: string,
-): Promise<{ id: string; name: string }[]> {
-  return db
-    .select({ id: machines.id, name: machines.name })
+/** 是否保存了另一份主机身份。调用方必须在主机注册事务内持有 `settings` 行锁。 */
+export async function hasOtherHost(db: Executor, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: machines.id })
     .from(machines)
-    .where(and(eq(machines.isHost, true), ne(machines.id, id)));
+    .where(and(eq(machines.isHost, true), ne(machines.id, id)))
+    .limit(1);
+  return row !== undefined;
 }
 
 /**
@@ -106,22 +114,24 @@ export async function insertMachine(db: Executor, values: NewMachine): Promise<b
   return inserted.length > 0;
 }
 
-/**
- * 把这几台机器上的 Bot 改挂到 `to` 上。
- * @returns 改了几个 Bot
- */
-export async function moveBots(db: Executor, from: string[], to: string): Promise<number> {
-  const moved = await db
-    .update(bots)
-    .set({ machineId: to })
-    .where(inArray(bots.machineId, from))
-    .returning({ id: bots.id });
-  return moved.length;
+/** 仅为当前凭证仍有效的机器开启工作环境，避免同一 ID 在握手期间被移除后重新注册。 */
+export async function enableWorkspace(db: Executor, id: string, hash: string): Promise<boolean> {
+  const enabled = await db
+    .update(machines)
+    .set({ workspace: true })
+    .where(and(eq(machines.id, id), eq(machines.credentialHash, hash)))
+    .returning({ id: machines.id });
+  return enabled.length > 0;
 }
 
-/** 删掉这几台机器。 */
-export async function deleteMachines(db: Executor, ids: string[]): Promise<void> {
-  await db.delete(machines).where(inArray(machines.id, ids));
+/** 发现向同一部署申请另一份主机身份时暂停旧环境，保留 ID、凭证和 Bot 关联供恢复。 */
+export async function suspendHostWorkspaces(db: Executor): Promise<boolean> {
+  const suspended = await db
+    .update(machines)
+    .set({ workspace: false })
+    .where(and(eq(machines.isHost, true), eq(machines.workspace, true)))
+    .returning({ id: machines.id });
+  return suspended.length > 0;
 }
 
 /** 除了 `id` 这台以外，有没有别的机器叫 `name`。 */

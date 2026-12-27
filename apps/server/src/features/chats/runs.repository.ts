@@ -12,7 +12,15 @@ export type RunRow = typeof runs.$inferSelect;
 /** 开始一次任务时写的列；不写的列用表的默认值（状态 `running`、开始时间、用量为 0）。 */
 export type NewRun = Pick<
   typeof runs.$inferInsert,
-  "id" | "channelId" | "sessionId" | "botId" | "machineId" | "fireId"
+  | "id"
+  | "channelId"
+  | "sessionId"
+  | "botId"
+  | "machineId"
+  | "fireId"
+  | "workspaceId"
+  | "modelRef"
+  | "origin"
 >;
 
 /** 任务结束时写的列：状态、原因、结束时间和四项用量。 */
@@ -30,7 +38,7 @@ export type RunEnding = Pick<
 /** 唤醒 Bot 时要用的 Bot 的几列。 */
 export type WakeBot = Pick<
   typeof bots.$inferSelect,
-  "id" | "name" | "machineId" | "prompt" | "model" | "thinking" | "memory"
+  "id" | "name" | "machineId" | "workspaceAssignment" | "prompt" | "model" | "thinking" | "memory"
 >;
 
 /** 唤醒 Bot 时要用的几项设置。 */
@@ -100,12 +108,21 @@ export async function listWakeBots(db: Executor): Promise<WakeBot[]> {
       id: bots.id,
       name: bots.name,
       machineId: bots.machineId,
+      workspaceAssignment: bots.workspaceAssignment,
       prompt: bots.prompt,
       model: bots.model,
       thinking: bots.thinking,
       memory: bots.memory,
     })
     .from(bots);
+}
+
+/** 任务被不同主体插话后，余下步骤不能再沿用原来的个人或例行任务权限。 */
+export async function markMixed(db: Executor, jobId: string): Promise<void> {
+  await db
+    .update(runs)
+    .set({ origin: { kind: "mixed" } })
+    .where(and(eq(runs.id, jobId), eq(runs.status, "running")));
 }
 
 /** 一台机器的名称；没有这台机器时是 `undefined`。 */

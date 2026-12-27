@@ -7,6 +7,8 @@
  * 不在建表时取。还没有处理函数的种类不写进表，hub 回失败「server 还不支持 xx 工具」。
  * 处理函数抛的 `AppError`，hub 把它的原因原样写进失败的结果交给模型（`core/hub/hub.ts` 的 `onCall`）。
  */
+import type { DeviceOperations } from "#features/devices/operations.service.ts";
+import type { RunsService } from "#features/chats/runs.service.ts";
 import type { CallHandlers } from "#core/hub/hub.ts";
 import type { DocsService } from "#features/docs/docs.service.ts";
 import { docTool } from "#features/docs/docs.tool.ts";
@@ -22,6 +24,8 @@ import type { TeamMemoryService } from "#features/team-memory/team-memory.servic
 
 /** 处理函数用到的各功能的 service。 */
 export type CallDeps = {
+  runs: RunsService;
+  devices: DeviceOperations;
   docs: DocsService;
   routines: RoutinesService;
   skills: SkillsService;
@@ -35,6 +39,8 @@ export type CallDeps = {
  */
 export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
+    device: (source, args) => deps().devices.call(source, args),
+    delegate_task: (source, args) => deps().runs.delegate(source, args),
     doc: (source, args) => docTool(deps().docs)(source, args),
     routine: (source, args) => routineTool(deps().routines)(source, args),
     skill: (source, args) => skillTool(deps().skills)(source, args),

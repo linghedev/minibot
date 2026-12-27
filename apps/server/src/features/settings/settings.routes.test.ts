@@ -111,13 +111,12 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     assert.equal((await t.db.select().from(settings))[0]!.teamMemory, text);
   });
 
-  test("读设置：加入密钥、按请求推断的 server 地址；还没选默认模型时没有这个字段", async () => {
+  test("读设置：不下发加入密钥、按请求推断的 server 地址；还没选默认模型时没有这个字段", async () => {
     const res = await web.get<Settings>("/api/settings");
     assert.equal(res.status, 200);
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     assert.deepEqual(res.body, {
       timezone: zone,
-      joinKey: TEST_JOIN_KEY,
       serverUrl: "http://localhost",
     });
 
@@ -132,7 +131,7 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     );
     await configured.post("/api/login", boss);
     const fixed = (await configured.get<Settings>("/api/settings")).body;
-    assert.deepEqual([fixed.serverUrl, fixed.joinKey], ["https://bot.example.com", "from-env"]);
+    assert.deepEqual([fixed.serverUrl, "joinKey" in fixed], ["https://bot.example.com", false]);
   });
 
   test("改默认模型和默认时区：只改写了的字段，成功后发 changed", async () => {
@@ -155,7 +154,6 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     assert.deepEqual(both.body, {
       defaultModel: "faux/m2",
       timezone: "Asia/Shanghai",
-      joinKey: TEST_JOIN_KEY,
       serverUrl: "http://localhost",
     });
     assert.deepEqual((await web.get("/api/settings")).body, both.body);
