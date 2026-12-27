@@ -5,6 +5,7 @@
  * 一次任务：准备 Bot 记忆（`machine/memory.ts`），打开会话（`sessions.ts`），做各功能的准备，拼系统提示词（`prompt.ts`），
  * 交给 pi 执行（`pi.ts`）；结束时记忆变了，就写进 `done` 报回 server。每次任务有哪些工具、
  * 开始前要准备什么，都在 `features/features.ts` 里按功能登记。
+ * 工具上下文和本地能力随本次执行创建，开始关闭后，发件箱可以独立补发任务结果。
  */
 import { join } from "node:path";
 import {
@@ -19,12 +20,14 @@ import {
   type Steer,
   type Welcome,
 } from "@minibot/protocol";
+import type { CreateJobCapabilities } from "#capabilities/index.ts";
 import type { Calls } from "#connection/calls.ts";
 import { getMemberSkill } from "#features/skill.ts";
 import { receiveAttachments } from "#features/attachments.ts";
 import { changedTools, type FeatureContext, jobTools, prepare } from "#features/features.ts";
 import { isSafeId } from "#machine/home.ts";
 import { confirmMemory, prepareMemory, readMemory } from "#machine/memory.ts";
+import { createLifetime } from "#runtime/lifecycle.ts";
 import { createJobTable, type JobState, type Outgoing, type Steered } from "./job-state.ts";
 import { startAgent, type PiResources, type SkillInvocation } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
@@ -35,6 +38,8 @@ import { openSession } from "./sessions.ts";
 export type JobsOptions = {
   pi?: PiResources;
   recovery?: Recovery;
+  /** 为每次执行创建本地能力。重启后恢复时，同一个任务也会重新创建。 */
+  createCapabilities?: CreateJobCapabilities | undefined;
   /** server 的地址，不带结尾的 `/`。 */
   serverUrl: string;
   /** 写进系统提示词的机器名，`job.machineName` 没有时用：runner 的 `--name`。 */
@@ -46,6 +51,7 @@ export type JobsOptions = {
 };
 
 const interrupted = { status: "failed", error: "runner 被结束，任务中断" } as const;
+const cancelled = { status: "cancelled" } as const;
 
 function cleanup(journal: Journal | undefined, jobId: string, abandon = false) {
   if (!journal) return;
@@ -83,11 +89,32 @@ export function createJobs(options: JobsOptions) {
   const accepted = new Map<string, number>();
   const late = new Set<string>();
   const rejected = new Set<string>();
+  const closing = new Set<Promise<void>>();
 
   function discard(jobId: string, saved: SavedJob) {
     pending.delete(jobId);
     rejected.add(jobId);
     cleanup(saved.journal, jobId);
+  }
+
+  function closeLocal(state: JobState) {
+    const local = state.local;
+    if (!local) return;
+    delete state.local;
+    const closed = local.lifetime.close();
+    closing.add(closed);
+    void closed.then(() => closing.delete(closed));
+  }
+
+  function abortJob(state: JobState) {
+    if (state.aborted || state.ended) return;
+    state.aborted = true;
+    closeLocal(state);
+    try {
+      state.run?.abort();
+    } catch {
+      console.error("runner: 无法停止任务的模型会话。");
+    }
   }
 
   function emit(jobId: string, msg: Outgoing) {
@@ -100,15 +127,19 @@ export function createJobs(options: JobsOptions) {
       const errorText = `任务恢复日志写入失败：${(error as Error).message}`;
       cleanup(state.journal, jobId, true);
       state.journal = undefined;
-      state.aborted = true;
-      state.run?.abort();
+      abortJob(state);
       full = table.push(
         jobId,
         msg.type === "done" ? msg : { type: "done", status: "failed", error: errorText },
       );
       console.error(`runner: ${errorText}`);
     }
-    if (full) send(full);
+    if (!full) return;
+    if (full.type === "done") {
+      closeLocal(state);
+      delete state.run;
+    }
+    send(full);
   }
 
   async function resolveCommand(
@@ -125,23 +156,44 @@ export function createJobs(options: JobsOptions) {
     if (options.pi?.skills.some((skill) => skill.name === name)) return { name };
   }
 
-  function context(job: Job): FeatureContext {
-    return { job, serverUrl, call: (tool, args, signal) => call(job.jobId, tool, args, signal) };
+  function openContext(job: Job, state: JobState): FeatureContext {
+    let capabilities: FeatureContext["capabilities"];
+    try {
+      capabilities = options.createCapabilities?.({ botId: job.bot.id, sessionId: job.sessionId });
+    } catch {
+      // 初始化错误可能包含本机路径，工具上下文按能力不可用处理。
+      console.error("runner: 无法初始化本次任务的本地能力。");
+    }
+    const lifetime = createLifetime(
+      () => capabilities?.browser?.close(),
+      () => console.error("runner: 无法关闭本次任务的浏览器能力。"),
+    );
+    const context: FeatureContext = {
+      job,
+      serverUrl,
+      capabilities,
+      call: (tool, args, signal) =>
+        call(
+          job.jobId,
+          tool,
+          args,
+          signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal,
+        ),
+    };
+    state.local = { context, lifetime };
+    return context;
   }
 
   async function runJob(job: Job, state: JobState, priorEvents?: readonly JobEvent[]) {
+    const ctx = openContext(job, state);
     const busy = table.busy(job.bot.id, job.jobId);
     const memoryAtStart = await prepareMemory(job.bot.id, job.botMemory, busy);
     state.memorySynced = memoryAtStart.synced;
     const session = await openSession(job.bot.id, job.sessionId);
-    const ctx = context(job);
     const selected = await resolveCommand(ctx, job.skillCommand);
     const prepared = await prepare(ctx);
     if (state.aborted)
-      return emit(
-        job.jobId,
-        table.exiting ? { type: "done", ...interrupted } : { type: "done", status: "cancelled" },
-      );
+      return emit(job.jobId, { type: "done", ...(table.exiting ? interrupted : cancelled) });
     const systemPrompt = buildSystemPrompt({
       machineName: job.machineName ?? machineName,
       bot: job.bot,
@@ -149,7 +201,7 @@ export function createJobs(options: JobsOptions) {
       botMemory: memoryAtStart.text,
       skills: job.skills,
     });
-    state.run = startAgent({
+    const run = startAgent({
       pi: options.pi,
       jobId: job.jobId,
       durableDir: state.journal?.dir,
@@ -168,13 +220,13 @@ export function createJobs(options: JobsOptions) {
       images: prepared.images,
       onEvent: (event) => emit(job.jobId, { type: "event", event }),
     });
-    for (const { text, images, command } of state.early)
-      await state.run.steer(text, images, command);
-    const finished = await state.run.done;
-    const result = table.exiting ? interrupted : finished;
+    state.run = run;
+    for (const { text, images, command } of state.early) await run.steer(text, images, command);
+    const finished = await run.done;
     // 和下发的主本比：开始时保留了本地没报回的修改时，即使这次没改也要报回。
     const memory = await readMemory(job.bot.id);
     if (memory !== job.botMemory) state.memoryReported = memory;
+    const result = table.exiting ? interrupted : finished;
     emit(job.jobId, {
       type: "done",
       ...result,
@@ -255,9 +307,15 @@ export function createJobs(options: JobsOptions) {
       const journal = state.journal;
       // runJob 内部出错（如数据目录不可写）也要报 done，否则 server 上的任务永远是执行中。
       void runJob(job, state, priorEvents)
-        .catch((error: Error) =>
-          emit(job.jobId, { type: "done", status: "failed", error: error.message }),
-        )
+        .catch((error: Error) => {
+          const result = table.exiting
+            ? interrupted
+            : state.aborted
+              ? cancelled
+              : { status: "failed" as const, error: error.message };
+          abortJob(state);
+          emit(job.jobId, { type: "done", ...result });
+        })
         .finally(() => {
           if (journal !== state.journal) cleanup(journal, job.jobId);
         });
@@ -269,9 +327,13 @@ export function createJobs(options: JobsOptions) {
      */
     steer(msg: Steer) {
       const job = table.get(msg.jobId);
-      if (!job) return;
+      const ctx = job?.local?.context;
+      if (!job || !ctx) return;
+      // 下载附件或等待前一条插话时，旧窗口截图也不再允许交给下一轮模型。
+      job.run?.invalidatePrivateOutput();
       job.steering = job.steering
         .then(async () => {
+          if (job.aborted || job.ended) return;
           let steered: Steered = { text: msg.text, images: [] };
           if (msg.attachments?.length) {
             const extra = await receiveAttachments(
@@ -285,10 +347,11 @@ export function createJobs(options: JobsOptions) {
             steered = { text: `${msg.text}\n\n${extra.text}`, images: extra.images };
           }
           try {
-            steered.command = await resolveCommand(context(job.job), msg.skillCommand);
+            steered.command = await resolveCommand(ctx, msg.skillCommand);
           } catch (error) {
             steered.text += "\n\n（取用技能失败：" + (error as Error).message + "，请告知成员。）";
           }
+          if (job.aborted || job.ended) return;
           if (job.run) await job.run.steer(steered.text, steered.images, steered.command);
           else job.early.push(steered);
         })
@@ -298,8 +361,7 @@ export function createJobs(options: JobsOptions) {
     /** 收到 `abort`：停止任务；还在准备的，准备完不再交给模型。不认识的任务忽略。 */
     abort(msg: Abort) {
       const job = table.get(msg.jobId);
-      if (job) job.aborted = true;
-      job?.run?.abort();
+      if (job) abortJob(job);
     },
 
     /** 收到 `ack`：server 已经收到这个任务的 `done`，丢掉它；报回过记忆的，把「已同步」记成报回的那一版。 */
@@ -322,17 +384,17 @@ export function createJobs(options: JobsOptions) {
       }
     },
 
-    /** 进程收到终止信号：停掉全部执行中的任务，它们结束时上报成失败（见 `job-state.ts` 的 `exiting`）。 */
-    stop() {
+    /** 终止所有任务，等本地能力关闭。仍在执行的任务结束时按中断上报。 */
+    async stop() {
       table.exiting = true;
       for (const [id, saved] of pending) if (!saved.done) discard(id, saved);
       for (const job of table.all()) {
         if (job.ended) continue;
-        job.aborted = true;
         cleanup(job.journal, job.job.jobId, true);
         job.journal = undefined;
-        job.run?.abort();
+        abortJob(job);
       }
+      await Promise.all(closing);
     },
   };
 }

@@ -5,9 +5,9 @@
  *
  * 一个任务的状态按这个顺序变：
  * 1. 收到 `job`：表里加一条（`add`），开始准备（读记忆、打开会话、各功能的准备）。这时还没有 `run`：
- *    收到的插话放进 `early`，停止只记成 `aborted`。准备完发现已经 `aborted` 的不交给模型，直接以「已停止」结束。
+ *    收到的插话放进 `early`。停止会记成 `aborted` 并关闭本地能力，准备完发现已经停止的任务不交给模型。
  * 2. 准备好：`run` 是交给 pi 执行的这次任务。`early` 里的插话按顺序交给它，之后的插话直接交给它，停止直接调它的 `abort`。
- * 3. 结束：`done` 放进发件箱后 `ended` 为真，之后不再有事件，只等 `ack`。
+ * 3. 结束：`done` 放进发件箱后 `ended` 为真，关闭本地能力，之后不再有事件，只等 `ack`。
  * 4. 收到 `ack`：从表里删掉（`remove`），发件箱一起丢掉。
  *
  * 发件箱：每个任务的 `event` 和 `done` 按顺序编号（`seq` 从 1 起），先放进它自己的发件箱再发（`push`）。
@@ -16,6 +16,8 @@
  * 进程收到终止信号后 `exiting` 为真：这时被停掉的任务不是成员点的「停止」，上报成失败并写明原因。
  */
 import type { Done, EventMessage, Job, JobEvent } from "@minibot/protocol";
+import type { FeatureContext } from "#features/features.ts";
+import type { Lifetime } from "#runtime/lifecycle.ts";
 import type { AgentRun, SkillInvocation } from "./pi.ts";
 import type { Journal, SavedJob } from "./recovery.ts";
 
@@ -37,6 +39,8 @@ export type JobState = {
   seq: number;
   /** 已落盘的消息保留到任务收到 `ack`，恢复时 Pi 需要它们判断哪些事件已经生成。 */
   journal?: Journal | undefined;
+  /** 本次执行使用的能力和工具上下文，只在进程内保留到开始关闭为止。 */
+  local?: { context: FeatureContext; lifetime: Lifetime };
   run?: AgentRun;
   /** 任务还在准备（读会话、记忆）时收到的插话，准备好后再交给 `run`。 */
   early: Steered[];

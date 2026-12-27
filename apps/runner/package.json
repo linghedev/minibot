@@ -8,6 +8,7 @@
     "#skills/*": "./src/skills/*",
     "#jobs/*": "./src/jobs/*",
     "#tools/*": "./src/tools/*",
+    "#capabilities/*": "./src/capabilities/*",
     "#runtime/*": "./src/runtime/*",
     "#features/*": "./src/features/*",
     "#machine/*": "./src/machine/*",
