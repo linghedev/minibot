@@ -50,6 +50,8 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: pnpm build
+      # Linux 可以构建桌面端的三个入口和连接页。签名和 DMG 生成只在 Mac 上执行。
+      - run: pnpm --filter @minibot/desktop bundle
       - run: pnpm build:runner linux-x64
 
       - name: 在 Linux 上运行编译出的 runner，并连到 server
