@@ -4,9 +4,9 @@
  *
  * - 可执行文件先拷到 `/usr/local/bin/minibot-runner` 再注册：下载的位置（主目录、`/tmp`）可能被清理，
  *   开了 SELinux 的系统也不允许 systemd 执行主目录里的文件。用 `minibot runner` 安装时不拷，直接用当前的 Node 和入口文件。
- * - 加入密钥不写进启动命令（unit 文件和进程列表所有用户都能看到），写进环境变量文件里的 `MINIBOT_JOIN_KEY`。
+ * - 工作环境密钥只写进 root 可读的环境变量文件。服务启动时也可直接使用数据目录中已有的机器凭证。
  * - 被 server 拒绝后不再重启（`REJECTED_EXIT_CODE`），要等人改好设置后 `systemctl restart minibot-runner`。
- * - 停止或重启服务时只结束 runner 自己：Bot 用 `bash` 在后台启动的进程不会因为 runner 升级、重启而被一起结束。
+ * - 停止或重启时结束本服务的所有进程，避免留下仍在操作工作区的子进程。
  */
 import { resolve } from "node:path";
 import { type ServiceSpec, installService, serviceUser } from "@minibot/service";
@@ -23,8 +23,7 @@ export const REJECTED_EXIT_CODE = 78;
 // 安装时由命令行和环境决定的内容。
 type RunnerServiceInput = {
   serverUrl: string;
-  /** 加入密钥。为空时沿用环境变量文件里已有的。 */
-  key: string;
+  workspaceKey?: string | undefined;
   /** 用户在命令行里指定的机器名。没指定时不写进启动命令，runner 每次启动取当时的主机名。 */
   name?: string | undefined;
   user: string;
@@ -46,13 +45,14 @@ export function runnerServiceSpec(input: RunnerServiceInput): ServiceSpec {
     description: "minibot runner",
     exec: [...program, "--server", input.serverUrl, ...(input.name ? ["--name", input.name] : [])],
     user: input.user,
-    keepChildren: true,
+    keepChildren: false,
     noRestartExitCodes: [REJECTED_EXIT_CODE],
     env: {
-      MINIBOT_JOIN_KEY: input.key,
+      MINIBOT_WORKSPACE_KEY: input.workspaceKey,
       MINIBOT_HOME: input.home ? resolve(input.home) : undefined,
     },
-    required: { MINIBOT_JOIN_KEY: "缺少加入密钥，请用 --key 给出（在 Web 上查看）。" },
+    // 只有新环境和旧版本的首次确认需要密钥。身份由实际运行服务的账号检查。
+    required: {},
     ...(input.executable ? { binary: { from: input.executable, to: INSTALLED } } : {}),
     rerun: input.rerun,
   };
@@ -65,13 +65,13 @@ export function runnerServiceSpec(input: RunnerServiceInput): ServiceSpec {
  */
 export function installRunnerService(options: {
   serverUrl: string;
-  key: string;
+  workspaceKey?: string | undefined;
   name?: string | undefined;
   user?: string | undefined;
 }): Promise<number> {
   const spec = runnerServiceSpec({
     serverUrl: options.serverUrl,
-    key: options.key,
+    workspaceKey: options.workspaceKey,
     name: options.name,
     user: serviceUser(options.user),
     home: process.env.MINIBOT_HOME,

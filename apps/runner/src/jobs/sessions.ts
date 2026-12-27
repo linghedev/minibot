@@ -2,7 +2,7 @@
  * 会话存盘与上下文压缩。每个会话一个文件 `bots/<botId>/sessions/<sessionId>.jsonl`（`sessionId` 由 server 在 `job` 里给），
  * 同时就是这个 Bot 的完整工作日志。
  *
- * 文件里每行一条记录：`{ type: "message", message }` 是一条消息（不含系统消息，系统提示词每次任务重新生成）；
+ * 文件里每行一条记录：`{ type: "message", message, source? }` 是一条消息。source 标出它来自哪个任务的哪条 Durable 记录；
  * `{ type: "extension", customType, data }` 供扩展在下次任务时恢复状态，不作为消息发给模型；
  * `{ type: "compaction", summary, firstKept }` 表示从这里起，第 `firstKept` 行（从 0 数）之前的消息由 `summary` 代替。
  * 压缩不删除原文，读回时只取最后一次压缩的摘要和它保留的消息。消息内容是 pi 的格式，这里只读 `role` 和 `content` 字段。
@@ -30,8 +30,10 @@ export type Session = {
   appendExtension(entry: ExtensionEntry): Promise<void>;
   /** 读回的摘要，就是 `messages` 的第一条；没有压缩过时没有。下一次压缩在它上面更新。 */
   summary?: Msg;
-  /** 追加一条消息。按调用顺序写入。 */
-  append(message: Msg): Promise<void>;
+  /** 已写进日志的 Durable 消息，包括后来被摘要覆盖的消息。 */
+  recorded?: ReadonlySet<string>;
+  /** 按调用顺序写入。当前任务可保留原消息供压缩定位，跨任务只保留已去除私有字段的记录。 */
+  append(message: Msg, source?: string, saved?: Msg): Promise<void>;
   /**
    * 记录一次压缩。
    * @param firstKept 保留的第一条消息，必须是读回的或 `append` 过的那个对象；到现在为止的消息一条都不保留时不传
@@ -86,6 +88,7 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   const rows = text.split("\n").filter(Boolean);
   // 每条消息对象对应的行号，压缩时用来写 firstKept。
   const lineOf = new WeakMap<Msg, number>();
+  const recorded = new Set<string>();
   let summary: string | undefined;
   let firstKept = 0;
   const loaded: [number, Msg][] = [];
@@ -93,7 +96,10 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
   rows.forEach((row, i) => {
     try {
       const record = JSON.parse(row);
-      if (record.type === "message") loaded.push([i, record.message]);
+      if (record.type === "message") {
+        if (typeof record.source === "string") recorded.add(record.source);
+        loaded.push([i, record.message]);
+      }
       if (record.type === "extension" && typeof record.customType === "string")
         extensions.push([i, { customType: record.customType, data: record.data }]);
       if (record.type === "compaction") [summary, firstKept] = [record.summary, record.firstKept];
@@ -115,21 +121,27 @@ export async function openSession(botId: string, sessionId: string): Promise<Ses
 
   let lines = rows.length;
   // 写入排成一条链，保证行号和文件里的实际顺序一致。
-  let queue = mkdir(dirname(file), { recursive: true }).then(() => {});
+  // 进程退出可能留下没有换行的半条记录。下次写入先把它隔开，免得下一条也无法解析。
+  let queue = mkdir(dirname(file), { recursive: true }).then(async () => {
+    if (text && !text.endsWith("\n")) await appendFile(file, "\n");
+  });
   const write = (record: Record<string, unknown>) => {
     queue = queue.then(() => appendFile(file, `${JSON.stringify(record)}\n`));
     return queue;
   };
   return {
     messages: sent,
+    recorded,
     extensions: extensions.filter(([i]) => i >= firstKept).map(([, entry]) => entry),
     appendExtension(entry) {
+      lines++;
       return write({ type: "extension", ...entry });
     },
     ...(summarized && { summary: summarized }),
-    append(message) {
+    append(message, source, saved = message) {
+      if (source !== undefined) recorded.add(source);
       lineOf.set(message, lines++);
-      return write({ type: "message", message });
+      return write({ type: "message", message: saved, source });
     },
     async compact(newSummary, kept) {
       const line = (kept && lineOf.get(kept)) ?? lines;

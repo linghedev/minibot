@@ -3,19 +3,21 @@
  * `prepare` 做任务开始前的准备（如下载附件），`jobTools` 拼出这次任务的全部工具。
  *
  * 加一条功能：写一个文件导出一个 `Feature`，在 `FEATURES` 里加一行。`bash`、`read`、`write`、`edit` 四个基本工具不属于哪条功能，
- * 总是排在最前面（`tools.ts`）。功能之间不互相引用。
+ * 在隔离可用时排在最前面（`tools.ts`）。功能之间不互相引用。
  */
 import type { CallArgs, CallTool, Job } from "@minibot/protocol";
+import { delegateFeature } from "./delegate.ts";
 import { attachmentsFeature } from "./attachments.ts";
 import type { CallOutcome } from "#connection/calls.ts";
 import { docFeature } from "./doc.ts";
+import { deviceFeature } from "./device.ts";
 import { deliverFeature } from "./deliver.ts";
 import { mcpFeature } from "./mcp.ts";
 import { routineFeature } from "./routine.ts";
 import { skillFeature } from "./skill.ts";
 import { teamMemoryFeature } from "./team-memory.ts";
 import type { ToolDef } from "#tools/shared.ts";
-import { tools } from "#tools/tools.ts";
+import { workspaceTools } from "#tools/tools.ts";
 
 /** 一次任务里各功能能用到的东西。 */
 export type FeatureContext = {
@@ -40,6 +42,8 @@ export type Feature = {
 };
 
 const FEATURES: Feature[] = [
+  delegateFeature,
+  deviceFeature,
   routineFeature,
   deliverFeature,
   docFeature,
@@ -49,9 +53,12 @@ const FEATURES: Feature[] = [
   attachmentsFeature,
 ];
 
-/** 这次任务的全部工具：四个基本工具在前，之后按 `FEATURES` 的顺序。 */
+/** 这次任务的全部工具：已启用的基本工具在前，之后按 `FEATURES` 的顺序。 */
 export function jobTools(ctx: FeatureContext): ToolDef[] {
-  return [...tools, ...FEATURES.flatMap((feature) => feature.tools?.(ctx) ?? [])];
+  return [
+    ...workspaceTools(ctx.job.bot.id, ctx.job.sessionId),
+    ...FEATURES.flatMap((feature) => feature.tools?.(ctx) ?? []),
+  ];
 }
 
 /**

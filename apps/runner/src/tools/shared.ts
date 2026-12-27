@@ -1,13 +1,10 @@
 /**
  * 工具共用的零件：工具的定义 `ToolDef`（四个基本工具和各功能的工具都按它写），截断过长的输出，解析模型给的路径，
- * 同一个文件上的 `write`、`edit` 排队执行。
+ * 同一个工作区的修改排队执行。
  *
  * 这里不依赖 pi：每个工具是名称、说明、参数的 JSON Schema 和一个执行函数，由 `jobs/pi.ts` 包装成 pi 的工具。
  * 执行函数成功时返回给模型的文字，失败时抛错（错误信息就是给模型看的内容）。参数已经由 pi 按 Schema 校验过。
- * 相对路径一律相对于用户主目录，不用 `process.chdir`：同一进程里并发的多个任务共用一个工作目录。
  */
-import { homedir } from "node:os";
-import { resolve } from "node:path";
 
 /** 工具结果里除了文字还带图片时用它（连接工具可能返回图片）。`data` 是 base64。 */
 type ToolOutput = { text: string; images?: { mime: string; data: string }[] };
@@ -41,14 +38,10 @@ export function truncate(text: string, limit = OUTPUT_LIMIT): string {
   return `${text.slice(0, head)}\n…（省略 ${text.length - limit} 个字符）…\n${text.slice(-tail)}`;
 }
 
-/** 模型给的文件路径换成绝对路径：相对路径相对于用户主目录，开头的 `~` 是用户主目录。 */
-export const resolvePath = (p: string) => resolve(homedir(), p.replace(/^~(?=$|\/)/, homedir()));
-
-// 每个文件上排着的最后一次 write / edit。pi 默认并行执行同一批工具调用，模型又常对同一个文件一次发出几个 edit：
-// 不排队的话它们读到的都是改之前的内容，后写的盖掉先写的。进程里的任务共用这张表，跑完的从表里删掉。
+// 多个任务可能同时调用同一个 Bot 的写入工具。操作结束后删掉队列。
 const fileQueues = new Map<string, Promise<unknown>>();
 
-/** 等这个文件上之前的 write / edit 都结束（成功或失败）后再执行 `work`，结果和 `work` 的一样。 */
+/** 等相同键上的操作 都结束（成功或失败）后再执行 `work`，结果和 `work` 的一样。 */
 export function queued<T>(path: string, work: () => Promise<T>): Promise<T> {
   const run = (fileQueues.get(path) ?? Promise.resolve()).then(work, work);
   const settled = run.catch(() => {});

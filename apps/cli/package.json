@@ -22,9 +22,9 @@
     "build": "tsdown"
   },
   "dependencies": {
+    "@earendil-works/chord": "catalog:",
     "@earendil-works/pi-coding-agent": "catalog:",
-    "@earendil-works/pi-tui": "catalog:",
-    "pi-web-access": "catalog:",
+    "@earendil-works/pi-durable": "catalog:",
     "typebox": "catalog:"
   },
   "devDependencies": {

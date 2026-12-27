@@ -1,9 +1,12 @@
+// 核对系统文字、摘要和完整工具声明。没有本地隔离的机器另核对允许保留的工具。
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Job } from "@minibot/protocol";
 import { loadFiles } from "#skills/files.ts";
+import { workspaceIsolationAvailable } from "#tools/bash.ts";
+import { webTools } from "#tools/web.ts";
 
 // 提示词里有数据目录下的路径，它在模块加载时就定了：先设好再引入，快照才不随机器变。
 process.env.MINIBOT_HOME = "/home/team/.minibot";
@@ -22,6 +25,8 @@ const job: Job = {
   botMemory: "## 偏好\n- 用中文",
   skills: [{ name: "meeting-notes", description: "整理会议记录", owner: "team" }],
   mcpTools: [],
+  devices: true,
+  teammates: [{ id: "b2", name: "校对" }],
   attachments: [],
   prompt: "hi",
 };
@@ -41,16 +46,38 @@ const SNAPSHOT = fileURLToPath(new URL("./prompt.snapshot.txt", import.meta.url)
 const LENGTH_MAX = 3400;
 
 test("模型看到的全部固定文字和快照一致：改了提示词或工具说明，用 UPDATE_PROMPT=1 重写快照，和代码一起提交", () => {
-  const tools = jobTools(ctx).map(
-    (t) => `### ${t.name}\n\n${t.description}\n\n${JSON.stringify(t.parameters, null, 2)}`,
-  );
+  const tools = [
+    ...jobTools(ctx),
+    ...webTools({
+      history: [],
+      save: () => {
+        throw new Error("快照不应发起请求");
+      },
+    }),
+  ].map((t) => `### ${t.name}\n\n${t.description}\n\n${JSON.stringify(t.parameters, null, 2)}`);
   const now = `${[
     `==== 系统提示词 ====\n\n${buildSystemPrompt(input)}`,
     `==== 工具 ====\n\n${tools.join("\n\n")}`,
     `==== 压缩上下文 ====\n\n${SUMMARY_PROMPT}`,
   ].join("\n\n")}\n`;
-  if (process.env.UPDATE_PROMPT) writeFileSync(SNAPSHOT, now);
-  assert.equal(now, readFileSync(SNAPSHOT, "utf8"));
+  if (process.env.UPDATE_PROMPT) {
+    assert.ok(workspaceIsolationAvailable(), "请在支持工作区文件工具的机器上生成完整快照");
+    writeFileSync(SNAPSHOT, now);
+  }
+  const expected = readFileSync(SNAPSHOT, "utf8");
+  if (workspaceIsolationAvailable()) return assert.equal(now, expected);
+  // 不支持本地工具时，保留同一份快照，在预期结果中移除禁用的操作。
+  const limited = expected.replace(
+    /^### (\w+)\n\n([^\n]+)\n\n(\{[\s\S]*?^\})\n\n/gm,
+    (block: string, name: string, desc: string, json: string) => {
+      if (["bash", "read", "write", "edit", "deliver"].includes(name)) return "";
+      const schema = JSON.parse(json);
+      if (name === "doc") delete schema.properties.path;
+      if (name === "skill") schema.properties.action.enum = ["reference", "list", "remove", "move"];
+      return `### ${name}\n\n${desc}\n\n${JSON.stringify(schema, null, 2)}\n\n`;
+    },
+  );
+  assert.equal(now, limited);
 });
 
 test("固定的说明不超过长度预算：要加规则先看能不能删，不要直接调高", () => {

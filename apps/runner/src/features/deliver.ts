@@ -1,5 +1,5 @@
 /**
- * D2 成果：`deliver` 工具，把机器上的一个文件交付给团队。runner 读出文件，经 HTTP 上传给 server（`@minibot/protocol` 的
+ * D2 成果：`deliver` 工具，把工作区的一个文件交付给团队。runner 读出文件，经 HTTP 上传给 server（`@minibot/protocol` 的
  * `DELIVER_PATH`，任务令牌鉴权，上限 `FILE_MAX_BYTES`）；server 存下并在回复里加一张成果卡片。
  *
  * 能在本地判断的错误（不是普通文件、读不了、超过上限）不发给 server，直接抛给模型，并写明怎么办（目录先打包、太大的压缩或拆开）。
@@ -7,9 +7,9 @@
  * 请求头里的文件名和说明用 `encodeURIComponent` 编码（HTTP 头只能放 ASCII）。
  * 交付成功后按 server 给的预览方式写工具结果：图片给出把它放进回复正文的那一行 Markdown（网页只显示这种地址的图片）。
  */
-import { open } from "node:fs/promises";
-import { homedir } from "node:os";
-import { basename, extname, resolve } from "node:path";
+import { basename, extname } from "node:path";
+import { readWorkspaceFile } from "#machine/workspace.ts";
+import { workspaceIsolationAvailable } from "#tools/bash.ts";
 import {
   DELIVER_PATH,
   type DeliverResponse,
@@ -74,48 +74,23 @@ const tooLarge = (size: number) =>
   `文件有 ${formatSize(size)}，超过了 ${formatSize(FILE_MAX_BYTES)} 的上限。可以先压缩（如 gzip、zip），或者拆成几个文件分别交付，也可以只交付其中要紧的部分`;
 
 /**
- * 读出要交付的文件。
- * @param path 模型给的路径，相对路径相对于用户主目录，可以用 `~`
- * @returns 绝对路径和内容
- * @throws 不存在、是目录或别的不是普通文件的东西、读不了、超过 `FILE_MAX_BYTES` 时抛错，错误信息是给模型看的
+ * 读出工作区里要交付的普通文件；超过上限、越界或打不开时抛错。
  */
-export async function readDeliverable(path: string): Promise<{ path: string; data: Buffer }> {
-  const full = resolve(homedir(), path.replace(/^~(?=$|\/)/, homedir()));
-  let handle;
-  try {
-    handle = await open(full, "r");
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") throw new Error(`${full} 不存在`, { cause: error });
-    if (code === "EACCES" || code === "EPERM")
-      throw new Error(`没有权限读取 ${full}`, { cause: error });
-    throw new Error(`读不了 ${full}：${(error as Error).message}`, { cause: error });
-  }
-  try {
-    const info = await handle.stat();
-    if (info.isDirectory())
-      throw new Error(
-        `${full} 是一个目录，不能直接交付。先打包成一个文件（如 tar czf 名称.tar.gz -C 上级目录 目录名，或 zip -r），再交付打包后的文件`,
-      );
-    if (!info.isFile())
-      throw new Error(`${full} 不是普通文件（可能是设备、管道或套接字），不能交付`);
-    if (info.size > FILE_MAX_BYTES) throw new Error(tooLarge(info.size));
-    // 多读一个字节：读到的超过上限，说明文件在 stat 之后变大了。
-    const buffer = Buffer.alloc(FILE_MAX_BYTES + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
-      if (bytesRead === 0) break;
-      length += bytesRead;
-    }
-    if (length > FILE_MAX_BYTES) throw new Error(tooLarge(length));
-    return { path: full, data: buffer.subarray(0, length) };
-  } catch (error) {
-    if (error instanceof Error && !("code" in error)) throw error;
-    throw new Error(`读不了 ${full}：${(error as Error).message}`, { cause: error });
-  } finally {
-    await handle.close();
-  }
+export async function readDeliverable(botId: string, path: string, signal?: AbortSignal) {
+  const file = await readWorkspaceFile(botId, path, FILE_MAX_BYTES, undefined, signal).catch(
+    (error: Error) => {
+      if (error.message.includes("是一个目录"))
+        throw new Error(
+          `${path} 是一个目录，不能直接交付。先打包成一个文件（如 tar czf 名称.tar.gz -C 上级目录 目录名）`,
+          { cause: error },
+        );
+      if (error.message.includes("No such file"))
+        throw new Error(`${path} 不存在`, { cause: error });
+      throw error;
+    },
+  );
+  if (!file.data) throw new Error(tooLarge(file.size));
+  return { path: file.path, data: file.data };
 }
 
 const parameters = {
@@ -124,7 +99,7 @@ const parameters = {
     path: {
       type: "string",
       description:
-        "要交付的文件在本机上的路径。相对路径相对于用户主目录。必须是一个普通文件：目录要先打包成一个文件",
+        "要交付的文件在工作区的路径。相对路径以 Bot 工作区为起点。必须是一个普通文件：目录要先打包成一个文件",
     },
     note: {
       type: "string",
@@ -141,14 +116,14 @@ const parameters = {
 export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): ToolDef {
   return {
     name: "deliver",
-    description: `把本机上的一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，也能在侧栏和这个 Bot 的「资料库」里找到。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
+    description: `把工作区的一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，也能在侧栏和这个 Bot 的「资料库」里找到。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
     parameters,
     async execute(params, signal, toolCallId) {
       const path = typeof params.path === "string" ? params.path.trim() : "";
       if (!path) throw new Error("请写要交付的文件路径 path");
       const note = typeof params.note === "string" ? params.note.trim() : "";
       if (note.length > NOTE_MAX) throw new Error(`说明 note 最多 ${NOTE_MAX} 个字符，写成一句话`);
-      const file = await readDeliverable(path);
+      const file = await readDeliverable(ctx.job.bot.id, path, signal);
       const name = basename(file.path).slice(0, NAME_MAX);
       const headers: Record<string, string> = {
         authorization: `Bearer ${ctx.job.token}`,
@@ -164,6 +139,7 @@ export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): Too
           headers,
           body: new Uint8Array(file.data),
           signal: signal ?? null,
+          redirect: "error",
         });
       } catch (error) {
         if (signal?.aborted) throw new Error("任务被停止，没有交付", { cause: error });
@@ -184,5 +160,5 @@ export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): Too
 
 /** 成果这条功能：每个任务一个 `deliver` 工具。 */
 export const deliverFeature: Feature = {
-  tools: (ctx) => [deliverTool(ctx)],
+  tools: (ctx) => (workspaceIsolationAvailable() ? [deliverTool(ctx)] : []),
 };

@@ -17,12 +17,13 @@ else if (cmd === "auth") {
 } else {
   console.error(`用法：
   minibot server [--install-service [--service-user 用户]]
-  minibot runner --server URL --key 加入密钥 [--name 机器名] [--install-service [--service-user 用户]]
+  minibot runner --server URL [--name 工作环境名] [--install-service [--service-user 用户]]
+  minibot runner device --server URL --root 专用目录 [--allow read,disk] [--name 设备名] [--revoke]
   minibot runner --version
   minibot runner pi list | install <来源> | update [来源] | remove <来源>
   minibot auth login|logout <provider>
   minibot auth check --provider <provider>
   minibot reset-password <邮箱>   谁都登不上网页时，在 server 那台机器上生成一条重置密码的链接
-加入密钥也可以用环境变量 MINIBOT_JOIN_KEY 给。server 的环境变量和完整的步骤见 docs/deploy.md。`);
+额外工作环境由部署者设置 MINIBOT_WORKSPACE_KEY。个人设备使用一次性配对码，详见 docs/deploy.md。`);
   process.exit(1);
 }

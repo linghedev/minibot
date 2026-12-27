@@ -1,23 +1,8 @@
 /**
- * D7 附件：任务开始前把 `job.attachments` 经 `ATTACHMENT_PATH` 下载到机器上的 `attachments/<messageId>/<文件名>`（`home.ts` 的 `attachmentDir`），
- * 在交给模型的那条消息后面写明每个附件的路径、大小、类型；所选的模型支持图片输入（`job.model.input` 里有 `image`）时，
- * 图片附件同时作为图片交给模型。插话带来的附件（`steer.attachments`）由 `jobs/jobs.ts` 调 `receiveAttachments` 同样处理。
- *
- * - 机器上的文件名由 `localNames` 定：server 给的名字已经清洗过，这里再按本机文件系统的限制处理一遍（去掉路径分隔符和控制字符、
- *   不超过 200 个字节），同一条消息里重名的（不区分大小写）在扩展名前加「 (2)」「 (3)」。只由附件清单决定，
- *   同一条消息 @ 了这台机器上的几个 Bot 时，它们算出的路径相同、共用一份文件。
- * - 先下载到同一目录下的临时文件，大小对上了再改名，所以目录里只会有完整的文件；同一个路径在这个进程里同时只下载一次，
- *   已经有同样大小的文件时不再下载。
- * - 下载失败的不让任务失败：在消息里写明哪个附件没拿到、为什么，任务照常进行。
- * - 下载下来的附件不随任务结束删除（Bot 之后几次任务还可能用到）。每次准备附件时顺带清理：7 天没动过的消息目录删掉，
- *   总量超过 1 GB 时从最旧的删起；这次要用的目录不删。
+ * 成员附件按当前任务凭证下载，保存在各 Bot 独立的只读资源目录。支持图片输入时直接把已验证的内容交给模型。
+ * 下载失败写进任务说明。附件缓存按最近使用时间和总大小清理，清理过程也受工作区的文件策略限制。
  */
-import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, utimes } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { join } from "node:path";
 import {
   ATTACHMENT_PATH,
   FILE_MAX_BYTES,
@@ -25,7 +10,16 @@ import {
   type JobModel,
 } from "@minibot/protocol";
 import type { Feature, FeatureContext, Prepared } from "./features.ts";
-import { attachmentDir, dataDir, isSafeId } from "#machine/home.ts";
+import { isSafeId } from "#machine/home.ts";
+import {
+  changeAttachmentCache,
+  listAttachmentCache,
+  readWorkspaceFile,
+  workspaceResourcesDir,
+  prepareWorkspace,
+  writeWorkspaceResource,
+} from "#machine/workspace.ts";
+import { WORKSPACE_UNAVAILABLE, workspaceIsolationAvailable } from "#tools/bash.ts";
 
 /** 单张图片附件超过这么大时只给路径，不作为图片内容交给模型。 */
 const IMAGE_TO_MODEL_MAX = 5 * 1024 * 1024;
@@ -120,11 +114,11 @@ export function describeAttachments(list: readonly Received[], steer = false): s
     if (image === "too-big")
       notes.push(`图片超过 ${formatSize(IMAGE_TO_MODEL_MAX)}，没有给你看图片内容`);
     if (image === "no-model") notes.push("你现在用的模型看不了图片，只给了路径");
-    return `- ${path}（${notes.join("，")}）`;
+    return `- ${path || a.name}（${notes.join("，")}）`;
   });
   const lead = steer ? "成员在插话里附了" : "成员随这次的消息附了";
   const blocks = [
-    `【附件】${lead} ${list.length} 个文件，已经下载到这台机器上，可以用 read、bash 去读：\n${lines.join("\n")}`,
+    `【附件】${lead} ${list.length} 个文件（有路径的文件可以在 Bot 工作环境读取）：\n${lines.join("\n")}`,
   ];
   if (list.some((r) => r.image === "no-model"))
     blocks.push(
@@ -155,146 +149,151 @@ export function planCleanup(
   return [...removed];
 }
 
-let lastClean = 0;
+const lastClean = new Map<string, number>();
 
-// 清理附件目录，最多一小时一次。出错只打印：清理失败不影响这次任务。
-async function cleanup(keep: ReadonlySet<string>) {
-  if (Date.now() - lastClean < CLEAN_EVERY_MS) return;
-  lastClean = Date.now();
-  const root = join(dataDir, "attachments");
+async function cleanup(botId: string, keep: ReadonlySet<string>) {
+  const now = Date.now();
+  if (now - (lastClean.get(botId) ?? 0) < CLEAN_EVERY_MS) return;
+  lastClean.set(botId, now);
   try {
-    const names = await readdir(root).catch(() => []);
-    const dirs = await Promise.all(
-      names.map(async (name) => {
-        const dir = join(root, name);
-        const info = await stat(dir);
-        const files = info.isDirectory() ? await readdir(dir) : [];
-        const sizes = await Promise.all(
-          files.map((file) =>
-            stat(join(dir, file)).then(
-              (s) => s.size,
-              () => 0,
-            ),
-          ),
-        );
-        return { name, mtimeMs: info.mtimeMs, size: sizes.reduce((a, b) => a + b, 0) };
-      }),
-    );
-    for (const name of planCleanup(dirs, Date.now(), keep))
-      await rm(join(root, name), { recursive: true, force: true });
+    const dirs = await listAttachmentCache(botId);
+    await changeAttachmentCache(botId, "remove", planCleanup(dirs, now, keep));
   } catch (error) {
     console.error("runner: 清理附件目录失败：", error);
   }
 }
 
-// 同一个路径同时只下载一次：同一条消息 @ 了这台机器上的几个 Bot 时，几个任务同时来下载。
-const inFlight = new Map<string, Promise<void>>();
-
-async function fetchTo(url: string, token: string, path: string, size: number) {
-  const existing = await stat(path).catch(() => undefined);
-  if (existing?.isFile() && existing.size === size) return;
-  const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+async function load(url: string, token: string, size: number): Promise<Buffer> {
+  if (size > FILE_MAX_BYTES) throw new Error("附件超过 20 MB");
+  const res = await fetch(url, {
+    headers: { authorization: `Bearer ${token}` },
+    redirect: "error",
+  });
   if (!res.ok || !res.body) {
     const body = (await res.json().catch(() => undefined)) as { error?: unknown } | undefined;
     throw new Error(typeof body?.error === "string" ? body.error : `server 返回 ${res.status}`);
   }
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${randomUUID().slice(0, 8)}.part`;
+  const buffer = Buffer.alloc(size);
+  let got = 0;
+  const reader = res.body.getReader();
   try {
-    let got = 0;
-    const counted = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream).map(
-      (chunk: Buffer) => {
-        got += chunk.length;
-        if (got > FILE_MAX_BYTES) throw new Error("下载到的内容超过了 20 MB 的上限");
-        return chunk;
-      },
-    );
-    await pipeline(counted, createWriteStream(tmp));
-    if (got !== size) throw new Error(`下载到 ${got} 个字节，和应有的 ${size} 个对不上`);
-    await rename(tmp, path);
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (got + chunk.value.length > size) throw new Error("下载到的内容超过了附件声明的大小");
+      buffer.set(chunk.value, got);
+      got += chunk.value.length;
+    }
   } finally {
-    await rm(tmp, { force: true });
+    await reader.cancel().catch(() => {
+      // 响应已结束或连接已断开，读取错误由上层处理。
+    });
   }
+  if (got !== size) throw new Error(`下载到 ${got} 个字节，和应有的 ${size} 个对不上`);
+  return buffer;
 }
 
-// 不随任务停止而中断：同一份文件可能是几个任务共用的，最多 20 MB，下完也不浪费。
-function download(url: string, token: string, path: string, size: number) {
+const inFlight = new Map<string, Promise<Buffer>>();
+
+async function download(
+  botId: string,
+  local: string,
+  url: string,
+  token: string,
+  size: number,
+): Promise<Buffer> {
+  const path = join(workspaceResourcesDir(botId), local);
+  const cached = await readWorkspaceFile(botId, path, FILE_MAX_BYTES, { kind: "read" }).catch(
+    () => undefined,
+  );
+  if (cached?.data && cached.size === size) return cached.data;
   const running = inFlight.get(path);
   if (running) return running;
-  const started = fetchTo(url, token, path, size).finally(() => inFlight.delete(path));
-  inFlight.set(path, started);
-  return started;
+  const pending = load(url, token, size)
+    .then(async (bytes) => {
+      await writeWorkspaceResource(botId, local, bytes);
+      return bytes;
+    })
+    .finally(() => inFlight.delete(path));
+  inFlight.set(path, pending);
+  return pending;
 }
 
 /**
- * 下载一批附件（同一个任务的，可能来自不同的消息）并准备交给模型的内容。不会抛错：下载失败的写进说明里。
+ * 准备这次任务获准访问的附件。隔离不可用时只能交给支持图片的模型直接读取合规图片。
  * @param steer 为真时是插话带来的附件
- * @returns 写给模型的说明和要一起交给模型的图片；清单为空时什么都没有
  */
 export async function receiveAttachments(
+  botId: string,
   serverUrl: string,
   token: string,
   model: JobModel,
   list: readonly JobAttachment[],
   steer = false,
 ): Promise<Required<Prepared>> {
-  if (list.length === 0) return { text: "", images: [] };
+  if (!list.length) return { text: "", images: [] };
+  const isolated = workspaceIsolationAvailable();
   const seesImages = model.input?.includes("image") ?? false;
   const byMessage = new Map<string, JobAttachment[]>();
   for (const a of list) byMessage.set(a.messageId, [...(byMessage.get(a.messageId) ?? []), a]);
-  await cleanup(new Set(byMessage.keys()));
-
   const received = new Map<JobAttachment, Received>();
-  await Promise.all(
-    [...byMessage].flatMap(([messageId, group]) => {
-      if (!isSafeId(messageId)) {
-        for (const a of group)
-          received.set(a, { attachment: a, path: "", error: "消息 id 含有不允许的字符" });
-        return [];
-      }
-      const names = localNames(group.map((a) => a.name));
-      return group.map(async (a, i) => {
-        const path = join(attachmentDir(messageId), names[i]!);
-        const url = `${serverUrl}${ATTACHMENT_PATH}/${encodeURIComponent(a.id)}`;
-        try {
-          await download(url, token, path, a.size);
-          received.set(a, { attachment: a, path });
-        } catch (error) {
-          received.set(a, { attachment: a, path, error: (error as Error).message });
-        }
-      });
-    }),
-  );
-
-  const images: { mime: string; data: string }[] = [];
-  const ordered = list.map((a) => received.get(a)!);
-  for (const r of ordered) {
-    if (r.error || !IMAGE_MIMES.has(r.attachment.mime)) continue;
-    if (!seesImages) r.image = "no-model";
-    else if (r.attachment.size > IMAGE_TO_MODEL_MAX) r.image = "too-big";
-    else {
+  const images = new Map<JobAttachment, Required<Prepared>["images"][number]>();
+  const active = new Set([...byMessage.keys()].filter(isSafeId));
+  const storage = isolated ? await prepareWorkspace(botId) : undefined;
+  if (storage) await cleanup(botId, active);
+  for (const [messageId, group] of byMessage) {
+    const names = localNames(group.map((a) => a.name));
+    for (const [i, a] of group.entries()) {
+      const result: Received = { attachment: a, path: "" };
+      received.set(a, result);
       try {
-        images.push({ mime: r.attachment.mime, data: (await readFile(r.path)).toString("base64") });
-        r.image = "shown";
+        if (!isSafeId(messageId)) throw new Error("消息 id 含有不允许的字符");
+        if (!isSafeId(a.id)) throw new Error("附件 id 含有不允许的字符");
+        const isImage = IMAGE_MIMES.has(a.mime);
+        const showImage = isImage && seesImages && a.size <= IMAGE_TO_MODEL_MAX;
+        const url = `${serverUrl}${ATTACHMENT_PATH}/${encodeURIComponent(a.id)}`;
+        let bytes: Buffer;
+        if (storage) {
+          const local = join("attachments", messageId, a.id, names[i]!);
+          bytes = await download(botId, local, url, token, a.size);
+          result.path = join(storage.resources, local);
+        } else {
+          if (!showImage) throw new Error(WORKSPACE_UNAVAILABLE);
+          bytes = await load(url, token, a.size);
+        }
+        if (showImage) {
+          images.set(a, { mime: a.mime, data: bytes.toString("base64") });
+          result.image = "shown";
+        } else if (isImage) {
+          result.image = seesImages ? "too-big" : "no-model";
+        }
       } catch (error) {
-        r.error = `下载了但读不出来：${(error as Error).message}`;
+        result.error = (error as Error).message;
       }
     }
   }
-  // 目录的修改时间是清理时判断新旧的依据；共用的旧目录这次又用到了，算作新的。
-  for (const messageId of byMessage.keys())
-    if (isSafeId(messageId))
-      await utimes(attachmentDir(messageId), new Date(), new Date()).catch(() => {
-        // 目录不存在（这条消息的附件全部没下载成功）时没有可更新的，忽略。
-      });
-  return { text: describeAttachments(ordered, steer), images };
+  if (isolated) {
+    await changeAttachmentCache(botId, "touch", [...active]).catch((error: Error) => {
+      console.error("runner: 更新附件缓存时间失败：", error.message);
+    });
+  }
+  return {
+    text: describeAttachments(
+      list.map((a) => received.get(a)!),
+      steer,
+    ),
+    images: list.flatMap((a) => images.get(a) ?? []),
+  };
 }
 
-/** 下载这次任务的附件并说明它们在哪里。没有附件时什么都不做。 */
-function prepareAttachments(ctx: FeatureContext): Promise<Prepared | void> {
-  if (ctx.job.attachments.length === 0) return Promise.resolve();
-  return receiveAttachments(ctx.serverUrl, ctx.job.token, ctx.job.model, ctx.job.attachments);
-}
-
-/** 附件这条功能。 */
-export const attachmentsFeature: Feature = { prepare: prepareAttachments };
+/** 附件由准备阶段下载，下载出错时任务仍可以继续。 */
+export const attachmentsFeature: Feature = {
+  prepare: (ctx: FeatureContext) =>
+    receiveAttachments(
+      ctx.job.bot.id,
+      ctx.serverUrl,
+      ctx.job.token,
+      ctx.job.model,
+      ctx.job.attachments,
+    ),
+};

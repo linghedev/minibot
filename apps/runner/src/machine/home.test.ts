@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { linkSync, mkdtempSync, statSync, writeFileSync, unlinkSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,30 +10,43 @@ process.env.MINIBOT_HOME = dir;
 const { loadMachine, machineFile, saveMachine } = await import("./home.ts");
 
 test("没有 machine.json 时每次给一个新的机器 id、没有凭证，不写文件", async () => {
-  const first = await loadMachine();
-  const second = await loadMachine();
+  const first = await loadMachine("https://one.example");
+  const second = await loadMachine("https://one.example");
   assert.equal(first.credential, undefined);
   assert.notEqual(first.id, second.id);
   assert.throws(() => statSync(machineFile));
 });
 
 test("存下的机器凭证只有自己能读写（600），之后读回同一个 id 和凭证", async () => {
-  await saveMachine("m-1", "secret");
+  await saveMachine("m-1", "secret", "https://one.example");
   assert.equal(statSync(machineFile).mode & 0o777, 0o600);
-  assert.deepEqual(await loadMachine(), { id: "m-1", credential: "secret" });
+  assert.deepEqual(await loadMachine("https://one.example"), { id: "m-1", credential: "secret" });
 });
 
 test("权限被放宽过的凭证文件，读的时候改回 600", async () => {
   writeFileSync(machineFile, JSON.stringify({ id: "m-2", credential: "c" }), { mode: 0o644 });
-  assert.deepEqual(await loadMachine(), { id: "m-2", credential: "c" });
+  assert.deepEqual(await loadMachine("https://one.example"), {
+    id: "m-2",
+    credential: "c",
+    unbound: true,
+  });
   assert.equal(statSync(machineFile).mode & 0o777, 0o600);
 });
 
-test("文件里只有 id、没有凭证或内容坏了：当成新机器，换一个新的 id", async () => {
+test("不向其他站点或主机角色交出凭证，损坏或链接文件不会被当成新身份", async () => {
+  const site = "https://one.example";
+  await saveMachine("m-3", "secret", site);
+  await assert.rejects(loadMachine("https://two.example"), /其他站点/);
+  await assert.rejects(loadMachine("host"), /其他站点/);
+  const backup = join(dir, "backup");
+  linkSync(machineFile, backup);
+  await assert.rejects(loadMachine(site), /不安全/);
+  unlinkSync(machineFile);
+  symlinkSync(backup, machineFile);
+  await assert.rejects(loadMachine(site));
+  unlinkSync(machineFile);
   writeFileSync(machineFile, JSON.stringify({ id: "m-3" }));
-  const fresh = await loadMachine();
-  assert.notEqual(fresh.id, "m-3");
-  assert.equal(fresh.credential, undefined);
+  await assert.rejects(loadMachine(site), /损坏/);
   writeFileSync(machineFile, "{坏了");
-  assert.equal((await loadMachine()).credential, undefined);
+  await assert.rejects(loadMachine(site));
 });

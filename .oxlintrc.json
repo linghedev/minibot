@@ -180,11 +180,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
+                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               },
               {
                 "name": "child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
+                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               }
             ],
             "patterns": [
@@ -218,11 +218,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
+                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               },
               {
                 "name": "child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
+                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               }
             ],
             "patterns": [
@@ -256,11 +256,11 @@
             "paths": [
               {
                 "name": "node:child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
+                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               },
               {
                 "name": "child_process",
-                "message": "runner 里只有名单上的文件能起子进程：tools/bash.ts（bash 工具）。名单在 .oxlintrc.json 里。"
+                "message": "Runner 只允许 tools/bash.ts 和 device/process.ts 启动受限子进程。恢复测试例外见 .oxlintrc.json。"
               }
             ],
             "patterns": [
@@ -278,7 +278,12 @@
       }
     },
     {
-      "files": ["apps/runner/src/tools/bash.ts"],
+      // 工作环境和设备分别管理隔离子进程。恢复测试要独立启动并强制终止真实的 Runner。
+      "files": [
+        "apps/runner/src/tools/bash.ts",
+        "apps/runner/src/device/process.ts",
+        "apps/runner/src/jobs/pi-restart.test.ts"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",

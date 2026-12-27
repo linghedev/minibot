@@ -4,7 +4,8 @@
  */
 import type { JobSkill } from "@minibot/protocol";
 import { builtinSkill } from "#skills/builtin.ts";
-import { botDir, memoryPath } from "#machine/home.ts";
+import { memoryPath } from "#machine/home.ts";
+import { workspaceDir } from "#machine/workspace.ts";
 
 /** Bot 记忆最多放进提示词多少行。超出的留在文件里，提示词里写明还有几行、请 Bot 精简。 */
 export const NOTES_LINES_MAX = 200;
@@ -43,9 +44,9 @@ export function buildSystemPrompt(input: PromptInput): string {
     builtinSkill,
     `## 运行环境
 
-你的名字是 ${bot.name}，运行在机器「${machineName}」上。
-- 你的目录：${botDir(bot.id)}
-- 你的记忆：${memoryPath(bot.id)}（最多显示 ${NOTES_LINES_MAX} 行）`,
+你的名字是 ${bot.name}，工作环境为「${machineName}」。
+- 你的持久工作区：${workspaceDir(bot.id)}（相对路径从这里开始）
+- 你的记忆文件：${memoryPath(bot.id)}（用 write 或 edit 时填写这个绝对路径，最多显示 ${NOTES_LINES_MAX} 行）`,
     `## 成员安装的技能\n\n${list.join("\n") || "（还没有）"}`,
     "## 资料",
     quoted("role", bot.prompt),

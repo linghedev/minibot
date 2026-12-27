@@ -1,30 +1,49 @@
 /**
- * runner 和 pi 的接触面。启动时用 Pi 管理本机资源，每个任务用一个内存里的 AgentSession 加载工具、扩展和技能，
- * 模型请求经 streamProxy 交给 server，机器上没有模型凭证。历史和摘要仍由 sessions.ts 管理，
- * 任务结束就释放 pi 会话。这里还把模型和工具事件转成协议里的 JobEvent。
+ * runner 和 Pi 的接触面。每个任务由独立的 Pi Durable Harness 执行，模型请求只经 server 的代理发送。
+ * AgentSession 只管理本机技能、扩展与工具。已提交的 Durable 消息按来源写入 Bot 的长期日志，
+ * 检查点跟着任务发件箱清理，之后的任务仍从 sessions.ts 读取原对话和摘要。
  */
-import { basename, join, resolve } from "node:path";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import {
+  type Conversation,
+  type ConversationView,
+  createRegistry,
+  defineExtension,
+  defineTool,
+  type EntryRecord,
+  GenerationTask,
+  Harness,
+  hook,
+  type LiveState,
+  MemoryStorage,
+} from "@earendil-works/pi-durable";
+import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
+import { join, resolve } from "node:path";
 import {
   Agent,
-  type AgentEvent,
   type AgentMessage,
   type StreamFn,
   streamProxy,
 } from "@earendil-works/pi-agent-core";
 import {
   type Api,
-  type AssistantMessage,
+  createAssistantMessageEventStream,
+  createInitialSystemMessage,
+  getCurrentTools,
+  normalizeContext,
+  type Message,
+  type UserMessage,
   InMemoryCredentialStore,
   type Model,
 } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   createAgentSession,
+  convertToLlm,
   DefaultPackageManager,
   DefaultResourceLoader,
   formatSkillsForPrompt,
   loadSkills,
-  type ResolvedResource,
   type Skill,
   type ExtensionFactory,
   ModelRuntime,
@@ -43,11 +62,13 @@ import {
 import { materialize } from "#features/skill.ts";
 import { dataDir } from "#machine/home.ts";
 import { builtinCommands, SUMMARY_PROMPT } from "#skills/builtin.ts";
+import { committedEvents } from "./durable-events.ts";
 import type { Steered } from "./job-state.ts";
 import { contextTokens, type Msg, planCompaction, type Session, textTokens } from "./sessions.ts";
+import { webTools } from "#tools/web.ts";
 import { type ToolDef, truncate } from "#tools/shared.ts";
 
-// 和联网扩展共用 runner 的 Pi 目录。项目目录和登录用户的个人配置不决定 Bot 可以运行什么。
+// 包管理仅供本机命令行使用。任务的资源加载指向独立的内置目录。
 const agentDir = resolve(process.env.PI_CODING_AGENT_DIR ?? join(dataDir, "pi"));
 
 function packages(cwd: string) {
@@ -87,25 +108,14 @@ export async function managePiPackages(args: string[]): Promise<string> {
       "用法：minibot runner pi list | install <来源> | update [来源] | remove <来源>",
     );
   await flush();
-  return "已更新 Pi 包。重启这台机器上的 runner 后生效。";
+  return "已更新本机 Pi 包。隔离工作环境不会执行本机安装的扩展或技能。";
 }
 
 /** 每个 runner 进程一份。握手只发 catalog，绝对路径只交给本机的 Pi。 */
-export type PiResources = { catalog: PiCatalog; skills: Skill[]; extensions: string[] };
+export type PiResources = { catalog: PiCatalog; skills: Skill[] };
 
-/** 启动时用 Pi 解析启用的包和本机资源。没有装好的包留给机器管理员处理，接任务时不联网安装。 */
+/** 任务运行时只加载随发布物提供的技能。管理员的个人配置和已安装包不属于 Bot 工作区。 */
 export async function loadPiResources(): Promise<PiResources> {
-  const { manager } = packages(dataDir);
-  const resources = await manager.resolve(async () => {
-    console.warn("runner: 有 Pi 包尚未安装，已跳过。用 minibot runner pi list 查看配置。");
-    return "skip";
-  });
-  // Pi 还会发现 ~/.agents/skills，只信任显式配置、已安装的包和专用 agentDir 本身。
-  const isEnabled = ({ enabled, metadata }: ResolvedResource) =>
-    enabled &&
-    metadata.scope === "user" &&
-    (metadata.source !== "auto" || metadata.baseDir === agentDir);
-  const extensions = resources.extensions.filter(isEnabled).map((r) => r.path);
   const builtinPaths = await Promise.all(
     builtinCommands.map(async ({ name, markdown }) => {
       const dir = join(dataDir, "builtin-skills", name);
@@ -119,7 +129,7 @@ export async function loadPiResources(): Promise<PiResources> {
     cwd: dataDir,
     agentDir,
     includeDefaults: false,
-    skillPaths: [...builtinPaths, ...resources.skills.filter(isEnabled).map((r) => r.path)],
+    skillPaths: builtinPaths,
   });
   for (const d of diagnostics) console.warn(`runner: Pi 技能 ${d.path ?? ""} ${d.message}`);
   const skills = loaded.filter((s) => skillNameSchema.safeParse(s.name).success);
@@ -129,9 +139,9 @@ export async function loadPiResources(): Promise<PiResources> {
       description: s.description.slice(0, 1024),
       builtin: builtinPaths.includes(s.filePath),
     })),
-    extensions: ["pi-web-access", ...extensions.map((p) => basename(p).slice(0, 200))],
+    extensions: [],
   };
-  return { catalog, skills, extensions };
+  return { catalog, skills };
 }
 
 /** 成员用 / 点名的技能。成员技能的本地文件由任务令牌取回，机器技能只允许按本次清单取用。 */
@@ -153,6 +163,11 @@ export type AgentRun = {
 
 /** `startAgent` 的参数。 */
 export type RunOptions = {
+  /** 同一任务重启后仍用原来的请求编号。独立调用没给目录时用内存存储。 */
+  jobId?: string;
+  durableDir?: string | undefined;
+  /** 异常重启前已交给发件箱的事件，包括已经确认的。 */
+  priorEvents?: readonly JobEvent[] | undefined;
   serverUrl: string;
   token: string;
   model: JobModel;
@@ -160,7 +175,7 @@ export type RunOptions = {
   /** 有同名成员技能时，以 server 上的版本为准，正文由任务在点名时才下载。 */
   memberSkills?: readonly string[];
   command?: SkillInvocation | undefined;
-  /** 思考强度，交给主任务的 `Agent` 作为 `thinkingLevel`；不写等于 `off`。压缩上下文的那次请求总是不思考。 */
+  /** 思考强度，交给主任务作为 `thinkingLevel`；不写等于 `off`。压缩上下文的那次请求总是不思考。 */
   thinking?: Thinking;
   systemPrompt: string;
   session: Session;
@@ -214,30 +229,17 @@ function jobExtension(o: RunOptions): ExtensionFactory {
   return (pi) => {
     let current = o.tools;
     for (const tool of current) pi.registerTool(toAgentTool(tool));
+    const web = webTools({
+      history: o.session.extensions,
+      save: (entry) => pi.appendEntry(entry.customType, entry.data),
+    });
+    for (const tool of web) pi.registerTool(toAgentTool(tool));
     // 把 minibot 的完整提示放在历史前面，避免 pi 将它作为一条增量系统消息插到历史之后。
     pi.on("before_agent_start", (event) => {
       const skills = formatSkillsForPrompt(
         event.systemPromptOptions.skills.filter((skill) => !o.memberSkills?.includes(skill.name)),
       );
       return { systemPrompt: skills ? o.systemPrompt + "\n\n" + skills.trim() : o.systemPrompt };
-    });
-    // 扩展按编号在进程内查找结果。多个 Bot 并发时，只允许取本会话登记过的编号。
-    pi.on("tool_call", (event, ctx) => {
-      if (event.toolName !== "get_search_content") return;
-      const id = event.input.responseId;
-      const found = ctx.sessionManager
-        .getBranch()
-        .some(
-          (entry) =>
-            entry.type === "custom" &&
-            entry.customType === WEB_RESULTS &&
-            typeof entry.data === "object" &&
-            entry.data !== null &&
-            "id" in entry.data &&
-            entry.data.id === id,
-        );
-      if (!found)
-        return { block: true, reason: "本次对话没有这条搜索结果，请重新搜索或抓取网页。" };
     });
     pi.on("turn_end", () => {
       const next = o.nextTools?.();
@@ -251,15 +253,15 @@ function jobExtension(o: RunOptions): ExtensionFactory {
   };
 }
 
-async function createSession(o: RunOptions, model: Model<Api>) {
-  // 扩展在模块初始化时定位 web-search.json，默认只读这台 runner 自己的配置。
-  process.env.PI_CODING_AGENT_DIR ??= agentDir;
-  // @ts-expect-error pi-web-access 的发布包没有为编译后的入口提供类型声明。
-  const { default: webAccess } = await import("pi-web-access/dist/index.js");
+async function createSession(
+  o: RunOptions,
+  model: Model<Api>,
+  request: (messages: readonly Message[], signal?: AbortSignal) => Promise<Message[]>,
+) {
   const settingsManager = SettingsManager.inMemory(
     {
       compaction: { enabled: false },
-      retry: { enabled: true },
+      retry: { enabled: false },
       cacheWarming: "off",
       images: { autoResize: false },
     },
@@ -272,20 +274,19 @@ async function createSession(o: RunOptions, model: Model<Api>) {
   for (const entry of o.session.extensions)
     sessionManager.appendCustomEntry(entry.customType, entry.data);
   const resourceLoader = new DefaultResourceLoader({
-    cwd: dataDir,
-    agentDir,
+    cwd: join(dataDir, "builtin-skills"),
+    agentDir: join(dataDir, "builtin-skills"),
     settingsManager,
     systemPrompt: o.systemPrompt,
     noContextFiles: true,
-    // 仅加载握手时公布的本机资源。保留 Pi 对技能命令、扩展钩子和增量资源的处理。
+    // 只把可信的内置技能交给 Pi。团队技能按本次任务令牌单独获取。
     noSkills: true,
     additionalSkillPaths:
       o.pi?.skills.filter((s) => !o.memberSkills?.includes(s.name)).map((s) => s.filePath) ?? [],
-    additionalExtensionPaths: o.pi?.extensions ?? [],
     noThemes: true,
     noPromptTemplates: true,
     noExtensions: true,
-    extensionFactories: [jobExtension(o), webAccess],
+    extensionFactories: [jobExtension(o)],
   });
   await resourceLoader.reload();
   const [failure] = resourceLoader.getExtensions().errors;
@@ -305,8 +306,52 @@ async function createSession(o: RunOptions, model: Model<Api>) {
     auth: { apiKey: { name: "minibot", resolve: async () => ({ auth: {} }) } },
     getModels: () => [proxy],
     stream: (_model, context, options) => streamProxy(model, context, { ...options, ...auth }),
-    streamSimple: (_model, context, options) =>
-      streamProxy(model, context, { ...options, ...auth }),
+    streamSimple: (_model, context, options) => {
+      const output = createAssistantMessageEventStream();
+      // Durable 会合并短时间内的进度。网页保留逐段到达的文字，重试和最终结果等检查点提交后再发。
+      void (async () => {
+        const messages = await request(context.messages, options?.signal);
+        const stream = streamProxy(model, normalizeContext({ messages }), { ...options, ...auth });
+        for await (const event of stream) {
+          if (event.type === "text_delta") o.onEvent({ kind: "delta", text: event.delta });
+          // 部分兼容服务只报 token 数，Durable 从第二轮开始要把费用的每一项相加。
+          const final =
+            event.type === "done"
+              ? event.message
+              : event.type === "error"
+                ? event.error
+                : undefined;
+          if (final)
+            final.usage.cost ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+          output.push(event);
+        }
+        output.end(await stream.result());
+      })().catch((error: Error) => {
+        output.push({
+          type: "error",
+          reason: "error",
+          error: {
+            role: "assistant",
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            content: [],
+            timestamp: Date.now(),
+            stopReason: "error",
+            errorMessage: error.message,
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+          },
+        });
+      });
+      return output;
+    },
   });
   const { session } = await createAgentSession({
     cwd: dataDir,
@@ -318,8 +363,6 @@ async function createSession(o: RunOptions, model: Model<Api>) {
     thinkingLevel: o.thinking ?? "off",
     resourceLoader,
     noTools: "builtin",
-    // 直接向模型声明联网工具，不需要它先调用 web_enable。
-    excludeTools: ["web_enable"],
   });
   return session;
 }
@@ -389,11 +432,208 @@ function skillInput(current: AgentSession, text: string, command?: SkillInvocati
   return `/skill:${name} ${text}`;
 }
 
-async function steer(current: AgentSession, input: Steered) {
-  await current.steer(
-    skillInput(current, input.text, input.command),
-    input.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mime })),
+// 技能由 Pi 处理命令、文件和引用目录。普通正文中的 /skill: 不作为已授权的技能执行。
+async function userContent(
+  session: AgentSession,
+  input: Steered,
+  steer: boolean,
+): Promise<UserMessage["content"] | undefined> {
+  const images = input.images.map((i) => ({
+    type: "image" as const,
+    data: i.data,
+    mimeType: i.mime,
+  }));
+  if (input.command) {
+    await session.steer(skillInput(session, input.text, input.command), images);
+    const [prepared] = session.agent.peekQueuedMessages();
+    session.clearQueue();
+    return prepared?.role === "user" ? prepared.content : undefined;
+  }
+  const event = await session.extensionRunner.emitInput(
+    input.text,
+    images,
+    "interactive",
+    steer ? "steer" : undefined,
   );
+  if (event.action === "handled") return;
+  if (event.action === "transform")
+    return [{ type: "text", text: event.text }, ...(event.images ?? images)];
+  return [{ type: "text", text: input.text }, ...images];
+}
+
+// Durable 在调用前校验参数、提交调用意图，默认不重放中途退出的有副作用工具。仍让本机扩展检查调用和结果。
+function durableTools(session: AgentSession) {
+  const runner = session.extensionRunner;
+  return session.agent.state.tools.map((tool) =>
+    defineTool({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+      ...(tool.executionMode && { executionMode: tool.executionMode }),
+      // 由 Server 按父任务和工具调用编号去重的操作，恢复时只重新等待原结果。
+      ...(tool.name === "delegate_task" && { replay: "safe", executionMode: "parallel" }),
+      ...(tool.name === "device" && { replay: "safe", executionMode: "sequential" }),
+      async execute(args, api, context) {
+        const input = args as Record<string, unknown>;
+        const call = { toolName: tool.name, toolCallId: api.callId, input };
+        const gate = await runner.emitToolCall({ type: "tool_call", ...call });
+        if (gate?.block) throw new Error(gate.reason ?? "Pi 扩展拒绝了工具调用");
+        const result = await tool.execute(api.callId, input, context.abortSignal);
+        const changed = await runner.emitToolResult({
+          type: "tool_result",
+          ...call,
+          content: result.content,
+          details: result.details,
+          isError: false,
+        });
+        return { output: changed?.content ?? result.content, isError: changed?.isError ?? false };
+      },
+    }),
+  );
+}
+
+function reportMessage(o: RunOptions, message: Message, send: (event: JobEvent) => void) {
+  if (message.role === "assistant") {
+    for (const block of message.content) {
+      if (block.type === "text" && block.text.trim()) send({ kind: "text", text: block.text });
+      if (block.type !== "toolCall" || message.stopReason !== "toolUse") continue;
+      const extension =
+        !block.name.startsWith("mcp__") &&
+        !o.tools.some((t) => t.name === block.name) &&
+        !["web_search", "fetch_content", "get_search_content", "source_check"].includes(block.name);
+      send({
+        kind: "tool_start",
+        id: block.id,
+        name: extension ? `pi__${block.name}` : block.name,
+        args: extension || block.name === "device" ? undefined : block.arguments,
+      });
+    }
+  } else if (message.role === "toolResult") {
+    send({
+      kind: "tool_end",
+      id: message.toolCallId,
+      ok: !message.isError,
+      output:
+        message.toolName === "device"
+          ? ""
+          : truncate(contentText(message.content), UI_OUTPUT_LIMIT),
+    });
+  }
+}
+
+// 设备名单和操作参数只供当前任务使用。后续任务可能由另一名成员或另一个模型处理。
+function historyMessage(message: AgentMessage): AgentMessage {
+  if (
+    message.role === "assistant" &&
+    message.content.some((block) => block.type === "toolCall" && block.name === "device")
+  ) {
+    return {
+      ...message,
+      content: message.content.flatMap((block) => {
+        if (block.type === "thinking") return [];
+        if (block.type === "toolCall" && block.name === "device")
+          return [{ ...block, arguments: {} }];
+        return [block];
+      }),
+    };
+  }
+  if (message.role === "toolResult" && message.toolName === "device")
+    return {
+      role: "toolResult",
+      toolName: "device",
+      toolCallId: message.toolCallId,
+      timestamp: message.timestamp,
+      isError: message.isError,
+      content: [
+        {
+          type: "text",
+          text: message.isError ? "设备请求未完成" : "设备步骤已结束，如需新操作请重新确认授权。",
+        },
+      ],
+    };
+  return message;
+}
+
+// 已经提交的每条工作记录只投影一次。历史日志与发件箱分别去重，任一边没写完都可以补齐。
+function observeJob(o: RunOptions, session: AgentSession) {
+  const messages = [...o.session.messages] as AgentMessage[];
+  const send = committedEvents(o.priorEvents, o.onEvent);
+  const seen = new Set<EntryRecord["id"]>();
+  const ids = new Map<AgentMessage, string>();
+  let retryAt: number | undefined;
+  let pending = Promise.resolve();
+  let failure: Error | undefined;
+  let turn = 0;
+
+  function record(entry: EntryRecord) {
+    if (seen.has(entry.id)) return;
+    seen.add(entry.id);
+    const message = entry.model?.[0];
+    if (!message || message.role === "system") return;
+    // Durable 自身保存每个失败的尝试以供诊断，给模型的历史只带成功的轮次。
+    if (
+      message.role === "assistant" &&
+      (message.stopReason === "aborted" || message.stopReason === "error")
+    )
+      return;
+    const source = o.jobId && `${o.jobId}/${entry.id}`;
+    reportMessage(o, message, send);
+    if (source && o.session.recorded?.has(source)) return;
+    messages.push(message);
+    ids.set(message, session.sessionManager.appendMessage(message));
+    pending = pending
+      .then(async () => {
+        await o.session.append(message, source, historyMessage(message));
+        await session.extensionRunner.emitMessageEnd({ type: "message_end", message });
+      })
+      .catch((error: Error) => {
+        failure ??= error;
+      });
+  }
+
+  function advance(view: ConversationView) {
+    for (const entry of view.entries) record(entry);
+    const live = view.docs["pi.live"] as LiveState | undefined;
+    const next = live?.generation?.retry?.at;
+    if (next && next !== retryAt) o.onEvent({ kind: "text", text: "", retryAt: Math.ceil(next) });
+    retryAt = next;
+  }
+
+  async function flush() {
+    await pending;
+    if (failure) throw failure;
+  }
+
+  async function turnEnd() {
+    await flush();
+    const index = messages.findLastIndex((m) => m.role === "assistant");
+    const message = messages[index];
+    if (!message) return;
+    const toolResults = messages.slice(index + 1).filter((m) => m.role === "toolResult");
+    const boundary = await session.extensionRunner.emitBoundary(
+      {
+        type: "turn_end",
+        turnIndex: turn++,
+        message,
+        toolResults,
+        messageEntryId: ids.get(message) ?? "",
+        toolResultEntryIds: toolResults.map((m) => ids.get(m) ?? ""),
+        outcome: "completed",
+      },
+      () => ({
+        contextEntries: session.sessionManager.buildSessionProjection().entries,
+        contextMessages: messages,
+        llmMessages: convertToLlm(messages),
+        pendingMessages: [],
+        canContinue: toolResults.length > 0,
+      }),
+    );
+    for (const entry of boundary.entries) {
+      if (entry.type === "custom")
+        session.sessionManager.appendCustomEntry(entry.customType, entry.data);
+    }
+  }
+  return { messages, record, advance, flush, turnEnd };
 }
 
 /**
@@ -415,7 +655,10 @@ export function startAgent(o: RunOptions): AgentRun {
     const agent = new Agent({ initialState: { systemPrompt: SUMMARY_PROMPT, model }, streamFn });
     signal?.addEventListener("abort", () => agent.abort(), { once: true });
     const old = previous && contentText((previous as { content?: unknown }).content);
-    const recent = transcript(messages, model.contextWindow * SUMMARY_INPUT_SHARE);
+    const recent = transcript(
+      messages.map(historyMessage),
+      model.contextWindow * SUMMARY_INPUT_SHARE,
+    );
     await agent.prompt(
       old
         ? `<previous-summary>\n${old}\n</previous-summary>\n\n下面是这份摘要之后的对话：\n\n${recent}`
@@ -467,113 +710,173 @@ export function startAgent(o: RunOptions): AgentRun {
     return [summary, ...view.slice(cut)];
   }
 
-  async function recordMessage(message: AgentMessage) {
-    await o.session.append(message as Msg);
-    if (message.role === "assistant")
-      for (const block of message.content)
-        if (block.type === "text" && block.text.trim())
-          o.onEvent({ kind: "text", text: block.text });
-  }
-
-  // Pi 在 message_end 之后才决定要不要重试。等它决定后再把最终失败写进会话。
-  let failure: AssistantMessage | undefined;
-  async function onAgentEvent(event: AgentEvent) {
-    if (event.type === "agent_start" && aborted) {
-      session?.agent.abort();
-    } else if (
-      event.type === "message_update" &&
-      event.assistantMessageEvent.type === "text_delta"
-    ) {
-      o.onEvent({ kind: "delta", text: event.assistantMessageEvent.delta });
-    } else if (event.type === "message_end" && event.message.role !== "system") {
-      if (event.message.role === "assistant" && event.message.stopReason === "error")
-        failure = event.message;
-      else await recordMessage(event.message);
-    } else if (event.type === "tool_execution_start") {
-      const extension =
-        !event.toolName.startsWith("mcp__") &&
-        !o.tools.some((t) => t.name === event.toolName) &&
-        !["web_search", "fetch_content", "get_search_content", "source_check"].includes(
-          event.toolName,
-        );
-      o.onEvent({
-        kind: "tool_start",
-        id: event.toolCallId,
-        name: extension ? `pi__${event.toolName}` : event.toolName,
-        args: extension ? undefined : event.args,
-      });
-    } else if (event.type === "tool_execution_end") {
-      const ok = !event.isError;
-      const output = truncate(contentText(event.result?.content), UI_OUTPUT_LIMIT);
-      o.onEvent({ kind: "tool_end", id: event.toolCallId, ok, output });
-    }
-  }
-
   let session: AgentSession | undefined;
+  let root: Conversation | undefined;
+  let harness: Harness | undefined;
   let early: Steered[] | undefined = [];
   let aborted = false;
+  let steering = Promise.resolve();
+  let stop: Promise<void> | undefined;
+
+  function submitSteer(input: Steered) {
+    steering = steering.then(async () => {
+      if (!session || !root || aborted) return;
+      const content = await userContent(session, input, true);
+      if (content && !aborted)
+        await root.submit({ type: "input", content, whenBusy: "steer" }, ctx);
+    });
+    return steering;
+  }
+
   const done = (async (): Promise<{ status: JobStatus; error?: string }> => {
     try {
-      session = await createSession(o, model);
-      const firstNewEntry = session.sessionManager.getEntryCount();
-      await session.bindExtensions({});
+      const current = await createSession(o, model, async (incoming, signal) => {
+        await log.flush();
+        const compacted = await transformContext(log.messages, signal);
+        const system = createInitialSystemMessage(systemPrompt, getCurrentTools(incoming));
+        const messages = [...(system ? [system] : []), ...compacted];
+        return convertToLlm(await current.extensionRunner.emitContext(messages));
+      });
+      session = current;
+      const firstNewEntry = current.sessionManager.getEntryCount();
+      await current.bindExtensions({});
       if (aborted) return { status: "cancelled" };
-      const agent = session.agent;
-      // 行号按消息对象记在会话里。在扩展复制消息之前做压缩，保留 pi 自己的上下文处理。
-      const project = agent.transformContext;
-      agent.transformContext = async (messages, signal) => {
-        // 工具定义和变更也在系统消息里。全部留给 pi 合并，不计入历史，也不能随旧消息一起被摘要替换。
-        const system = messages.filter((m) => m.role === "system");
-        const conversation = messages.filter((m) => m.role !== "system");
-        const compacted = [...system, ...(await transformContext(conversation, signal))];
-        return project ? project(compacted, signal) : compacted;
-      };
-      // Agent 会等订阅者写完日志再进入下一轮，保证压缩时已经有行号。
-      agent.subscribe(onAgentEvent);
-      session.subscribe((event) => {
-        if (event.type !== "auto_retry_start") return;
-        o.onEvent({ kind: "text", text: "", retryAt: Date.now() + Math.ceil(event.delayMs) });
-        failure = undefined;
+      const content = await userContent(
+        current,
+        { text: o.prompt, images: o.images ?? [], command: o.command },
+        false,
+      );
+      if (!content) return { status: "succeeded" };
+      const extensions = current.extensionRunner;
+      const prepared = await extensions.emitBeforeAgentStart(
+        {
+          messageType: "user",
+          prompt: contentText(content),
+          images:
+            typeof content === "string" ? [] : content.filter((block) => block.type === "image"),
+        },
+        extensions.createCommandContext().getSystemPromptOptions(),
+      );
+      const systemPrompt = prepared.systemPromptOptions.forceSystemPrompt ?? o.systemPrompt;
+      const log = observeJob(o, current);
+      const registry = createRegistry();
+      function install() {
+        registry.install(
+          defineExtension({
+            name: "minibot",
+            tools: durableTools(current),
+            hooks: [
+              hook(GenerationTask, {
+                // 一个工具回合完整落盘后再切换连接，下一次请求会在声明中看到变化。
+                async afterTools() {
+                  await log.turnEnd();
+                  install();
+                  return undefined;
+                },
+              }),
+            ],
+          }),
+        );
+      }
+      install();
+      const storage = o.durableDir
+        ? await openNodeJsonlStorage(o.durableDir, ctx)
+        : new MemoryStorage();
+      harness = await Harness.open(
+        storage,
+        {
+          models: current.modelRuntime,
+          registry,
+          settings: {
+            // 压缩需要更新跨任务共用的 Bot 摘要，不能只压缩本任务的检查点。
+            compaction: { enabled: false },
+            retry: { enabled: true, maxRetries: 3, baseDelayMs: 2000 },
+            afterFailedRun: "withdraw",
+          },
+        },
+        ctx,
+      );
+      root = await harness.root(ctx, {
+        agent: {
+          model: { provider: "minibot", modelId: model.id },
+          thinkingLevel: o.thinking ?? "off",
+        },
       });
-      for (const input of early) await steer(session, input);
+      // 会话视图只含最近的记录。先按顺序补齐更早的记录，调度器启动后再跟随每次提交。
+      if (o.durableDir) {
+        let page = await root.entries({ order: "ascending" }, 100, undefined, ctx);
+        for (;;) {
+          for (const entry of page.items) log.record(entry);
+          if (!page.next) break;
+          page = await root.entries({ order: "ascending" }, 100, page.next, ctx);
+        }
+      }
+      const observer = await harness.observeConversation(
+        root.id,
+        {
+          advance(call) {
+            if (call.kind === "value") log.advance(call.value);
+          },
+          end() {},
+        },
+        ctx,
+      );
+      log.advance(observer.value);
+      if (aborted) return { status: "cancelled" };
+      await extensions.emit({ type: "agent_start" });
+      const first = await root.submit(
+        { type: "input", content, ...(o.jobId && { requestId: o.jobId }) },
+        ctx,
+      );
+      for (const input of early) await submitSteer(input);
       early = undefined;
-      const images = o.images?.map((image) => ({
-        type: "image" as const,
-        data: image.data,
-        mimeType: image.mime,
-      }));
-      await session.prompt(skillInput(session, o.prompt, o.command), {
-        expandPromptTemplates: Boolean(o.command),
-        ...(images && { images }),
+      if (aborted) await root.abort(ctx);
+      const settled = await first.wait(ctx);
+      await steering;
+      await root.waitForIdle(ctx);
+      await log.flush();
+      if (settled.status === "done" && !aborted) await log.turnEnd();
+      await extensions.emit({
+        type: "agent_end",
+        messages: log.messages.slice(o.session.messages.length),
       });
-      if (failure) await recordMessage(failure);
-      for (const entry of session.sessionManager.getEntries().slice(firstNewEntry)) {
+      for (const entry of current.sessionManager.getEntries().slice(firstNewEntry)) {
         if (entry.type === "custom" && entry.customType === WEB_RESULTS)
           await o.session.appendExtension({ customType: entry.customType, data: entry.data });
       }
       if (aborted) return { status: "cancelled" };
-      const error = agent.state.errorMessage;
-      return error ? { status: "failed", error } : { status: "succeeded" };
-    } catch (error) {
-      return { status: aborted ? "cancelled" : "failed", error: (error as Error).message };
+      if (settled.status === "unanswered")
+        return {
+          status: "failed",
+          error: typeof settled.detail === "string" ? settled.detail : settled.reason,
+        };
+      return { status: "succeeded" };
     } finally {
-      if (session) {
-        await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-        session.dispose();
-        session = undefined;
+      try {
+        await stop;
+        await harness?.close(ctx);
+      } finally {
+        if (session) {
+          await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+          session.dispose();
+          session = undefined;
+        }
       }
     }
-  })();
+  })().catch((error: Error) => ({
+    status: aborted ? ("cancelled" as const) : ("failed" as const),
+    error: error.message,
+  }));
 
   return {
     async steer(text, images = [], command) {
       const input = { text, images, command };
       if (early) early.push(input);
-      else if (session) await steer(session, input);
+      else if (session) await submitSteer(input);
     },
     abort() {
       aborted = true;
-      void session?.abort();
+      stop ??= root?.abort(ctx);
     },
     done,
   };

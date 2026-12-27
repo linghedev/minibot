@@ -1,18 +1,8 @@
 /**
- * D4 技能：`skill` 工具。reference 从 runner 内置技能读取参考文件。`install`、`list`、`remove`、`move` 经 `call` 请 server 执行
- * （`install` 先把文件夹经 `SKILL_UPLOAD_PATH` 上传）；`use` 经 `SKILL_PATH` 取回这条技能的全部文件，写到机器上的固定目录
- * （团队共享的在 `skills/<name>/`，Bot 自己的在 `bots/<botId>/skills/<name>/`，见 `home.ts`），把 `SKILL.md` 的正文、目录和文件清单交给模型。
- *
- * 几个不明显的选择：
- * - 读文件夹时跳过 `.git/`（`git clone` 下来的仓库都有它），遇到符号链接直接报错、不跟随：跟随的话可能把文件夹外面的东西装进去。
- * - 文件数和大小在本机先查一遍，超了直接告诉模型，不用把几十 MB 传给 server 再被拒绝；规则（`name` 的写法等）只由 server 查，一次列全。
- * - 取用时先写进旁边的临时目录，写完再换掉旧目录：同一台机器上两个 Bot 同时取用同一条团队共享的技能时，谁也不会读到写了一半的目录。
- *   server 给的路径不可信，每个文件写之前确认它落在技能目录里面。
- * - `use` 不写归属时先按 Bot 自己的取，没有再取团队共享的：这样知道取到的是哪一条、写到哪个目录，和 server 的优先级一致。
+ * skill 读取内置参考资料，通过 server 取用或维护成员技能。打包只读取 Bot 工作区，取用的内容写进 Bot 的只读资源目录。
  */
-import { randomBytes } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   type OwnerArg,
@@ -27,14 +17,18 @@ import {
   type SkillBundle,
 } from "@minibot/protocol";
 import type { Feature, FeatureContext } from "./features.ts";
-import { skillDir, teamSkillDir } from "#machine/home.ts";
+import {
+  listWorkspaceDirectory,
+  readWorkspaceFile,
+  prepareWorkspace,
+  writeWorkspaceResource,
+} from "#machine/workspace.ts";
+import { WORKSPACE_UNAVAILABLE, workspaceIsolationAvailable } from "#tools/bash.ts";
 import { readReference, skillBody } from "#skills/builtin.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
 const MB = 1024 * 1024;
 const ownerText = (owner: OwnerArg) => (owner === "team" ? "团队共享的" : "你自己的");
-
-const resolvePath = (p: string) => resolve(homedir(), p.replace(/^~(?=$|\/)/, homedir()));
 
 /** 从机器上读出来的一个技能文件。 */
 type LocalFile = { path: string; executable: boolean; content: Buffer };
@@ -44,52 +38,41 @@ type LocalFile = { path: string; executable: boolean; content: Buffer };
  * @param root 文件夹的绝对路径
  * @throws 不是文件夹、有符号链接或特殊文件、超过文件数或大小的上限时抛错，错误信息是给模型看的
  */
-export async function readSkillFolder(root: string): Promise<LocalFile[]> {
-  const top = await lstat(root).catch(() => undefined);
-  if (!top) throw new Error(`${root} 不存在`);
-  if (top.isSymbolicLink()) throw new Error(`${root} 是符号链接，写它指向的真实路径`);
-  if (!top.isDirectory())
-    throw new Error(`${root} 不是文件夹：install 要的是技能所在的文件夹（里面有 SKILL.md）`);
+export async function readSkillFolder(
+  botId: string,
+  root: string,
+  signal?: AbortSignal,
+): Promise<LocalFile[]> {
   const files: LocalFile[] = [];
   let total = 0;
-  async function walk(dir: string, prefix: string) {
-    const entries = await readdir(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      const full = join(dir, entry.name);
-      if (entry.isSymbolicLink())
-        throw new Error(
-          `${rel} 是符号链接，技能里不能有符号链接。把它换成真实的文件（如 cp -L 复制一份）或删掉，再 install`,
-        );
-      if (entry.isDirectory()) {
-        if (entry.name === ".git") continue;
-        await walk(full, rel);
+  let directories = 0;
+  async function walk(dir: string, prefix: string, depth: number) {
+    if (depth > 64 || directories++ > SKILL_FILES_MAX)
+      throw new Error("技能的目录数量或嵌套层数超过上限");
+    const entries = await listWorkspaceDirectory(botId, dir, signal);
+    for (const { name, kind } of entries) {
+      const rel = prefix ? `${prefix}/${name}` : name;
+      const full = join(dir, name);
+      if (kind === "symlink") throw new Error(`${rel} 是符号链接，技能里不能有符号链接`);
+      if (kind === "directory") {
+        if (name !== ".git") await walk(full, rel, depth + 1);
         continue;
       }
-      if (!entry.isFile()) throw new Error(`${rel} 不是普通文件，删掉它再 install`);
+      if (kind !== "file") throw new Error(`${rel} 不是单链接的普通文件`);
       if (files.length >= SKILL_FILES_MAX)
+        throw new Error(`文件超过 ${SKILL_FILES_MAX} 个，一条技能最多这么多`);
+      const file = await readWorkspaceFile(botId, full, SKILL_FILE_MAX_BYTES, undefined, signal);
+      if (!file.data)
         throw new Error(
-          `文件超过 ${SKILL_FILES_MAX} 个，一条技能最多这么多。删掉用不到的文件再 install`,
+          `${rel} 有 ${(file.size / MB).toFixed(1)} MB，单个文件最多 ${SKILL_FILE_MAX_BYTES / MB} MB`,
         );
-      const info = await lstat(full);
-      if (info.size > SKILL_FILE_MAX_BYTES)
-        throw new Error(
-          `${rel} 有 ${(info.size / MB).toFixed(1)} MB，单个文件最多 ${SKILL_FILE_MAX_BYTES / MB} MB`,
-        );
-      total += info.size;
+      total += file.size;
       if (total > SKILL_MAX_BYTES)
-        throw new Error(
-          `全部文件合计超过 ${SKILL_MAX_BYTES / MB} MB，一条技能最多这么大。删掉用不到的大文件再 install`,
-        );
-      files.push({
-        path: rel,
-        executable: (info.mode & 0o111) !== 0,
-        content: await readFile(full),
-      });
+        throw new Error(`全部文件合计超过 ${SKILL_MAX_BYTES / MB} MB，一条技能最多这么大`);
+      files.push({ path: rel, executable: file.executable, content: file.data });
     }
   }
-  await walk(root, "");
-  // 按码位排，和 `SKILL.md` 在前、`scripts/` 在后的常见显示一致，也不受系统语言影响。
+  await walk(root, "", 0);
   return files.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
@@ -97,6 +80,9 @@ export async function readSkillFolder(root: string): Promise<LocalFile[]> {
 function parseFetched(body: unknown): LocalFile[] {
   const files = (body as { files?: unknown } | null)?.files;
   if (!Array.isArray(files)) throw new Error("server 返回的技能内容格式不对");
+  if (files.length > SKILL_FILES_MAX) throw new Error("server 返回的技能文件过多");
+  let bytes = 0;
+  const seen = new Set<string>();
   return files.map((raw: unknown) => {
     const f = raw as Record<string, unknown>;
     if (
@@ -112,7 +98,14 @@ function parseFetched(body: unknown): LocalFile[] {
       segments.some((s) => s === "" || s === "." || s === "..")
     )
       throw new Error(`server 返回的技能里有不合法的路径：${f.path}`);
-    return { path: f.path, executable: f.executable, content: Buffer.from(f.data, "base64") };
+    const key = f.path.normalize("NFC").toLowerCase();
+    if (seen.has(key)) throw new Error("server 返回的技能含重名文件");
+    seen.add(key);
+    const content = Buffer.from(f.data, "base64");
+    bytes += content.length;
+    if (content.length > SKILL_FILE_MAX_BYTES || bytes > SKILL_MAX_BYTES)
+      throw new Error("server 返回的技能内容超过上限");
+    return { path: f.path, executable: f.executable, content };
   });
 }
 
@@ -165,13 +158,13 @@ const parameters = {
       type: "string",
       enum: ["reference", "use", "list", "install", "remove", "move"],
       description:
-        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出团队和你自己安装的成员技能；install 把机器上的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；remove 删除一条；move 改归属",
+        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出团队和你自己安装的成员技能；install 把当前工作区内的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；remove 删除一条；move 改归属",
     },
     name: { type: "string", description: "use、remove、move 必填：技能的名称" },
     path: {
       type: "string",
       description:
-        "reference 必填：内置技能列出的 references/ 文件路径；install 必填：技能文件夹在这台机器上的路径。文件夹名要和 SKILL.md 里的 name 相同，最外层要有 SKILL.md",
+        "reference 必填：内置技能列出的 references/ 文件路径；install 必填：技能文件夹在工作区的路径。文件夹名要和 SKILL.md 里的 name 相同，最外层要有 SKILL.md",
     },
     owner: {
       type: "string",
@@ -191,10 +184,11 @@ export async function getMemberSkill(
   asked?: OwnerArg,
   signal?: AbortSignal,
 ) {
+  if (!workspaceIsolationAvailable()) throw new Error(WORKSPACE_UNAVAILABLE);
   const auth = { authorization: `Bearer ${ctx.job.token}` };
   async function fetchSkill(owner: OwnerArg) {
     const url = `${ctx.serverUrl}${SKILL_PATH}/${encodeURIComponent(name)}?owner=${owner}`;
-    const res = await fetch(url, { headers: auth, signal: signal ?? null });
+    const res = await fetch(url, { headers: auth, redirect: "error", signal: signal ?? null });
     if (res.status === 404) return undefined;
     const body: unknown = await res.json().catch(() => undefined);
     if (!res.ok)
@@ -215,8 +209,22 @@ export async function getMemberSkill(
   }
   if (!files)
     throw new Error(`没有${asked ? ownerText(asked) : "你能用的"}技能 ${name}。用 list 看看有哪些`);
-  const dir = owner === "team" ? teamSkillDir(name) : skillDir(ctx.job.bot.id, name);
-  await materialize(dir, files);
+  // 同一份技能的路径可复用。不同版本各有目录，旧会话引用的技能不会被并行下载替换。
+  const hash = createHash("sha256");
+  for (const file of files) {
+    hash.update(JSON.stringify([file.path, file.executable, file.content.length]));
+    hash.update(file.content);
+  }
+  const local = join("skills", owner, name, hash.digest("hex"));
+  const { resources } = await prepareWorkspace(ctx.job.bot.id);
+  const dir = join(resources, local);
+  for (const file of files)
+    await writeWorkspaceResource(
+      ctx.job.bot.id,
+      join(local, file.path),
+      file.content,
+      file.executable,
+    );
   return { files, dir, owner };
 }
 
@@ -228,11 +236,10 @@ export function skillTool(ctx: FeatureContext): ToolDef {
   const auth = { authorization: `Bearer ${ctx.job.token}` };
   async function install(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
     const path = text(p.path);
-    if (!path) throw new Error("install 需要 path：技能文件夹在这台机器上的路径");
-    const root = resolvePath(path);
-    const files = await readSkillFolder(root);
+    if (!path) throw new Error("install 需要 path：技能文件夹在工作区的路径");
+    const files = await readSkillFolder(ctx.job.bot.id, path, signal);
     const bundle: SkillBundle = {
-      folder: basename(root),
+      folder: basename(path),
       files: files.map((f) => ({
         path: f.path,
         executable: f.executable,
@@ -244,6 +251,7 @@ export function skillTool(ctx: FeatureContext): ToolDef {
       headers: { ...auth, "content-type": "application/json" },
       body: JSON.stringify(bundle),
       signal: signal ?? null,
+      redirect: "error",
     });
     const body = (await res.json().catch(() => ({}))) as { uploadId?: string; error?: string };
     if (!res.ok || !body.uploadId)
@@ -264,7 +272,7 @@ export function skillTool(ctx: FeatureContext): ToolDef {
     return `已取用技能 ${name}（${ownerText(owner)}），文件都在 ${dir}：
 ${list}
 
-照下面 SKILL.md 的正文去做。正文里提到的文件路径相对上面这个目录，需要时用 read 读；脚本用 bash 在这个目录里运行（如 cd ${dir} && ./scripts/xxx.sh）。这个目录只是缓存，下次 use 时会被覆盖，要改技能就改完再 install。
+照下面 SKILL.md 的正文去做。正文里提到的文件路径相对上面这个目录，需要时用 read 读；要运行 Bash 脚本可用 Bash 内建命令 source。文件是只读副本，要改技能就先复制到工作区，改完再 install。
 
 ---- SKILL.md 正文 ----
 ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`;
@@ -272,9 +280,19 @@ ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`
 
   return {
     name: "skill",
-    description:
-      "读取内置参考文件，或取用和维护 server 上的成员技能。Pi 的 <available_skills> 用 read 读取。",
-    parameters,
+    description: "读取内置参考文件，或取用和维护 server 上的成员技能。技能文件由当前 Bot 读取。",
+    parameters: workspaceIsolationAvailable()
+      ? parameters
+      : {
+          ...parameters,
+          properties: {
+            ...parameters.properties,
+            action: {
+              ...parameters.properties.action,
+              enum: ["reference", "list", "remove", "move"],
+            },
+          },
+        },
     async execute(params, signal) {
       const action = params.action;
       if (action === "reference") return readReference(text(params.path) ?? "");

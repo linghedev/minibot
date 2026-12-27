@@ -7,7 +7,18 @@
  * 开始前要准备什么，都在 `features/features.ts` 里按功能登记。
  */
 import { join } from "node:path";
-import type { Abort, Ack, Done, EventMessage, Job, Steer } from "@minibot/protocol";
+import {
+  JOB_RECOVERY_TTL_MS,
+  type Abort,
+  type Ack,
+  type Done,
+  type EventMessage,
+  type Hello,
+  type Job,
+  type JobEvent,
+  type Steer,
+  type Welcome,
+} from "@minibot/protocol";
 import type { Calls } from "#connection/calls.ts";
 import { getMemberSkill } from "#features/skill.ts";
 import { receiveAttachments } from "#features/attachments.ts";
@@ -17,11 +28,13 @@ import { confirmMemory, prepareMemory, readMemory } from "#machine/memory.ts";
 import { createJobTable, type JobState, type Outgoing, type Steered } from "./job-state.ts";
 import { startAgent, type PiResources, type SkillInvocation } from "./pi.ts";
 import { buildSystemPrompt } from "./prompt.ts";
+import type { Journal, Recovery, SavedJob } from "./recovery.ts";
 import { openSession } from "./sessions.ts";
 
 /** `createJobs` 的参数。 */
 export type JobsOptions = {
   pi?: PiResources;
+  recovery?: Recovery;
   /** server 的地址，不带结尾的 `/`。 */
   serverUrl: string;
   /** 写进系统提示词的机器名，`job.machineName` 没有时用：runner 的 `--name`。 */
@@ -32,6 +45,33 @@ export type JobsOptions = {
   call: Calls["request"];
 };
 
+const interrupted = { status: "failed", error: "runner 被结束，任务中断" } as const;
+
+function cleanup(journal: Journal | undefined, jobId: string, abandon = false) {
+  if (!journal) return;
+  try {
+    if (abandon) journal.abandon();
+    else journal.discard();
+  } catch (error) {
+    console.error(`runner: 清理任务 ${jobId} 的恢复日志失败：${(error as Error).message}`);
+  }
+}
+
+function confirm(
+  jobId: string,
+  journal: Journal | undefined,
+  botId: string,
+  before: string | undefined,
+  reported: string | undefined,
+) {
+  if (reported === undefined) return cleanup(journal, jobId);
+  return confirmMemory(botId, before, reported)
+    .catch((error: Error) =>
+      console.error(`runner: 记下 Bot ${botId} 已同步的记忆失败：${error.message}`),
+    )
+    .then(() => cleanup(journal, jobId));
+}
+
 /**
  * 建好处理任务的几个函数，一个 runner 进程一组。`connection/connection.ts` 收到对应的消息时调用它们。
  * 任务准备和执行中出的错不往外抛，写进 `done` 报给 server。
@@ -39,9 +79,35 @@ export type JobsOptions = {
 export function createJobs(options: JobsOptions) {
   const { serverUrl, machineName, send, call } = options;
   const table = createJobTable();
+  const pending = options.recovery?.pending ?? new Map<string, SavedJob>();
+  const accepted = new Map<string, number>();
+  const late = new Set<string>();
+  const rejected = new Set<string>();
+
+  function discard(jobId: string, saved: SavedJob) {
+    pending.delete(jobId);
+    rejected.add(jobId);
+    cleanup(saved.journal, jobId);
+  }
 
   function emit(jobId: string, msg: Outgoing) {
-    const full = table.push(jobId, msg);
+    const state = table.get(jobId);
+    if (!state) return;
+    let full: EventMessage | Done | undefined;
+    try {
+      full = table.push(jobId, msg);
+    } catch (error) {
+      const errorText = `任务恢复日志写入失败：${(error as Error).message}`;
+      cleanup(state.journal, jobId, true);
+      state.journal = undefined;
+      state.aborted = true;
+      state.run?.abort();
+      full = table.push(
+        jobId,
+        msg.type === "done" ? msg : { type: "done", status: "failed", error: errorText },
+      );
+      console.error(`runner: ${errorText}`);
+    }
     if (full) send(full);
   }
 
@@ -63,7 +129,7 @@ export function createJobs(options: JobsOptions) {
     return { job, serverUrl, call: (tool, args, signal) => call(job.jobId, tool, args, signal) };
   }
 
-  async function runJob(job: Job, state: JobState) {
+  async function runJob(job: Job, state: JobState, priorEvents?: readonly JobEvent[]) {
     const busy = table.busy(job.bot.id, job.jobId);
     const memoryAtStart = await prepareMemory(job.bot.id, job.botMemory, busy);
     state.memorySynced = memoryAtStart.synced;
@@ -71,7 +137,11 @@ export function createJobs(options: JobsOptions) {
     const ctx = context(job);
     const selected = await resolveCommand(ctx, job.skillCommand);
     const prepared = await prepare(ctx);
-    if (state.aborted) return emit(job.jobId, { type: "done", status: "cancelled" });
+    if (state.aborted)
+      return emit(
+        job.jobId,
+        table.exiting ? { type: "done", ...interrupted } : { type: "done", status: "cancelled" },
+      );
     const systemPrompt = buildSystemPrompt({
       machineName: job.machineName ?? machineName,
       bot: job.bot,
@@ -81,6 +151,9 @@ export function createJobs(options: JobsOptions) {
     });
     state.run = startAgent({
       pi: options.pi,
+      jobId: job.jobId,
+      durableDir: state.journal?.dir,
+      priorEvents,
       command: selected,
       memberSkills: job.skills.map((s) => s.name),
       serverUrl,
@@ -98,9 +171,7 @@ export function createJobs(options: JobsOptions) {
     for (const { text, images, command } of state.early)
       await state.run.steer(text, images, command);
     const finished = await state.run.done;
-    const result = table.exiting
-      ? { status: "failed" as const, error: "runner 被结束，任务中断" }
-      : finished;
+    const result = table.exiting ? interrupted : finished;
     // 和下发的主本比：开始时保留了本地没报回的修改时，即使这次没改也要报回。
     const memory = await readMemory(job.bot.id);
     if (memory !== job.botMemory) state.memoryReported = memory;
@@ -115,23 +186,81 @@ export function createJobs(options: JobsOptions) {
     /** 还没收到 `ack` 的任务的 id，握手时写进 `hello.running`。 */
     running: (): string[] => table.ids(),
 
-    /** 收到 `welcome` 时调用，返回要补发的消息，见 `job-state.ts` 的 `unacked`。 */
-    unacked: (acked: Record<string, number>): (EventMessage | Done)[] => table.unacked(acked),
+    /** 握手时上报上个进程留下的任务；过期的任务在上报前清理。 */
+    recovering(): NonNullable<Hello["recovering"]> {
+      const offers: NonNullable<Hello["recovering"]> = [];
+      for (const [jobId, saved] of pending) {
+        if (Date.now() - saved.lastWrittenAt >= JOB_RECOVERY_TTL_MS) discard(jobId, saved);
+        else offers.push({ jobId, seq: saved.messages.length, done: saved.done !== undefined });
+      }
+      return offers;
+    },
+
+    /** 收到 `welcome` 时返回要补发的消息；获准恢复的任务还要等 server 重投 `job`。 */
+    welcome(msg: Welcome, offers: NonNullable<Hello["recovering"]>): (EventMessage | Done)[] {
+      const rest = table.unacked(msg.acked);
+      accepted.clear();
+      late.clear();
+      const resume = new Set(msg.recovery?.resume);
+      const sendLate = new Set(msg.recovery?.late);
+      for (const { jobId } of offers) {
+        const saved = pending.get(jobId);
+        if (!saved) continue;
+        if (resume.has(jobId)) accepted.set(jobId, msg.acked[jobId] ?? 0);
+        else if (sendLate.has(jobId) && saved.done) {
+          late.add(jobId);
+          rest.push(saved.done);
+        } else discard(jobId, saved);
+      }
+      return rest;
+    },
 
     /** 收到 `job`：开始准备并执行。同一个任务重复下发时什么都不做。 */
     start(job: Job) {
-      const state = table.add(job);
+      if (rejected.has(job.jobId) || table.get(job.jobId)) return;
+      const saved = pending.get(job.jobId);
+      const received = accepted.get(job.jobId);
+      if (saved && received === undefined) return;
+      if (saved && (saved.botId !== job.bot.id || saved.sessionId !== job.sessionId)) {
+        discard(job.jobId, saved);
+        table.add(job, undefined, received);
+        return emit(job.jobId, {
+          type: "done",
+          status: "failed",
+          error: "恢复日志与 server 下发的任务不一致",
+        });
+      }
+      const state = table.add(job, saved, received);
       if (!state) return;
+      pending.delete(job.jobId);
+      if (saved) {
+        for (const msg of state.outbox) send(msg);
+        if (state.ended) return;
+      }
       if (!isSafeId(job.bot.id) || !isSafeId(job.sessionId))
         return emit(job.jobId, {
           type: "done",
           status: "failed",
           error: "Bot 或会话的 id 含有不允许的字符",
         });
-      // runJob 内部出错（如数据目录不可写）也要报 done，否则 server 上的任务永远是执行中。
-      runJob(job, state).catch((error: Error) =>
-        emit(job.jobId, { type: "done", status: "failed", error: error.message }),
+      if (table.exiting) return emit(job.jobId, { type: "done", ...interrupted });
+      try {
+        if (!saved) state.journal = options.recovery?.create(job);
+      } catch (error) {
+        return emit(job.jobId, { type: "done", status: "failed", error: (error as Error).message });
+      }
+      const priorEvents = saved?.messages.flatMap((msg) =>
+        msg.type === "event" ? [msg.event] : [],
       );
+      const journal = state.journal;
+      // runJob 内部出错（如数据目录不可写）也要报 done，否则 server 上的任务永远是执行中。
+      void runJob(job, state, priorEvents)
+        .catch((error: Error) =>
+          emit(job.jobId, { type: "done", status: "failed", error: error.message }),
+        )
+        .finally(() => {
+          if (journal !== state.journal) cleanup(journal, job.jobId);
+        });
     },
 
     /**
@@ -146,6 +275,7 @@ export function createJobs(options: JobsOptions) {
           let steered: Steered = { text: msg.text, images: [] };
           if (msg.attachments?.length) {
             const extra = await receiveAttachments(
+              job.job.bot.id,
               serverUrl,
               job.job.token,
               job.job.model,
@@ -174,17 +304,35 @@ export function createJobs(options: JobsOptions) {
 
     /** 收到 `ack`：server 已经收到这个任务的 `done`，丢掉它；报回过记忆的，把「已同步」记成报回的那一版。 */
     ack(msg: Ack) {
-      const job = table.remove(msg.jobId);
-      if (job?.memoryReported !== undefined)
-        confirmMemory(job.botId, job.memorySynced, job.memoryReported).catch((error: Error) =>
-          console.error(`runner: 记下 Bot ${job.botId} 已同步的记忆失败：${error.message}`),
+      const job = table.get(msg.jobId);
+      if (job?.ended) {
+        table.remove(msg.jobId);
+        return confirm(msg.jobId, job.journal, job.botId, job.memorySynced, job.memoryReported);
+      }
+      const saved = pending.get(msg.jobId);
+      if (saved?.done && late.delete(msg.jobId)) {
+        pending.delete(msg.jobId);
+        return confirm(
+          msg.jobId,
+          saved.journal,
+          saved.botId,
+          saved.memorySynced,
+          saved.done.memory,
         );
+      }
     },
 
     /** 进程收到终止信号：停掉全部执行中的任务，它们结束时上报成失败（见 `job-state.ts` 的 `exiting`）。 */
     stop() {
       table.exiting = true;
-      for (const job of table.all()) job.run?.abort();
+      for (const [id, saved] of pending) if (!saved.done) discard(id, saved);
+      for (const job of table.all()) {
+        if (job.ended) continue;
+        job.aborted = true;
+        cleanup(job.journal, job.job.jobId, true);
+        job.journal = undefined;
+        job.run?.abort();
+      }
     },
   };
 }

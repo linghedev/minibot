@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-test("用 Pi 在专用目录管理本地包，遵守资源过滤规则，不读个人或项目技能", async (t) => {
+test("Pi 的本机包管理不允许向任务注册任意扩展、个人技能或项目技能", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "minibot-pi-packages-"));
   t.after(() => rm(root, { force: true, recursive: true }));
   const dataDir = join(root, "minibot");
@@ -39,9 +39,9 @@ test("用 Pi 在专用目录管理本地包，遵守资源过滤规则，不读�
   const { catalog } = await loadPiResources();
   assert.deepEqual(
     catalog.skills.map((s) => s.name),
-    ["find-skills", "grill-me", "minibot-doc", "notes"],
+    ["find-skills", "grill-me", "minibot-doc"],
   );
-  assert.deepEqual(catalog.extensions, ["pi-web-access", "echo.js"]);
+  assert.deepEqual(catalog.extensions, []);
   assert.ok(!JSON.stringify(catalog).includes(root));
   await managePiPackages(["remove", folder]);
   assert.equal(

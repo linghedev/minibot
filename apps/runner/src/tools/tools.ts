@@ -1,13 +1,15 @@
 /**
- * Bot 的四个基本工具的登记处：`bash`、`read`、`write`、`edit`，以 runner 的系统用户身份直接操作本机。
- * 一个工具一个文件，共用的零件（`ToolDef`、截断、路径、写文件排队）在 `shared.ts`。
- * 每个任务都有这四个工具，排在各功能的工具前面（`features/features.ts` 的 `jobTools`）。
+ * 基础文件与命令工具在当前任务的 Bot 工作区执行。没有受验证的系统隔离时，仍可使用不依赖本地文件的工具。
  */
-import { bashTool } from "./bash.ts";
+import { workspaceIsolationAvailable } from "./bash.ts";
 import { editTool } from "./edit.ts";
 import { readTool } from "./read.ts";
 import type { ToolDef } from "./shared.ts";
+import { workspaceBashTool } from "./workspace-bash.ts";
 import { writeTool } from "./write.ts";
 
-/** 每个任务都用这四个工具，按这个顺序。工具本身没有状态，多个任务共用同一组定义。 */
-export const tools: ToolDef[] = [bashTool, readTool, writeTool, editTool];
+/** 按原来的顺序给出当前任务可用的命令与文件工具。 */
+export function workspaceTools(botId: string, sessionId: string): ToolDef[] {
+  if (!workspaceIsolationAvailable()) return [];
+  return [workspaceBashTool(botId), readTool(botId, sessionId), writeTool(botId), editTool(botId)];
+}

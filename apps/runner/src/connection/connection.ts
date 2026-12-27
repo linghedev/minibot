@@ -18,6 +18,7 @@ import {
   REJECT_CODE,
   type RunnerMessage,
   type Steer,
+  type Welcome,
   parseServerMessage,
 } from "@minibot/protocol";
 import { rejectHint } from "#cli/reject.ts";
@@ -29,10 +30,14 @@ import { createCalls } from "./calls.ts";
 type ConnectionOptions = {
   /** server 的地址，不带结尾的 `/`。 */
   serverUrl: string;
+  site: string;
+  unbound: boolean | undefined;
   machineId: string;
   /** 机器凭证。还没有时用 `joinKey` 加入，加入后由 `welcome` 填上。 */
   credential?: string | undefined;
   joinKey: string;
+  /** 仅额外工作环境第一次登记或升级时需要。 */
+  workspaceKey?: string | undefined;
   name: string;
   host: boolean;
   version: string;
@@ -43,8 +48,10 @@ type ConnectionOptions = {
 type JobHandlers = {
   /** 还没收到 `ack` 的任务的 id，写进 `hello.running`。 */
   running(): string[];
+  /** 上次进程留下的任务，写进 `hello.recovering`。 */
+  recovering(): NonNullable<Hello["recovering"]>;
   /** 收到 `welcome` 时调用：返回要补发的消息，按顺序发出。 */
-  unacked(acked: Record<string, number>): (EventMessage | Done)[];
+  welcome(msg: Welcome, offers: NonNullable<Hello["recovering"]>): (EventMessage | Done)[];
   start(job: Job): void;
   steer(msg: Steer): void;
   abort(msg: Abort): void;
@@ -61,6 +68,7 @@ export function createConnection(options: ConnectionOptions) {
   const { serverUrl, machineId } = options;
   // 加入之后由 `welcome` 填上；有它时不再用加入密钥。
   let credential = options.credential;
+  let unbound = options.unbound;
   let ws: WebSocket | undefined;
   let ready = false;
   let retryMs = 1000;
@@ -74,31 +82,48 @@ export function createConnection(options: ConnectionOptions) {
 
   // 收到 `welcome` 之前不发：那时 server 还没有确认这条连接。
   const send = (msg: RunnerMessage): boolean => ready && write(msg);
-  const calls = createCalls(send);
+  const calls = createCalls(send, undefined, undefined, (jobId, callId) =>
+    send({ type: "call.cancel", jobId, callId }),
+  );
 
-  async function onMessage(jobs: JobHandlers, text: string) {
+  async function onMessage(
+    socket: WebSocket,
+    jobs: JobHandlers,
+    offers: NonNullable<Hello["recovering"]>,
+    text: string,
+  ) {
+    if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
     const msg = parseServerMessage(text);
-    if (!msg) return console.error(`runner: 收到无法识别的消息：${text.slice(0, 200)}`);
+    if (!msg) return console.error("runner: 收到无法识别的消息");
     if (msg.type === "welcome") {
-      if (msg.credential && !credential) {
+      if (ready) return;
+      const verified = credential ?? msg.credential;
+      if (!verified) {
+        socket.close();
+        return;
+      }
+      if (!credential || unbound) {
         try {
-          await saveMachine(machineId, msg.credential);
+          await saveMachine(machineId, verified, options.site);
         } catch (error) {
           // 存不下凭证，下次启动就只能再作为一台新机器加入：现在就停下，让人先把数据目录修好。
           console.error(
-            `runner: 已加入 server，但机器凭证写不进 ${machineFile}：${(error as Error).message}。修好数据目录的权限后删掉网页上新出现的这台机器，再重新启动 runner。`,
+            `runner: 已加入 server，但机器凭证写不进 ${machineFile}：${(error as Error).message}。请修复数据目录权限并联系部署者恢复工作环境。`,
           );
           process.exit(REJECTED_EXIT_CODE);
         }
-        credential = msg.credential;
-        console.log(`runner: 已作为新机器加入，机器凭证存在 ${machineFile}，以后用它连接`);
+        credential = verified;
+        unbound = false;
+        console.log(`runner: 已确认工作环境，凭证保存在 ${machineFile}`);
       }
-      for (const m of jobs.unacked(msg.acked)) write(m);
+      if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+      for (const m of jobs.welcome(msg, offers)) write(m);
       ready = true;
       retryMs = 1000;
       calls.resend();
       console.log("runner: 已连接", serverUrl);
-    } else if (msg.type === "job") jobs.start(msg);
+    } else if (!ready) return;
+    else if (msg.type === "job") jobs.start(msg);
     else if (msg.type === "steer") jobs.steer(msg);
     else if (msg.type === "abort") jobs.abort(msg);
     else if (msg.type === "ack") jobs.ack(msg);
@@ -107,10 +132,13 @@ export function createConnection(options: ConnectionOptions) {
 
   function connect(jobs: JobHandlers) {
     ready = false;
+    const offers = credential ? jobs.recovering() : [];
     const hello: Hello = {
       type: "hello",
       protocol: PROTOCOL_VERSION,
-      ...(credential ? { credential } : { joinKey: options.joinKey }),
+      ...(credential ? { credential } : options.workspaceKey ? {} : { joinKey: options.joinKey }),
+      ...((!credential || unbound) &&
+        options.workspaceKey && { workspaceKey: options.workspaceKey }),
       machineId,
       name: options.name,
       os: platform(),
@@ -119,12 +147,22 @@ export function createConnection(options: ConnectionOptions) {
       host: options.host,
       ...(options.pi && { pi: options.pi }),
       running: jobs.running(),
+      ...(offers.length > 0 && { recovering: offers }),
     };
     // Node 22 和 Bun 都自带 WebSocket 客户端，runner 不需要 ws 这个依赖。
     const socket = new WebSocket(new URL("/ws/runner", serverUrl.replace(/^http/, "ws")));
     ws = socket;
     socket.addEventListener("open", () => socket.send(JSON.stringify(hello)));
-    socket.addEventListener("message", (e) => void onMessage(jobs, String(e.data)));
+    // 新机器写凭证期间也可能收到 job。按帧顺序处理，首个任务必须在确认连接之后开始。
+    let incoming = Promise.resolve();
+    socket.addEventListener("message", (e) => {
+      incoming = incoming
+        .then(() => onMessage(socket, jobs, offers, String(e.data)))
+        .catch((error: unknown) => {
+          console.error("runner: 处理 server 消息失败：", error);
+          socket.close();
+        });
+    });
     socket.addEventListener("close", (e) => {
       if (ws !== socket) return;
       ready = false;
@@ -137,7 +175,7 @@ export function createConnection(options: ConnectionOptions) {
       console.error(
         `runner: 连接断开，${retryMs / 1000} 秒后重连${e.reason ? `：${e.reason}` : ""}`,
       );
-      setTimeout(() => connect(jobs), retryMs);
+      setTimeout(() => void incoming.then(() => connect(jobs)), retryMs);
       retryMs = Math.min(retryMs * 2, 30_000);
     });
   }

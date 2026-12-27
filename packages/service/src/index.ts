@@ -3,7 +3,7 @@
  * server 和 runner 都用它，各自在自己的 `service.ts` 里给出服务的设置（`ServiceSpec`）。
  *
  * - 装成系统服务（`/etc/systemd/system/`），不装成用户服务：用户服务在这个用户没有登录时不运行，除非另外开启 linger。
- *   所以安装要 root 权限。服务本身以 `User=` 指定的用户运行，不加任何限制权限的选项，Bot 拥有这个用户的全部权限。
+ *   所以安装要 root 权限。服务本身以 `User=` 指定的用户运行，工具权限由 Runner 另行限制。
  * - 环境变量不写进 unit 文件（所有用户都能读到），写进只有 root 能读的 `/etc/minibot/<服务名>.env`。
  * - 文件内容都由纯函数生成（`renderUnit`、`mergeEnvFile`、`checkHost`），只有 `installService` 读写系统。
  */
@@ -178,14 +178,13 @@ export function checkHost(
 }
 
 /**
- * 没有 root 权限时提示用户执行的命令。`sudo` 默认不把环境变量带过去，所以把这次要写进文件、
- * 而且来自当前环境的变量写成 `名字="$名字"`：由用户的 shell 展开，值不出现在提示里。
+ * 没有 root 权限时提示用户执行的命令。只保留安装所需的环境变量，避免让 shell 把密钥展开到命令行参数里。
  * @param env 当前进程的环境变量
  */
 export function sudoCommand(spec: ServiceSpec, env: NodeJS.ProcessEnv): string {
   const carried = Object.keys(spec.env).filter((key) => spec.env[key] && env[key]);
-  const words = [...carried.map((key) => `${key}="$${key}"`), ...spec.rerun.map(shellWord)];
-  return `sudo ${words.join(" ")}`;
+  const preserve = carried.length ? " --preserve-env=" + carried.join(",") : "";
+  return `sudo${preserve} ${spec.rerun.map(shellWord).join(" ")}`;
 }
 
 function userExists(user: string): boolean {
@@ -252,7 +251,7 @@ export async function installService(spec: ServiceSpec): Promise<number> {
     return fail(`安装服务失败：${(error as Error).message}`);
   }
 
-  // 服务是 Type=simple，restart 在进程起来后就返回。等一会儿再看，才能发现一启动就退出的情况（如加入密钥不对）。
+  // 服务是 Type=simple，restart 在进程起来后就返回。等一会儿再看，才能发现一启动就退出的情况（如工作环境凭证不对）。
   await sleep(3000);
   try {
     execFileSync("systemctl", ["is-active", "--quiet", spec.name]);

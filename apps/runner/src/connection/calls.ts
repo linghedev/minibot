@@ -15,12 +15,22 @@ import type { Call, CallArgs, CallTool, JobMcpTool, Result, ResultImage } from "
  * server 回的成功结果：给模型看的文字，和一起交给模型的图片（连接工具可能返回图片）；
  * `mcpTools` 是 `mcp` 改动了连接之后这个 Bot 现在能用的全部连接工具。
  */
-export type CallOutcome = { content: string; images?: ResultImage[]; mcpTools?: JobMcpTool[] };
+export type CallOutcome = {
+  content: string;
+  images?: ResultImage[];
+  mcpTools?: JobMcpTool[];
+  deviceFile?: NonNullable<Extract<Result, { ok: true }>["deviceFile"]>;
+};
 
 // 一次调用最多等多久（毫秒），从发起开始算，断线等重连的时间也算在内。runner 重连的间隔最长 30 秒，这个时间够重连一次。
 const CALL_TIMEOUT_MS = 60_000;
 // 连接工具的调用由 server 去调外部服务，server 最多等 5 分钟（PRD X-6）；这里多等 30 秒，好收到 server 给的原因。
-const LONG_TIMEOUTS: Partial<Record<CallTool, number>> = { mcp_tool: 5 * 60_000 + 30_000 };
+const LONG_TIMEOUTS: Partial<Record<CallTool, number>> = {
+  mcp_tool: 5 * 60_000 + 30_000,
+  // 其他 Bot 可能要完成多轮请求。调用结束前结果会沿原连接返回。
+  delegate_task: 30 * 60_000,
+  device: 7 * 60_000,
+};
 
 // `sent` 表示这条 `call` 至少有一次交给了可用的连接；`finish` 结束等待并清理，只会生效一次。
 type Pending = { msg: Call; sent: boolean; finish(outcome: Result | Error): void };
@@ -35,6 +45,7 @@ export function createCalls(
   send: (msg: Call) => boolean,
   timeoutMs = CALL_TIMEOUT_MS,
   longTimeouts = LONG_TIMEOUTS,
+  cancel?: (jobId: string, callId: string) => void,
 ) {
   const pending = new Map<string, Pending>();
 
@@ -64,17 +75,20 @@ export function createCalls(
             pending.delete(entry.msg.callId);
             clearTimeout(timer);
             signal?.removeEventListener("abort", onAbort);
-            if (outcome instanceof Error) fail(outcome);
-            else if (outcome.ok)
+            if (outcome instanceof Error) {
+              if (entry.sent && tool === "device") cancel?.(jobId, entry.msg.callId);
+              fail(outcome);
+            } else if (outcome.ok)
               done({
                 content: outcome.content,
+                ...(outcome.deviceFile && { deviceFile: outcome.deviceFile }),
                 ...(outcome.images && { images: outcome.images }),
                 ...(outcome.mcpTools && { mcpTools: outcome.mcpTools }),
               });
             else fail(new Error(outcome.error));
           },
         };
-        // server 上的操作很快，不为停止再加一条取消消息：这里不再等，之后到的 `result` 找不到这次调用，被丢掉。
+        // 设备审批也要及时失效。失联时服务端另行终止尚未执行的请求。
         const onAbort = () => entry.finish(new Error("已停止"));
         signal?.addEventListener("abort", onAbort, { once: true });
         const timer = setTimeout(

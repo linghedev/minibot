@@ -17,6 +17,7 @@
  */
 import type { Done, EventMessage, Job, JobEvent } from "@minibot/protocol";
 import type { AgentRun, SkillInvocation } from "./pi.ts";
+import type { Journal, SavedJob } from "./recovery.ts";
 
 /** 一条插话：文字，和一起交给模型的图片（插话带来的图片附件）。 */
 export type Steered = {
@@ -34,6 +35,8 @@ export type JobState = {
   outbox: (EventMessage | Done)[];
   /** 最后一条放进发件箱的消息的编号。 */
   seq: number;
+  /** 已落盘的消息保留到任务收到 `ack`，恢复时 Pi 需要它们判断哪些事件已经生成。 */
+  journal?: Journal | undefined;
   run?: AgentRun;
   /** 任务还在准备（读会话、记忆）时收到的插话，准备好后再交给 `run`。 */
   early: Steered[];
@@ -62,17 +65,20 @@ export function createJobTable() {
      * 收到 `job` 时加一条，这时任务刚开始准备。
      * @returns 新加的这一条；同一个 `jobId` 已经在表里（重复下发）时返回 `undefined`，表不变
      */
-    add(job: Job): JobState | undefined {
+    add(job: Job, saved?: SavedJob, received = 0): JobState | undefined {
       if (jobs.has(job.jobId)) return undefined;
       const state: JobState = {
         botId: job.bot.id,
         job,
-        outbox: [],
-        seq: 0,
+        outbox: saved?.messages.filter((msg) => msg.seq > received) ?? [],
+        seq: saved?.messages.length ?? received,
+        journal: saved?.journal,
         early: [],
         steering: Promise.resolve(),
         aborted: false,
-        ended: false,
+        ended: saved?.done !== undefined,
+        memorySynced: saved?.memorySynced,
+        ...(saved?.done?.memory !== undefined && { memoryReported: saved.done.memory }),
       };
       jobs.set(job.jobId, state);
       return state;
@@ -107,8 +113,10 @@ export function createJobTable() {
      */
     push(jobId: string, msg: Outgoing): EventMessage | Done | undefined {
       const job = jobs.get(jobId);
-      if (!job) return undefined;
-      const full = { ...msg, jobId, seq: ++job.seq } as EventMessage | Done;
+      if (!job || job.ended) return undefined;
+      const full = { ...msg, jobId, seq: job.seq + 1 } as EventMessage | Done;
+      job.journal?.append(full, job.memorySynced);
+      job.seq = full.seq;
       if (full.type === "done") job.ended = true;
       job.outbox.push(full);
       return full;
@@ -122,9 +130,9 @@ export function createJobTable() {
     unacked(acked: Record<string, number>): (EventMessage | Done)[] {
       const rest: (EventMessage | Done)[] = [];
       for (const [jobId, job] of jobs) {
-        const received = acked[jobId] ?? 0;
+        const received = Object.hasOwn(acked, jobId) ? (acked[jobId] ?? 0) : 0;
         job.outbox = job.outbox.filter((m) => m.seq > received);
-        rest.push(...job.outbox);
+        for (const msg of job.outbox) rest.push(msg);
       }
       return rest;
     },

@@ -124,10 +124,17 @@ test("不是 Linux、没有 systemd、不是 root 时给出原因", () => {
 });
 
 test("sudo 提示：带上来自当前环境的变量，不带值", () => {
-  const withEnv = { ...spec, env: { MINIBOT_JOIN_KEY: "k1", MINIBOT_HOME: "/data/my bot" } };
+  const withEnv = {
+    ...spec,
+    env: { MINIBOT_JOIN_KEY: "k1", MINIBOT_HOME: "/data/my bot", MINIBOT_WORKSPACE_KEY: "private" },
+  };
   assert.equal(
-    sudoCommand(withEnv, { MINIBOT_HOME: "/data/my bot" }),
-    'sudo MINIBOT_HOME="$MINIBOT_HOME" /home/deploy/minibot-runner --server http://10.0.0.2:3000 --install-service',
+    sudoCommand(withEnv, {
+      MINIBOT_HOME: "/data/my bot",
+      MINIBOT_WORKSPACE_KEY: "private",
+      UNRELATED: "ignore",
+    }),
+    "sudo --preserve-env=MINIBOT_HOME,MINIBOT_WORKSPACE_KEY /home/deploy/minibot-runner --server http://10.0.0.2:3000 --install-service",
   );
   const spaced = { ...spec, rerun: ["/opt/my node/node", "cli.mjs", "it's"] };
   assert.equal(sudoCommand(spaced, {}), "sudo '/opt/my node/node' cli.mjs 'it'\\''s'");

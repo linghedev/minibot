@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REJECT_REASON } from "@minibot/protocol";
-import { rejectHint } from "./reject.ts";
+import { rejectHint, missingKeyHint } from "./reject.ts";
 
-test("凭证不能用的几种原因都告诉人删掉哪个文件重新加入", () => {
-  for (const reason of [REJECT_REASON.credential, REJECT_REASON.unknown, REJECT_REASON.removed])
-    assert.match(rejectHint(reason, "/x/machine.json")!, /删掉这个文件/);
-  // 机器 id 被占用时这个 runner 是用加入密钥来的，手里没有那台机器的凭证：说法不一样。
-  assert.match(
-    rejectHint(REJECT_REASON.taken, "/x/machine.json")!,
-    /没有它的机器凭证.*删掉 \/x\/machine\.json/,
-  );
-  assert.match(rejectHint(REJECT_REASON.joinKey, "/x/machine.json")!, /MINIBOT_JOIN_KEY/);
-  assert.equal(rejectHint("同一台机器有了新的连接", "/x/machine.json"), undefined);
+test("工作环境身份失效时先建议恢复原始数据，不自动创建空工作区", () => {
+  for (const reason of [
+    REJECT_REASON.credential,
+    REJECT_REASON.unknown,
+    REJECT_REASON.removed,
+    REJECT_REASON.taken,
+    REJECT_REASON.hostRecovery,
+  ]) {
+    const hint = rejectHint(reason, "/x/machine.json")!;
+    assert.match(hint, /恢复原数据目录.*\/x\/machine\.json/);
+    assert.doesNotMatch(hint, /删掉/);
+  }
+  for (const reason of [REJECT_REASON.joinKey, REJECT_REASON.workspace])
+    assert.match(rejectHint(reason, "/x")!, /MINIBOT_WORKSPACE_KEY.*device/);
+  assert.match(missingKeyHint("/x"), /恢复原数据目录/);
+  assert.equal(rejectHint("同一台机器有了新的连接", "/x"), undefined);
 });

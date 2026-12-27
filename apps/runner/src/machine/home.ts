@@ -1,11 +1,10 @@
 /**
- * runner 在本机的数据目录：`MINIBOT_HOME`，默认 `~/.minibot`。机器 id 和 server 发的机器凭证存在 `machine.json`（权限 600），
- * 每个 Bot 的东西在 `bots/<botId>/`（会话、记忆、取用过的它自己的技能 `skills/<name>/`），
- * 取用过的团队共享的技能在 `skills/<name>/`。目录用 id 不用名称，
- * Bot 改名后旧日志还在原处。成员发来的附件在 `attachments/<messageId>/`，同一条消息 @ 了几个 Bot 时它们共用。
+ * 工作环境的可信进程管理机器凭证、会话、摘要和记忆。各 Bot 的可写工作区和只读缓存位于自己的目录内，
+ * 由 workspace.ts 检验访问权限。旧缓存不作为新任务的输入。设备身份保存在另一份数据目录。
  */
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, rename, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -18,52 +17,62 @@ export const botDir = (botId: string) => join(dataDir, "bots", botId);
 /** id 会拼进文件路径，只允许字母、数字、`-` 和 `_`，防止 `..` 之类的路径。 */
 export const isSafeId = (id: string) => /^[\w-]{1,100}$/.test(id);
 
-/** 存机器 id 和机器凭证的文件。删掉它，这台机器下次启动时就作为一台新机器用加入密钥加入。 */
+/** 每份工作环境独享这份凭证，不能随意删除或复制给另一个站点。 */
 export const machineFile = join(dataDir, "machine.json");
 
-/**
- * 读取本机的机器 id 和机器凭证。文件不存在、内容坏了、或者里面没有凭证（加入时没来得及存下）时，
- * 这台机器要作为一台新机器加入：返回一个新生成的 id、没有凭证，不写文件，等 server 发来凭证时由 `saveMachine` 一起写。
- * 文件的权限不是 600 时顺带改成 600。
- */
-export async function loadMachine(): Promise<{ id: string; credential?: string }> {
+/** 只在没有文件时生成新身份。旧凭证在原 Server 确认后补记站点，损坏或站点不符时要求恢复。 */
+export async function loadMachine(
+  site: string,
+): Promise<{ id: string; credential?: string; unbound?: boolean }> {
+  const file = await open(
+    machineFile,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!file) return { id: randomUUID() };
   try {
-    const saved: unknown = JSON.parse(await readFile(machineFile, "utf8"));
-    const { id, credential } = (saved ?? {}) as Record<string, unknown>;
-    if (typeof id === "string" && isSafeId(id) && typeof credential === "string" && credential) {
-      await chmod(machineFile, 0o600);
-      return { id, credential };
-    }
-  } catch {
-    // 文件不存在或不是 JSON：这台机器还没有加入过，按新机器处理。
+    const metadata = await file.stat();
+    if (
+      !metadata.isFile() ||
+      metadata.nlink !== 1 ||
+      metadata.size > 8192 ||
+      (process.getuid && metadata.uid !== process.getuid())
+    )
+      throw new Error("不安全的工作环境身份文件");
+    if ((metadata.mode & 0o777) !== 0o600) await file.chmod(0o600);
+    const value: unknown = JSON.parse(await file.readFile("utf8"));
+    const { id, credential, server } = (value ?? {}) as Record<string, unknown>;
+    if (typeof id !== "string" || !isSafeId(id) || typeof credential !== "string" || !credential)
+      throw new Error("工作环境身份文件损坏");
+    if (server !== undefined && server !== site) throw new Error("工作环境身份属于其他站点");
+    return { id, credential, ...(server === undefined && { unbound: true }) };
+  } finally {
+    await file.close();
   }
-  return { id: randomUUID() };
 }
 
-/**
- * 存下 server 在加入时发来的机器凭证，连同机器 id，权限 600。先写临时文件再改名，写到一半断电也不会留下坏掉的文件。
- * @throws 数据目录不可写时抛出文件系统错误
- */
-export async function saveMachine(id: string, credential: string): Promise<void> {
-  await mkdir(dataDir, { recursive: true });
-  const temp = `${machineFile}.${process.pid}.tmp`;
-  await writeFile(temp, JSON.stringify({ id, credential }), { mode: 0o600 });
-  // `mode` 只在新建文件时生效，上次残留的临时文件要再改一次。
-  await chmod(temp, 0o600);
-  await rename(temp, machineFile);
+/** 只在 Server 成功鉴权后原子写入凭证和站点。临时文件独占创建，不复用上次留下的路径。 */
+export async function saveMachine(id: string, credential: string, server: string): Promise<void> {
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  const temp = machineFile + "." + randomUUID() + ".tmp";
+  const file = await open(temp, "wx", 0o600);
+  try {
+    try {
+      await file.writeFile(JSON.stringify({ id, credential, server }));
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rename(temp, machineFile);
+  } catch (error) {
+    await unlink(temp).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== "ENOENT") throw err;
+    });
+    throw error;
+  }
 }
-
-/**
- * 某个 Bot 自己的一条技能取用到机器上的目录（D4）：`bots/<botId>/skills/<name>/`。只是缓存，每次取用时按 server 上的重新写。
- * 调用方先确认 `name` 符合技能名的规则（小写字母、数字和 `-`）。
- */
-export const skillDir = (botId: string, name: string) => join(botDir(botId), "skills", name);
-
-/** 团队共享的一条技能取用到机器上的目录（D4）：`skills/<name>/`，这台机器上的 Bot 共用。其余同 `skillDir`。 */
-export const teamSkillDir = (name: string) => join(dataDir, "skills", name);
-
-/** 一条消息的附件下载到机器上的目录（D7）：`attachments/<messageId>/`。调用方先用 `isSafeId` 检查过 id。 */
-export const attachmentDir = (messageId: string) => join(dataDir, "attachments", messageId);
 
 /** 某个 Bot 的记忆文件 `bots/<botId>/memory.md`，由 Bot 自己用 `write`、`edit` 维护；和 server 上主本的同步在 `memory.ts`。 */
 export const memoryPath = (botId: string) => join(botDir(botId), "memory.md");

@@ -2,9 +2,9 @@
  * 文档工具只负责收集模型参数与小型 JSON 文件，不在 runner 保管文档当前状态。
  * 发送前按协议检查，避免无效的 call 被丢弃后一直等到超时。
  */
-import { readFile, stat } from "node:fs/promises";
 import { docArgsSchema } from "@minibot/protocol";
-import { resolvePath } from "#tools/shared.ts";
+import { readWorkspaceFile } from "#machine/workspace.ts";
+import { workspaceIsolationAvailable } from "#tools/bash.ts";
 import type { Feature } from "./features.ts";
 
 const parameters = {
@@ -25,7 +25,12 @@ const parameters = {
   required: ["op"],
 };
 
-async function collect(input: Record<string, unknown>, toolCallId?: string) {
+async function collect(
+  botId: string,
+  input: Record<string, unknown>,
+  signal?: AbortSignal,
+  toolCallId?: string,
+) {
   const { op, docId, path } = input;
   const extraKeys = Object.keys(input).filter(
     (key) => !["op", "docId", "path", "args"].includes(key),
@@ -35,10 +40,9 @@ async function collect(input: Record<string, unknown>, toolCallId?: string) {
   if (path !== undefined) {
     if (typeof path !== "string" || !path.trim() || extra !== undefined)
       throw new Error("请提供 args 或 JSON 文件路径 path，二选一");
-    const file = resolvePath(path);
-    const info = await stat(file);
-    if (!info.isFile() || info.size > 1_000_000) throw new Error("请提供不超过 1 MB 的 JSON 文件");
-    extra = JSON.parse(await readFile(file, "utf8"));
+    const file = await readWorkspaceFile(botId, path, 1_000_000, undefined, signal);
+    if (!file.data) throw new Error("请提供不超过 1 MB 的 JSON 文件");
+    extra = JSON.parse(file.data.toString("utf8"));
   }
   if (extra !== undefined && (extra === null || typeof extra !== "object" || Array.isArray(extra)))
     throw new Error("文档参数需要是 JSON 对象");
@@ -72,9 +76,19 @@ export const docFeature: Feature = {
       name: "doc",
       description:
         "报告、架构图、看板默认用 Minibot Doc，先读 references/doc.md。create 后用 deliver 发在线卡片，patch 局部更新，publish 固定版本。只要报告文件用 export（传 document 或 docId，默认 .mdoc）。receipt 回写业务回执。",
-      parameters,
+      parameters: workspaceIsolationAvailable()
+        ? parameters
+        : {
+            ...parameters,
+            properties: {
+              op: parameters.properties.op,
+              docId: parameters.properties.docId,
+              args: parameters.properties.args,
+            },
+          },
       execute: async (input, signal, toolCallId) =>
-        (await ctx.call("doc", await collect(input, toolCallId), signal)).content,
+        (await ctx.call("doc", await collect(ctx.job.bot.id, input, signal, toolCallId), signal))
+          .content,
     },
   ],
 };
