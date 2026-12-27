@@ -18,3 +18,9 @@ export const teamMemoryArgsSchema = z.discriminatedUnion("action", [
 
 /** `team_memory` 工具的参数，各个动作见 `teamMemoryArgsSchema`。 */
 export type TeamMemoryArgs = z.infer<typeof teamMemoryArgsSchema>;
+
+/** 记忆检索只允许在本 Bot 与团队的记忆内定位文字，不接受文件路径或其他 Bot 的编号。 */
+export const memorySearchSchema = z.strictObject({
+  query: z.string().trim().min(1).max(160),
+  scope: z.enum(["bot", "team", "both"]).optional(),
+});

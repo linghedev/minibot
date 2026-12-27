@@ -5,6 +5,7 @@
  * 参数里没列出的字段原样留在解析结果里（`looseObject`）。
  */
 import { z } from "zod";
+import { skillNameSchema } from "#common/pi.ts";
 import { filled, looseObject } from "#common/fields.ts";
 
 /** 技能和连接的归属，从 Bot 的角度说：`team` 是团队共享的，`bot` 是发起调用的这个 Bot 自己的。 */
@@ -12,6 +13,28 @@ export const ownerArgSchema = z.enum(["team", "bot"]);
 
 /** 技能和连接的归属，见 `ownerArgSchema`。 */
 export type OwnerArg = z.infer<typeof ownerArgSchema>;
+
+const body = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((s) => !s.includes("\0"));
+/** 生成一份只有文字的技能草案。发布归属和确认决定只能由成员从网页提交。 */
+export const skillDraftArgsSchema = z.strictObject({
+  action: z.literal("draft"),
+  toolCallId: body(256),
+  name: skillNameSchema,
+  description: body(1024),
+  inputs: body(2000),
+  steps: body(8000),
+  exceptions: body(2000),
+  example: body(3000),
+});
+
+/** 由工具提交的草案内容。 */
+export type SkillDraftArgs = z.infer<typeof skillDraftArgsSchema>;
 
 /**
  * `skill` 工具里由 server 执行的动作（D4）。取用（`use`）不走 `call`：runner 直接经 HTTP 取这条技能的全部文件（`SKILL_PATH`）。
@@ -22,6 +45,7 @@ export type OwnerArg = z.infer<typeof ownerArgSchema>;
  *   新归属下已经有同名的时失败。
  */
 export const skillArgsSchema = z.discriminatedUnion("action", [
+  skillDraftArgsSchema,
   looseObject({
     action: z.literal("install"),
     uploadId: filled,

@@ -310,3 +310,26 @@ test("内置参考文件只按登记的路径读取，同名成员技能和归�
     await assert.rejects(reference(path), /没有这个内置参考文件/);
   }
 });
+
+test("草案只发流程和本次调用编号，不能用工具参数代替成员确认", async () => {
+  const seen: unknown[] = [];
+  const tool = skillTool({
+    ...context([]),
+    call: async (_name, args) => {
+      seen.push(args);
+      return { content: "尚未保存" };
+    },
+  });
+  const draft = {
+    action: "draft",
+    name: "report",
+    description: "简报",
+    inputs: "日期",
+    steps: "计算",
+    exceptions: "无数据说明",
+    example: "周一有三项",
+  };
+  await tool.execute({ ...draft, owner: "team", toolCallId: "fake" }, undefined, "trusted");
+  assert.deepEqual(seen, [{ ...draft, toolCallId: "trusted" }]);
+  await assert.rejects(tool.execute({ ...draft, example: "" }, undefined, "bad"), /草案需要/);
+});

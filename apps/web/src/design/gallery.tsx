@@ -12,6 +12,7 @@ import {
   MemberAvatar,
 } from "#components/graphics/bot-avatar.tsx";
 import { Bubble, EventLine, FailureLine, RunLine } from "#components/chat/parts.tsx";
+import { SkillDraftCard } from "#components/chat/skill-draft.tsx";
 import { WorkLog } from "#components/chat/work-log.tsx";
 import { CopyField } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -24,7 +25,7 @@ import { Button } from "#components/ui/button.tsx";
 import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
 import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
 import { Switch } from "#components/ui/switch.tsx";
-import type { LoginStep, RunStatus } from "@minibot/protocol/api";
+import type { LoginStep, RunStatus, SkillDraft } from "@minibot/protocol/api";
 import { DESIGN_MEMBER } from "./fixtures.ts";
 import { AttachmentsGallery } from "./attachments.tsx";
 import { usePaths } from "#lib/paths.ts";
@@ -150,6 +151,53 @@ function Section({
       </div>
       {children}
     </section>
+  );
+}
+
+function SkillDraftSample() {
+  const [id, open] = useState("");
+  const [data, setData] = useState<SkillDraft>({
+    id: "sample-draft",
+    name: "weekly-report",
+    botId: SAMPLES[1]!,
+    current: { bot: null, team: "v1" },
+    content:
+      "## 输入\n\n本周报名表和上周汇总。\n\n## 步骤\n\n按报名时间统计人数，对比上周变化。\n\n## 例外\n\n缺少上周数据时只报本周人数。\n\n## 验证样例\n\n上周 120 人，本周 135 人，增加 15 人。",
+    state: "pending",
+    owner: null,
+    version: null,
+    canUndo: false,
+    replaced: false,
+  });
+  return (
+    <SkillDraftCard
+      id={data.id}
+      name={data.name}
+      review={{
+        id,
+        open,
+        data,
+        error: undefined,
+        retry: () => {},
+        decide: async ({ body }) => {
+          if (body.action === "save")
+            setData({
+              ...data,
+              state: "saved",
+              owner: body.owner,
+              canUndo: true,
+              replaced: !!body.expected,
+              version: body.expected ? 2 : 1,
+            });
+          else
+            setData({
+              ...data,
+              state: body.action === "undo" ? "undone" : "discarded",
+              canUndo: false,
+            });
+        },
+      }}
+    />
   );
 }
 
@@ -552,6 +600,7 @@ export function Gallery() {
               issue={{ kind: "failed", title: "连接中断", detail: "连接中断。" }}
               steps={[]}
             />
+            <SkillDraftSample />
             <EventLine icon="clock">团队助手的例行任务「进度提醒」· 今天 09:00</EventLine>
             <EventLine>已创建例行任务「进度提醒」</EventLine>
             <EventLine>已修改例行任务「进度提醒」</EventLine>

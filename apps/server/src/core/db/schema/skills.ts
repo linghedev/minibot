@@ -2,7 +2,18 @@
  * 技能的表（D4，Agent Skills 约定）：技能和它的文件。`owner_bot_id` 为空是团队共享的，有值是那个 Bot 自己的，随 Bot 删除。
  */
 import { sql } from "drizzle-orm";
-import { boolean, integer, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+  check,
+} from "drizzle-orm/pg-core";
+import { users } from "./account.ts";
+import { runs } from "./chats.ts";
 import { bots } from "./bots.ts";
 import { bytea, createdAt, id, time } from "./columns.ts";
 
@@ -19,6 +30,8 @@ export const skills = pgTable(
     ownerBotId: text("owner_bot_id").references(() => bots.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     description: text("description").notNull(),
+    revision: integer("revision").notNull().default(1),
+    version: text("version").notNull().default(""),
     size: integer("size").notNull().default(0),
     updatedBy: text("updated_by").references(() => bots.id, { onDelete: "set null" }),
     createdAt: createdAt(),
@@ -43,4 +56,43 @@ export const skillFiles = pgTable(
     content: bytea("content").notNull(),
   },
   (t) => [primaryKey({ columns: [t.skillId, t.path] })],
+);
+
+/** 已保存的草案保留被替换的完整文件集。每次修改都有独立版本号，撤销只允许作用于自己安装的版本。 */
+export const skillDrafts = pgTable(
+  "skill_drafts",
+  {
+    id: id(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    callId: text("call_id").notNull(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bots.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    content: text("content").notNull(),
+    state: text("state", { enum: ["pending", "saved", "discarded", "undone"] })
+      .notNull()
+      .default("pending"),
+    owner: text("owner", { enum: ["team", "bot"] }),
+    revision: integer("revision"),
+    previous: jsonb("previous").$type<{
+      description: string;
+      revision: number;
+      version: string;
+      files: { path: string; executable: boolean; data: string }[];
+    }>(),
+    createdAt: createdAt(),
+    decidedAt: time("decided_at"),
+  },
+  (t) => [
+    uniqueIndex("skill_drafts_run_call").on(t.runId, t.callId),
+    check("skill_drafts_state", sql`${t.state} in ('pending','saved','discarded','undone')`),
+    check("skill_drafts_owner", sql`${t.owner} in ('team','bot')`),
+  ],
 );

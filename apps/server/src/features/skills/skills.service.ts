@@ -17,6 +17,7 @@ import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { CallSource } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
+import { createDrafts } from "./drafts.service.ts";
 import { checkSkill, ownerText, type SkillUpload } from "./rules.ts";
 import {
   presentBundle,
@@ -131,6 +132,7 @@ export function createSkillsService({ db, events }: { db: Db; events: Events }) 
   }
 
   return {
+    drafts: createDrafts(db, changed),
     /**
      * 存下 runner 的一次上传，等 `install` 来取。过期的和超出总量的旧上传顺带丢掉。
      * @param jobId 上传它的任务；只有这个任务的 `install` 能用它

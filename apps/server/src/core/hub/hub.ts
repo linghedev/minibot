@@ -178,6 +178,7 @@ export type CallReply = {
   deviceFile?: { operationId: string; name: string; size: number; digest: string };
   routine?: { id: string; name: string };
   skill?: SkillChange;
+  draft?: NonNullable<Extract<Part, { kind: "tool" }>["draft"]>;
   /** `mcp` 工具成功改动了一条连接（D5）：填进那次工具调用的 `connection` 字段。 */
   connection?: Extract<Part, { kind: "tool" }>["connection"];
   /** `mcp` 工具改动连接之后这个 Bot 能用的全部连接工具（D5）：换掉这次任务的清单，并随 `result` 发给 runner。 */
@@ -323,7 +324,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
     return storable((terms || pick(key) || "").slice(0, TOOL_ARGS_MAX));
   }
   if (tool === "read_result") return storable(joined("id", "query").slice(0, TOOL_ARGS_MAX));
-  if (tool === "tool_search")
+  if (tool === "tool_search" || tool === "session_search" || tool === "memory_search")
     return storable(joined("connection", "query").slice(0, TOOL_ARGS_MAX));
   if (tool === "source_check") return storable(joined("claim").slice(0, TOOL_ARGS_MAX));
   if (tool === "get_search_content")
@@ -382,6 +383,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   const routineNames = new Map<string, Map<string, string>>();
   // `skill` 工具调用认出的技能（工具调用 id → 技能），和 `skill` 调用成功后报上来、还没对上工具调用的改动（D4）。
   // 和 `routine` 一样是先有 `result` 后有 `tool_end`：`install` 按文件夹名、`remove` 和 `move` 按名称对上。任务结束时整个删掉。
+  const drafts = new WeakMap<JobState, Map<string, NonNullable<CallReply["draft"]>>>();
   const skillRefs = new Map<string, Map<string, SkillRef>>();
   const skillChanges = new Map<string, SkillChange[]>();
   // `mcp` 工具调用的参数（工具调用 id → `mcpKey`），和 `call` 成功改动了连接后的结果（`mcpKey` → `connection` 字段）。对法同上。
@@ -543,6 +545,9 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       // 创建时 id 是 server 生成的，参数里没有，名称就用参数里的（server 不改写名称，只检查）。
       const name =
         ref?.action === "create" ? ref.name : ref && routineNames.get(job.id)?.get(ref.id);
+      const draft =
+        started.tool === "skill" && event.ok ? drafts.get(job)?.get(event.id) : undefined;
+      drafts.get(job)?.delete(event.id);
       const skill = event.ok
         ? takeSkillChange(job.id, skillRefs.get(job.id)?.get(event.id))
         : undefined;
@@ -566,6 +571,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
           ),
         }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
+        ...(draft && { draft }),
         ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
         ...(event.ok && connection && { connection }),
       };
@@ -808,6 +814,11 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
               const names = routineNames.get(jobId) ?? new Map<string, string>();
               routineNames.set(jobId, names);
               names.set(reply.routine.id, reply.routine.name);
+            }
+            if (reply.draft && msg.tool === "skill" && msg.args.action === "draft") {
+              const pending = drafts.get(job) ?? new Map();
+              pending.set(msg.args.toolCallId, reply.draft);
+              drafts.set(job, pending);
             }
             if (reply.skill && jobs.has(jobId)) {
               const changes = skillChanges.get(jobId) ?? [];

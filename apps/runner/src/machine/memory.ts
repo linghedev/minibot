@@ -19,10 +19,10 @@ import { botDir, memoryPath } from "./home.ts";
 const syncedPath = (botId: string) => join(botDir(botId), ".memory-synced.md");
 
 const readOrUndefined = (file: string) =>
-  readFile(file, "utf8").then(
-    (text) => text,
-    () => undefined,
-  );
+  readFile(file, "utf8").catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return undefined;
+    throw err;
+  });
 
 async function write(file: string, text: string) {
   await mkdir(join(file, ".."), { recursive: true });
@@ -62,7 +62,7 @@ export async function prepareMemory(
 
 /** 任务结束时读记忆文件。文件不存在时返回空字符串。 */
 export function readMemory(botId: string): Promise<string> {
-  return readFile(memoryPath(botId), "utf8").catch(() => "");
+  return readOrUndefined(memoryPath(botId)).then((text) => text ?? "");
 }
 
 /**

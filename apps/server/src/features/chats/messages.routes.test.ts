@@ -477,6 +477,53 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     await deps.runs.settled();
   });
 
+  test("历史检索只返回有权查看的正文、时间和原文链接，离开任务立即失效", async () => {
+    await send(backup.chatId, "上次的报告里，统计时区是什么");
+    const job = lastJob(fileServer);
+    const source = deps.hub.running().find((j) => j.id === job.jobId)!;
+    const caller = { ...source, jobId: job.jobId };
+    const ownText = await deps.runs.searchHistory(caller, { query: "停电" });
+    assert.deepEqual(JSON.parse(ownText).items, []);
+    const all = JSON.parse(
+      await deps.runs.searchHistory(caller, { query: "停电", scope: "available" }),
+    );
+    assert.equal(all.items[0].url, `/chats/${group.id}?message=${all.items[0].id}`);
+    assert.match(all.items[0].text, /下午要停电/);
+    assert.ok(Date.parse(all.items[0].at));
+    const hidden = JSON.parse(
+      await deps.runs.searchHistory(caller, { query: "还剩", before: all.items[0].id }),
+    );
+    assert.deepEqual(hidden.items, []);
+    const after = JSON.parse(
+      await deps.runs.searchHistory(caller, {
+        query: "停电",
+        scope: "available",
+        before: all.items[0].id,
+      }),
+    );
+    assert.equal(
+      after.items.some((item: { id: string }) => item.id === all.items[0].id),
+      false,
+    );
+    const early = JSON.parse(
+      await deps.runs.searchHistory(caller, {
+        query: "停电",
+        scope: "available",
+        until: "2001-01-01T00:00:00Z",
+      }),
+    );
+    assert.deepEqual(early.items, []);
+    await assert.rejects(
+      deps.runs.searchHistory({ ...caller, botId: db01.id }, { query: "停电" }),
+      /不能检索/,
+    );
+    const refused = JSON.parse(await deps.runs.searchHistory(caller, { query: "统计时区是什么" }));
+    assert.deepEqual(refused.items, []);
+    onFileServer.say(job.jobId, "已核对。");
+    await deps.runs.settled();
+    await assert.rejects(deps.runs.searchHistory(caller, { query: "停电" }), /不能检索/);
+  });
+
   test("旧任务正在停止时不再打开同一个会话，也不在旧任务里遗留插话", async () => {
     await send(backup.chatId, "等待确认");
     const active = lastJob(fileServer);

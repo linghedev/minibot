@@ -7,6 +7,7 @@
  */
 import type { CallArgs, CallTool, Job, JobEvent } from "@minibot/protocol";
 import type { Session } from "#jobs/sessions.ts";
+import { historyFeature } from "./history.ts";
 import { resultsFeature } from "./results.ts";
 import type { JobCapabilities } from "#capabilities/index.ts";
 import type { CallOutcome } from "#connection/calls.ts";
@@ -64,6 +65,7 @@ const FEATURES: Feature[] = [
   skillFeature,
   mcpFeature,
   resultsFeature,
+  historyFeature,
   teamMemoryFeature,
   imFeature,
   attachmentsFeature,

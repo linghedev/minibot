@@ -2,6 +2,7 @@
  * 技能（D4）：网页上只读，只能由 Bot 用 `skill` 工具安装和维护。技能和连接共用的归属 `Owner` 也在这里。
  */
 
+import { z } from "zod";
 import { skillNameSchema } from "#common/pi.ts";
 
 /**
@@ -73,3 +74,31 @@ export type SkillFileQuery = { path: string };
  * 技能里一个文件的内容。文本文件带 `text`（超过 1 MB 的只带前 1 MB，`truncated` 为真）；不是文本的没有 `text`，网页只显示大小。
  */
 export type SkillFileContent = { path: string; size: number; text?: string; truncated?: true };
+
+/** 技能草案的成员决定。expected 指向成员核对过的版本，空值表示该归属下应当没有同名技能。 */
+export const draftDecisionSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("save"),
+    owner: z.enum(["bot", "team"]),
+    expected: z.string().max(128).nullable(),
+  }),
+  z.strictObject({ action: z.literal("discard") }),
+  z.strictObject({ action: z.literal("undo") }),
+]);
+
+/** 提交给草案确认接口的操作。 */
+export type DraftDecision = z.infer<typeof draftDecisionSchema>;
+
+/** 对话里的技能草案。原有版本的文件仅用于事务内撤销，不交给浏览器。 */
+export type SkillDraft = {
+  id: string;
+  name: string;
+  botId: string;
+  content: string;
+  state: "pending" | "saved" | "discarded" | "undone";
+  owner: "bot" | "team" | null;
+  current: { bot: string | null; team: string | null };
+  replaced: boolean;
+  version: number | null;
+  canUndo: boolean;
+};

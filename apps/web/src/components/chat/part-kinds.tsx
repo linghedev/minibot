@@ -12,6 +12,7 @@ import { DeliverableCard } from "./deliverable-card.tsx";
 import { MessageImage } from "./message-image.tsx";
 import { Bubble, EventLine } from "./parts.tsx";
 import { SecretCard, type SecretFill, SecretFilledLine } from "./secret-card.tsx";
+import { SkillDraftCard } from "./skill-draft.tsx";
 import { SkillEventLine } from "./skill-event.tsx";
 import { MarkdownBlock } from "#components/markdown.tsx";
 import { deliverableOfFile, placeDeliverables } from "#lib/chats/deliverables.ts";
@@ -31,7 +32,7 @@ import type { Message, Part } from "@minibot/protocol/api";
 export type PartContext = {
   self: boolean;
   mentions: ReadonlySet<string>;
-  dir: Pick<ConversationDirectory, "bots" | "members" | "connections">;
+  dir: Pick<ConversationDirectory, "bots" | "members" | "connections" | "meId" | "drafts">;
   message: Message;
   group: boolean;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
@@ -78,6 +79,15 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
   ),
   // 普通工具调用已由 `splitWork` 收进工作时间下的步骤。
   tool: (part, _key, { message, group, dir }) => {
+    if (part.draft)
+      return (
+        <SkillDraftCard
+          key={part.id}
+          name={part.draft.name}
+          id={part.draft.id}
+          review={dir.meId === part.draft.memberId ? dir.drafts : undefined}
+        />
+      );
     if (isDeviceTool(part.tool))
       return part.tool === "computer" && !part.device ? (
         <EventLine key={part.id} icon="machine">

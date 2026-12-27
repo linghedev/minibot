@@ -28,6 +28,7 @@ function isWorkStep(part: Part, parts: readonly Part[]): part is ToolPart {
   if (
     part.kind !== "tool" ||
     isDeviceTool(part.tool) ||
+    !!part.draft ||
     part.tool === "delegate_task" ||
     hidesToolLine(part)
   )
@@ -130,6 +131,8 @@ const TOOL_ACTIONS: Record<string, { done: string; doing: string; failed: string
   deliver: { done: "已交付", doing: "正在交付", failed: "交付" },
   read_result: { done: "已读取工具原文", doing: "正在读取工具原文", failed: "读取工具原文" },
   tool_search: { done: "已查找连接工具", doing: "正在查找连接工具", failed: "查找连接工具" },
+  memory_search: { done: "已查找记忆", doing: "正在查找记忆", failed: "查找记忆" },
+  session_search: { done: "已查找历史消息", doing: "正在查找历史消息", failed: "查找历史消息" },
   web_search: { done: "已搜索", doing: "正在搜索", failed: "搜索" },
   fetch_content: { done: "已抓取网页", doing: "正在抓取网页", failed: "抓取网页" },
   get_search_content: { done: "已读取搜索结果", doing: "正在读取搜索结果", failed: "读取搜索结果" },

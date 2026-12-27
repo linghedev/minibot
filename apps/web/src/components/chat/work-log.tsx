@@ -21,6 +21,7 @@ const TOOL_ICONS: Partial<Record<string, IconName>> = {
   write: "edit",
   edit: "edit",
   tool_search: "plug",
+  memory_search: "memory",
   read_result: "file",
   web_search: "link",
   fetch_content: "link",

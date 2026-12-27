@@ -8,6 +8,7 @@ import {
   type OwnerArg,
   ownerArgSchema,
   skillNameSchema,
+  skillDraftArgsSchema,
   SKILL_FILE_MAX_BYTES,
   SKILL_FILES_MAX,
   SKILL_MAX_BYTES,
@@ -156,11 +157,16 @@ const parameters = {
   properties: {
     action: {
       type: "string",
-      enum: ["reference", "use", "list", "install", "remove", "move"],
+      enum: ["reference", "use", "list", "install", "draft", "remove", "move"],
       description:
-        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出团队和你自己安装的成员技能；install 把当前工作区内的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；remove 删除一条；move 改归属",
+        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出团队和你自己安装的成员技能；install 把当前工作区内的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；draft 把已验证的流程写成待成员确认的文字草案，需 name、description、inputs、steps、exceptions、example；remove 删除一条；move 改归属",
     },
-    name: { type: "string", description: "use、remove、move 必填：技能的名称" },
+    name: { type: "string", description: "use、draft、remove、move 必填：技能的名称" },
+    description: { type: "string", maxLength: 1024 },
+    inputs: { type: "string", maxLength: 2000 },
+    steps: { type: "string", maxLength: 8000 },
+    exceptions: { type: "string", maxLength: 2000 },
+    example: { type: "string", maxLength: 3000 },
     path: {
       type: "string",
       description:
@@ -289,12 +295,30 @@ ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`
             ...parameters.properties,
             action: {
               ...parameters.properties.action,
-              enum: ["reference", "list", "remove", "move"],
+              enum: ["reference", "list", "draft", "remove", "move"],
             },
           },
         },
-    async execute(params, signal) {
+    async execute(params, signal, toolCallId) {
       const action = params.action;
+      if (action === "draft") {
+        const { name, description, inputs, steps, exceptions, example } = params;
+        const data = skillDraftArgsSchema.safeParse({
+          action,
+          toolCallId,
+          name,
+          description,
+          inputs,
+          steps,
+          exceptions,
+          example,
+        });
+        if (!data.success)
+          throw new Error(
+            "草案需要小写英文技能名、描述、输入、步骤、例外和验证样例，请检查字段长度。",
+          );
+        return (await ctx.call("skill", data.data, signal)).content;
+      }
       if (action === "reference") return readReference(text(params.path) ?? "");
       if (action === "use") return use(params, signal);
       if (action === "install") return install(params, signal);
@@ -313,7 +337,7 @@ ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`
           await ctx.call("skill", { action: "move", name, to, ...(owner && { owner }) }, signal)
         ).content;
       }
-      throw new Error("action 只能是 reference、use、list、install、remove、move");
+      throw new Error("action 只能是 reference、use、list、install、draft、remove、move");
     },
   };
 }

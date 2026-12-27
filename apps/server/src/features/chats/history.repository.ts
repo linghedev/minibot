@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
-import { imInputs, messages, runs, users } from "#core/db/schema/index.ts";
+import { channels, chatMembers, imInputs, messages, runs, users } from "#core/db/schema/index.ts";
 import { kindIs, type MessageWithRun, position } from "./messages.repository.ts";
 
 /** 在哪个对话里、找哪个 Bot 的话。 */
@@ -198,4 +198,38 @@ export async function pageInputs(db: Executor, ids: string[]) {
     .innerJoin(messages, eq(messages.id, imInputs.messageId))
     .where(and(inArray(imInputs.runId, ids), isNotNull(imInputs.delivery)))
     .orderBy(asc(messages.createdAt), asc(messages.id));
+}
+
+/** 同时核对发起成员、任务的全部输入来源、Bot 在群聊的当前资格。不同接收位置不能混查。 */
+export async function historyAccess(db: Executor, runId: string, botId: string, memberId: string) {
+  const rows = await db
+    .select({ place: imInputs.placeId, kind: messages.authorKind, author: users.id })
+    .from(imInputs)
+    .innerJoin(messages, eq(messages.id, imInputs.messageId))
+    .leftJoin(users, eq(users.id, messages.authorId))
+    .where(eq(imInputs.runId, runId));
+  if (rows.some((row) => row.kind !== "member" || row.author !== memberId)) return;
+  const places = new Set(rows.map((row) => row.place));
+  if (places.size !== 1) return;
+  const allowed = await db
+    .select({ id: channels.id, botId: channels.botId, name: channels.name })
+    .from(channels)
+    .leftJoin(
+      chatMembers,
+      and(eq(chatMembers.channelId, channels.id), eq(chatMembers.botId, botId)),
+    )
+    .where(
+      or(
+        eq(channels.botId, botId),
+        and(
+          isNull(channels.botId),
+          or(
+            eq(channels.restrictBots, false),
+            isNotNull(chatMembers.botId),
+            eq(channels.leadBotId, botId),
+          ),
+        ),
+      ),
+    );
+  return { placeId: rows[0]!.place, allowed };
 }

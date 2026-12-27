@@ -12,11 +12,13 @@ import {
   SKILL_UPLOAD_PATH,
   type SkillBundle,
 } from "@minibot/protocol";
+import { draftDecisionSchema } from "@minibot/protocol/api";
 import type { ApiError, Skill, SkillDetail, SkillFileContent } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { AppError } from "#core/errors.ts";
-import type { ApiEnv } from "#core/http/env.ts";
+import { parseBody } from "#core/http/body.ts";
+import { currentMember, type ApiEnv } from "#core/http/env.ts";
 import { runnerJob } from "#core/http/runner-job.ts";
 import type { Hub } from "#core/hub/hub.ts";
 import { parseBundle } from "./rules.ts";
@@ -34,6 +36,18 @@ const under = (path: string) => path.replace(/^\/api/, "");
  */
 export function createSkillsRoutes(skills: SkillsService, hub: Hub) {
   return new Hono<ApiEnv>()
+    .get("/skill-drafts/:id", async (c) =>
+      c.json(await skills.drafts.detail(c.req.param("id"), currentMember(c).id)),
+    )
+    .post("/skill-drafts/:id", async (c) =>
+      c.json(
+        await skills.drafts.decide(
+          c.req.param("id"),
+          currentMember(c).id,
+          await parseBody(c, draftDecisionSchema),
+        ),
+      ),
+    )
     .get("/skills", async (c) => c.json((await skills.list()) satisfies Skill[]))
     .get("/skills/:id", async (c) =>
       c.json((await skills.detail(c.req.param("id"))) satisfies SkillDetail),

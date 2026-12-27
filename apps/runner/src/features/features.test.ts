@@ -247,3 +247,22 @@ for (const isolated of [true, false]) {
     },
   );
 }
+
+test("按关键词查完整记忆，只列出当前 Bot 和团队内的匹配行", async () => {
+  const folder = join(home, "bots", job.bot.id);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "memory.md"), "暂存\n".repeat(220) + "偏好用上海时区");
+  const ctx: FeatureContext = {
+    job,
+    serverUrl: "http://s",
+    call: async () => ({ content: "榜单按太平洋时区统计" }),
+  };
+  const lookup = jobTools(ctx).find((t) => t.name === "memory_search")!;
+  const data = JSON.parse(String(await lookup.execute({ query: "时区" })));
+  assert.equal(data.bot[0].line, 221);
+  assert.match(data.team[0].excerpt, /太平洋/);
+  assert.deepEqual(JSON.parse(String(await lookup.execute({ scope: "bot", query: "没有" }))), {
+    bot: [],
+  });
+  await assert.rejects(lookup.execute({ query: "偏好", path: "../outside" }), /关键词/);
+});

@@ -201,6 +201,7 @@ export function createJobs(options: JobsOptions) {
       bot: job.bot,
       teamMemory: job.teamMemory,
       botMemory: memoryAtStart.text,
+      contextWindow: job.model.contextWindow,
       skills: job.skills,
     });
     const run = startAgent({

@@ -5,7 +5,7 @@
  */
 import type { TaskDeviceTarget } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
@@ -24,7 +24,7 @@ import { uploadFile } from "#lib/files/queries.ts";
 import { useDeviceConnection } from "#lib/live/live.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { onlinePi } from "#lib/skills/skills.ts";
-import { skillQueries } from "#lib/skills/queries.ts";
+import { skillQueries, useDecideDraft } from "#lib/skills/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 
 /**
@@ -94,9 +94,33 @@ export function useConversation(chatId: string) {
   );
   const connections = useQuery({ ...connectionQueries.list(), enabled: hasVoidSecret });
 
+  const [selected, setSelected] = useState("");
+  const draftId =
+    selected &&
+    messages.some((m) =>
+      m.parts.some(
+        (p) => p.kind === "tool" && p.draft?.id === selected && p.draft.memberId === meId,
+      ),
+    )
+      ? selected
+      : "";
+  const {
+    data: draft,
+    error: draftError,
+    refetch: refetchDraft,
+  } = useQuery(skillQueries.draft(draftId, meId));
+  const { mutateAsync: decideDraft } = useDecideDraft(meId);
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      drafts: {
+        id: draftId,
+        open: setSelected,
+        data: draft,
+        error: draftError ? errorText(draftError) : undefined,
+        retry: () => void refetchDraft(),
+        decide: decideDraft,
+      },
       devices: connected
         ? {
             data: devices.error ? undefined : devices.data,
@@ -123,6 +147,11 @@ export function useConversation(chatId: string) {
     };
   }, [
     meId,
+    draftId,
+    draft,
+    draftError,
+    refetchDraft,
+    decideDraft,
     connected,
     devices.data,
     devices.error,

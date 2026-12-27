@@ -55,6 +55,13 @@ function listText({ usable, shadowed }: { usable: UsableSkill[]; shadowed: strin
  */
 export function skillTool(skills: SkillsService) {
   return async (source: CallSource, args: SkillArgs): Promise<string | CallReply> => {
+    if (args.action === "draft") {
+      const draft = await skills.drafts.propose(source, args);
+      return {
+        content: `已生成技能草案 ${draft.name}，请发起成员在对话里核对并选择保存范围。尚未安装。`,
+        draft,
+      };
+    }
     if (args.action === "install")
       return installedReply(
         source,

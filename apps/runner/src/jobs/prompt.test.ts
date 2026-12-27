@@ -83,7 +83,8 @@ test("模型看到的全部固定文字和快照一致：改了提示词或工�
       if (["bash", "read", "write", "edit", "deliver"].includes(name)) return "";
       const schema = JSON.parse(json);
       if (name === "doc") delete schema.properties.path;
-      if (name === "skill") schema.properties.action.enum = ["reference", "list", "remove", "move"];
+      if (name === "skill")
+        schema.properties.action.enum = ["reference", "list", "draft", "remove", "move"];
       return `### ${name}\n\n${desc}\n\n${JSON.stringify(schema, null, 2)}\n\n`;
     },
   );
@@ -196,4 +197,20 @@ test("成员技能只列名称、归属和单行说明，空清单也能正常�
   assert.match(prompt, /先用 skill 的 use 取用/);
   assert.match(prompt, /只有成员在对话里明确要求时，才安装/);
   assert.match(buildSystemPrompt({ ...input, skills: [] }), /（还没有）/);
+});
+
+test("记忆和技能清单按窗口分别预算，不改源记忆和职责，标明如何找回原文", () => {
+  const long = "很长的输入".repeat(4000) + "末尾标记";
+  const prompt = buildSystemPrompt({
+    ...input,
+    contextWindow: 16000,
+    teamMemory: long,
+    botMemory: long,
+    skills: [{ name: "notes", owner: "bot", description: long }],
+  });
+  assert.match(prompt, /memory_search 查团队记忆/);
+  assert.match(prompt, /memory_search 查自己的记忆/);
+  assert.match(prompt, /用 skill 的 list 查询/);
+  assert.doesNotMatch(prompt, /末尾标记|�/);
+  assert.ok(prompt.includes(input.bot.prompt));
 });

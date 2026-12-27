@@ -51,7 +51,14 @@ import type {
 import type { Provider, StartLoginBody } from "./providers.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
-import type { Skill, SkillDetail, SkillFileContent, SkillFileQuery } from "./skills.ts";
+import type {
+  DraftDecision,
+  SkillDraft,
+  Skill,
+  SkillDetail,
+  SkillFileContent,
+  SkillFileQuery,
+} from "./skills.ts";
 import type { ImApi } from "./im.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
@@ -195,6 +202,10 @@ export type Api = ExtensionApi &
 
     /** D4：全部技能（团队共享的和各个 Bot 自己的），先团队共享的，再按 Bot 新建的先后，同一归属内按名称排。 */
     "GET /api/skills": { response: Skill[] };
+    /** 技能草案限发起成员核对，查看时返回同名技能当前版本。 */
+    "GET /api/skill-drafts/:id": { response: SkillDraft };
+    /** 成员在对话里保存、放弃或撤销一份草案。 */
+    "POST /api/skill-drafts/:id": { body: DraftDecision; response: SkillDraft };
     /** D4：一条技能的详情。没有时 404。 */
     "GET /api/skills/:id": { response: SkillDetail };
     /** D4：技能里一个文件的内容。没有这条技能或这个文件时 404。 */

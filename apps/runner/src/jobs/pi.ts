@@ -787,6 +787,8 @@ function durableTools(
             !tool.name.startsWith(MCP_TOOL_PREFIX) &&
             ![
               "read_result",
+              "session_search",
+              "memory_search",
               "get_search_content",
               "fetch_content",
               "web_search",

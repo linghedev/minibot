@@ -2,6 +2,7 @@
  * 技能（D4）的数据库查询：`skills`、`skill_files` 两张表。本功能的 `skills.service.ts` 用。
  * 名称按字节排序（`byBytes`），不随数据库的区域设置变。名称和归属的唯一约束冲突（`23505`）在这里换成 `AppError`。
  */
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { byBytes, type Executor, pgErrorCode } from "#core/db/client.ts";
 import { bots, skillFiles, skills } from "#core/db/schema/index.ts";
@@ -27,6 +28,9 @@ export type SkillInstall = {
   size: number;
   updatedBy: string;
   updatedAt: Date;
+  revision?: number;
+  version?: string;
+  expected?: string | null;
   files: { path: string; executable: boolean; content: Buffer }[];
 };
 
@@ -154,11 +158,15 @@ export async function installSkill(db: Executor, skill: SkillInstall): Promise<b
       ? eq(skills.ownerBotId, skill.ownerBotId)
       : isNull(skills.ownerBotId);
     const [existing] = await tx
-      .select({ id: skills.id })
+      .select({ id: skills.id, revision: skills.revision, version: skills.version })
       .from(skills)
       .where(and(eq(skills.name, skill.name), ownerIs))
       .for("update");
+    if (skill.expected !== undefined && skill.expected !== (existing ? versionKey(existing) : null))
+      throw new AppError("conflict", "技能已发生变化，请重新查看草案。");
     const meta = {
+      revision: skill.revision ?? (existing?.revision ?? 0) + 1,
+      version: skill.version ?? randomUUID(),
       description: skill.description,
       size: skill.size,
       updatedBy: skill.updatedBy,
@@ -207,7 +215,13 @@ export async function moveSkill(
 ): Promise<void> {
   await db
     .update(skills)
-    .set({ ownerBotId: change.ownerBotId, updatedBy: change.updatedBy, updatedAt: new Date() })
+    .set({
+      ownerBotId: change.ownerBotId,
+      updatedBy: change.updatedBy,
+      updatedAt: new Date(),
+      version: randomUUID(),
+      revision: sql`${skills.revision}+1`,
+    })
     .where(eq(skills.id, id))
     .catch((error: unknown) => {
       if (pgErrorCode(error) === "23505")
@@ -222,4 +236,9 @@ export async function moveSkill(
 /** 删掉一条技能，它的文件由外键级联删除。 */
 export async function deleteSkill(db: Executor, id: string): Promise<void> {
   await db.delete(skills).where(eq(skills.id, id));
+}
+
+/** 版本标识连同技能 id 一起校验，删除后重建的同名技能不能沿用原确认。 */
+export function versionKey(row: Pick<SkillRow, "id" | "version">) {
+  return row.id + "." + row.version;
 }

@@ -38,6 +38,29 @@ const callOf = <T extends string, A extends z.ZodType>(tool: T, args: A) =>
     args,
   });
 
+/** 会话检索按字面匹配。日期范围包含起点、不含终点，必须提供时区。 */
+export const sessionSearchSchema = z
+  .strictObject({
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .refine((s) => !s.includes("\0")),
+    scope: z.enum(["current", "available"]).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    until: z.iso.datetime({ offset: true }).optional(),
+    before: z
+      .string()
+      .regex(/^[\w-]{1,128}$/)
+      .optional(),
+    limit: z.number().int().min(1).max(20).optional(),
+  })
+  .refine((v) => !v.from || !v.until || Date.parse(v.from) < Date.parse(v.until), "起点要早于终点");
+
+/** 历史正文搜索参数。 */
+export type SessionSearchArgs = z.infer<typeof sessionSearchSchema>;
+
 /**
  * Bot 调用了需要 server 执行的工具。`callId` 由 runner 生成，每次调用不同；重连后补发的 `call` 带着原来的 `callId`。
  * `tool` 和 `args` 一一对应：`tool` 不是这几种的，或者 `args` 不合这种工具的参数，整条不通过。
@@ -56,6 +79,7 @@ export const callSchema = z.discriminatedUnion("tool", [
   callOf("mcp_tool", mcpToolArgsSchema),
   callOf("mcp_discover", z.strictObject({})),
   callOf("read_result", readResultSchema),
+  callOf("session_search", sessionSearchSchema),
   callOf("team_memory", teamMemoryArgsSchema),
 ]);
 

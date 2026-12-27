@@ -89,6 +89,8 @@ export type Part =
        * `install` 是新装，`update` 是覆盖了同名同归属的，`move` 是改了归属，`remove` 是删除。`owner` 是操作之后的归属（删除的是删除前的），
        * `name` 是技能的名称。`list`、`use`、失败、还在执行的没有。
        */
+      /** 只有发起任务的成员可以确认，草案正文从成员接口读取。 */
+      draft?: { id: string; name: string; memberId: string };
       skill?: { action: "install" | "update" | "move" | "remove"; name: string; owner: Owner };
       /**
        * 只有 `mcp` 工具成功改动了一条连接时才有（D5），由 server 在工具调用结束时填上，界面据此把这一行显示成事件行。
@@ -276,6 +278,8 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
           "source_check",
           "tool_search",
           "read_result",
+          "memory_search",
+          "session_search",
         ].includes(part.tool)),
   )
     ? "retry"

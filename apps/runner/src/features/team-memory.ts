@@ -4,7 +4,8 @@
  * 给模型的参数是平铺的，在这里整理成协议里的 `TeamMemoryArgs`；缺字段这类能在本地判断的错误直接抛给模型，不发给 server
  * （server 入口的校验不过时 `call` 会被丢掉，工具只能等到超时）。`replace` 的原文是否恰好出现一次由 server 判断。
  */
-import type { TeamMemoryArgs } from "@minibot/protocol";
+import { readMemory } from "#machine/memory.ts";
+import { memorySearchSchema, type TeamMemoryArgs } from "@minibot/protocol";
 import type { Feature } from "./features.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
@@ -68,9 +69,51 @@ export function teamMemoryTool(
   };
 }
 
-/** 团队记忆这条功能：每个任务一个 `team_memory` 工具。 */
+function findLines(raw: string, query: string) {
+  const lines = raw.split("\n");
+  const matches = [];
+  const needle = query.toLowerCase();
+  for (const [index, line] of lines.entries()) {
+    const at = line.toLowerCase().indexOf(needle);
+    if (at < 0) continue;
+    const start = Math.max(0, at - 90);
+    matches.push({ line: index + 1, excerpt: line.slice(start, at + query.length + 100) });
+    if (matches.length === 10) break;
+  }
+  return matches;
+}
+
+/** 精确修改仍经原有工具处理。检索分别标明记忆来源和行号，不合并不同范围的约定。 */
 export const teamMemoryFeature: Feature = {
   tools: (ctx) => [
+    {
+      name: "memory_search",
+      description:
+        "按关键词查这个 Bot 或团队的完整记忆，返回来源、行号和摘录。每个来源最多十条。默认查两处。",
+      parameters: {
+        type: "object",
+        required: ["query"],
+        additionalProperties: false,
+        properties: {
+          query: { type: "string", minLength: 1, maxLength: 160 },
+          scope: { type: "string", enum: ["bot", "team", "both"] },
+        },
+      },
+      policy: { execution: "parallel", replay: "safe", visibility: "public" },
+      async execute(params, signal) {
+        const parsed = memorySearchSchema.safeParse(params);
+        if (!parsed.success) throw new Error("请提供 1 到 160 个字符的记忆关键词。");
+        const { query, scope } = parsed.data;
+        const results: Record<string, ReturnType<typeof findLines>> = {};
+        if (scope !== "team") results.bot = findLines(await readMemory(ctx.job.bot.id), query);
+        if (scope !== "bot")
+          results.team = findLines(
+            (await ctx.call("team_memory", { action: "read" }, signal)).content,
+            query,
+          );
+        return JSON.stringify(results);
+      },
+    },
     teamMemoryTool((args, signal) =>
       ctx.call("team_memory", args, signal).then((outcome) => outcome.content),
     ),

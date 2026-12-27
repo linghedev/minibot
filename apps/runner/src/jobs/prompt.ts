@@ -17,6 +17,7 @@ export type PromptInput = {
   teamMemory: string;
   botMemory: string;
   skills: JobSkill[];
+  contextWindow?: number;
 };
 
 /**
@@ -33,9 +34,23 @@ function quoted(tag: string, text: string, linesMax = Number.POSITIVE_INFINITY):
   return `<${tag}>\n${shown.trim() ? shown.replaceAll(`</${tag}>`, `<\\/${tag}>`) : "（空）"}\n</${tag}>`;
 }
 
+// 单行长记忆也可能超过窗口。截掉的内容保留在原处，供工具按需读取。
+function fit(text: string, bytes: number, hint: string) {
+  if (Buffer.byteLength(text) <= bytes) return text;
+  const excerpt = new TextDecoder().decode(Buffer.from(text).subarray(0, bytes), { stream: true });
+  const end = excerpt.lastIndexOf("\n");
+  return (
+    (end > excerpt.length * 0.6 ? excerpt.slice(0, end) : excerpt) +
+    "\n（未全部列出，" +
+    hint +
+    "）"
+  );
+}
+
 /** 每个任务都注入内置技能，成员安装的同名技能只出现在清单里。 */
 export function buildSystemPrompt(input: PromptInput): string {
   const { bot, machineName, skills } = input;
+  const bytes = Math.min(24000, Math.max(512, Math.floor((input.contextWindow ?? 128000) * 0.16)));
   const list = skills.map(
     (s) =>
       `- ${s.name}（${s.owner === "team" ? "团队共享的" : "你自己的"}）：${s.description.replace(/\s+/g, " ").trim()}`,
@@ -47,10 +62,10 @@ export function buildSystemPrompt(input: PromptInput): string {
 你的名字是 ${bot.name}，工作环境为「${machineName}」。
 - 你的持久工作区：${workspaceDir(bot.id)}（相对路径从这里开始）
 - 你的记忆文件：${memoryPath(bot.id)}（用 write 或 edit 时填写这个绝对路径，最多显示 ${NOTES_LINES_MAX} 行）`,
-    `## 成员安装的技能\n\n${list.join("\n") || "（还没有）"}`,
+    `## 成员安装的技能\n\n${fit(list.join("\n"), bytes, "用 skill 的 list 查询") || "（还没有）"}`,
     "## 资料",
     quoted("role", bot.prompt),
-    quoted("team-memory", input.teamMemory),
-    quoted("memory", input.botMemory, NOTES_LINES_MAX),
+    quoted("team-memory", fit(input.teamMemory, bytes, "用 memory_search 查团队记忆")),
+    quoted("memory", fit(input.botMemory, bytes, "用 memory_search 查自己的记忆"), NOTES_LINES_MAX),
   ].join("\n\n");
 }

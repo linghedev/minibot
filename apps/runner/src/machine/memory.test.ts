@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -65,4 +65,10 @@ test("确认报回时「已同步」已经被后来的任务换过：不动它",
   // 已同步仍是 v3：本地和下发的相同，直接用下发的。
   assert.equal((await prepareMemory("b6", second.text, false)).text, second.text);
   assert.equal((await prepareMemory("b6", "v4", false)).text.startsWith("v4"), true);
+});
+
+test("记忆文件无法读取时保留错误，不能向 server 报回空记忆", async () => {
+  await mkdir(memoryPath("unreadable"), { recursive: true });
+  await assert.rejects(readMemory("unreadable"), { code: "EISDIR" });
+  await assert.rejects(prepareMemory("unreadable", "", false), { code: "EISDIR" });
 });

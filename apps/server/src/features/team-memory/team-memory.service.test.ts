@@ -105,6 +105,13 @@ describe("team_memory 工具", { skip: skipWithoutDatabase }, () => {
     assert.ok(now.updatedAt! >= before - 1000);
     assert.ok(events.some((e) => e.type === "changed" && e.resource === "memory"));
     assert.equal((await call(hostJob, { action: "read" })).content, now.text);
+    events.length = 0;
+    assert.match((await call(hostJob, { action: "append", text: now.text })).content!, /没有变化/);
+    assert.deepEqual(await memory(), now);
+    assert.equal(
+      events.some((e) => e.type === "changed" && e.resource === "memory"),
+      false,
+    );
   });
 
   test("replace：换掉一段；没找到、出现多次时失败、不改", async () => {

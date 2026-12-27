@@ -49,6 +49,7 @@ export function callHandlers(deps: () => CallDeps): CallHandlers {
     routine: (source, args) => routineTool(deps().routines)(source, args),
     skill: (source, args) => skillTool(deps().skills)(source, args),
     mcp: (source, args) => mcpTool(deps().connections)(source, args),
+    session_search: (source, args) => deps().runs.searchHistory(source, args),
     read_result: (source, args) => deps().connections.readResult(source, args),
     mcp_discover: (source) => deps().connections.discover(source),
     mcp_tool: (source, args) => mcpToolTool(deps().connections)(source, args),

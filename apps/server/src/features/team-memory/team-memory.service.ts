@@ -21,6 +21,11 @@ import { lockTeamMemory, readTeamMemory, writeTeamMemory } from "./team-memory.r
 export function appendParagraph(text: string, paragraph: string): string {
   const head = text.replace(/\s+$/, "");
   const tail = paragraph.trim();
+  if (
+    head.split(/\n\s*\n/).some((part) => part.trim() === tail) ||
+    (!tail.includes("\n") && head.split("\n").some((line) => line.trim() === tail))
+  )
+    return text;
   return head ? `${head}\n\n${tail}` : tail;
 }
 
@@ -77,21 +82,25 @@ export function createTeamMemoryService({ db, events }: { db: Db; events: Events
     /**
      * 改团队记忆：在事务里锁住那一行改，记下改动的 Bot 和时间，提交后发 `changed: memory`。
      * @param botId 改它的 Bot
-     * @returns 改完之后的全文
+     * @returns 当前全文和是否发生改动，重复追加同一段不更新修改人和时间
      * @throws `replace` 的原文没找到或出现多次时抛 `AppError`，这时不改、不发事件
      */
-    async change(botId: string, change: TeamMemoryChange): Promise<string> {
-      const text = await db.transaction(async (tx) => {
+    async change(
+      botId: string,
+      change: TeamMemoryChange,
+    ): Promise<{ text: string; changed: boolean }> {
+      const result = await db.transaction(async (tx) => {
         const current = await lockTeamMemory(tx);
         const next =
           change.action === "append"
             ? appendParagraph(current, change.text)
             : replaceOnce(current, change.old, change.new);
+        if (next === current) return { text: current, changed: false };
         await writeTeamMemory(tx, { text: next, botId, at: new Date() });
-        return next;
+        return { text: next, changed: true };
       });
-      events.publish({ type: "changed", resource: "memory" });
-      return text;
+      if (result.changed) events.publish({ type: "changed", resource: "memory" });
+      return result;
     },
   };
 }

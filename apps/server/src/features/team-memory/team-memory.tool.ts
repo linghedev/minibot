@@ -25,6 +25,9 @@ export function teamMemoryTool(teamMemory: TeamMemoryService) {
       const text = await teamMemory.text();
       return text.trim() ? text : "团队记忆是空的。";
     }
-    return changedReply(await teamMemory.change(source.botId, args));
+    const result = await teamMemory.change(source.botId, args);
+    return result.changed
+      ? changedReply(result.text)
+      : `内容已存在，团队记忆没有变化。\n\n${result.text}`;
   };
 }

@@ -7,9 +7,9 @@
  * 取出来再比会把同一毫秒里的消息排错。
  */
 import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
-import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, gte, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
-import { messages, runs } from "#core/db/schema/index.ts";
+import { imInputs, messages, runs } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 import type { RunRow } from "./runs.repository.ts";
 
@@ -143,7 +143,41 @@ export async function latestMessages(
 /**
  * 只在正文里按字面找，不把工具参数、输出、凭证卡片带进搜索结果。每条消息最多取一个片段，分页沿用消息的时间和 id。
  */
-export function searchMessageRows(db: Executor, query: SearchMessagesQuery, limit: number) {
+export function searchMessageRows(
+  db: Executor,
+  query: SearchMessagesQuery,
+  limit: number,
+  scope?: {
+    chatIds: string[];
+    runId: string;
+    placeId: string | null;
+    from?: string | undefined;
+    until?: string | undefined;
+  },
+) {
+  const permitted =
+    scope &&
+    and(
+      inArray(messages.channelId, scope.chatIds),
+      or(isNull(messages.runId), ne(messages.runId, scope.runId)),
+      sql`not exists(select 1 from ${imInputs} where ${imInputs.runId}=${scope.runId} and ${imInputs.messageId}=${messages.id})`,
+      scope.from ? gte(messages.createdAt, new Date(scope.from)) : undefined,
+      scope.until ? lt(messages.createdAt, new Date(scope.until)) : undefined,
+      scope.placeId === null
+        ? and(
+            isNull(messages.source),
+            sql`not exists(select 1 from ${imInputs} where ${imInputs.runId}=${messages.runId} and ${imInputs.placeId} is not null)`,
+          )
+        : sql`(${messages.source}->>'placeId'=${scope.placeId} or (exists(select 1 from ${imInputs} where ${imInputs.runId}=${messages.runId} and ${imInputs.placeId}=${scope.placeId}) and not exists(select 1 from ${imInputs} where ${imInputs.runId}=${messages.runId} and ${imInputs.placeId} is distinct from ${scope.placeId})))`,
+    );
+  // 游标也须在同一可见范围内。不可见的编号和不存在的编号都不会返回时间或结果。
+  const before =
+    query.before && scope
+      ? db
+          .select({ at: messages.createdAt, id: messages.id })
+          .from(messages)
+          .where(and(permitted, eq(messages.id, query.before)))
+      : undefined;
   const needle = sql`lower(${query.q})`;
   const hit = sql<string>`(
     select substr(p->>'text', greatest(1, strpos(lower(p->>'text'), ${needle}) - 24), 144)
@@ -161,8 +195,13 @@ export function searchMessageRows(db: Executor, query: SearchMessagesQuery, limi
     .from(messages)
     .where(
       and(
+        permitted,
         query.chatId ? eq(messages.channelId, query.chatId) : undefined,
-        query.before ? position("<", query.before) : undefined,
+        before
+          ? sql`(${messages.createdAt},${messages.id}) < ${before}`
+          : query.before
+            ? position("<", query.before)
+            : undefined,
       ),
     )
     .as("matches");

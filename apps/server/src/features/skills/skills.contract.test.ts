@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { SKILL_FILE_MAX_BYTES, SKILL_MAX_BYTES, type SkillBundle } from "@minibot/protocol";
-import type { Bot, ServerEvent, SessionState, Skill } from "@minibot/protocol/api";
+import type { Bot, ServerEvent, SessionState, Skill, SkillDraft } from "@minibot/protocol/api";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -340,5 +340,70 @@ describe("技能的契约", { skip: skipWithoutDatabase }, () => {
       (await web.get<Skill[]>("/api/skills")).body.map((s) => s.name),
       ["claude-notes"],
     );
+  });
+
+  test("成员确认才能保存技能，更新要核对版本，撤销恢复原文且不能覆盖新版本", async () => {
+    let seq = 0;
+    const event = (value: unknown) =>
+      host.receive({ type: "event", jobId: hostJob.jobId, seq: ++seq, event: value });
+    async function draft(id: string, description: string) {
+      const args = {
+        action: "draft",
+        name: "daily-board",
+        description,
+        inputs: "指定日期",
+        steps: "按当地日界统计",
+        exceptions: "当天没有数据就标注",
+        example: "六月一日应有十条",
+      };
+      event({ kind: "tool_start", id, name: "skill", args });
+      const reply = await call(hostJob, { ...args, toolCallId: id });
+      assert.ok(reply.ok, reply.error);
+      event({ kind: "tool_end", id, ok: true, output: reply.content });
+      const part = deps.hub.job(hostJob.jobId)?.parts.at(-1);
+      assert.ok(part?.kind === "tool" && part.draft);
+      return `/api/skill-drafts/${part.draft.id}`;
+    }
+    const original = await draft("d1", "首次统计");
+    const before = await web.get<SkillDraft>(original);
+    assert.equal(before.status, 200);
+    assert.equal(before.body.state, "pending");
+    assert.match(before.body.content, /验证样例/);
+    assert.equal(
+      (await web.get<Skill[]>("/api/skills")).body.some((s) => s.name === "daily-board"),
+      false,
+    );
+    assert.equal((await testClient(deps.http).get(original)).status, 401);
+    await assert.rejects(deps.skills.drafts.detail(before.body.id, "other"), /没有可供/);
+    const save = { action: "save", owner: "bot", expected: null };
+    const pair = await Promise.all([
+      web.post<SkillDraft>(original, save),
+      web.post<SkillDraft>(original, save),
+    ]);
+    assert.deepEqual(pair.map((p) => p.status).toSorted(), [200, 409]);
+    const first = pair.find((p) => p.status === 200)!.body;
+    assert.ok(first.canUndo);
+    assert.equal(first.version, 1);
+    assert.equal((await fetchSkill(dbJob.token, "daily-board")).status, 404);
+    const update = await draft("d2", "更新统计");
+    assert.equal((await web.post(update, save)).status, 409);
+    const second = await web.post<SkillDraft>(update, { ...save, expected: first.current.bot });
+    assert.equal(second.body.version, 2);
+    assert.equal(second.body.replaced, true);
+    assert.equal((await web.post(original, { action: "undo" })).status, 409);
+    assert.equal((await web.post<SkillDraft>(update, { action: "undo" })).body.state, "undone");
+    const restored = await fetchSkill(hostJob.token, "daily-board");
+    assert.equal(
+      Buffer.from((restored.body as SkillBundle).files[0]!.data, "base64").toString(),
+      before.body.content,
+    );
+    assert.equal((await web.post(original, { action: "undo" })).status, 200);
+    assert.equal((await fetchSkill(hostJob.token, "daily-board")).status, 404);
+    const team = await draft("d3", "全队统计");
+    assert.equal((await web.post(team, { ...save, owner: "team" })).status, 200);
+    assert.equal((await fetchSkill(dbJob.token, "daily-board")).status, 200);
+    const discarded = await draft("d4", "放弃统计");
+    assert.equal((await web.post(discarded, { action: "discard" })).status, 200);
+    assert.equal((await web.post(discarded, save)).status, 409);
   });
 });

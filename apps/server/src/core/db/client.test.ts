@@ -93,6 +93,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "runs",
         "sessions",
         "settings",
+        "skill_drafts",
         "skill_files",
         "skills",
         "users",

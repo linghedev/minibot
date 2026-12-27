@@ -8,21 +8,27 @@
  * - 它们共用的执行中的任务和写库队列：`live-runs.ts`（由 `app.ts` 建好交进来，取消息和已读也用它）。
  * 只管经 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
  */
-import { isDeviceTool } from "@minibot/protocol";
+import { isDeviceTool, type SessionSearchArgs } from "@minibot/protocol";
 import type { Message, Part, SendMessageBody, TaskDeviceTarget } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
-import { type Hub, interruptedPart } from "#core/hub/hub.ts";
+import { type CallSource, type Hub, interruptedPart } from "#core/hub/hub.ts";
 import type { Models } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import { interruptedOperations } from "#features/devices/operations.repository.ts";
 import { createDispatcher, type JobContextOf } from "./dispatch.service.ts";
 import { createRunFinish } from "./finish.service.ts";
+import { historyAccess } from "./history.repository.ts";
 import { createHistory } from "./history.service.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentPart } from "./messages.presenter.ts";
-import { findReplyOfRun, repliesOfRuns, updateMessageParts } from "./messages.repository.ts";
+import {
+  findReplyOfRun,
+  repliesOfRuns,
+  updateMessageParts,
+  searchMessageRows,
+} from "./messages.repository.ts";
 import type { MessagesService } from "./messages.service.ts";
 import type { ReadsService } from "./reads.service.ts";
 import { presentRun } from "./runs.presenter.ts";
@@ -96,6 +102,61 @@ export function createRunsService(deps: RunsServiceDeps) {
 
     /** 在原回复上重试，不产生新消息或已读事件。 */
     retry: dispatcher.retry,
+
+    /** 只回传当前来源可见的消息片段。检索前过滤权限，返回前再检查任务是否已停止、混用身份或被移出群聊。 */
+    async searchHistory(source: CallSource, args: SessionSearchArgs) {
+      const run = live.get(source.jobId);
+      if (
+        !run ||
+        run.botId !== source.botId ||
+        run.job.sessionId !== source.sessionId ||
+        run.origin?.kind !== "member"
+      )
+        throw historyDenied();
+      const memberId = run.origin.memberId;
+      const check = async () => {
+        const scope = await historyAccess(db, source.jobId, source.botId, memberId);
+        const here = scope?.allowed.find((chat) => chat.id === run.chatId);
+        if (
+          !scope ||
+          !here ||
+          run.endedAt ||
+          live.get(run.id) !== run ||
+          run.origin?.kind !== "member" ||
+          run.origin.memberId !== memberId
+        )
+          throw historyDenied();
+        const expand = args.scope === "available";
+        if (expand && (scope.placeId !== null || !here.botId)) throw historyDenied();
+        return { placeId: scope.placeId, chats: expand ? scope.allowed : [here] };
+      };
+      const access = await check();
+      const limit = args.limit ?? 8;
+      const rows = await searchMessageRows(db, { q: args.query, before: args.before }, limit + 1, {
+        chatIds: access.chats.map((chat) => chat.id),
+        runId: run.id,
+        placeId: access.placeId,
+        from: args.from,
+        until: args.until,
+      });
+      const current = await check();
+      if (current.placeId !== access.placeId) throw historyDenied();
+      const items = rows.slice(0, limit).map((row) => {
+        const chat = current.chats.find((c) => c.id === row.chatId);
+        if (!chat) throw historyDenied();
+        const path = chat.botId
+          ? "/bots/" + encodeURIComponent(chat.botId)
+          : "/chats/" + encodeURIComponent(chat.id);
+        return {
+          id: row.id,
+          at: row.createdAt.toISOString(),
+          chat: chat.name ?? "自己的对话",
+          text: row.text,
+          url: path + "?message=" + encodeURIComponent(row.id),
+        };
+      });
+      return JSON.stringify({ items, ...(rows.length > limit && { before: items.at(-1)?.id }) });
+    },
 
     /**
      * 成员在对话里发一条消息（PRD C-1 ～ C-3，D7）：确认附件能用，经 `dispatch` 存下并唤醒 Bot，再标成他读到了自己这条（D3）。
@@ -194,4 +255,8 @@ export function createRunsService(deps: RunsServiceDeps) {
      */
     settled: live.settled,
   };
+}
+
+function historyDenied() {
+  return new AppError("conflict", "当前任务不能检索这一范围的历史消息。");
 }
