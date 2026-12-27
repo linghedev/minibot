@@ -54,10 +54,10 @@ function ChooseModel() {
   // 默认模型已经选好、而这个人还没在这一页上动过：流程早就走完了（例如直接打开了这个地址）。
   if (settings.data?.defaultModel && !started) return <Navigate to={paths.home} replace />;
 
-  const connected = providers.data?.some((p) => p.connected);
+  const connected = providers.data?.some((p) => p.connected && p.models.length > 0);
   const failed = [providers, settings].filter((q) => q.isError && !q.data);
   const error = failed[0]
-    ? `可以接入的 provider 没取到：${errorText(failed[0].error)}`
+    ? `提供方列表没取到：${errorText(failed[0].error)}`
     : update.error && `没有选上：${errorText(update.error)}`;
   return (
     <>

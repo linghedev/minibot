@@ -14,6 +14,8 @@ export type Provider = {
   id: string;
   name: string;
   connected: boolean;
+  /** 当前接入方式。server 表示使用服务器上的配置，网页不能退出。未接入时没有这个字段。 */
+  source?: AuthMethod | "server";
   /** 能用哪几种方式接入。 */
   auth: AuthMethod[];
   /** 接入后可选的模型，`provider/id` 的形式。 */

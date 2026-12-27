@@ -2,6 +2,7 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { NotFound } from "#components/layout/layout.tsx";
+import { SETTINGS_SECTIONS, settingsRoute } from "#lib/paths.ts";
 import { BoardPage } from "#pages/board.tsx";
 import { BotPage } from "#pages/bot.tsx";
 import { ChatPage } from "#pages/chat.tsx";
@@ -40,7 +41,10 @@ export const router = createBrowserRouter([
       { path: "board/skills/:skillId", element: <BoardPage tab="skills" /> },
       { path: "board/connections", element: <BoardPage tab="connections" /> },
       { path: "board/deliverables", element: <BoardPage tab="deliverables" /> },
-      { path: "settings", element: <SettingsPage /> },
+      ...SETTINGS_SECTIONS.map((section) => ({
+        path: settingsRoute(section),
+        element: <SettingsPage key={section} section={section} />,
+      })),
       { path: "*", element: <NotFound what="页面" /> },
     ],
   },

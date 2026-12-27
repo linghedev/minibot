@@ -1,167 +1,235 @@
 /**
- * 模型 provider 的列表（PRD M-5）：设置页和首次访问的「接入模型」共用。pi 列出的 provider 有四十多个，
- * 所以列表有固定的最大高度、自己滚动，上面有一个按名称筛选的输入框。
- * 已接入的单独排在前面一组；只能在 server 上配置的（没有网页登录方式）收在最后，点开才显示。
- * 每一行右边放什么由外层决定（`children`）。
+ * 设置和首次访问共用的提供方选择。常用项只决定展示顺序，能选哪些、有哪些登录方式以 server 的目录为准。
+ * 已接入的不能重复添加。只能在服务器配置的单独列出，搜索时直接展开。
  */
-import { type ReactNode, useState } from "react";
-import { Icon } from "#components/graphics/icon.tsx";
-import { Input } from "#components/ui/input.tsx";
-import { groupProviders } from "#lib/settings/providers.ts";
-import { cn } from "#lib/utils.ts";
+import { useState } from "react";
 import type { Provider } from "@minibot/protocol/api";
+import { Icon } from "#components/graphics/icon.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { Input } from "#components/ui/input.tsx";
+import { groupProviders, providerLogo } from "#lib/settings/providers.ts";
+import { cn } from "#lib/utils.ts";
 
-// 少于这个数量时不显示筛选框：一眼就能看完。
-const FILTER_FROM = 8;
+const common = [
+  "openai-codex",
+  "anthropic",
+  "openai",
+  "deepseek",
+  "opencode-go",
+  "opencode",
+  "google",
+  "github-copilot",
+  "openrouter",
+  "xai",
+];
 
-function ProviderItem({
-  provider,
-  children,
-}: {
-  provider: Provider;
-  children: (provider: Provider) => ReactNode;
-}) {
-  return <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">{children(provider)}</li>;
+function initials(name: string) {
+  const words = name
+    .trim()
+    .split(/[\s-]+/)
+    .filter(Boolean);
+  const letters =
+    words.length > 1
+      ? [Array.from(words[0]!)[0], Array.from(words.at(-1)!)[0]].join("")
+      : name.match(/[A-Z]/g)?.slice(0, 2).join("") || Array.from(name.trim())[0] || "";
+  return letters.toUpperCase();
 }
 
-/**
- * 只画 provider 的列表，没有筛选框。设置页的「已接入」列表用它。
- * @param props.children 画一行的内容，参数是这一行的 provider；返回的内容放进 `<li>` 里
- */
-export function ProviderRows({
-  providers,
-  children,
-}: {
-  providers: readonly Provider[];
-  children: (provider: Provider) => ReactNode;
-}) {
+/** 提供方入口和接入详情共用，旁边显示完整名称。没有品牌图片或加载失败时用缩写。 */
+export function ProviderMark({ provider }: { provider: Pick<Provider, "id" | "name"> }) {
+  const logo = providerLogo(provider.id);
+  const [failed, setFailed] = useState<string>();
+  const showLogo = logo && failed !== logo;
+  const avatar = provider.id === "opencode" || provider.id === "opencode-go";
   return (
-    <ul className="flex max-h-80 flex-col divide-y overflow-y-auto rounded-lg border">
-      {providers.map((p) => (
-        <ProviderItem key={p.id} provider={p}>
-          {children}
-        </ProviderItem>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * provider 的接入方式和模型数，一行小字。设置页和首次访问的列表行共用。
- */
-export function ProviderMeta({ provider }: { provider: Provider }) {
-  const auth = provider.auth.map((a) => (a === "apiKey" ? "API key" : "账号登录")).join(" 或 ");
-  return (
-    <span className="block text-label-sm text-muted-foreground">
-      {auth && `${auth} · `}
-      {provider.models.length} 个模型
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-grid size-8 shrink-0 place-items-center overflow-hidden rounded-md text-label-sm font-semibold",
+        showLogo ? !avatar && "bg-white" : "bg-muted text-foreground",
+      )}
+    >
+      {showLogo ? (
+        <img
+          src={logo}
+          alt=""
+          className={cn("size-full object-contain", !avatar && "p-1")}
+          onError={() => setFailed(logo)}
+        />
+      ) : (
+        initials(provider.name)
+      )}
     </span>
   );
 }
 
-/**
- * provider 的选择列表：按名称或 id 筛选，已接入的单独一组，只能在 server 上配置的收在最后。
- * @param props.label 筛选框的可读名称，也是它的占位文字
- * @param props.children 画一行的内容，参数是这一行的 provider；返回的内容放进 `<li>` 里
- */
-export function ProviderList({
-  providers,
-  label = "按名称找 provider",
-  children,
+function ProviderChoice({
+  provider,
+  selected,
+  choose,
 }: {
-  providers: readonly Provider[];
-  label?: string;
-  children: (provider: Provider) => ReactNode;
+  provider: Provider;
+  selected: boolean;
+  choose: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [serverOnlyOpen, setServerOnlyOpen] = useState(false);
-  const searching = query.trim() !== "";
-  const groups = groupProviders(providers, query);
-  const shown = groups.connected.length + groups.available.length + groups.serverOnly.length;
-  const showServerOnly = serverOnlyOpen || searching;
-  const hasBefore = groups.connected.length > 0 || groups.available.length > 0;
-  const sectionTitle = "border-b bg-muted/40 px-3 py-1.5 text-label-sm text-muted-foreground";
+  const methods = provider.auth
+    .map((method) => (method === "apiKey" ? "API key" : "账号登录"))
+    .join(" 或 ");
+  const disabled = provider.connected || !methods;
   return (
-    <div className="flex flex-col gap-2">
-      {providers.length >= FILTER_FROM && (
-        <Input
-          type="search"
-          aria-label={label}
-          placeholder={label}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+    <label
+      className={cn(
+        "relative flex min-w-0 items-center gap-3 rounded-lg border p-3 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+        !disabled && "cursor-pointer hover:bg-accent",
+        selected && "border-brand bg-brand-container ring-1 ring-brand hover:bg-brand-container",
       )}
-      {shown === 0 ? (
-        <p className="px-1 text-body-sm text-muted-foreground">
-          没有名称里带「{query.trim()}」的 provider。
-        </p>
-      ) : (
-        <div className="flex max-h-80 flex-col overflow-y-auto rounded-lg border">
-          {groups.connected.length > 0 && (
-            <section>
-              <h3 className={sectionTitle}>已接入 · {groups.connected.length}</h3>
-              <ul className="divide-y">
-                {groups.connected.map((p) => (
-                  <ProviderItem key={p.id} provider={p}>
-                    {children}
-                  </ProviderItem>
-                ))}
-              </ul>
-            </section>
-          )}
-          {groups.available.length > 0 && (
-            <section className={cn(groups.connected.length > 0 && "border-t")}>
-              {groups.connected.length > 0 && (
-                <h3 className={sectionTitle}>可接入 · {groups.available.length}</h3>
-              )}
-              <ul className="divide-y">
-                {groups.available.map((p) => (
-                  <ProviderItem key={p.id} provider={p}>
-                    {children}
-                  </ProviderItem>
-                ))}
-              </ul>
-            </section>
-          )}
-          {groups.serverOnly.length > 0 && (
-            <section className={cn(hasBefore && "border-t")}>
-              {searching ? (
-                <h3 className={sectionTitle}>只能在 server 上配置 · {groups.serverOnly.length}</h3>
-              ) : (
-                <button
-                  type="button"
-                  aria-expanded={serverOnlyOpen}
-                  onClick={() => setServerOnlyOpen(!serverOnlyOpen)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left text-label-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <span>另有 {groups.serverOnly.length} 个只能在 server 上配置</span>
-                  <Icon name={serverOnlyOpen ? "chevron-down" : "chevron-right"} />
-                </button>
-              )}
-              {showServerOnly && (
-                <ul className={cn("divide-y", !searching && "border-t")}>
-                  {groups.serverOnly.map((p) => (
-                    <ProviderItem key={p.id} provider={p}>
-                      {children}
-                    </ProviderItem>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
-        </div>
+    >
+      <input
+        type="radio"
+        name="provider"
+        className="sr-only"
+        value={provider.id}
+        disabled={disabled}
+        checked={selected}
+        onChange={choose}
+      />
+      <ProviderMark provider={provider} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-label-lg wrap-anywhere">{provider.name}</span>
+        <span className="mt-0.5 block text-label-sm text-muted-foreground">
+          {!provider.connected && methods && `${methods} · `}
+          {provider.models.length} 个模型
+        </span>
+      </span>
+      {provider.connected && (
+        <span className="shrink-0 text-label-sm text-muted-foreground">已接入</span>
       )}
-    </div>
+      {selected && (
+        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand text-background">
+          <Icon name="check" />
+        </span>
+      )}
+    </label>
   );
 }
 
-/**
- * 没有任何网页接入方式的 provider（只能靠 server 上的环境变量或云厂商的凭证文件，如 Amazon Bedrock）在行尾显示的说明，
- * 代替「接入」按钮。
- */
-export function ServerOnlyHint() {
+/** 选择后才发起接入。返回上一步时保留筛选和选中项，已被其他成员接入的选项立即失效。 */
+export function ProviderList({
+  providers,
+  onConnect,
+  onCancel,
+}: {
+  providers: readonly Provider[];
+  onConnect: (id: string) => void;
+  onCancel?: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [choice, setChoice] = useState<string>();
+  const [expanded, setExpanded] = useState(false);
+  const { available, connected, serverOnly } = groupProviders(providers, query);
+  const selected = available.find((p) => p.id === choice);
+  const candidates = [...available, ...connected];
+  const searching = Boolean(query.trim());
+  const featured = searching ? [] : common.flatMap((id) => candidates.filter((p) => p.id === id));
+  const other = candidates.filter((p) => !featured.includes(p));
+  const grid = (items: Provider[]) => (
+    <div className="grid grid-cols-1 gap-2.5 @lg:grid-cols-2">
+      {items.map((p) => (
+        <ProviderChoice
+          key={p.id}
+          provider={p}
+          selected={p.id === selected?.id}
+          choose={() => setChoice(p.id)}
+        />
+      ))}
+    </div>
+  );
+
   return (
-    <span className="text-label-sm text-muted-foreground">只能在 server 上用环境变量配置</span>
+    <form
+      data-action-owner
+      className="@container flex min-h-0 flex-1 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (selected) onConnect(selected.id);
+      }}
+    >
+      <div className={cn("shrink-0 pb-3", onCancel && "px-4 pt-4 sm:px-6")}>
+        <div className="relative">
+          <Icon
+            name="search"
+            className="pointer-events-none absolute top-3 left-3 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            className="pl-9"
+            placeholder="搜索提供方或模型"
+            aria-label="搜索提供方或模型"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
+      <div
+        key={query}
+        role="radiogroup"
+        aria-label="选择提供方"
+        className={cn(
+          "min-h-0 space-y-5 overflow-y-auto overscroll-contain py-1",
+          onCancel ? "flex-1 px-4 pb-5 sm:px-6" : "h-[clamp(10rem,calc(100dvh-26rem),20rem)] px-1",
+        )}
+      >
+        {featured.length > 0 && grid(featured)}
+        {other.length > 0 && (
+          <div className="space-y-2">
+            {featured.length > 0 && <h3 className="text-title font-semibold">更多提供方</h3>}
+            {grid(other)}
+          </div>
+        )}
+        {serverOnly.length > 0 && (
+          <div className="space-y-2">
+            {searching ? (
+              <h3 className="text-label-md text-muted-foreground">仅支持在服务器上配置</h3>
+            ) : (
+              <button
+                type="button"
+                className="flex min-h-10 w-full cursor-pointer items-center justify-between text-label-md text-muted-foreground hover:text-foreground"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                仅支持在服务器上配置 · {serverOnly.length}
+                <Icon name={expanded ? "chevron-down" : "chevron-right"} />
+              </button>
+            )}
+            {(expanded || searching) && grid(serverOnly)}
+          </div>
+        )}
+        {candidates.length + serverOnly.length === 0 && (
+          <p role="status" className="py-6 text-center text-body-sm text-muted-foreground">
+            {searching ? "没有匹配的提供方或模型" : "服务器没有列出任何提供方"}
+          </p>
+        )}
+      </div>
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-end gap-2",
+          onCancel ? "border-t px-4 py-3 sm:px-6" : "pt-3",
+        )}
+      >
+        {selected && (
+          <span className="mr-auto truncate text-label-md text-muted-foreground">
+            {selected.name}
+          </span>
+        )}
+        {onCancel && (
+          <Button variant="ghost" onClick={onCancel}>
+            取消
+          </Button>
+        )}
+        <Button type="submit" disabled={!selected}>
+          {onCancel ? "下一步" : "接入"}
+        </Button>
+      </div>
+    </form>
   );
 }

@@ -6,15 +6,14 @@
 import { type SubmitEvent, type ReactNode, useState } from "react";
 import { BotAvatar, type BotMood } from "#components/graphics/bot-avatar.tsx";
 import { ModelSelect } from "#components/models/model-select.tsx";
-import { ProviderList, ProviderMeta, ServerOnlyHint } from "#components/models/provider-list.tsx";
+import { ProviderList } from "#components/models/provider-list.tsx";
 import { WorkingDots } from "#components/status.tsx";
-import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import { accountBodySchema, loginBodySchema, type Provider } from "@minibot/protocol/api";
 import { schemaProblem } from "#lib/form.ts";
-import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
+import { cn } from "#lib/utils.ts";
 
 /** 注册或创建第一个账号时填的内容。 */
 export type AccountDraft = { name: string; email: string; password: string };
@@ -38,8 +37,8 @@ export function EntryCard({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
-      <div className="flex w-full max-w-md flex-col gap-6 rounded-3xl border bg-card p-6 md:p-8">
+    <div className="flex min-h-dvh items-center justify-center bg-background p-4 sm:py-10">
+      <div className="flex w-full max-w-md flex-col gap-4 rounded-3xl border bg-card p-4 sm:gap-6 sm:p-6 md:p-8">
         <div className="flex flex-col items-center gap-3 text-center">
           <BotAvatar id={botId} size={64} mood={mood} />
           <h1 className="text-display">{title}</h1>
@@ -219,10 +218,10 @@ export function SetupView({
   onDefaultModel: (model: string) => void;
   onFinish: () => void;
 }) {
-  const connected = Boolean(providers?.some((p) => p.connected));
+  const connected = providers?.filter((p) => p.connected) ?? [];
   const loading = (
     <p className="flex items-center gap-2 text-body-sm text-muted-foreground">
-      <WorkingDots className="text-brand" /> 正在读取可以接入的 provider
+      <WorkingDots className="text-brand" /> 正在读取提供方
     </p>
   );
   const failed = error && (
@@ -240,15 +239,15 @@ export function SetupView({
       botId={hostBotId}
       mood={step === 2 && defaultModel ? "happy" : "idle"}
       title="装好就能用"
-      description="完成设置后，就可以和「团队助手」对话。"
+      description="设置好后就能和「团队助手」对话。"
     >
-      <ol className="flex items-center justify-center gap-2 text-label-sm">
+      <ol className="flex items-center justify-center gap-1 text-label-sm sm:gap-2">
         {STEPS.map((label, i) => (
           <li
             key={label}
             aria-current={i === step ? "step" : undefined}
             className={cn(
-              "flex items-center gap-1.5 rounded-full px-2.5 py-1",
+              "rounded-full px-1.5 py-1 whitespace-nowrap sm:px-2.5",
               i === step
                 ? "bg-primary text-primary-foreground"
                 : i < step
@@ -271,43 +270,23 @@ export function SetupView({
       )}
       {step === 1 && (
         <div className="flex flex-col gap-3">
-          <p className="text-body-sm text-muted-foreground">
-            选一个 provider，填 API key 或用账号登录；凭证只保存在 server 上。
-          </p>
           {!providers && !error && loading}
           {failed}
-          {providers && (
-            <ProviderList providers={providers}>
-              {(p) => (
-                <>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-label-lg">{p.name}</span>
-                    <ProviderMeta provider={p} />
-                  </span>
-                  {p.connected ? (
-                    <Badge variant="success">
-                      <i className="size-1.5 rounded-full bg-current" />
-                      已接入
-                    </Badge>
-                  ) : p.auth.length > 0 ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={zh`接入${p.name}`}
-                      onClick={() => onConnect(p.id)}
-                    >
-                      接入
-                    </Button>
-                  ) : (
-                    <ServerOnlyHint />
-                  )}
-                </>
-              )}
-            </ProviderList>
+          {connected.some((p) => p.models.length > 0) ? (
+            <>
+              <p className="text-body-sm">{zh`已接入${connected.map((p) => p.name).join("、")}`}</p>
+              <Button onClick={onNext}>下一步</Button>
+            </>
+          ) : (
+            providers && (
+              <>
+                <p className="text-body-sm text-muted-foreground">
+                  选择提供方，填 API key 或用账号登录。
+                </p>
+                <ProviderList providers={providers} onConnect={onConnect} />
+              </>
+            )
           )}
-          <Button className="w-full" disabled={!connected} onClick={onNext}>
-            下一步
-          </Button>
         </div>
       )}
       {step === 2 && (

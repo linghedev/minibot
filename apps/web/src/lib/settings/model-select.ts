@@ -8,6 +8,22 @@ import { modelAvailable } from "./providers.ts";
 /** 代表「用默认模型」的哨兵值，不是真的模型名。 */
 export const DEFAULT_VALUE = "__default";
 
+/** 提供方已单独标明时只显示模型名。模型自己的名称里也能有斜杠，只去掉第一段。 */
+export function modelName(ref: string): string {
+  return ref.slice(ref.indexOf("/") + 1);
+}
+
+/** 提供方详情里按名称或完整标识筛选，当前默认模型固定在匹配项的第一行。 */
+export function providerModels(provider: Provider, query: string, defaultModel?: string) {
+  // 当前提供方已经选定。搜 code 时不应仅因提供方名含 OpenCode 就匹配它的全部模型。
+  const input = query.trim().toLowerCase();
+  const prefix = `${provider.id.toLowerCase()}/`;
+  const needle = input.startsWith(prefix) ? input.slice(prefix.length) : input;
+  const matches = provider.models.filter((ref) => modelName(ref).toLowerCase().includes(needle));
+  if (!defaultModel || !matches.includes(defaultModel)) return matches;
+  return [defaultModel, ...matches.filter((ref) => ref !== defaultModel)];
+}
+
 /** 下拉框顶部不属于任何 provider 的选项：用默认模型，或当前已经用不了的模型。 */
 type ExtraModelOption = { value: string; label: string };
 

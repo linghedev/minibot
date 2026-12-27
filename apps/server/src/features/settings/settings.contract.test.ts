@@ -177,6 +177,7 @@ describe("设置和模型接入的契约", { skip: skipWithoutDatabase }, () => 
       id: "keyco",
       name: "KeyCo",
       connected: true,
+      source: "apiKey",
       auth: ["apiKey"],
       models: ["keyco/k1"],
       thinkingModels: [],

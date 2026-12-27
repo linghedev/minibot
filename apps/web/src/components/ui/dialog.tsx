@@ -12,13 +12,20 @@ function Dialog(props: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
 }
 
+/** 打开弹窗的控件，弹窗关闭时焦点回到这里。 */
+const DialogTrigger = DialogPrimitive.Trigger;
+
 /** 弹窗本体，连同背后的遮罩一起渲染到 body 下。 */
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  fullScreen = false,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  showCloseButton?: boolean;
+  fullScreen?: boolean;
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -28,7 +35,9 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid grid-cols-1 w-[calc(100%-2rem)] max-w-md -translate-1/2 gap-4 rounded-3xl border bg-popover p-6 text-popover-foreground shadow-popover",
+          fullScreen
+            ? "fixed inset-0 z-50 flex min-w-0 flex-col bg-background text-foreground"
+            : "fixed top-1/2 left-1/2 z-50 grid grid-cols-1 w-[calc(100%-2rem)] max-w-md -translate-1/2 gap-4 rounded-3xl border bg-popover p-6 text-popover-foreground shadow-popover",
           className,
         )}
         {...props}
@@ -94,4 +103,12 @@ function DialogDescription({
   );
 }
 
-export { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle };
+export {
+  Dialog,
+  DialogTrigger,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+};

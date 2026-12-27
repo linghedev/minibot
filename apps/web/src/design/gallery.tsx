@@ -211,10 +211,15 @@ export function Gallery() {
     {
       to: paths.settings,
       title: "设置",
-      note: "接入模型、默认模型、时区、更换加入密钥、成员（重置链接、移除）、修改密码（现在的密码填 wrongpass 看出错）、外观（M-3、M-5、A-2）",
+      note: "通用、账号与安全、团队配置、成员与邀请。修改密码时，当前密码填 wrongpass 看出错（A-2）",
     },
     {
-      to: `${paths.settings}?env`,
+      to: paths.setting("models"),
+      title: "设置 · 模型提供方",
+      note: "添加提供方、搜索模型、切换默认模型和退出。API key 填 wrong 看出错（M-3、M-5）",
+    },
+    {
+      to: `${paths.setting("team")}?env`,
       title: "设置 · 加入密钥来自环境变量",
       note: "设了 MINIBOT_JOIN_KEY 时不能在网页上更换（D-5）",
     },
@@ -340,7 +345,7 @@ export function Gallery() {
                 <Icon name="copy" />
               </Button>
               <Button variant="outline" size="sm">
-                停止
+                复制链接
               </Button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -360,8 +365,7 @@ export function Gallery() {
           <Card className="grid gap-4 md:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="g-name">名称</Label>
-              <Input id="g-name" placeholder="例如：会议助手" />
-              <FieldHint>全团队唯一，在群聊里用 @名称 找它。</FieldHint>
+              <Input id="g-name" />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="g-bad">名称（出错）</Label>
@@ -488,7 +492,7 @@ export function Gallery() {
           <Card>
             <CardTitle>点一个看弹窗</CardTitle>
             <CardDescription>
-              在「设置」里点「接入」会走一遍完整的模拟流程；API key 填 wrong 会出错。
+              在「设置」里点「添加提供方」会走一遍完整的模拟流程。API key 填 wrong 会出错。
             </CardDescription>
             <div className="flex flex-wrap gap-2">
               {LOGIN_STEPS.map((s) => (

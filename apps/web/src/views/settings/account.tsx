@@ -15,7 +15,7 @@ import {
   AlertDialogTitle,
 } from "#components/ui/alert-dialog.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { Card, CardDescription, CardTitle } from "#components/ui/card.tsx";
+import { Card } from "#components/ui/card.tsx";
 import {
   Dialog,
   DialogContent,
@@ -35,7 +35,7 @@ import { zh } from "#lib/text/spacing.ts";
 export type ResetLink = { memberId: string; link: string; expiresAt: number };
 
 /**
- * 「修改密码」卡片：现在的密码、新密码、再输一次。成功后清空并写「已改好」；别的浏览器上的登录随之失效，这里写明。
+ * 开始填写后提示其他登录会失效。修改成功后清空表单，原地显示结果。
  * @param props.onChange 改密码；现在的密码不对时被拒绝，原因显示在按钮旁边
  */
 export function PasswordCard({
@@ -46,6 +46,7 @@ export function PasswordCard({
   const [draft, setDraft] = useState({ current: "", password: "", again: "" });
   const [tried, setTried] = useState(false);
   const change = useAction(onChange);
+  const showNotice = !change.error && !change.done && Object.values(draft).some(Boolean);
   const problems = changePasswordProblems(draft);
   const show = (message?: string) => (tried ? message : undefined);
   const edit = (patch: Partial<typeof draft>) => {
@@ -62,7 +63,7 @@ export function PasswordCard({
     }
   };
   const field = (key: keyof typeof draft, id: string, label: string, autoComplete: string) => (
-    <div className="flex flex-col gap-1.5">
+    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:items-center">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
@@ -71,30 +72,42 @@ export function PasswordCard({
         value={draft[key]}
         aria-invalid={Boolean(show(problems[key]))}
         onChange={(e) => edit({ [key]: e.target.value })}
-        className="md:w-80"
       />
-      {show(problems[key]) && <FieldHint error>{problems[key]}</FieldHint>}
+      {show(problems[key]) && (
+        <FieldHint className="sm:col-start-2" error>
+          {problems[key]}
+        </FieldHint>
+      )}
     </div>
   );
   return (
-    <Card className="gap-4">
-      <div className="space-y-1">
-        <CardTitle>修改密码</CardTitle>
-        <CardDescription>改好后，别的浏览器和电脑上的登录会失效；这里不受影响。</CardDescription>
-      </div>
-      <form onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-4">
-        {field("current", "pw-current", "现在的密码", "current-password")}
-        {field("password", "pw-new", "新密码", "new-password")}
-        {field("again", "pw-again", "再输一次新密码", "new-password")}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" variant="outline" disabled={change.pending}>
-            修改密码
-          </Button>
-          {change.error && <FieldHint error>没有改成：{change.error}</FieldHint>}
-          {change.done && <span className="text-label-sm text-muted-foreground">已改好</span>}
-        </div>
-      </form>
-    </Card>
+    <section className="space-y-3">
+      <h2 className="px-3 text-headline-md">修改密码</h2>
+      <Card>
+        <form onSubmit={(e) => void submit(e)} noValidate className="flex flex-col gap-4">
+          {field("current", "pw-current", "现在的密码", "current-password")}
+          {field("password", "pw-new", "新密码", "new-password")}
+          {field("again", "pw-again", "再输一次新密码", "new-password")}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={change.pending}
+              aria-describedby={showNotice ? "pw-notice" : undefined}
+            >
+              修改密码
+            </Button>
+            {showNotice && (
+              <span id="pw-notice" className="text-label-sm text-muted-foreground">
+                修改后，其他设备和浏览器需重新登录。
+              </span>
+            )}
+            {change.error && <FieldHint error>没有改成：{change.error}</FieldHint>}
+            {change.done && <span className="text-label-sm text-muted-foreground">已改好</span>}
+          </div>
+        </form>
+      </Card>
+    </section>
   );
 }
 

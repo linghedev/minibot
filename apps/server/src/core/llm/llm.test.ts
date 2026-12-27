@@ -132,6 +132,7 @@ test("provider 列表：接入方式、模型、支持思考的模型，已接�
     id: "faux",
     name: "faux",
     connected: true,
+    source: "server",
     auth: [],
     models: ["faux/m", "faux/r"],
     thinkingModels: ["faux/r"],
@@ -154,6 +155,7 @@ test("已接入的三种来源：环境变量、存下的凭证、models.json", 
   process.env.ACME_SOURCES_KEY = "from-env";
   try {
     assert.equal((await find()).connected, true);
+    assert.equal((await find()).source, "server");
   } finally {
     delete process.env.ACME_SOURCES_KEY;
   }
@@ -162,6 +164,7 @@ test("已接入的三种来源：环境变量、存下的凭证、models.json", 
   // 终端里的 `minibot auth login` 是另一个进程，直接改凭证文件；server 不用重启就能看到。
   writeFileSync(join(dir, "auth.json"), JSON.stringify({ acme: { type: "api_key", key: "k" } }));
   assert.equal((await find()).connected, true);
+  assert.equal((await find()).source, "apiKey");
 
   const custom = mkdtempSync(join(tmpdir(), "minibot-llm-"));
   const gateway = {
@@ -174,6 +177,7 @@ test("已接入的三种来源：环境变量、存下的凭证、models.json", 
   writeFileSync(join(custom, "models.json"), JSON.stringify({ providers: { gateway } }));
   const list = await listProviders(await createModels(custom));
   const found = list.find((p) => p.id === "gateway");
+  assert.equal(found?.source, "server");
   assert.deepEqual(
     [found?.name, found?.connected, found?.models],
     ["自建网关", true, ["gateway/qwen-local"]],
@@ -339,6 +343,7 @@ test("账号登录：选项、文本、授权链接、粘贴回来的地址、�
   assert.equal(t.sent[5]!.step.kind, "done");
   assert.deepEqual(got, ["browser", "", "http://localhost:1455/cb?code=abc"]);
   assert.equal(t.stored().acme.type, "oauth");
+  assert.equal((await t.find()).source, "oauth");
   assert.deepEqual(t.connected, ["acme"]);
 });
 
@@ -518,7 +523,9 @@ test("退出：删掉存下的凭证；靠环境变量的、没接入的给出�
     await t.step(1);
     t.logins.answer("s1", "l1", "sk-stored");
     await t.step(2);
+    assert.equal((await t.find()).source, "apiKey");
     assert.equal(await reason("acme"), "ok true");
+    assert.equal((await t.find()).source, "server");
     assert.equal(t.stored().acme, undefined);
   } finally {
     delete process.env.ACME_KEY_13;
@@ -529,6 +536,7 @@ test("退出：删掉存下的凭证；靠环境变量的、没接入的给出�
   t.logins.answer("s1", "l2", "sk-stored");
   await t.step(4);
   assert.equal(await reason("acme"), "ok false");
+  assert.equal((await t.find()).source, undefined);
   assert.equal(t.stored().acme, undefined);
   assert.equal((await t.find()).connected, false);
 

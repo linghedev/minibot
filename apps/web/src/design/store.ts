@@ -312,18 +312,20 @@ function loginSteps(providerId: string, via: AuthMethod): LoginStep {
 function autoFinish(providerId: string, step: LoginStep) {
   if (step.kind !== "device-code" && !(step.kind === "open-url" && !step.pasteBack)) return;
   setTimeout(() => {
-    if (state.login?.providerId === providerId) void finishLogin(providerId);
+    if (state.login?.step === step) void finishLogin(providerId);
   }, 4000);
 }
 
 async function finishLogin(providerId: string) {
-  set(() => ({ login: { ...state.login!, step: { kind: "waiting", message: "正在验证…" } } }));
+  const pending: LoginState = { ...state.login!, step: { kind: "waiting", message: "正在接入…" } };
+  set(() => ({ login: pending }));
   await sleep(1200);
-  if (state.login?.providerId !== providerId) return;
+  if (state.login !== pending) return;
   const p = state.providers.find((x) => x.id === providerId)!;
   set((s) => ({
-    providers: s.providers.map((x) => (x.id === providerId ? { ...x, connected: true } : x)),
-    defaultModel: s.defaultModel ?? p.models[0],
+    providers: s.providers.map((x) =>
+      x.id === providerId ? { ...x, connected: true, source: pending.via! } : x,
+    ),
     login: {
       providerId,
       step: { kind: "done", message: `已接入 ${p.name}，可以选用它的 ${p.models.length} 个模型。` },
@@ -544,13 +546,14 @@ export const actions = {
   },
   disconnect(providerId: string) {
     set((s) => {
-      const providers = s.providers.map((p) =>
-        p.id === providerId ? { ...p, connected: false } : p,
-      );
-      const still = providers.filter((p) => p.connected).flatMap((p) => p.models);
+      const providers = s.providers.map((p) => {
+        if (p.id !== providerId) return p;
+        const { source: _source, ...rest } = p;
+        return { ...rest, connected: false };
+      });
       return {
         providers,
-        defaultModel: still.includes(s.defaultModel ?? "") ? s.defaultModel : still[0],
+        defaultModel: s.defaultModel?.startsWith(`${providerId}/`) ? undefined : s.defaultModel,
       };
     });
   },

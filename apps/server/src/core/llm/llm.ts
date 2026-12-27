@@ -106,6 +106,12 @@ function authMethods(provider: PiProvider): AuthMethod[] {
   return methods;
 }
 
+// 来源和可用模型取自同一次刷新。只返回接入方式，不暴露环境变量名或凭证。
+function authSource(models: Models, id: string): AuthMethod | "server" {
+  if (models.getProviderAuthStatus(id).source !== "stored") return "server";
+  return models.isUsingOAuth(id) ? "oauth" : "apiKey";
+}
+
 /**
  * pi 支持的全部 provider 和各自是否已接入。已接入的排在前面，各自再按名称排。
  * `models` 只有对话模型：已接入的是这份凭证实际能用的那些，没接入的是 pi 目录里它的全部模型。
@@ -115,7 +121,7 @@ export async function listProviders(models: Models): Promise<Provider[]> {
   const usable = models.getAvailableSnapshot();
   return models
     .getProviders()
-    .map((provider) => {
+    .map((provider): Provider => {
       const connected = models.hasConfiguredAuth(provider.id);
       const list = connected
         ? usable.filter((model) => model.provider === provider.id)
@@ -124,6 +130,7 @@ export async function listProviders(models: Models): Promise<Provider[]> {
         id: provider.id,
         name: provider.name,
         connected,
+        ...(connected && { source: authSource(models, provider.id) }),
         auth: authMethods(provider),
         models: list.map((model) => `${provider.id}/${model.id}`),
         thinkingModels: list

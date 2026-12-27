@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Provider } from "@minibot/protocol/api";
-import { DEFAULT_VALUE, modelMenu } from "./model-select.ts";
+import { DEFAULT_VALUE, modelMenu, modelName, providerModels } from "./model-select.ts";
 
 const provider = (
   id: string,
@@ -25,6 +25,22 @@ const list = [
   ]),
   provider("deepseek", "DeepSeek", true, ["deepseek/deepseek-chat"]),
 ];
+
+test("模型名只去掉提供方这一段，保留模型所属的组织", () => {
+  assert.equal(modelName("openrouter/anthropic/claude"), "anthropic/claude");
+  assert.equal(modelName("local-model"), "local-model");
+});
+
+test("提供方详情筛选后仍显示匹配的默认模型，其他模型保留原顺序", () => {
+  const p = list[1]!;
+  const model = "opencode-go/glm-5.4";
+  assert.deepEqual(providerModels(p, "", model), [model, p.models[0]]);
+  assert.deepEqual(providerModels(p, " DEEPSEEK ", model), [p.models[0]]);
+  assert.deepEqual(providerModels(p, model, model), [model]);
+  assert.deepEqual(providerModels(p, "code", model), []);
+  assert.deepEqual(providerModels(p, "claude", model), []);
+  assert.deepEqual(providerModels(p, "", "openai/gpt"), p.models);
+});
 
 const menu = (options: Partial<Parameters<typeof modelMenu>[1]> = {}) =>
   modelMenu(list, {

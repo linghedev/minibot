@@ -7,7 +7,12 @@ import { Fragment, type KeyboardEvent, useId, useState } from "react";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Input } from "#components/ui/input.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "#components/ui/popover.tsx";
-import { DEFAULT_VALUE, defaultModelLabel, modelMenu } from "#lib/settings/model-select.ts";
+import {
+  DEFAULT_VALUE,
+  defaultModelLabel,
+  modelMenu,
+  modelName,
+} from "#lib/settings/model-select.ts";
 import { cn } from "#lib/utils.ts";
 import type { Provider } from "@minibot/protocol/api";
 
@@ -15,6 +20,7 @@ import type { Provider } from "@minibot/protocol/api";
  * @param props.value 选中的模型；`undefined` 表示用团队的默认模型
  * @param props.withDefault 在最前面加一项「默认（xxx）」，选它时 `onChange` 收到 `undefined`。给 Bot 选模型时用
  * @param props.defaultModel 团队的默认模型，写在「默认」那一项的括号里；还没选时是 `undefined`
+ * @param props.modelNameOnly 收起时只显示模型名，展开后仍按提供方分组
  */
 export function ModelSelect({
   id,
@@ -22,6 +28,7 @@ export function ModelSelect({
   value,
   withDefault = false,
   defaultModel,
+  modelNameOnly = false,
   disabled,
   onChange,
 }: {
@@ -30,6 +37,7 @@ export function ModelSelect({
   value: string | undefined;
   withDefault?: boolean;
   defaultModel?: string | undefined;
+  modelNameOnly?: boolean;
   disabled?: boolean;
   onChange: (model: string | undefined) => void;
 }) {
@@ -40,9 +48,11 @@ export function ModelSelect({
   const menu = modelMenu(providers, { value, withDefault, defaultModel, query });
   const values = [...menu.extras.map((e) => e.value), ...menu.groups.flatMap((g) => g.models)];
   const selected = value ?? (withDefault ? DEFAULT_VALUE : "");
+  const ref = value ?? (withDefault ? defaultModel : undefined);
+  const provider = providers.find((p) => ref?.startsWith(`${p.id}/`));
   const display = value ?? (withDefault ? defaultModelLabel(defaultModel) : "");
   const optionId = (index: number) => `${listId}-${index}`;
-  const indexOf = (v: string) => values.indexOf(v);
+  const indices = new Map(values.map((v, i) => [v, i]));
 
   const close = () => {
     setOpen(false);
@@ -55,14 +65,7 @@ export function ModelSelect({
     if (picked !== value) onChange(picked);
   };
   const openAtCurrent = () => {
-    setQuery("");
-    const initial = modelMenu(providers, { value, withDefault, defaultModel, query: "" });
-    const initialValues = [
-      ...initial.extras.map((e) => e.value),
-      ...initial.groups.flatMap((g) => g.models),
-    ];
-    const index = initialValues.indexOf(selected);
-    setActive(index >= 0 ? index : 0);
+    setActive(indices.get(selected) ?? 0);
     setOpen(true);
   };
   const move = (index: number) => {
@@ -70,6 +73,7 @@ export function ModelSelect({
     document.getElementById(optionId(index))?.scrollIntoView({ block: "nearest" });
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "ArrowDown" && values.length > 0) {
       e.preventDefault();
       move(Math.min(active + 1, values.length - 1));
@@ -81,20 +85,24 @@ export function ModelSelect({
       choose(values[active]);
     }
   };
-  const option = (v: string, label: string, mono: boolean) => {
-    const index = indexOf(v);
+  const option = (v: string, label?: string) => {
+    const index = indices.get(v)!;
     return (
       <li
         key={v}
         id={optionId(index)}
         role="option"
         aria-selected={selected === v}
+        aria-label={label ?? v}
+        title={label ?? v}
         data-active={index === active}
         onMouseMove={() => setActive(index)}
         onClick={() => choose(v)}
-        className="relative flex h-9 shrink-0 cursor-pointer items-center rounded-sm pr-8 pl-2.5 text-body-sm select-none data-[active=true]:bg-accent"
+        className="relative flex min-h-10 shrink-0 scroll-mt-9 cursor-pointer items-center rounded-sm py-2 pr-8 pl-2.5 text-body-sm select-none data-[active=true]:bg-accent aria-selected:text-brand"
       >
-        <span className={cn("truncate", mono && "font-mono")}>{label}</span>
+        <span className={cn("wrap-anywhere", v !== DEFAULT_VALUE && "font-mono text-mono-md")}>
+          {label ?? modelName(v)}
+        </span>
         {selected === v && <Icon name="check" className="absolute right-2.5" />}
       </li>
     );
@@ -107,30 +115,53 @@ export function ModelSelect({
           id={id}
           type="button"
           disabled={disabled}
+          title={display}
           aria-haspopup="listbox"
           aria-expanded={open}
-          className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-md border bg-card px-3 text-body-sm whitespace-nowrap focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:text-faint-foreground"
+          className="@container flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-md border bg-card px-3 text-left text-body-sm whitespace-nowrap focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:text-faint-foreground"
         >
-          <span
-            className={cn(
-              "truncate",
-              value !== undefined && "font-mono",
-              !display && "text-faint-foreground",
-            )}
-          >
-            {display || "选一个模型"}
-          </span>
-          <Icon name="chevron-down" className="text-muted-foreground" />
+          {ref && (modelNameOnly || provider) ? (
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1.5 @xs:flex-row @xs:items-center @xs:gap-2">
+              {!modelNameOnly && provider && (
+                <span className="truncate text-label-md text-muted-foreground @xs:max-w-1/2 @xs:shrink-0 @xs:border-r @xs:pr-2">
+                  {value === undefined ? "默认 · " : ""}
+                  {provider.name}
+                </span>
+              )}
+              <span className="truncate font-mono text-mono-md">{modelName(ref)}</span>
+            </span>
+          ) : (
+            <span
+              className={cn(
+                "truncate",
+                value !== undefined && "font-mono",
+                !display && "text-faint-foreground",
+              )}
+            >
+              {display || "选一个模型"}
+            </span>
+          )}
+          <Icon name="chevron-down" className="shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="flex flex-col gap-1">
+      <PopoverContent
+        collisionPadding={12}
+        className="flex max-h-(--radix-popover-content-available-height) flex-col gap-1 p-2"
+        onOpenAutoFocus={() => {
+          // 目录可能有上百项，打开时让当前选项出现在滚动区域里。
+          requestAnimationFrame(() =>
+            document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" }),
+          );
+        }}
+      >
         <Input
           role="combobox"
           aria-label="按名称找模型"
           aria-expanded
           aria-controls={listId}
           aria-activedescendant={values[active] ? optionId(active) : undefined}
-          placeholder="按名称找模型，如 deepseek、claude"
+          placeholder="搜索模型或提供方"
+          className="shrink-0"
           autoFocus
           value={query}
           onChange={(e) => {
@@ -140,8 +171,13 @@ export function ModelSelect({
           onKeyDown={onKeyDown}
         />
         {values.length > 0 ? (
-          <ul id={listId} role="listbox" className="flex max-h-72 flex-col overflow-y-auto">
-            {menu.extras.map((e) => option(e.value, e.label, e.value !== DEFAULT_VALUE))}
+          <ul
+            key={query}
+            id={listId}
+            role="listbox"
+            className="flex max-h-80 flex-col overflow-y-auto overscroll-contain"
+          >
+            {menu.extras.map((e) => option(e.value, e.label))}
             {menu.extras.length > 0 && menu.groups.length > 0 && (
               <li role="presentation" className="my-1 border-t" />
             )}
@@ -149,11 +185,12 @@ export function ModelSelect({
               <Fragment key={g.providerId}>
                 <li
                   role="presentation"
-                  className="px-2.5 pt-2 pb-1 text-label-sm text-muted-foreground"
+                  className="sticky top-0 z-10 flex min-h-9 items-center justify-between gap-2 bg-popover px-2.5 text-label-md font-medium text-muted-foreground"
                 >
-                  {g.providerName}
+                  <span className="truncate">{g.providerName}</span>
+                  <span className="text-label-sm">{g.models.length}</span>
                 </li>
-                {g.models.map((m) => option(m, m, true))}
+                {g.models.map((m) => option(m))}
               </Fragment>
             ))}
           </ul>

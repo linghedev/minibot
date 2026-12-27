@@ -4,9 +4,8 @@
  */
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
-import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { errorText } from "#lib/errors.ts";
-import { paths } from "#lib/paths.ts";
+import { paths, type SettingsSection } from "#lib/paths.ts";
 import { fileQueries } from "#lib/files/queries.ts";
 import {
   accountQueries,
@@ -44,12 +43,16 @@ function waiting(...queries: UseQueryResult[]) {
 }
 
 /** 设置页。邀请链接和重置链接由网页用当前地址拼，只在生成它的这一页上看得到。 */
-export function SettingsPage() {
+export function SettingsPage({ section }: { section: SettingsSection }) {
   const now = useNow(false);
-  const settings = useQuery(settingsQueries.settings());
-  const providers = useQuery(settingsQueries.providers());
-  const members = useQuery(accountQueries.members());
-  const bots = useQuery(botQueries.list());
+  const withModels = section === "general" || section === "models";
+  const settings = useQuery({
+    ...settingsQueries.settings(),
+    enabled: withModels || section === "team",
+  });
+  const providers = useQuery({ ...settingsQueries.providers(), enabled: withModels });
+  const members = useQuery({ ...accountQueries.members(), enabled: section === "members" });
+  const bots = useQuery({ ...botQueries.list(), enabled: section === "models" });
   const update = useUpdateSettings();
   const disconnect = useDisconnectProvider();
   const invite = useCreateInvite();
@@ -62,70 +65,69 @@ export function SettingsPage() {
   const [resets, setResets] = useState<ResetLink[]>([]);
   const login = useModelLogin(providers.data);
   const timezone = settings.data?.timezone;
-  const usage = useQuery(fileQueries.usage());
+  const usage = useQuery({ ...fileQueries.usage(), enabled: section === "team" });
   return (
-    <>
-      <SettingsView
-        models={
-          settings.data && providers.data && bots.data
-            ? {
-                data: {
-                  providers: providers.data,
-                  defaultModel: settings.data.defaultModel,
-                  bots: bots.data,
-                },
-              }
-            : waiting(settings, providers, bots)
+    <SettingsView
+      section={section}
+      models={
+        settings.data && providers.data && (section !== "models" || bots.data)
+          ? {
+              data: {
+                providers: providers.data,
+                defaultModel: settings.data.defaultModel,
+                bots: bots.data ?? [],
+                updatedAt: providers.dataUpdatedAt,
+                login,
+                onRefresh: () =>
+                  Promise.all([
+                    providers.refetch({ throwOnError: true }),
+                    settings.refetch({ throwOnError: true }),
+                    bots.refetch({ throwOnError: true }),
+                  ]),
+                onDisconnect: (providerId) => disconnect.mutateAsync(providerId),
+                onDefaultModel: (defaultModel) => update.mutateAsync({ defaultModel }),
+              },
+            }
+          : waiting(settings, providers, ...(section === "models" ? [bots] : []))
+      }
+      team={
+        settings.data && timezone
+          ? {
+              data: {
+                timezone,
+                // server 上存的时区这个浏览器不一定认识，不在列表里时补上，否则下拉框显示不出当前值。
+                timezones: TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES],
+                commonTimezones: commonTimezones(timezone, BROWSER_TIMEZONE),
+                joinKey: settings.data.joinKey,
+                joinKeyFromEnv: settings.data.joinKeyFromEnv === true,
+                fileBytes: usage.data?.bytes,
+              },
+            }
+          : waiting(settings)
+      }
+      members={members.data ? { data: members.data } : waiting(members)}
+      meId={session.data?.state === "signedIn" ? session.data.member.id : ""}
+      resets={resets}
+      invite={
+        invite.data && {
+          link: location.origin + paths("").invite(invite.data.token),
+          expiresAt: invite.data.expiresAt,
         }
-        team={
-          settings.data && timezone
-            ? {
-                data: {
-                  timezone,
-                  // server 上存的时区这个浏览器不一定认识，不在列表里时补上，否则下拉框显示不出当前值。
-                  timezones: TIMEZONES.includes(timezone) ? TIMEZONES : [timezone, ...TIMEZONES],
-                  commonTimezones: commonTimezones(timezone, BROWSER_TIMEZONE),
-                  joinKey: settings.data.joinKey,
-                  joinKeyFromEnv: settings.data.joinKeyFromEnv === true,
-                  fileBytes: usage.data?.bytes,
-                },
-              }
-            : waiting(settings)
-        }
-        members={members.data ? { data: members.data } : waiting(members)}
-        meId={session.data?.state === "signedIn" ? session.data.member.id : ""}
-        resets={resets}
-        invite={
-          invite.data && {
-            link: location.origin + paths("").invite(invite.data.token),
-            expiresAt: invite.data.expiresAt,
-          }
-        }
-        now={now}
-        onConnect={(providerId) => login.start(providerId)}
-        onDisconnect={(providerId) => disconnect.mutateAsync(providerId)}
-        onDefaultModel={(defaultModel) => update.mutateAsync({ defaultModel })}
-        onTimezone={(tz) => update.mutateAsync({ timezone: tz })}
-        onInvite={() => invite.mutateAsync()}
-        onChangePassword={(body) => changePassword.mutateAsync(body)}
-        onReset={async (memberId) => {
-          const reset = await createReset.mutateAsync(memberId);
-          const link = location.origin + paths("").reset(reset.token);
-          setResets((all) => [
-            ...all.filter((r) => r.memberId !== memberId),
-            { memberId, link, expiresAt: reset.expiresAt },
-          ]);
-        }}
-        onRemove={(memberId) => removeMember.mutateAsync(memberId)}
-        onRotateJoinKey={() => rotateJoinKey.mutateAsync()}
-      />
-      <ModelLoginDialog
-        provider={login.provider}
-        step={login.step}
-        onAnswer={login.answer}
-        onRetry={login.retry}
-        onClose={login.close}
-      />
-    </>
+      }
+      now={now}
+      onTimezone={(tz) => update.mutateAsync({ timezone: tz })}
+      onInvite={() => invite.mutateAsync()}
+      onChangePassword={(body) => changePassword.mutateAsync(body)}
+      onReset={async (memberId) => {
+        const reset = await createReset.mutateAsync(memberId);
+        const link = location.origin + paths("").reset(reset.token);
+        setResets((all) => [
+          ...all.filter((r) => r.memberId !== memberId),
+          { memberId, link, expiresAt: reset.expiresAt },
+        ]);
+      }}
+      onRemove={(memberId) => removeMember.mutateAsync(memberId)}
+      onRotateJoinKey={() => rotateJoinKey.mutateAsync()}
+    />
   );
 }

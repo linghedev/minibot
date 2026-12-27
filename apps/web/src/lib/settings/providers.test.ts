@@ -6,6 +6,8 @@ import {
   filterProviders,
   groupProviders,
   modelAvailable,
+  providerLogo,
+  selectedProvider,
   sortProviders,
   thinkingUnsupported,
 } from "./providers.ts";
@@ -32,6 +34,16 @@ const list = [
   provider("deepseek", "DeepSeek", true, ["deepseek/deepseek-flash"]),
 ];
 
+test("提供方按 id 使用本地 Logo，区分产品并复用同一产品的地区版本", () => {
+  assert.equal(providerLogo("opencode-go"), "/providers/opencode-go.png");
+  assert.equal(providerLogo("opencode"), "/providers/opencode-zen.png");
+  assert.equal(providerLogo("openai-codex"), "/providers/openai-codex.png");
+  assert.equal(providerLogo("minimax-cn"), providerLogo("minimax"));
+  assert.equal(providerLogo("qwen-token-plan-individual-cn"), "/providers/qwen.png");
+  for (const id of ["custom", "openai-proxy", "constructor", "../openai", "https://example.org"])
+    assert.equal(providerLogo(id), undefined);
+});
+
 test("sortProviders 把已接入的排在前面，其余顺序不变", () => {
   assert.deepEqual(
     sortProviders(list).map((p) => p.id),
@@ -54,6 +66,28 @@ test("filterProviders 按名称或 id 筛选，不区分大小写，忽略空格
   );
   assert.equal(filterProviders(list, "  ").length, 4);
   assert.equal(filterProviders(list, "bedrock").length, 0);
+});
+
+test("添加时可以按模型名找提供方，已经接入的仍然标明", () => {
+  const catalog = [...list, provider("other", "Other", false, ["other/glm-5.4"])];
+  const { connected, available } = groupProviders(catalog, " GLM ");
+  assert.deepEqual(
+    connected.map((p) => p.id),
+    ["opencode-go"],
+  );
+  assert.deepEqual(
+    available.map((p) => p.id),
+    ["other"],
+  );
+});
+
+test("提供方详情优先显示用户指定的，退出后回到默认模型或第一个已接入的", () => {
+  const model = "deepseek/deepseek-flash";
+  assert.equal(selectedProvider(list, "opencode-go", model)?.id, "opencode-go");
+  assert.equal(selectedProvider(list, "openai", model)?.id, "deepseek");
+  assert.equal(selectedProvider(list, null, model)?.id, "deepseek");
+  assert.equal(selectedProvider(list, null, undefined)?.id, "opencode-go");
+  assert.equal(selectedProvider([], null, model), undefined);
 });
 
 test("groupProviders 把筛选结果分成已接入、可接入和只能在 server 上配置三组", () => {

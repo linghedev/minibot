@@ -9,6 +9,20 @@ const PathBase = createContext("");
 /** 设定它下面的页面用的地址前缀，例如 `/design`。不设时是空串，即正式地址。 */
 export const PathBaseProvider = PathBase.Provider;
 
+/** 由设置页直接显示的分组。其余团队资料有各自的取数页面。 */
+export const SETTINGS_SECTIONS = ["general", "account", "models", "team", "members"] as const;
+
+/** 「通用」沿用设置首页地址，其他分组可以直接收藏。 */
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+/** 正式路由和设计稿路由共用的相对地址。 */
+export function settingsRoute(section: SettingsSection) {
+  return section === "general" ? "settings" : `settings/${section}`;
+}
+
+/** 设置里可单独打开的团队信息。 */
+export type TeamSection = "memory" | "skills" | "connections";
+
 /** 看板的四个标签（D6）：记忆、技能、连接、成果。 */
 export type BoardTab = "memory" | "skills" | "connections" | "deliverables";
 
@@ -46,7 +60,11 @@ export function paths(base: string) {
     skill: (skillId: string) => `${base}/board/skills/${skillId}`,
     doc: (id: string, seq?: number) =>
       `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,
-    settings: `${base}/settings`,
+    settings: `${base}/${settingsRoute("general")}`,
+    setting: (section: SettingsSection) => `${base}/${settingsRoute(section)}`,
+    provider: (id: string) =>
+      `${base}/${settingsRoute("models")}?provider=${encodeURIComponent(id)}`,
+    team: (section: TeamSection) => `${base}/settings/team/${section}`,
   };
 }
 

@@ -3,8 +3,7 @@
  * 网页不在前台时，任务结束、有凭证要填时弹一条系统通知。默认关闭。
  * 开关的状态来自浏览器（`lib/notify/prefs.ts`），不经 server；界面本身是 `NotificationSettingsView`，设计稿直接给它各种状态。
  */
-import { Icon } from "#components/graphics/icon.tsx";
-import { Card, CardTitle } from "#components/ui/card.tsx";
+import { Card } from "#components/ui/card.tsx";
 import { Switch } from "#components/ui/switch.tsx";
 import {
   disableNotifications,
@@ -40,14 +39,11 @@ export function NotificationSettingsView({
         ? HINTS.unsupported
         : HINTS.normal;
   return (
-    <Card className="gap-4">
-      <CardTitle className="flex items-center gap-2">
-        <Icon name="bell" />
-        通知
-      </CardTitle>
-      <div className="flex items-start gap-4">
+    <section className="space-y-3">
+      <h2 className="px-3 text-headline-md">通知</h2>
+      <Card className="flex-row items-center gap-4">
         <div className="min-w-0 flex-1 space-y-1">
-          <label htmlFor="notify-switch" className="text-body-sm">
+          <label htmlFor="notify-switch" className="text-label-lg">
             在这个浏览器里接收通知
           </label>
           <p
@@ -65,8 +61,8 @@ export function NotificationSettingsView({
           disabled={blocked || prefs.pending}
           onCheckedChange={onToggle}
         />
-      </div>
-    </Card>
+      </Card>
+    </section>
   );
 }
 

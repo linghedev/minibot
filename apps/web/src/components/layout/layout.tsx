@@ -1,9 +1,9 @@
 /**
  * 页面的外框：左侧栏加主区域（窄屏时侧栏收进抽屉），普通页面的标题区，以及空状态、加载中、没取到、找不到这几种占位。
- * 对话类页面（Bot 页、群聊）自己管理滚动，因为输入框要固定在底部；其余页面用 `Page`，整页滚动。
+ * 侧栏和主区域各自滚动，切换页面时保留侧栏的搜索和分组状态。
  * 宽屏的侧栏可以收起成一列头像，收没收起存在这个浏览器的 localStorage 里，读写失败时当作展开；侧栏通过 `useSidebarMode` 知道。
  */
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { BotAvatar, type BotMood } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -37,6 +37,60 @@ function readCollapsed() {
   }
 }
 
+/** 导航在宽屏常驻时，打开浮层的按钮会被隐藏。观察按钮可以同时处理窗口和侧栏宽度的变化。 */
+export function useCompactNavigation() {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const button = trigger.current;
+    if (!open || !button) return;
+    const observer = new ResizeObserver(() => {
+      if (!button.offsetWidth) setOpen(false);
+    });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [open]);
+  return { open, setOpen, trigger };
+}
+
+function MobileSidebar({ sidebar }: { sidebar: ReactNode }) {
+  const { open, setOpen, trigger } = useCompactNavigation();
+  return (
+    <>
+      <div
+        data-action-owner
+        className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:hidden"
+      >
+        <Button
+          ref={trigger}
+          variant="ghost"
+          size="icon"
+          aria-label="打开侧栏"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+        >
+          <Icon name="menu" />
+        </Button>
+        <Logo className="size-7" />
+        <span className="text-title font-semibold">minibot</span>
+      </div>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent
+          title="侧栏"
+          onEscapeKeyDown={(event) => {
+            // 抽屉在捕获阶段处理 Esc，搜索框需要先用它退出搜索。
+            if (event.target instanceof HTMLInputElement && event.target.type === "search") {
+              event.preventDefault();
+            }
+          }}
+        >
+          {sidebar}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
 /**
  * 侧栏加主区域。宽屏时侧栏固定在左边；窄于 768px 时收起，顶部出现菜单按钮，点了从左边滑出。
  * 跳到别的页面后抽屉自动收起。
@@ -52,8 +106,6 @@ export function Shell({
   children: ReactNode;
 }) {
   const { key } = useLocation();
-  // 同一对话内定位到消息时只变查询参数，导航后也要关掉抽屉。
-  const [openAt, setOpenAt] = useState<string>();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggle = () => {
     setCollapsed(!collapsed);
@@ -74,13 +126,8 @@ export function Shell({
         <SidebarModeContext value={{ collapsed, onToggle: toggle }}>{sidebar}</SidebarModeContext>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:hidden">
-          <Button variant="ghost" size="icon" aria-label="打开侧栏" onClick={() => setOpenAt(key)}>
-            <Icon name="menu" />
-          </Button>
-          <Logo className="size-7" />
-          <span className="text-title font-semibold">minibot</span>
-        </div>
+        {/* 仅抽屉随导航重建。后退会复用旧地址的 key，不能据此恢复上次打开的抽屉。 */}
+        <MobileSidebar key={key} sidebar={sidebar} />
         {notice && (
           <p
             role="status"
@@ -91,24 +138,11 @@ export function Shell({
         )}
         <main className="min-h-0 flex-1">{children}</main>
       </div>
-      <Sheet open={openAt === key} onOpenChange={(open) => setOpenAt(open ? key : undefined)}>
-        <SheetContent
-          title="侧栏"
-          onEscapeKeyDown={(event) => {
-            // 抽屉在捕获阶段处理 Esc，搜索框需要先用它退出搜索。
-            if (event.target instanceof HTMLInputElement && event.target.type === "search") {
-              event.preventDefault();
-            }
-          }}
-        >
-          {sidebar}
-        </SheetContent>
-      </Sheet>
     </div>
   );
 }
 
-/** 普通页面（机器、看板、设置）：居中、最宽 1120px，上面是标题和右侧的操作，整页滚动。 */
+/** 普通页面（机器、资料库）：居中、最宽 1120px，上面是标题和右侧的操作，整页滚动。 */
 export function Page({
   title,
   description,

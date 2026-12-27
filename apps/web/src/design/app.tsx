@@ -26,7 +26,14 @@ import { Gallery } from "./gallery.tsx";
 import { DesignReads } from "./reads.tsx";
 import { actions, useDesign } from "./store.ts";
 import { addMachineCommands } from "#lib/machines/commands.ts";
-import { type BoardTab, PathBaseProvider, paths } from "#lib/paths.ts";
+import {
+  type BoardTab,
+  type SettingsSection,
+  SETTINGS_SECTIONS,
+  settingsRoute,
+  PathBaseProvider,
+  paths,
+} from "#lib/paths.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BoardFrame } from "#views/board/frame.tsx";
 import { BoardConnectionsView } from "#views/board/connections.tsx";
@@ -418,41 +425,56 @@ function LoginDialog() {
   );
 }
 
-function DesignSettings() {
+function DesignSettings({ section }: { section: SettingsSection }) {
   const s = useDesign();
   const now = useNow(false);
+  const [updatedAt, setUpdatedAt] = useState(Date.now);
   // 地址带 ?env 时假装加入密钥来自 server 的环境变量 MINIBOT_JOIN_KEY。
   const [params] = useSearchParams();
   return (
-    <>
-      <SettingsView
-        models={{ data: { providers: s.providers, defaultModel: s.defaultModel, bots: s.bots } }}
-        team={{
-          data: {
-            timezone: s.timezone,
-            timezones: TIMEZONES,
-            commonTimezones: commonTimezones(s.timezone, "Asia/Shanghai"),
-            joinKey: s.joinKey,
-            joinKeyFromEnv: params.has("env"),
+    <SettingsView
+      section={section}
+      models={{
+        data: {
+          providers: s.providers,
+          defaultModel: s.defaultModel,
+          bots: s.bots,
+          updatedAt,
+          onRefresh: () => setUpdatedAt(Date.now()),
+          login: {
+            provider: s.providers.find((p) => p.id === s.login?.providerId),
+            step: s.login?.step,
+            start: actions.connect,
+            answer: actions.answer,
+            retry: actions.retryLogin,
+            close: actions.closeLogin,
           },
-        }}
-        members={{ data: s.members }}
-        meId={s.meId}
-        resets={s.resets}
-        invite={s.invite}
-        now={now}
-        onConnect={actions.connect}
-        onDisconnect={actions.disconnect}
-        onDefaultModel={actions.setDefaultModel}
-        onTimezone={actions.setTimezone}
-        onInvite={actions.createInvite}
-        onChangePassword={actions.changePassword}
-        onReset={actions.createReset}
-        onRemove={actions.removeMember}
-        onRotateJoinKey={actions.rotateJoinKey}
-      />
-      <LoginDialog />
-    </>
+          onDisconnect: actions.disconnect,
+          onDefaultModel: actions.setDefaultModel,
+        },
+      }}
+      team={{
+        data: {
+          timezone: s.timezone,
+          timezones: TIMEZONES,
+          commonTimezones: commonTimezones(s.timezone, "Asia/Shanghai"),
+          joinKey: s.joinKey,
+          joinKeyFromEnv: params.has("env"),
+          fileBytes: 67 * 1024,
+        },
+      }}
+      members={{ data: s.members }}
+      meId={s.meId}
+      resets={s.resets}
+      invite={s.invite}
+      now={now}
+      onTimezone={actions.setTimezone}
+      onInvite={actions.createInvite}
+      onChangePassword={actions.changePassword}
+      onReset={actions.createReset}
+      onRemove={actions.removeMember}
+      onRotateJoinKey={actions.rotateJoinKey}
+    />
   );
 }
 
@@ -561,7 +583,13 @@ export default function DesignApp() {
         <Route path="board/skills/:skillId" element={page(<DesignBoard tab="skills" />)} />
         <Route path="board/connections" element={page(<DesignBoard tab="connections" />)} />
         <Route path="board/deliverables" element={page(<DesignBoard tab="deliverables" />)} />
-        <Route path="settings" element={page(<DesignSettings />)} />
+        {SETTINGS_SECTIONS.map((section) => (
+          <Route
+            key={section}
+            path={settingsRoute(section)}
+            element={page(<DesignSettings key={section} section={section} />)}
+          />
+        ))}
         <Route path="reads" element={page(<DesignReads />)} />
         <Route path="*" element={page(<NotFound what="页面" />)} />
       </Routes>

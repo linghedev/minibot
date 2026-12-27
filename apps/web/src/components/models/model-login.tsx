@@ -15,10 +15,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import type { LoginStep, Provider } from "@minibot/protocol/api";
 import { zh } from "#lib/text/spacing.ts";
+import { cn } from "#lib/utils.ts";
+import { ProviderList, ProviderMark } from "./provider-list.tsx";
 
 function TextAnswer({
   label,
@@ -27,6 +30,8 @@ function TextAnswer({
   hint,
   submitText,
   onAnswer,
+  onBack,
+  optional,
 }: {
   label: string;
   secret: boolean;
@@ -35,11 +40,13 @@ function TextAnswer({
   hint?: string;
   submitText: string;
   onAnswer: (value: string) => void;
+  onBack?: (() => void) | undefined;
+  optional?: boolean;
 }) {
   const [value, setValue] = useState("");
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
-    if (value.trim()) onAnswer(value.trim());
+    if (optional || value.trim()) onAnswer(value.trim());
   };
   return (
     <form onSubmit={submit} className="grid grid-cols-1 gap-4">
@@ -56,15 +63,18 @@ function TextAnswer({
           onChange={(e) => setValue(e.target.value)}
         />
         {secret ? (
-          <FieldHint>
-            只保存在 server 上，机器上不会有任何模型凭证。填错要到第一次调用模型时才会报错。
-          </FieldHint>
+          <FieldHint>API key 只保存在服务器上，首次调用模型时才能确认是否有效。</FieldHint>
         ) : (
           hint && <FieldHint>{hint}</FieldHint>
         )}
       </div>
       <DialogFooter>
-        <Button type="submit" disabled={!value.trim()}>
+        {onBack && (
+          <Button variant="ghost" onClick={onBack}>
+            上一步
+          </Button>
+        )}
+        <Button type="submit" disabled={!optional && !value.trim()}>
           {submitText}
         </Button>
       </DialogFooter>
@@ -77,16 +87,25 @@ function StepBody({
   onAnswer,
   onRetry,
   onClose,
+  onBack,
 }: {
   step: LoginStep;
   onAnswer: (value: string) => void;
   onRetry: () => void;
   onClose: () => void;
+  onBack?: () => void;
 }) {
+  const back = onBack && (
+    <DialogFooter>
+      <Button variant="ghost" onClick={onBack}>
+        上一步
+      </Button>
+    </DialogFooter>
+  );
   switch (step.kind) {
     case "choose":
       return (
-        <div className="grid grid-cols-1 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {step.options.map((o) => (
             <button
               key={o.id}
@@ -94,10 +113,14 @@ function StepBody({
               onClick={() => onAnswer(o.id)}
               className="flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border bg-card px-4 py-3 text-left hover:bg-accent"
             >
-              <span className="text-label-lg">{o.label}</span>
+              <span className="flex items-center gap-2 text-label-lg">
+                <Icon name={o.id === "apiKey" ? "key" : "link"} />
+                {o.label}
+              </span>
               <span className="text-label-sm text-muted-foreground">{o.hint}</span>
             </button>
           ))}
+          {onBack && <div className="col-span-full">{back}</div>}
         </div>
       );
     case "prompt":
@@ -107,8 +130,10 @@ function StepBody({
           label={step.message}
           secret={step.secret}
           placeholder={step.placeholder}
-          submitText="下一步"
+          optional={!step.secret}
+          submitText={step.secret ? "接入" : "下一步"}
           onAnswer={onAnswer}
+          onBack={onBack}
         />
       );
     case "select":
@@ -120,6 +145,7 @@ function StepBody({
               {o}
             </Button>
           ))}
+          {back}
         </div>
       );
     case "open-url":
@@ -143,8 +169,10 @@ function StepBody({
               hint="浏览器和 server 不在同一台机器时，授权后会跳到一个打不开的 localhost 地址。把地址栏里的整个地址粘贴到这里。"
               submitText="完成登录"
               onAnswer={onAnswer}
+              onBack={onBack}
             />
           )}
+          {!step.pasteBack && back}
         </div>
       );
     case "device-code":
@@ -152,22 +180,30 @@ function StepBody({
         <div className="grid grid-cols-1 gap-4">
           <p className="text-body-sm">在浏览器里打开下面的地址，输入这个设备码：</p>
           <p className="text-center font-mono text-display tracking-widest">{step.code}</p>
-          <CopyField value={step.url} label="复制地址" />
+          <div className="flex items-center gap-2">
+            <CopyField value={step.url} label="复制地址" className="min-w-0 flex-1" />
+            <Button asChild>
+              <a href={step.url} target="_blank" rel="noreferrer">
+                打开
+              </a>
+            </Button>
+          </div>
           <p className="flex items-center gap-2 text-label-sm text-muted-foreground">
             <WorkingDots className="text-brand" /> 等待授权完成。关闭这个窗口就是取消登录。
           </p>
+          {back}
         </div>
       );
     case "waiting":
       return (
-        <p className="flex items-center gap-2 text-body-sm text-muted-foreground">
+        <p role="status" className="flex items-center gap-2 text-body-sm text-muted-foreground">
           <WorkingDots className="text-brand" /> {step.message}
         </p>
       );
     case "done":
       return (
         <div className="grid grid-cols-1 gap-4">
-          <p className="flex items-center gap-2 text-body-sm">
+          <p role="status" className="flex items-center gap-2 text-body-sm">
             <span className="inline-flex size-6 items-center justify-center rounded-full bg-success-container text-success">
               <Icon name="check" />
             </span>
@@ -181,10 +217,12 @@ function StepBody({
     case "error":
       return (
         <div className="grid grid-cols-1 gap-4">
-          <p className="text-body-sm text-destructive">{step.message}</p>
+          <p role="alert" className="text-body-sm whitespace-pre-line text-destructive">
+            {step.message}
+          </p>
           <DialogFooter>
-            <Button variant="outline" onClick={onClose}>
-              关闭
+            <Button variant="outline" onClick={onBack ?? onClose}>
+              {onBack ? "上一步" : "关闭"}
             </Button>
             <Button onClick={onRetry}>重试</Button>
           </DialogFooter>
@@ -215,14 +253,124 @@ export function ModelLoginDialog({
 }) {
   return (
     <Dialog open={Boolean(provider && step)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent
+        data-action-owner
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
+      >
         <DialogHeader>
           <DialogTitle>{zh`接入${provider?.name ?? ""}`}</DialogTitle>
           <DialogDescription>
-            接入后，团队里所有 Bot 都能选用它的模型。凭证只保存在 server 上。
+            接入后，团队里所有 Bot 都能选用它的模型。凭证只保存在服务器上。
           </DialogDescription>
         </DialogHeader>
         {step && <StepBody step={step} onAnswer={onAnswer} onRetry={onRetry} onClose={onClose} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 同一时间只接入一个提供方。返回选择页或关闭弹窗时由 close 取消未完成的登录。 */
+export type ModelLogin = {
+  provider: Provider | undefined;
+  step: LoginStep | undefined;
+  start: (id: string) => void;
+  answer: (value: string) => void;
+  retry: () => void;
+  close: () => void;
+};
+
+/** 添加提供方的两步弹窗。选择页留在原处，返回时不用重新查找，密钥输入框则随登录步骤一起销毁。 */
+export function AddProviderDialog({
+  providers,
+  login,
+  onAdded,
+}: {
+  providers: readonly Provider[];
+  login: ModelLogin;
+  onAdded: (providerId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { provider, step } = login;
+  const details = Boolean(provider && step);
+  const done = step?.kind === "done";
+  function close() {
+    login.close();
+    setOpen(false);
+    if (done && provider) onAdded(provider.id);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
+      <DialogTrigger asChild>
+        <Button>
+          <Icon name="plus" />
+          添加提供方
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        data-action-owner
+        className={cn(
+          "flex max-h-[calc(100dvh-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0",
+          !details && "h-[48rem]",
+        )}
+      >
+        <div className="shrink-0 space-y-4 border-b px-4 pt-5 pb-3 sm:px-6 [@media(max-height:30rem)]:space-y-2 [@media(max-height:30rem)]:py-3">
+          <DialogHeader>
+            <DialogTitle>添加提供方</DialogTitle>
+            <DialogDescription className="[@media(max-height:30rem)]:sr-only">
+              团队里的所有 Bot 都能使用接入的模型。
+            </DialogDescription>
+          </DialogHeader>
+          <ol
+            aria-label="添加步骤"
+            className="grid grid-cols-2 rounded-lg border bg-background p-1"
+          >
+            {["提供方", "详情"].map((label, index) => {
+              const current = index === Number(details);
+              return (
+                <li key={label} aria-current={current ? "step" : undefined}>
+                  <button
+                    type="button"
+                    className={cn(
+                      "flex h-10 w-full items-center gap-2 rounded-md px-3 text-label-lg enabled:cursor-pointer enabled:hover:bg-accent",
+                      current ? "bg-card ring-1 ring-border" : "text-muted-foreground",
+                    )}
+                    disabled={current || index === 1 || done}
+                    onClick={login.close}
+                  >
+                    <span
+                      className={cn(
+                        "grid size-5 place-items-center rounded-full border text-label-sm",
+                        current && "border-brand/40 bg-brand-container text-brand",
+                      )}
+                    >
+                      {index === 0 && details ? <Icon name="check" /> : index + 1}
+                    </span>
+                    {label}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+        <div className={cn("min-h-0 flex-1 flex-col", details ? "hidden" : "flex")}>
+          <ProviderList providers={providers} onConnect={login.start} onCancel={close} />
+        </div>
+        {provider && step && (
+          <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-4 wrap-anywhere sm:p-6">
+            <div className="flex items-center gap-3">
+              <ProviderMark provider={provider} />
+              <h3 className="text-title font-semibold">{provider.name}</h3>
+            </div>
+            <StepBody
+              step={step}
+              onAnswer={login.answer}
+              onRetry={login.retry}
+              onBack={login.close}
+              onClose={close}
+            />
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
