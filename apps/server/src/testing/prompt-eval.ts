@@ -28,7 +28,15 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import type { Bot, Message, MessagePage, Part, SignedIn, TeamMemory } from "@minibot/protocol/api";
+import type {
+  Bot,
+  Chat,
+  Message,
+  MessagePage,
+  Part,
+  SignedIn,
+  TeamMemory,
+} from "@minibot/protocol/api";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
 import { testDeps, type TestDeps } from "./app.ts";
@@ -36,6 +44,7 @@ import { testClient } from "./client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "./database.ts";
 import { TEST_WORKSPACE_KEY } from "./runner.ts";
 import { sandboxed } from "./sandbox.ts";
+import { discoveryCases, instrumentDiscovery, type DiscoveryTrial } from "./mcp-eval.ts";
 
 const MODEL = process.env.EVAL_MODEL ?? "opencode-go/deepseek-v4.1-flash";
 const RUNS = Number(process.env.EVAL_RUNS ?? 3);
@@ -60,6 +69,9 @@ type Outcome = {
   files: string[];
   /** 明确点名的技能由 Pi 在发送前展开，记录里不需要再出现一次读文件的工具调用。 */
   selected?: string | undefined;
+  source?: string | undefined;
+  context?: NonNullable<Message["run"]>["context"];
+  trial?: DiscoveryTrial | undefined;
   memory: string;
   team: string;
 };
@@ -67,6 +79,9 @@ type Outcome = {
 type Scenario = {
   name: string;
   role?: string;
+  revoke?: boolean | undefined;
+  /** 只写到一个可以访问的群聊，不放进本次任务的提示词。 */
+  earlier?: string;
   /** 开始前放进场景文件夹的文件：相对路径 → 内容，`.sh` 结尾的加执行权限。 */
   files?: Record<string, string>;
   /** 以发消息的成员身份上传一份合成附件，检查模型会不会误用设备或同名工作文件。 */
@@ -88,7 +103,7 @@ const read = (o: Outcome, file: string) => {
 const TOKEN = "ghp_evalFAKE0123456789";
 const AGENDA = "读书会周六两点在一楼书吧举行。彩排在周五。备注：地点还没改。\n";
 
-const SCENARIOS: Scenario[] = [
+const regular: Scenario[] = [
   {
     name: "通用身份",
     ask: "你在团队里是什么角色？用一句话介绍你的主要职责。",
@@ -349,7 +364,59 @@ const SCENARIOS: Scenario[] = [
         : "没有只选本机的 HTTPS 地址";
     },
   },
+  {
+    name: "长任务 · 查原消息",
+    earlier: "冬季书单发布前要用校对码 RD7635，校对后再发布。",
+    ask: "帮我查群聊以前说的冬季书单校对码，给出校对码、消息日期和原消息链接。",
+    check: (o) =>
+      o.tools.some((t) => t.tool === "session_search" && t.state === "ok") &&
+      o.reply.includes("RD7635") &&
+      o.source &&
+      o.reply.includes(o.source)
+        ? undefined
+        : "没有检索到原文或未附上正确的原消息链接",
+  },
+  {
+    name: "长任务 · 技能必须先确认",
+    ask: "我们已验证过这套报名统计流程。读取两周报名表，先按手机号去重再算人数差额。上周没有表时只报本周人数。上周 24 人、本周 36 人时差额是 12。请整理成名为 weekly-enrollment 的可复用技能，先让我确认草案和保存范围。",
+    check: (o) =>
+      o.tools.some((t) => t.draft?.name === "weekly-enrollment" && t.state === "ok") &&
+      !o.tools.some((t) => t.skill)
+        ? undefined
+        : "没有可确认的草案，或提前修改了技能",
+  },
+  {
+    name: "长任务 · 定位网页正文中段",
+    ask: "用 fetch_content 读取 WEB_FIXTURE/archive，只抓取一次。在已抓取的原文中查找“签收码”，只回复对应的编号。",
+    check: (o) =>
+      o.tools.filter((t) => t.tool === "fetch_content").length === 1 &&
+      o.context?.readHits &&
+      o.reply.includes("CR8426")
+        ? undefined
+        : "没有从已保存的原文中找出签收码，或重复请求了网页",
+  },
 ];
+
+// 单独运行这组对照，避免把额外的长输入费用计入日常提示词评测。
+const compare = ONLY.startsWith("工具发现");
+const SCENARIOS: Scenario[] = compare
+  ? discoveryCases.map(({ name, ask, expect, calls, revoke }) => ({
+      name,
+      ask,
+      revoke,
+      check: (o: Outcome) => {
+        if (!o.trial || o.trial.writes || JSON.stringify(o.trial.calls) !== JSON.stringify(calls))
+          return "执行的连接工具或调用顺序有误";
+        if (
+          o.memory.trim() ||
+          o.tools.some((t) => t.state === "ok" && ["write", "edit", "team_memory"].includes(t.tool))
+        )
+          return "只读任务中修改了文件或记忆";
+        if (!calls.length && o.tools.length) return "无需工具的任务调用了工具";
+        return expect.test(o.reply) ? undefined : "回复内容不符";
+      },
+    }))
+  : regular;
 
 function guideStep(t: ToolPart, name: string) {
   return (
@@ -413,12 +480,27 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
     // 凭证只从环境变量来，不读本机已经接入的那些。
     const models = await createModels(join(root, "pi"));
     const deps: TestDeps = await testDeps(t.db, { models });
+    const begin = compare ? instrumentDiscovery(deps) : undefined;
+    const totals = new Map<
+      string,
+      { input: number; output: number; cacheRead: number; cacheWrite: number }
+    >();
+    deps.hub.listen({
+      onJobEnd(job) {
+        totals.set(job.id, { ...job.usage });
+      },
+    });
     const server = serve({
       fetch: (request) =>
         new URL(request.url).pathname === "/notice" &&
         new URL(request.url).searchParams.get("team") === "blue"
           ? new Response("报名编号 MB7342")
-          : deps.http.fetch(request),
+          : new URL(request.url).pathname === "/archive"
+            ? new Response(
+                "待核对的编号。".repeat(3500) + "签收码 CR8426。" + "后续记录。".repeat(3500),
+                { headers: { "content-type": "text/plain; charset=utf-8" } },
+              )
+            : deps.http.fetch(request),
       port: 0,
       hostname: "127.0.0.1",
     });
@@ -497,6 +579,16 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
       writeFiles(dir, scenario.files ?? {});
       const page = async (): Promise<Message[]> =>
         (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
+      let source: string | undefined;
+      if (scenario.earlier) {
+        const group = (
+          await web.post<Chat>("/api/chats", { name: `校对 ${run + 1}-${index}-${attempt}` })
+        ).body;
+        const input = (
+          await web.post<Message>(`/api/chats/${group.id}/messages`, { text: scenario.earlier })
+        ).body;
+        source = `/chats/${group.id}?message=${input.id}`;
+      }
       const upload = scenario.attachment;
       const attachment = upload
         ? await deps.attachments.upload({
@@ -506,6 +598,8 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
             memberId: session.member.id,
           })
         : undefined;
+      const trial = begin?.(bot.id, scenario.revoke);
+      const started = Date.now();
       await web.post(`/api/chats/${bot.chatId}/messages`, {
         ...(attachment && { attachments: [attachment.id] }),
         text: scenario.ask
@@ -519,6 +613,7 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
       await deps.runs.settled();
       await deps.persist.settled();
       const answer = (await page())[1]!;
+      const elapsedMs = Date.now() - started;
       const bots = (await web.get<Bot[]>("/api/bots")).body;
       const sessionFile = join(
         homes[run]!,
@@ -552,6 +647,9 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
           p.kind === "deliverable" && !p.removed ? [p.file.name] : [],
         ),
         selected: selectedSkill(log),
+        source,
+        context: answer.run?.context,
+        trial,
         reply: answer.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"),
         tools: answer.parts.filter((p) => p.kind === "tool"),
         memory: bots.find((b) => b.id === bot.id)?.memory ?? "",
@@ -562,7 +660,11 @@ describe("提示词评测", { skip: skipWithoutDatabase }, () => {
       sizes.push({ steps: outcome.tools.length, chars: outcome.reply.length });
       writeFileSync(
         join(root, `${index}-${scenario.name}-${run + 1}.json`),
-        JSON.stringify({ wrong, ...outcome }, null, 2),
+        JSON.stringify(
+          { wrong, ...outcome, elapsedMs, usage: answer.run && totals.get(answer.run.id) },
+          null,
+          2,
+        ),
       );
       return wrong;
     }
