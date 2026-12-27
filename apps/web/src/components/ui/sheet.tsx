@@ -29,6 +29,7 @@ function SheetContent({
       />
       <SheetPrimitive.Content
         data-slot="sheet-content"
+        data-side={side}
         aria-describedby={undefined}
         className={cn(
           "fixed inset-y-0 z-50 flex flex-col shadow-popover",

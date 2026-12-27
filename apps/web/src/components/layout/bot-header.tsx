@@ -75,6 +75,7 @@ export function BotFrame({
   }, [close, inline, open]);
 
   const links = [
+    { label: "详情", to: paths.botDetails(bot.id) },
     { label: "例行任务", to: paths.botRoutines(bot.id) },
     { label: "成果", to: paths.botDeliverables(bot.id) },
     { label: "设置", to: paths.botSettings(bot.id) },
@@ -84,9 +85,6 @@ export function BotFrame({
     <>
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-3">
         <nav ref={tabs} aria-label="Bot 详情" className="flex gap-0.5 rounded-full bg-muted p-0.75">
-          <NavLink to={paths.botDetails(bot.id)} className={tab}>
-            详情
-          </NavLink>
           {links.map(({ label, to }) => (
             <NavLink key={to} to={to} className={tab}>
               {label}
@@ -126,9 +124,9 @@ export function BotFrame({
           {(!open || !inline) && (
             <nav aria-label="Bot 操作" className={`min-w-0 overflow-x-auto ${pills}`}>
               {links.map(({ label, to }) => (
-                <Link key={to} to={to} className={tab}>
+                <NavLink key={to} to={to} className={tab}>
                   {label}
-                </Link>
+                </NavLink>
               ))}
             </nav>
           )}
