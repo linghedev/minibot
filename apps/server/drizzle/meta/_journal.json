@@ -134,6 +134,13 @@
       "when": 1798373427126,
       "tag": "0018_web_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798374163530,
+      "tag": "0019_task_device_selection",
+      "breakpoints": true
     }
   ]
 }

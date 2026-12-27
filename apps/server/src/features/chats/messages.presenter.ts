@@ -2,6 +2,7 @@
  * 把 `messages` 表的一行转成接口里的 `Message`。HTTP 响应、`/ws` 的 `message` 事件都用它，这种类型只在这里转换。
  * 执行中的回复在内存里（`live-runs.ts`），它的内容、任务的状态和消息的附件由调用方作为参数传进来。
  */
+import { usesDeviceCopy } from "@minibot/protocol";
 import type { Author, FileRef, Message, Part, Run } from "@minibot/protocol/api";
 import type { MessageRow } from "./messages.repository.ts";
 
@@ -28,6 +29,20 @@ export type MessageExtra = {
   attachments?: FileRef[] | undefined;
 };
 
+/** 旧 Runner 可能记录了设备副本的路径和正文，历史查询、重试和中断恢复都只保留可共享的字段。 */
+export function presentPart(part: Part): Part {
+  if (part.kind !== "tool" || !usesDeviceCopy(part.tool, part.target)) return part;
+  return { kind: part.kind, id: part.id, tool: part.tool, target: "", state: part.state };
+}
+
+/** 重试只保留原回复的工具步骤。新任务可能复用工具调用编号，旧步骤按原任务和段落位置重新编号。 */
+export function retryParts(reply: MessageRow): Part[] {
+  return reply.parts.flatMap((source, index) => {
+    const part = presentPart(source);
+    return part.kind === "tool" ? [{ ...part, id: `previous:${reply.runId}:${index}` }] : [];
+  });
+}
+
 /** 把一行消息转成接口里的 `Message`。`Date` 在这里转成毫秒。 */
 export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Message {
   return {
@@ -37,7 +52,7 @@ export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Messa
     author: authorOf(row),
     ...(row.source && { source: row.source }),
     createdAt: row.createdAt.getTime(),
-    parts: extra.parts ?? row.parts,
+    parts: (extra.parts ?? row.parts).map(presentPart),
     ...(row.reference && { reference: row.reference }),
     ...(extra.attachments && extra.attachments.length > 0 && { attachments: extra.attachments }),
     ...(extra.run && { run: extra.run }),

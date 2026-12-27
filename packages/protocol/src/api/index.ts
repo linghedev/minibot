@@ -25,5 +25,6 @@ export * from "./team-memory.ts";
 export * from "./ws.ts";
 export * from "./docs.ts";
 export * from "./devices.ts";
+export { MAX_TASK_DEVICES, type TaskDeviceTarget } from "#common/device-selection.ts";
 export * from "./im.ts";
 export * from "./im-platforms.ts";

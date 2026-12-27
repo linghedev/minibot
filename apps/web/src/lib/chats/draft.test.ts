@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { resolveObjectURL } from "node:buffer";
 import { test } from "node:test";
-import type { FileRef } from "@minibot/protocol/api";
+import type { FileRef, TaskDeviceTarget } from "@minibot/protocol/api";
 import { attachmentIds } from "./attachments.ts";
 import { ApiFailure } from "#lib/errors.ts";
 import { createDraft, type Send } from "./draft.ts";
@@ -256,4 +256,66 @@ test("修改正文、附件或引用后使用新请求 id，发送成功也会�
   });
   assert.equal(ids[3], ids[4]);
   assert.equal(new Set(ids).size, 5);
+});
+
+const office: TaskDeviceTarget = { deviceId: "office", capabilities: ["read", "browser"] };
+const warehouse: TaskDeviceTarget = { deviceId: "warehouse", capabilities: ["disk"] };
+
+test("本次选机不写进正文，只有完全相同的设备和操作范围才能复用未确认请求", async () => {
+  const draft = createDraft();
+  const calls: Parameters<Send>[] = [];
+  const loseReply: Send = (...args) => {
+    calls.push(args);
+    throw new ApiFailure(0, "未收到回执");
+  };
+  draft.change("汇总库存");
+  await draft.send(loseReply);
+  draft.selectDevices([]);
+  await draft.send(loseReply);
+  draft.selectDevices([office, warehouse]);
+  await draft.send(loseReply);
+  const restricted: TaskDeviceTarget[] = [{ ...office, capabilities: ["read"] }, warehouse];
+  draft.selectDevices(restricted);
+  await draft.send(loseReply);
+  assert.deepEqual(draft.snapshot().deviceTargets, restricted);
+  await draft.send((...args) => {
+    calls.push(args);
+  });
+  assert.deepEqual(
+    calls.map((args) => args[4]),
+    [undefined, [], [office, warehouse], restricted, restricted],
+  );
+  assert.equal(new Set(calls.map((args) => args[3])).size, 4);
+  assert.ok(calls.every(([body]) => body === "汇总库存"));
+  assert.equal(draft.snapshot().deviceTargets, undefined);
+});
+
+test("快捷指令不携带旧设备范围，取消或发送后还原原草稿的选择", async () => {
+  const draft = createDraft();
+  draft.selectDevices([]);
+  draft.prepare("重新生成", "继续", undefined, true);
+  assert.equal(draft.snapshot().deviceTargets, undefined);
+  draft.selectDevices([warehouse]);
+  draft.cancelAction();
+  assert.deepEqual(draft.snapshot().deviceTargets, []);
+  draft.prepare("快捷提问", "总结");
+  await draft.send((_text, _ids, _ref, _requestId, deviceTargets) => {
+    assert.equal(deviceTargets, undefined);
+  });
+  assert.deepEqual(draft.snapshot().deviceTargets, []);
+});
+
+test("发送期间不能更换本次设备，成功后新输入的文字不继承旧设备", async () => {
+  const draft = createDraft();
+  const response = deferred<void>();
+  draft.change("第一条");
+  draft.selectDevices([office]);
+  const send = draft.send(() => response.promise);
+  draft.selectDevices([warehouse]);
+  assert.deepEqual(draft.snapshot().deviceTargets, [office]);
+  draft.change("第二条");
+  response.resolve();
+  await send;
+  assert.equal(draft.snapshot().value, "第二条");
+  assert.equal(draft.snapshot().deviceTargets, undefined);
 });

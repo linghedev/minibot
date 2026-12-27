@@ -19,6 +19,9 @@ export const COMPUTER_FRAME_MS = 60_000;
 /** 网页允许以后，设备核对及派发当前操作的最长时间。 */
 export const COMPUTER_EXECUTE_MS = 90_000;
 
+/** 单次页面读取最多 45 秒，另留 3 分钟给设备所有者在本机核对摘录。 */
+export const DEVICE_BROWSER_EXECUTE_MS = 225_000;
+
 /** 设备只执行白名单中的操作。写入不能隐含删除，磁盘查询只能返回容量数值。 */
 export const deviceCapabilitySchema = z.enum([
   "read",
@@ -28,6 +31,9 @@ export const deviceCapabilitySchema = z.enum([
   "disk",
   "command",
   "computer",
+  "browser",
+  "git",
+  "office",
 ]);
 
 /** 本机授权和服务端收紧策略共用的能力集合。 */
@@ -109,6 +115,56 @@ export const computerActionSchema = z.strictObject({
 /** 用户选择的目标和单步参数。窗口和帧编号只在原任务中有效。 */
 export type ComputerAction = z.infer<typeof computerActionSchema>;
 
+function publicSite(raw: string) {
+  if (
+    !/^https:\/\/[^/:%@?#]+(?::\d{1,5})?(?:[/?#]|$)/iu.test(raw) ||
+    /[\s\\\p{Cc}\p{Cf}]/u.test(raw)
+  )
+    return;
+  const url = URL.parse(raw);
+  if (
+    !url ||
+    url.username ||
+    url.password ||
+    url.port === "0" ||
+    url.hostname.length > 253 ||
+    !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z][a-z\d-]{0,61}[a-z\d]$/u.test(url.hostname) ||
+    /\.(?:alt|arpa|example|internal|invalid|lan|local|localhost|onion|test)$/u.test(url.hostname)
+  )
+    return;
+  return url;
+}
+
+/** 本机和网页授权共用精确站点。拒绝凭证、通配符、路径、查询和片段，DNS 地址由设备在连接时核对。 */
+export const browserSiteSchema = z
+  .string()
+  .max(512, "网站地址不能超过 512 个字符")
+  .refine(
+    (raw) => /^https:\/\/[^/?#]+\/?$/iu.test(raw) && !!publicSite(raw),
+    "请填写完整的 HTTPS 公网站点，不含路径、账号或通配符",
+  )
+  .transform((value) => new URL(value).origin);
+
+/** 设备仅允许本机列出的站点。站点配置按规范化后的地址去重并参与策略版本。 */
+export const browserSitesSchema = z
+  .array(browserSiteSchema)
+  .min(1, "请至少填写一个网站")
+  .max(16, "最多允许 16 个网站")
+  .refine((sites) => new Set(sites).size === sites.length, "网站不能重复");
+
+const pageUrl = printable
+  .refine(
+    (raw) => (publicSite(raw)?.href.length ?? Infinity) <= 2048,
+    "请填写完整的 HTTPS 网页地址",
+  )
+  .transform((raw) => new URL(raw).href);
+
+/** 设备专用浏览器本机返回的文字。读取结果另含重定向后的地址，供本机确认。 */
+export const deviceBrowserReplySchema = z.union([
+  z.strictObject({ message: z.string(), url: pageUrl.optional() }),
+  z.strictObject({ error: z.string() }),
+]);
+
 /** 只接受根目录下的规范相对路径，点号仅能表示命令的工作根目录。 */
 export const deviceActionSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read"), path: relative }),
@@ -123,49 +179,20 @@ export const deviceActionSchema = z.discriminatedUnion("action", [
     cwd: z.union([z.literal("."), relative]),
   }),
   computerActionSchema,
+  z.strictObject({ action: z.literal("browser"), url: pageUrl }),
+  z.strictObject({
+    action: z.literal("git"),
+    op: z.enum(["status", "log", "branch"]),
+    cwd: z.union([z.literal("."), relative]),
+  }),
+  z.strictObject({
+    action: z.literal("office"),
+    path: relative.refine((path) => /\.(docx|xlsx|pptx)$/iu.test(path), "请选择 Office 文档"),
+  }),
 ]);
 
 /** 不含身份和输出去向。两者均由服务端根据父任务确定。 */
 export type DeviceAction = z.infer<typeof deviceActionSchema>;
-
-/** 逐项匹配程序和参数。设备与服务端使用同一份表，执行时只使用这里返回的固定参数。 */
-export function deviceCommand(operation: Extract<DeviceAction, { action: "command" }>) {
-  const { command, args } = operation;
-  if ((command === "true" || command === "/usr/bin/true") && !args.length)
-    return ["/usr/bin/true"] as const;
-  if (
-    (command === "uname" || command === "/usr/bin/uname") &&
-    args.length === 1 &&
-    args[0] === "-m"
-  )
-    return ["/usr/bin/uname", "-m"] as const;
-  if (
-    (command === "df" || command === "/bin/df") &&
-    args.length === 2 &&
-    args[0] === "-h" &&
-    args[1] === "."
-  )
-    return ["/bin/df", "-h", "."] as const;
-}
-
-/** 只允许本机裁剪后的数值、架构或空结果。不能把其他输出放在命令回执里。 */
-export function validCommandOutput(
-  operation: Extract<DeviceAction, { action: "command" }>,
-  text: string,
-) {
-  switch (deviceCommand(operation)?.[0]) {
-    case "/usr/bin/true":
-      return text === "";
-    case "/usr/bin/uname":
-      return /^(arm64|x86_64|i386)$/.test(text);
-    case "/bin/df":
-      return /^总计 [0-9.]{1,12}[BKMGTPE]i?，已用 [0-9.]{1,12}[BKMGTPE]i?，可用 [0-9.]{1,12}[BKMGTPE]i?，使用率 [0-9]{1,3}%$/.test(
-        text,
-      );
-    default:
-      return false;
-  }
-}
 
 /** 由运行时填写稳定工具调用标识。禁止模型指定请求人、授权依据或操作编号。 */
 export const deviceArgsSchema = z.union([
@@ -192,7 +219,9 @@ export const devicePolicySchema = z
       .max(deviceCapabilitySchema.options.length)
       .refine((items) => new Set(items).size === items.length),
     computerApps: computerAppsSchema.optional(),
+    browserSites: browserSitesSchema.optional(),
   })
+  .refine(({ capabilities, browserSites }) => capabilities.includes("browser") === !!browserSites)
   .refine(({ capabilities, computerApps }) => capabilities.includes("computer") === !!computerApps);
 
 /** 设备声明的本机策略，不可通过网页扩大。 */
@@ -274,6 +303,7 @@ export const deviceOutcomeSchema = z.discriminatedUnion("kind", [
     total: z.number().int().nonnegative(),
   }),
   z.strictObject({ kind: z.literal("command"), text: z.string().max(32768) }),
+  z.strictObject({ kind: z.literal("text"), text: z.string().min(1).max(24_000) }),
   z.strictObject({ kind: z.literal("computer-window"), windowId: id }),
   computerFrameSchema.extend({
     kind: z.literal("computer-image"),
@@ -325,7 +355,7 @@ export const computerAccessSchema = z.strictObject({
   model: terminalText(200),
 });
 
-/** 电脑操作的本机确认框需要显示的来源和接收方。不能由模型提供。 */
+/** 电脑操作与网页摘录的本机确认框需要显示的来源和接收方。不能由模型提供。 */
 export type ComputerAccess = z.infer<typeof computerAccessSchema>;
 
 const operation = {
@@ -335,6 +365,7 @@ const operation = {
   scope: digest,
   expiresAt: time,
   operation: deviceActionSchema,
+  browserAccess: computerAccessSchema.optional(),
   computerContext: id.optional(),
   computerAccess: computerAccessSchema.optional(),
 };
@@ -368,6 +399,10 @@ export const deviceServerSchema = z
   ])
   .refine((message) => {
     if (message.type !== "device.prepare" && message.type !== "device.execute") return true;
+    if (message.browserAccess && message.browserAccess.memberId !== message.browserAccess.ownerId)
+      return false;
+    if ((message.operation.action === "browser") !== (message.browserAccess !== undefined))
+      return false;
     if (message.operation.action !== "computer")
       return message.computerContext === undefined && message.computerAccess === undefined;
     return (

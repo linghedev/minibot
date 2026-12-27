@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { count, looseObject } from "#common/fields.ts";
+import { taskDeviceTargetsSchema } from "#common/device-selection.ts";
 import { thinkingSchema } from "#common/thinking.ts";
 import { skillNameSchema } from "#common/pi.ts";
 import { ownerArgSchema } from "./skill.ts";
@@ -92,6 +93,8 @@ export const jobSchema = looseObject({
   model: jobModelSchema,
   /** 仅明确来源的父任务可以请求设备。服务端仍按每次调用重新鉴权。 */
   devices: z.boolean().optional(),
+  /** 本次指定的设备上限，空数组表示只能使用工作环境。 */
+  deviceTargets: taskDeviceTargetsSchema.optional(),
   /** 派发时本人有在线且已启用电脑操作的设备。只控制工具展示，不能代替单步审批。 */
   computer: z.boolean().optional(),
   thinking: thinkingSchema.optional(),

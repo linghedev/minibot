@@ -345,3 +345,205 @@ test(
     await assert.rejects(readFile(join(home, "identity.json")), { code: "ENOENT" });
   },
 );
+
+test(
+  "桌面进程核对所有者后才配对，重连拒绝换目录及换账号",
+  { skip: process.platform !== "darwin" || process.getuid?.() === 0 },
+  async (t) => {
+    const { runDesktopDevice } = await import("./main.ts");
+    const temp = await mkdtemp(join(await realpath(tmpdir()), "minibot-desktop-device-"));
+    t.after(() => rm(temp, { recursive: true, force: true }));
+    const home = join(temp, "slots", randomUUID());
+    const root = join(temp, "files");
+    const otherRoot = join(temp, "new");
+    await mkdir(root, { mode: 0o700 });
+    await mkdir(otherRoot, { mode: 0o700 });
+    const deviceId = randomUUID();
+    const controller = new AbortController();
+    const seen: DeviceClientMessage[] = [];
+    let actualOwner = { ...owner, ownerId: randomUUID() };
+    let closeTransport: (() => void) | undefined;
+    class SyntheticSocket extends EventTarget {
+      static OPEN = 1;
+      readyState = 1;
+      constructor() {
+        super();
+        closeTransport = () => this.dispatchEvent(new Event("close"));
+        setImmediate(() => this.dispatchEvent(new Event("open")));
+      }
+      send(raw: string) {
+        const message = deviceClientSchema.parse(JSON.parse(raw));
+        seen.push(message);
+        if (message.type === "device.pair") this.reply({ type: "device.owner", ...actualOwner });
+        if (message.type === "device.hello")
+          this.reply({
+            type: "device.welcome",
+            ...owner,
+            deviceId,
+            ...("code" in message && { credential }),
+          });
+        if (message.type === "device.revoke")
+          this.reply({ type: "device.reject", reason: "revoked" });
+      }
+      reply(message: DeviceServerMessage) {
+        setImmediate(() =>
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: JSON.stringify(message),
+            }),
+          ),
+        );
+      }
+      close() {
+        this.readyState = 3;
+      }
+    }
+
+    const original = Object.getOwnPropertyDescriptor(globalThis, "WebSocket")!;
+    Object.defineProperty(globalThis, "WebSocket", { ...original, value: SyntheticSocket });
+    t.after(() => Object.defineProperty(globalThis, "WebSocket", original));
+    let version = "";
+    let confirmed = 0;
+    const options = {
+      origin: "https://team.example",
+      ownerId: owner.ownerId,
+      name: "桌面测试设备",
+      root,
+      home,
+      deviceId,
+      capabilities: ["read" as const],
+      revoke: false,
+      signal: controller.signal,
+      confirm: async (member: { ownerId: string; ownerName: string }, policyVersion: string) => {
+        assert.deepEqual(member, owner);
+        assert.equal(seen.at(-1)?.type, "device.pair");
+        await assert.rejects(stat(join(home, "identity.json")), { code: "ENOENT" });
+        version = policyVersion;
+        confirmed += 1;
+        return true;
+      },
+      ready: () => controller.abort(),
+    };
+
+    assert.equal(await runDesktopDevice({ ...options, pairCode: code }), "declined");
+    assert.equal(confirmed, 0);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.type, "device.pair");
+    actualOwner = owner;
+    assert.equal(await runDesktopDevice({ ...options, pairCode: code }), "stopped");
+    assert.equal(confirmed, 1);
+    assert.match(version, /^[a-f0-9]{64}$/);
+    assert(seen.at(-1)?.type === "device.hello");
+    assert.equal((await stat(join(home, "identity.json"))).mode & 0o777, 0o600);
+
+    const after = {
+      ...options,
+      signal: new AbortController().signal,
+      policyVersion: version,
+    };
+    const sent = seen.length;
+    assert.equal(await runDesktopDevice({ ...after, root: otherRoot }), "changed");
+    assert.equal(await runDesktopDevice({ ...after, ownerId: randomUUID() }), "auth");
+    assert.equal(await runDesktopDevice({ ...after, origin: "http://127.0.0.1:3917" }), "invalid");
+    assert.equal(seen.length, sent);
+
+    const interrupted = await runDesktopDevice({
+      ...after,
+      ready: () => closeTransport?.(),
+    });
+    assert.equal(interrupted, "offline");
+    const resumed = new AbortController();
+    assert.equal(
+      await runDesktopDevice({
+        ...after,
+        signal: resumed.signal,
+        ready: () => resumed.abort(),
+      }),
+      "stopped",
+    );
+    const hello = seen.at(-1);
+    assert(hello?.type === "device.hello" && "credential" in hello);
+    assert.equal(hello.deviceId, deviceId);
+    assert.equal(hello.credential, credential);
+
+    const sibling = join(temp, "slots", randomUUID());
+    await mkdir(sibling, { mode: 0o700 });
+    await writeFile(join(sibling, "identity.json"), await readFile(join(home, "identity.json")), {
+      mode: 0o600,
+    });
+    assert.equal(
+      await runDesktopDevice({ ...after, home: sibling, deviceId: randomUUID(), revoke: true }),
+      "auth",
+    );
+    assert.equal(
+      await runDesktopDevice({ ...after, root: join(temp, "missing"), revoke: true }),
+      "revoked",
+    );
+    assert.equal(seen.at(-1)?.type, "device.revoke");
+    await assert.rejects(stat(join(home, "identity.json")), { code: "ENOENT" });
+    assert((await stat(join(sibling, "identity.json"))).isFile());
+  },
+);
+
+test(
+  "命令行网站清除只接受配对设备中明确列出的网站，组合非法参数不写撤销标记",
+  { skip: process.platform !== "darwin" || process.getuid?.() === 0 },
+  async (t) => {
+    const { deviceState } = await import("./state.ts");
+    const temp = await mkdtemp(join(await realpath(tmpdir()), "minibot-device-cli-browser-"));
+    t.after(() => rm(temp, { recursive: true, force: true }));
+    const root = join(temp, "files");
+    const home = join(temp, "identity");
+    await mkdir(root, { mode: 0o700 });
+    await mkdir(home, { mode: 0o700 });
+    const deviceId = randomUUID();
+    const origin = "https://team.example";
+    const state = deviceState(home);
+    state.save({ origin, deviceId, ...owner, credential });
+
+    async function execute(args: string[]) {
+      const cli = spawn(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          "import {runDevice} from " +
+            JSON.stringify(new URL("./main.ts", import.meta.url).href) +
+            "; await runDevice(process.argv.slice(1));",
+          "--",
+          "--server",
+          origin,
+          "--root",
+          root,
+          "--browser-site",
+          "https://example.com",
+          ...args,
+        ],
+        {
+          env: { ...process.env, MINIBOT_DEVICE_HOME: home },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      let output = "";
+      cli.stdout.on("data", (value) => {
+        output += String(value);
+      });
+      cli.stderr.on("data", (value) => {
+        output += String(value);
+      });
+      const [status] = await once(cli, "close");
+      return { status, output };
+    }
+
+    const denied = await execute(["--browser-clear", "https://other.example", "--revoke"]);
+    assert.equal(denied.status, 1);
+    assert.match(denied.output, /请指定已配对设备及其 --browser-site/);
+    assert.equal(state.isRevoked(deviceId), false);
+
+    const cleared = await execute(["--browser-clear", "https://example.com/"]);
+    assert.equal(cleared.status, 0, cleared.output);
+    assert.match(cleared.output, /请重新启动设备进程，原有授权将失效。/);
+    assert.equal(state.load()?.deviceId, deviceId);
+    assert(!cleared.output.includes(credential));
+  },
+);

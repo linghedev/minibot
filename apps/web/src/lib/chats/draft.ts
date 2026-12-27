@@ -2,7 +2,7 @@
  * 一条对话尚未发送的内容。上传和发送由草稿持有，切走时输入框只取消订阅，切回来能看见最终结果。
  * 原文件只留到上传成功，图片预览留到移除或发送成功。退出登录、删除对话时由外框统一释放。
  */
-import type { MessageReference } from "@minibot/protocol/api";
+import type { MessageReference, TaskDeviceTarget } from "@minibot/protocol/api";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { randomId } from "#lib/id.ts";
 import {
@@ -27,14 +27,16 @@ type Snapshot = {
   action?: string | undefined;
   review?: boolean | undefined;
   autoMention?: string | undefined;
+  deviceTargets?: TaskDeviceTarget[] | undefined;
 };
 
-/** 原文由服务端读取。发送结果不明确时，同一份正文、附件和引用继续使用同一个请求 id。 */
+/** 原文由服务端读取。发送结果不明确时，同一份正文、附件、引用和设备范围继续使用同一个请求 id。 */
 export type Send = (
   text: string,
   attachments: string[],
   replyTo: string | undefined,
   clientMessageId: string,
+  deviceTargets?: TaskDeviceTarget[],
 ) => Promise<unknown> | void;
 
 /** 建一个只在当前页面内存里保存的草稿。设计稿可以传入几份示例附件。 */
@@ -107,6 +109,11 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       focus = true;
       update({});
     },
+    // 空数组明确限定在工作环境。只有恢复自动选择时才去掉范围。
+    selectDevices(deviceTargets: TaskDeviceTarget[] | undefined) {
+      if (state.pending) return;
+      update({ deviceTargets });
+    },
     quote(reference?: MessageReference, mention = "") {
       focus = true;
       const autoMention =
@@ -118,7 +125,13 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
     // 预填内容由成员确认后发送，不能混入旧草稿的文字、附件或群聊提及。
     prepare(action: string, value: string, reference?: MessageReference, review = false) {
       if (state.pending) return false;
-      if (state.value || state.reference || state.attached.length || state.action)
+      if (
+        state.value ||
+        state.reference ||
+        state.attached.length ||
+        state.action ||
+        state.deviceTargets
+      )
         previous.push(state);
       focus = true;
       revision++;
@@ -165,12 +178,13 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       const reference = state.reference;
       const version = revision;
       const ids = attachmentIds(sent);
-      const payload = JSON.stringify([text, ids, reference?.id]);
+      const { deviceTargets } = state;
+      const payload = JSON.stringify([text, ids, reference?.id, deviceTargets]);
       const attempt =
         state.attempt?.payload === payload ? state.attempt : { id: randomId(), payload };
       update({ pending: true, error: undefined, unconfirmed: undefined, attempt });
       try {
-        await onSend(text, ids, reference?.id, attempt.id);
+        await onSend(text, ids, reference?.id, attempt.id, deviceTargets);
       } catch (error) {
         const rejected =
           error instanceof ApiFailure &&
@@ -195,6 +209,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       update({
         pending: false,
         attempt: undefined,
+        deviceTargets: undefined,
         attached,
         ...(reference && reference === state.reference && { reference: undefined }),
         ...(sameText && { value: "" }),

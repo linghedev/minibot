@@ -35,10 +35,12 @@ import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { splitWork } from "#lib/chats/work-log.ts";
 import { replyIssue } from "#lib/chats/run-result.ts";
+import type { DeviceChoices } from "#lib/devices/targets.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  devices?: DeviceChoices;
   im?: ImConversation;
   providers: readonly Provider[];
   defaultModel: string | undefined;

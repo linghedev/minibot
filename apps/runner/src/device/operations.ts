@@ -3,12 +3,16 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import {
   COMPUTER_EXECUTE_MS,
+  DEVICE_BROWSER_EXECUTE_MS,
   type ComputerAction,
   type DeviceClientMessage,
   type DeviceOutcome,
   type DeviceServerMessage,
 } from "@minibot/protocol";
 import type { deviceComputer } from "./computer.ts";
+import { deviceBrowserTarget, executeDeviceBrowser, prepareDeviceBrowser } from "./browser.ts";
+import type { ReviewBrowser } from "./browser.ts";
+import { executeExtraTool, prepareExtraTool } from "./extra-tools.ts";
 import {
   DeviceFailure,
   deviceDigest,
@@ -44,6 +48,7 @@ function operationDigest({
   scope,
   expiresAt,
   operation,
+  browserAccess,
   computerContext,
   computerAccess,
 }: Prepare | Execute): string {
@@ -54,6 +59,7 @@ function operationDigest({
     scope,
     expiresAt,
     operation,
+    browserAccess,
     computerContext,
     computerAccess,
   ]);
@@ -106,7 +112,9 @@ export function deviceOperations(
   state: ReturnType<typeof deviceState>,
   send: (message: DeviceClientMessage) => void,
   computer?: ReturnType<typeof deviceComputer>,
+  reviewBrowser?: ReviewBrowser,
 ) {
+  const work = new Set<Promise<void>>();
   const prepared = new Map<string, Prepared>();
   const running = new Map<
     string,
@@ -148,6 +156,20 @@ export function deviceOperations(
       throw new DeviceFailure("invalid");
     if (!local.policy.capabilities.includes(message.operation.action))
       throw new DeviceFailure("denied");
+    if (message.operation.action === "browser") {
+      const owner = state.load();
+      if (
+        !owner ||
+        !reviewBrowser ||
+        owner.ownerId !== message.browserAccess?.ownerId ||
+        owner.ownerId !== message.browserAccess.memberId ||
+        owner.deviceId !== deviceId ||
+        owner.origin !== origin ||
+        local.browser?.deviceId !== deviceId
+      )
+        throw new DeviceFailure("denied");
+      deviceBrowserTarget(local, message.operation.url);
+    }
     if (message.expiresAt <= Date.now()) throw new DeviceFailure("expired");
     if (!available() || state.isCancelled(deviceId, message.operationId))
       throw new DeviceFailure("cancelled");
@@ -177,17 +199,18 @@ export function deviceOperations(
       prepared.set(operationId, item);
       try {
         const { operation } = message;
+        const signal = AbortSignal.any([
+          abort.signal,
+          AbortSignal.timeout(Math.min(message.expiresAt - Date.now(), 10_000)),
+        ]);
         const result =
           operation.action === "computer"
             ? computer?.prepare(computerRequest(message, operation))
-            : await prepareDeviceOperation(
-                local,
-                operation,
-                AbortSignal.any([
-                  abort.signal,
-                  AbortSignal.timeout(Math.min(message.expiresAt - Date.now(), 10_000)),
-                ]),
-              );
+            : operation.action === "browser"
+              ? await prepareDeviceBrowser(local, operation.url, digest)
+              : operation.action === "git" || operation.action === "office"
+                ? await prepareExtraTool(local, operation, signal)
+                : await prepareDeviceOperation(local, operation, signal);
         if (!result) throw new DeviceFailure("denied");
         validate(message);
         if (abort.signal.aborted) return;
@@ -249,7 +272,14 @@ export function deviceOperations(
       const signal = AbortSignal.any([
         abort.signal,
         AbortSignal.timeout(
-          Math.min(ttl, operation.action === "computer" ? COMPUTER_EXECUTE_MS : maxExecuteMs),
+          Math.min(
+            ttl,
+            operation.action === "computer"
+              ? COMPUTER_EXECUTE_MS
+              : operation.action === "browser"
+                ? DEVICE_BROWSER_EXECUTE_MS
+                : maxExecuteMs,
+          ),
         ),
       ]);
       let outcome: DeviceOutcome;
@@ -270,6 +300,25 @@ export function deviceOperations(
             message.deadline,
             signal,
             transfer,
+          );
+        } else if (operation.action === "browser") {
+          if (!message.browserAccess || !reviewBrowser) throw new DeviceFailure("denied");
+          outcome = await executeDeviceBrowser(
+            local,
+            operation.url,
+            signal,
+            operationId,
+            message.browserAccess,
+            reviewBrowser,
+          );
+          validate(message);
+        } else if (operation.action === "git" || operation.action === "office") {
+          outcome = await executeExtraTool(
+            local,
+            operation,
+            message.fingerprint,
+            message.deadline,
+            signal,
           );
         } else {
           outcome = await executeDeviceOperation(
@@ -293,7 +342,11 @@ export function deviceOperations(
       state.complete(deviceId, operationId, {
         scope,
         digest,
-        outcome: operation.action === "computer" ? { kind: "unknown" } : outcome,
+        // 私有网页、文档和仓库内容只发给当前连接，断线重查不能再次拿到原文。
+        outcome:
+          operation.action === "computer" || outcome.kind === "text"
+            ? { kind: "unknown" }
+            : outcome,
       });
       if (!state.isCancelled(deviceId, operationId) && !abort.signal.aborted)
         sendResult(operationId, outcome);
@@ -311,11 +364,16 @@ export function deviceOperations(
       cleanup();
       switch (message.type) {
         case "device.prepare":
-          await prepare(message);
+        case "device.execute": {
+          const task = message.type === "device.prepare" ? prepare(message) : execute(message);
+          work.add(task);
+          try {
+            await task;
+          } finally {
+            work.delete(task);
+          }
           break;
-        case "device.execute":
-          await execute(message);
-          break;
+        }
         case "device.cancel":
           cancel(message.operationId);
           break;
@@ -341,6 +399,9 @@ export function deviceOperations(
           sendResult(message.operationId, outcome);
         }
       }
+    },
+    async settled(): Promise<void> {
+      await Promise.allSettled(work);
     },
     stop(): void {
       stopped = true;

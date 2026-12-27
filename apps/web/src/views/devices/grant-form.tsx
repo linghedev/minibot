@@ -1,5 +1,5 @@
 /**
- * 持续授权独立于单次批准。成员权限只读目录，例行任务权限绑定选中的当前版本和单个触发方式。
+ * 持续授权独立于单次批准。成员权限只读目录，网站只读限本人单聊，例行任务绑定当前版本和单个触发方式。
  * 表单用协议校验请求体，外层提供成员、对话、模型及例行任务的当前数据。
  */
 import {
@@ -33,6 +33,7 @@ import {
 import {
   DEVICE_TRIGGER,
   MAX_GRANT_DAYS,
+  deviceReadNotice,
   grantDestinationKey,
   routineDeviceTriggers,
 } from "#lib/devices/devices.ts";
@@ -61,11 +62,6 @@ export type GrantChoices = {
     onRetry: () => void;
   };
 };
-
-const KINDS: Option[] = [
-  { value: "member", label: "指定成员" },
-  { value: "routine", label: "指定例行任务" },
-];
 
 function Choice({
   label,
@@ -128,7 +124,15 @@ function GrantFields({
   const fieldPrefix = useId();
   const read = device.owner.enabled.includes("read");
   const disk = device.owner.enabled.includes("disk");
-  const [kind, setKind] = useState<GrantKind>(read ? "member" : "routine");
+  const sites = device.owner.enabled.includes("browser") ? (device.owner.browserSites ?? []) : [];
+  const kinds: { value: GrantKind; label: string }[] = [];
+  if (read) kinds.push({ value: "member", label: "读取目录 · 指定成员" });
+  if (sites.length) kinds.push({ value: "browser", label: "读取网站 · 仅自己" });
+  if (read || disk) kinds.push({ value: "routine", label: "指定例行任务" });
+  const [kind, setKind] = useState<GrantKind>(
+    read ? "member" : sites.length ? "browser" : "routine",
+  );
+  const [site, setSite] = useState("");
   const [destination, setDestination] = useState("");
   const [memberId, setMemberId] = useState("");
   const [chatId, setChatId] = useState("");
@@ -162,17 +166,24 @@ function GrantFields({
   const routine = routines.find((item) => routineKey(item) === routineId);
   const duration = Number(days);
   const validDays = Number.isInteger(duration) && duration > 0 && duration <= MAX_GRANT_DAYS;
+  const root = (
+    <FieldHint>
+      设备根目录<code className="block text-mono-md wrap-anywhere">{device.owner.root}</code>
+    </FieldHint>
+  );
   const validTarget =
     kind === "member"
       ? read &&
         members.some((item) => item.id === memberId) &&
         chatChoices.some(({ value }) => value === chatId) &&
         directory
-      : routine?.revision &&
-        !routine.document?.paused &&
-        via &&
-        routineDeviceTriggers(routine).includes(via) &&
-        (operation === "read" ? read && filePath : disk);
+      : kind === "browser"
+        ? sites.includes(site) && !!bot?.chatId
+        : routine?.revision &&
+          !routine.document?.paused &&
+          via &&
+          routineDeviceTriggers(routine).includes(via) &&
+          (operation === "read" ? read && filePath : disk);
   const act = useAction(async () => {
     if (!bot?.machineId || !model || !validTarget || !validDays) return;
     const scope = {
@@ -184,6 +195,8 @@ function GrantFields({
     };
     let body: DeviceGrantBody;
     if (kind === "member") body = { ...scope, kind, chatId, memberId, directory };
+    else if (kind === "browser")
+      body = { ...scope, kind, memberId: choices.ownerId, chatId: bot.chatId, site };
     else {
       if (!routine?.revision || !via) return;
       body = {
@@ -203,6 +216,7 @@ function GrantFields({
   const setBot = (selected: string) => {
     setDestination(selected);
     setChatId("");
+    setSite("");
     setRoutineId("");
     setVia(undefined);
     onBot(recipients.find((item) => keyFor(item) === selected)?.id ?? "");
@@ -221,9 +235,9 @@ function GrantFields({
     >
       <fieldset className="min-w-0 space-y-3" disabled={act.pending}>
         <Choice
-          label="授权对象"
+          label="授权范围"
           value={kind}
-          options={read ? KINDS : KINDS.slice(1)}
+          options={kinds}
           onChange={(value) => setKind(value as GrantKind)}
         />
         {kind === "member" && (
@@ -248,13 +262,8 @@ function GrantFields({
         )}
         {bot && (
           <div className="space-y-1.5">
-            <Label htmlFor={`${fieldPrefix}-model`}>当前模型</Label>
-            <Input
-              id={`${fieldPrefix}-model`}
-              readOnly
-              value={model ?? "未设置模型"}
-              className="font-mono"
-            />
+            <p className="text-label-md text-muted-foreground">当前模型</p>
+            <code className="block text-mono-md wrap-anywhere">{model ?? "未设置模型"}</code>
             <FieldHint>
               工作环境
               {machine && (
@@ -267,7 +276,20 @@ function GrantFields({
             </FieldHint>
           </div>
         )}
-        {kind === "member" ? (
+        {kind === "browser" ? (
+          <>
+            <Choice
+              label="只读网站"
+              value={sites.includes(site) ? site : ""}
+              options={sites.map((value) => ({ value, label: value }))}
+              onChange={setSite}
+            />
+            <FieldHint>
+              仅限你与所选 Bot 单聊。授权覆盖这个 HTTPS
+              站点内的所有页面，包括登录后可见的内容。其他域名或端口需单独授权。
+            </FieldHint>
+          </>
+        ) : kind === "member" ? (
           <>
             <Choice
               label="结果接收对话"
@@ -284,6 +306,7 @@ function GrantFields({
                 placeholder="例如 reports，根目录填 ."
                 onChange={(event) => setDirectory(event.target.value)}
               />
+              {root}
               <FieldHint>
                 授权包括所选目录及其子目录中的全部文件。
                 {directory === "." && "当前选择了整个设备根目录。"}
@@ -371,6 +394,7 @@ function GrantFields({
                   value={filePath}
                   onChange={(event) => setFilePath(event.target.value)}
                 />
+                {root}
               </div>
             )}
           </>
@@ -390,7 +414,10 @@ function GrantFields({
         </div>
       </fieldset>
       <p className="text-body-sm text-muted-foreground">
-        符合范围的操作会在有效期内自动执行。结果会交给所列 Bot 和模型，回复对团队可见。
+        {deviceReadNotice(
+          kind === "routine" ? operation : kind === "member" ? "read" : "browser",
+          "grant",
+        )}
       </p>
       {act.error && <FieldHint error>没有添加授权：{act.error}</FieldHint>}
       <DialogFooter>
@@ -408,7 +435,7 @@ function GrantFields({
   );
 }
 
-/** 设备须开放只读文件或磁盘查询，创建的授权才能适用。 */
+/** 设备至少开放一项支持持续授权的操作，才能添加授权。 */
 export function DeviceGrantDialog({
   device,
   choices,
@@ -423,7 +450,12 @@ export function DeviceGrantDialog({
   const [open, setOpen] = useState(false);
   if (
     device.paused ||
-    !device.owner.enabled.some((action) => action === "read" || action === "disk")
+    !device.owner.enabled.some(
+      (action) =>
+        action === "read" ||
+        action === "disk" ||
+        (action === "browser" && device.owner.browserSites?.length),
+    )
   )
     return null;
   const close = () => {
@@ -447,8 +479,7 @@ export function DeviceGrantDialog({
         <DialogHeader>
           <DialogTitle>添加持续授权</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            选择「<bdi>{device.name}</bdi>」上的操作范围和结果去向。设备根目录
-            <code className="block text-mono-md">{device.owner.root}</code>
+            选择「<bdi>{device.name}</bdi>」上的操作范围和结果去向。
           </DialogDescription>
         </DialogHeader>
         {choices.error ? (

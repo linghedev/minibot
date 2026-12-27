@@ -68,6 +68,10 @@ export function deviceComputer(
     const window = selected.get(computerContext);
     if (step.kind === "observe") {
       if (window || running?.context === computerContext) throw new DeviceFailure("changed");
+      for (const held of selected.values()) {
+        if (held.appId === operation.appId && held.title === operation.window)
+          throw new DeviceFailure("limit");
+      }
       if (selected.size >= 32) throw new DeviceFailure("limit");
       return { expiresAt: Infinity };
     }
@@ -140,6 +144,14 @@ export function deviceComputer(
         const { step } = operation;
         let outcome: DeviceOutcome;
         if (step.kind === "observe" && result.kind === "window") {
+          // 标题可能在两次观察之间改变，最终只认本机驱动确认的进程及窗口编号。
+          for (const held of selected.values()) {
+            if (
+              held.window.pid === result.window.pid &&
+              held.window.windowId === result.window.windowId
+            )
+              throw new DeviceFailure("limit");
+          }
           const windowId = randomUUID();
           selected.set(computerContext, {
             appId: operation.appId,

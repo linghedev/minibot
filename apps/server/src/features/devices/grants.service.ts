@@ -80,7 +80,9 @@ export function createDeviceGrants(
           chatId: body.chatId,
           machineId,
           body,
-          ...(body.kind === "member" ? { memberId: body.memberId } : { routineId: body.routineId }),
+          ...(body.kind === "routine"
+            ? { routineId: body.routineId }
+            : { memberId: body.memberId }),
           expiresAt: new Date(body.expiresAt),
         });
       });

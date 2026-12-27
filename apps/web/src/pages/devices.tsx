@@ -105,6 +105,7 @@ function ServerDeviceManagement({
   return (
     <DeviceManagement
       device={device}
+      serverUrl={settings.data?.serverUrl}
       bots={bots.data ?? []}
       machines={machines.data ?? []}
       chats={chats.data ?? []}

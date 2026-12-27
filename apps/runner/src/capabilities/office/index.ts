@@ -19,7 +19,7 @@ import { checkDocuments, checkRecalculation, checkRendering } from "./doctor.ts"
 import { createLibreOffice } from "./dsoffice.ts";
 import { inspectOfficeArchive, readOfficeOutput } from "./files.ts";
 import { createPythonOffice } from "./python.ts";
-import { withOfficeScratch } from "./sandbox.ts";
+import { withOfficeScratch, type OfficeScratch } from "./sandbox.ts";
 
 type OfficeOutput = { text: string; images?: { mime: string; data: string }[] };
 
@@ -56,6 +56,37 @@ async function sourceBytes(botId: string, path: string, signal?: AbortSignal): P
   );
   if (!file.data) throw new Error("Office 文件不能超过 20 MB");
   return file.data;
+}
+
+async function checkedInput(
+  scratch: OfficeScratch,
+  bytes: Buffer,
+  format: OfficeFormat,
+  signal?: AbortSignal,
+): Promise<string> {
+  const input = join(scratch.incoming, `source.${format}`);
+  await writeFile(input, bytes, { flag: "wx", mode: 0o400, signal });
+  await inspectOfficeArchive(scratch, { path: input, format }, signal);
+  return input;
+}
+
+/** 在 Office 隔离器里摘要已授权的文件快照，最多读取前二十个段落或幻灯片，或首张工作表的 A1:H20。 */
+export async function readOfficeSummary(
+  bytes: Buffer,
+  format: OfficeFormat,
+  python: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  signal?.throwIfAborted();
+  const office = createPythonOffice(python);
+  if (!office) throw new Error("当前设备未启用 Office 的 Python 读取能力");
+  return withOfficeScratch(async (scratch) => {
+    const input = await checkedInput(scratch, bytes, format, signal);
+    const value = await office.read({ scratch, input, format, selection: {}, signal });
+    signal?.throwIfAborted();
+    if (!value || typeof value !== "object") throw new Error("Office 读取结果无效");
+    return JSON.stringify(value);
+  });
 }
 
 function exportFormat(bytes: Buffer, format: keyof typeof exportMimes | "pdf"): void {
@@ -219,9 +250,7 @@ export function createOffice(options: {
         let input: string | undefined;
         if (args.op !== "create") {
           const bytes = await sourceBytes(botId, args.path, signal);
-          input = join(scratch.incoming, `source.${format}`);
-          await writeFile(input, bytes, { flag: "wx", mode: 0o400, signal });
-          await inspectOfficeArchive(scratch, { path: input, format }, signal);
+          input = await checkedInput(scratch, bytes, format, signal);
         }
         if (args.op === "read" && office && input) {
           const { offset, limit, sheet, range, cached } = args;

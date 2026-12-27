@@ -79,16 +79,14 @@ export async function insertMessage(db: Executor, values: NewMessage): Promise<M
 
 /**
  * 和插入新任务放在同一个事务里。原回复只能接手一次，过期的请求连同新任务一起回滚。
- * 旧步骤的编号只在原任务内唯一，新任务可能复用同一个工具调用编号。
+ * @param parts 已脱敏、重新编号的旧工具步骤
  */
 export async function retryReply(
   db: Executor,
-  reply: MessageRow,
+  reply: Pick<MessageRow, "id" | "runId">,
   runId: string,
+  parts: Part[],
 ): Promise<MessageRow> {
-  const parts = reply.parts.flatMap((part, index) =>
-    part.kind === "tool" ? [{ ...part, id: `previous:${reply.runId}:${index}` }] : [],
-  );
   const [row] = await db
     .update(messages)
     .set({ runId, parts })

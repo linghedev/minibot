@@ -1,5 +1,5 @@
 /** 设备操作的界面用词、配对命令和审批可见性规则。此处不取数据，也不保存私有详情。 */
-import { computerAppsSchema } from "@minibot/protocol";
+import { browserSitesSchema, computerAppsSchema } from "@minibot/protocol";
 import type {
   Bot,
   Device,
@@ -28,6 +28,12 @@ export function deviceTextPreview(text: string) {
 
 type Capability = NonNullable<Device["owner"]>["capabilities"][number];
 
+/** 只拿本机选中的操作与规范化后的应用、站点，供核对配对命令与模拟接入使用。 */
+export type PairingPolicy = Pick<
+  NonNullable<Device["owner"]>,
+  "capabilities" | "computerApps" | "browserSites"
+>;
+
 /** 操作单独授权，新增和修改文件分别显示。 */
 export const DEVICE_ACTION: Record<Capability, string> = {
   read: "读取文件",
@@ -35,9 +41,37 @@ export const DEVICE_ACTION: Record<Capability, string> = {
   update: "修改文件",
   delete: "删除文件",
   disk: "检查磁盘",
-  command: "运行命令",
+  command: "运行受限命令",
   computer: "操作电脑",
+  browser: "读取网页",
+  git: "查看 Git 仓库",
+  office: "提取 Office 文本",
 };
+
+/** 读取和登录都受站点限制，脚本限制只针对读取。 */
+export const DEVICE_BROWSER_LIMITS =
+  "每次仅访问授权的 HTTPS 站点，域名和端口都须一致。读取时禁用脚本，跨站单点登录和依赖脚本的页面可能无法使用。";
+
+/** 设备页、对话审批与持续授权共用同一套说明。网站授权只能免去网页审批，回传内容始终由本机确认。 */
+export function deviceReadNotice(action: "read" | "browser" | "disk", basis: "once" | "grant") {
+  if (action === "browser") {
+    const approval =
+      basis === "grant"
+        ? "有效期内可跳过 minibot 网页上的逐次审批。读取时禁用脚本。"
+        : "批准后，专用浏览器会禁用脚本并读取此页，可能包含登录后可见的内容。";
+    return (
+      approval +
+      "每次都要在接入的 Mac 上核对并确认网页摘录，才会将摘录发给所列 Bot 和模型。团队可能看到回复和交付内容。"
+    );
+  }
+  const approval = basis === "grant" ? "有效期内，符合条件的请求会自动执行。" : "";
+  return (
+    approval +
+    (action === "read"
+      ? "文件副本会保留在 Bot 的工作区，所列模型可处理文件内容。本次读取的共享记录会隐藏文件名和正文，团队仍可能从 Bot 的回复、交付文件或后续操作的输出中看到这些内容。"
+      : "仅将可用容量和总容量送到团队工作环境。回复对团队可见。")
+  );
+}
 
 type ComputerStep = Extract<DeviceRequest["operation"], { action: "computer" }>["step"];
 
@@ -86,32 +120,58 @@ function shellArgument(value: string) {
   return "'" + value.replaceAll("'", "'\"'\"'") + "'";
 }
 
-/** 配对命令只启用一种授权范围。 */
-export type PairingScope = "read,disk" | "computer";
+function lines(text: string) {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
 
-/** 申请配对码前只校验应用列表。收到站点地址后才返回命令，配对码始终由终端另行读取。 */
+/** 只为本次勾选的能力生成参数。收到团队地址后才返回命令，配对码由终端另行读取。 */
 export function pairingCommand(
   serverUrl: string | undefined,
-  scope: PairingScope = "read,disk",
+  scope: readonly Capability[] = ["read", "disk"],
   bundleIds = "",
-): { command?: string; error?: never } | { command?: never; error: string } {
-  let appFlags = "";
-  if (scope === "computer") {
-    const apps = bundleIds
-      .split("\n")
-      .map((id) => id.trim())
-      .filter(Boolean);
-    const result = computerAppsSchema.safeParse(apps);
-    if (!result.success) return { error: "请输入 1 至 5 个不同且有效的 Bundle ID，每行一个。" };
+  sites = "",
+):
+  | { command: string; policy: PairingPolicy; field?: never; error?: never }
+  | { command?: never; policy?: never; field?: never; error?: never }
+  | { command?: never; policy?: never; field: "scope" | "apps" | "sites"; error: string } {
+  if (!scope.length) return { field: "scope", error: "请至少选择一项操作。" };
+  const policy: PairingPolicy = { capabilities: [...scope] };
+  let flags = "";
+  if (scope.includes("computer")) {
+    const result = computerAppsSchema.safeParse(lines(bundleIds));
+    if (!result.success)
+      return { field: "apps", error: "请输入 1 至 5 个不同且有效的 Bundle ID，每行一个。" };
+    policy.computerApps = result.data;
     // 以连字符开头的合法标识必须紧跟等号，避免被命令行解析器当成选项。
-    appFlags = result.data
+    flags += result.data
       .map((id) => ` --computer-app${id.startsWith("-") ? "=" : " "}${shellArgument(id)}`)
       .join("");
   }
+  if (scope.includes("browser")) {
+    const result = browserSitesSchema.safeParse(lines(sites));
+    if (!result.success)
+      return { field: "sites", error: result.error.issues[0]?.message ?? "请核对网站。" };
+    policy.browserSites = result.data;
+    flags += result.data.map((site) => ` --browser-site ${shellArgument(site)}`).join("");
+  }
   if (!serverUrl) return {};
   return {
-    command: `minibot runner device --server ${shellArgument(serverUrl)} --root /专用绝对目录 --allow ${scope}${appFlags} --name 我的Mac`,
+    policy,
+    command: `minibot runner device --server ${shellArgument(serverUrl)} --root /专用绝对目录 --allow ${scope.join(",")}${flags} --name 我的Mac`,
   };
+}
+
+/** 登录和清除只管理一个站点的本机配置，不能附带设备权限或登录凭证。 */
+export function deviceBrowserCommand(
+  serverUrl: string,
+  root: string,
+  site: string,
+  action: "login" | "clear",
+) {
+  return `minibot runner device --server ${shellArgument(serverUrl)} --root ${shellArgument(root)} --browser-site ${shellArgument(site)} --browser-${action} ${shellArgument(site)}`;
 }
 
 /** 只允许给现有触发方式授权。手动触发与计划是否启用无关。 */

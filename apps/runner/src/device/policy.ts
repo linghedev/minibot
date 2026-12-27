@@ -6,20 +6,28 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   DEVICE_FILE_MAX,
+  browserSitesSchema,
   deviceCommand,
   validCommandOutput,
   devicePolicySchema,
-  type ComputerAction,
   type DeviceAction,
   type DeviceCapability,
   type DeviceOutcome,
   type DevicePolicy,
 } from "@minibot/protocol";
-import { runDeviceCommand, runWorker } from "./process.ts";
+import {
+  deviceBrowserExecutable,
+  DeviceBrowserFailure,
+  deviceBrowserRevision,
+  type DeviceBrowserOptions,
+} from "#capabilities/browser/index.ts";
+import { componentConfiguration } from "#cli/component-state.ts";
+import { dataDir } from "#machine/home.ts";
+import { deviceGitProgram, runDeviceCommand, runWorker } from "./process.ts";
 
 type ErrorCode = Extract<DeviceOutcome, { kind: "error" }>["code"];
 type RootIdentity = [number, number, number, number, string][];
-type FileAction = Exclude<DeviceAction, ComputerAction>;
+type FileAction = Exclude<DeviceAction, { action: "computer" | "browser" | "office" | "git" }>;
 
 const knownErrors = new Set([
   "denied",
@@ -66,6 +74,7 @@ function protectedPaths(): string[] {
   const home = homedir();
   return [
     join(home, ".minibot"),
+    join(home, ".minibot-desktop-components"),
     join(home, ".pi"),
     join(home, ".ssh"),
     join(home, ".config"),
@@ -141,6 +150,9 @@ export function devicePaths(
   }
   if (
     overlap(canonicalRoot, home) ||
+    [".minibot-device", ".minibot-desktop-devices"].some((name) =>
+      overlap(canonicalPotential(join(homedir(), name)), canonicalRoot),
+    ) ||
     protectedPaths().some((path) => overlap(path, canonicalRoot) || overlap(path, home))
   ) {
     throw new DeviceSetupError("设备根目录或身份目录与凭证、数据或程序目录重叠。");
@@ -181,39 +193,109 @@ export async function checkDeviceStatePath(path: string): Promise<void> {
 /** 文件执行只在通过实际系统检查的平台启用。 */
 export async function createDevicePolicy(
   root: string,
-  capabilities: DeviceCapability[],
+  configured: DeviceCapability[],
   deviceId: string,
-  computerApps?: string[],
-) {
-  if (capabilities.length && (process.platform !== "darwin" || !process.getuid?.())) {
+  configuredApps?: string[],
+  configuredSites?: string[],
+  home?: string,
+  disabledComponents: readonly ("computer" | "browser" | "office")[] = [],
+): Promise<LocalPolicy> {
+  const disabled = new Set<DeviceCapability>(disabledComponents);
+  const capabilities = configured.filter((capability) => !disabled.has(capability));
+  const computerApps = disabled.has("computer") ? undefined : configuredApps;
+  const originalSites = configuredSites && browserSitesSchema.parse(configuredSites).toSorted();
+  const sites = disabled.has("browser") ? undefined : originalSites;
+  if (configured.length && (process.platform !== "darwin" || !process.getuid?.())) {
     throw new DeviceSetupError(
       "当前平台或用户不支持设备执行。请使用非 root 用户在支持的 macOS 上启动。",
     );
   }
-  const inspected = capabilities.length
+  const inspected = configured.length
     ? getWorkerResult(await runWorker({ phase: "inspect", root }, AbortSignal.timeout(10_000)))
     : { rootIdentity: [] };
   if (!Array.isArray(inspected.rootIdentity)) throw new DeviceSetupError("设备根目录不可用。");
   const rootIdentity = inspected.rootIdentity as RootIdentity;
   if (capabilities.includes("command")) await runDeviceCommand(root, AbortSignal.timeout(10_000));
+  if (capabilities.includes("git") && !deviceGitProgram())
+    throw new DeviceSetupError("请先安装 Xcode 命令行工具或 Xcode，并检查本机 Git。");
+  const needsBrowser = capabilities.includes("browser");
+  const needsOffice = capabilities.includes("office");
+  const config =
+    needsBrowser || needsOffice
+      ? (
+          await componentConfiguration(dataDir, {
+            ...process.env,
+            MINIBOT_BROWSER_ORIGINS: sites?.join(","),
+            MINIBOT_BROWSER_ACTIONS: "0",
+          })
+        ).environment
+      : undefined;
+  const officePython = needsOffice ? config?.MINIBOT_OFFICE_PYTHON : undefined;
+  if (needsOffice && !officePython)
+    throw new DeviceSetupError("请先安装并启用 office 组件，并检查本机隔离支持。");
+  let browser: LocalPolicy["browser"];
+  if (needsBrowser) {
+    const python = config?.MINIBOT_BROWSER_PYTHON;
+    const browserExecutable = config?.MINIBOT_BROWSER_EXECUTABLE;
+    if (!home || !sites || !python || !browserExecutable)
+      throw new DeviceSetupError(
+        "请先启用 browser 组件，设置 MINIBOT_BROWSER_EXECUTABLE 并指定允许的网站。",
+      );
+    try {
+      await deviceBrowserExecutable(browserExecutable);
+    } catch (error) {
+      throw new DeviceSetupError(
+        error instanceof DeviceBrowserFailure
+          ? error.message
+          : "设备浏览器路径不可用，请检查 MINIBOT_BROWSER_EXECUTABLE。",
+      );
+    }
+    const revisions = new Map<string, string>();
+    for (const site of sites) {
+      revisions.set(site, await deviceBrowserRevision({ home, deviceId, site }));
+    }
+    browser = { home, deviceId, python, browserExecutable, revisions };
+  }
+  const configurationVersion = deviceDigest([
+    2,
+    deviceId,
+    root,
+    rootIdentity,
+    configured,
+    ...(configuredApps ? [configuredApps] : []),
+    ...(originalSites ? [originalSites] : []),
+  ]);
+  const availableVersion =
+    capabilities.length === configured.length
+      ? configurationVersion
+      : deviceDigest([configurationVersion, capabilities]);
   const policy = devicePolicySchema.parse({
-    version: deviceDigest([
-      2,
-      deviceId,
-      root,
-      rootIdentity,
-      capabilities,
-      ...(computerApps ? [computerApps] : []),
-    ]),
+    // 本机手动更换登录时保留设备身份，Server 必须作废此前基于旧账号的审批和持续授权。
+    version: browser ? deviceDigest([availableVersion, [...browser.revisions]]) : availableVersion,
     root,
     capabilities,
     ...(computerApps && { computerApps }),
+    ...(sites && { browserSites: sites }),
   });
-  return { policy, rootIdentity };
+  return {
+    policy,
+    rootIdentity,
+    ...(officePython && { officePython }),
+    ...(browser && { browser }),
+    configurationVersion,
+  };
 }
 
 /** 由启动时实际探测得到，只由设备进程构造。 */
-export type LocalPolicy = { policy: DevicePolicy; rootIdentity: RootIdentity };
+export type LocalPolicy = {
+  policy: DevicePolicy;
+  rootIdentity: RootIdentity;
+  officePython?: string | undefined;
+  configurationVersion?: string;
+  browser?: Omit<DeviceBrowserOptions, "site" | "expectedRevision"> & {
+    revisions: ReadonlyMap<string, string>;
+  };
+};
 
 function actionTarget(operation: FileAction): string | undefined {
   if (operation.action === "disk") return undefined;

@@ -9,6 +9,7 @@ import {
   computerFrameSchema,
   computerImageDimensions,
   deviceArgsSchema,
+  withinTaskDevices,
 } from "@minibot/protocol";
 import type { CallOutcome } from "#connection/calls.ts";
 import type { Feature, FeatureContext } from "./features.ts";
@@ -101,7 +102,14 @@ async function receiveScreenshot(ctx: FeatureContext, reply: CallOutcome, signal
 /** 仅显式获准的直接成员任务声明此工具。恢复执行时不得重放电脑操作。 */
 export const computerFeature: Feature = {
   tools(ctx) {
-    if (!ctx.job.devices || !ctx.job.computer || !ctx.job.model.input?.includes("image")) return [];
+    if (
+      !ctx.job.devices ||
+      !ctx.job.computer ||
+      !ctx.job.model.input?.includes("image") ||
+      (ctx.job.deviceTargets &&
+        !ctx.job.deviceTargets.some((item) => item.capabilities.includes("computer")))
+    )
+      return [];
     return [
       {
         name: "computer",
@@ -118,6 +126,11 @@ export const computerFeature: Feature = {
           );
           if (!parsed.success)
             throw new Error("请先列出设备，再填写已获准的应用、准确窗口标题和本步参数。");
+          if (
+            parsed.data.action === "request" &&
+            !withinTaskDevices(ctx.job.deviceTargets, parsed.data.deviceId, "computer")
+          )
+            throw new Error("这台设备或操作不在本次任务的选择范围内。");
           const reply = await ctx.call("device", parsed.data, signal);
           const screenshot =
             parsed.data.action === "request" &&

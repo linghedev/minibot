@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import { deviceBrowserExecutable } from "./device-browser.ts";
 import { createBrowser } from "./index.ts";
 import { allowedBrowserUrl } from "./origins.ts";
 
@@ -32,6 +33,8 @@ test(
   "Chromium 不配置站点时直连本机 HTTP 和 WebSocket",
   { skip: !python || !browserExecutable, timeout: 50_000 },
   async (t) => {
+    assert.ok(browserExecutable);
+    await deviceBrowserExecutable(browserExecutable);
     const site = createServer((req, res) => {
       if (req.url !== "/read?team=blue") {
         res.writeHead(404).end();

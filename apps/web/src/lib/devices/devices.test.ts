@@ -3,6 +3,8 @@ import { test } from "node:test";
 import type { DeviceRequest, Part, Routine } from "@minibot/protocol/api";
 import { splitWork } from "#lib/chats/work-log.ts";
 import {
+  deviceBrowserCommand,
+  deviceReadNotice,
   deviceTextPreview,
   grantDestinationKey,
   pairingCommand,
@@ -72,26 +74,26 @@ test("配对命令引用服务器地址，配对码与终端命令独立", () =>
 
 test("安装组件时先核对应用范围，没有配对地址时不显示设备命令", () => {
   assert.deepEqual(pairingCommand(undefined), {});
-  assert.deepEqual(pairingCommand(undefined, "computer", "com.apple.TextEdit"), {});
-  assert.ok(pairingCommand(undefined, "computer", "TextEdit").error);
+  assert.deepEqual(pairingCommand(undefined, ["computer"], "com.apple.TextEdit"), {});
+  assert.ok(pairingCommand(undefined, ["computer"], "TextEdit").error);
 });
 
 test("切换配对范围时，仅生成当前范围的参数", () => {
   const serverUrl = "https://mini.example.org";
   const apps = " com.apple.TextEdit \r\n\r\ncom.microsoft.Word";
-  const computer = pairingCommand(serverUrl, "computer", apps);
+  const computer = pairingCommand(serverUrl, ["computer"], apps);
   assert.equal(
     computer.command,
     "minibot runner device --server https://mini.example.org --root /专用绝对目录 --allow computer --computer-app com.apple.TextEdit --computer-app com.microsoft.Word --name 我的Mac",
   );
   assert.equal(
-    pairingCommand(serverUrl, "read,disk", apps).command,
+    pairingCommand(serverUrl, ["read", "disk"], apps).command,
     pairingCommand(serverUrl).command,
   );
   const fiveApps = Array.from({ length: 5 }, (_, index) => `org.example.App${index}`);
-  assert.ok(pairingCommand(serverUrl, "computer", fiveApps.join("\n")).command);
+  assert.ok(pairingCommand(serverUrl, ["computer"], fiveApps.join("\n")).command);
   assert.match(
-    pairingCommand(serverUrl, "computer", "-example.App").command ?? "",
+    pairingCommand(serverUrl, ["computer"], "-example.App").command ?? "",
     /--computer-app=-example\.App/,
   );
 });
@@ -108,7 +110,7 @@ test("空列表、重复、超限和非法应用标识均无可复制命令", ()
     "org.example." + "a".repeat(128),
   ];
   for (const apps of invalid) {
-    const result = pairingCommand("https://mini.example.org", "computer", apps);
+    const result = pairingCommand("https://mini.example.org", ["computer"], apps);
     assert.equal(result.command, undefined);
     assert.ok(result.error);
   }
@@ -161,4 +163,76 @@ test("写入内容含不可见指令时，审批人能核对转义文本且可�
     assert.doesNotMatch(preview, /[\p{Cc}\p{Cf}]/u);
     assert.equal(JSON.parse(preview), text);
   }
+});
+
+test("可组合设备能力，关闭浏览器或应用后不会在命令里保留已填内容", () => {
+  const url = "https://mini.example.org";
+  const scope = ["office", "git", "computer", "browser"] as const;
+  const apps = "com.apple.TextEdit";
+  const sites = "https://Example.org/\nhttps://docs.example.org:443";
+  assert.deepEqual(pairingCommand(undefined, scope, apps, sites), {});
+  assert.deepEqual(pairingCommand(url, scope, apps, sites).policy, {
+    capabilities: scope,
+    computerApps: [apps],
+    browserSites: ["https://example.org", "https://docs.example.org"],
+  });
+  assert.deepEqual(pairingCommand(url, ["disk"], apps, sites).policy, { capabilities: ["disk"] });
+  assert.equal(
+    pairingCommand(url, scope, apps, sites).command,
+    "minibot runner device --server https://mini.example.org --root /专用绝对目录 --allow office,git,computer,browser --computer-app com.apple.TextEdit --browser-site https://example.org --browser-site https://docs.example.org --name 我的Mac",
+  );
+  assert.equal(
+    pairingCommand(url, ["read", "disk"], apps, sites).command,
+    pairingCommand(url).command,
+  );
+  assert.equal(pairingCommand(url, []).field, "scope");
+});
+
+test("浏览器网站必须是完整 HTTPS 来源，规范化重复项和命令注入均不可生成配对命令", () => {
+  for (const sites of [
+    "",
+    "https://example.org/\nhttps://EXAMPLE.org",
+    "https://example.org/customer",
+    "https://example.org?token=private",
+    "https://x:y@example.org",
+    "https://example.org; echo test",
+    "https://example.org\n--allow command",
+    "http://example.org",
+    "https://*.example.org",
+    Array.from({ length: 17 }, (_, i) => `https://${i}.example.org`).join("\n"),
+  ]) {
+    const result = pairingCommand("https://mini.example.org", ["browser"], "", sites);
+    assert.equal(result.command, undefined);
+    assert.equal(result.field, "sites");
+    assert.ok(result.error);
+  }
+});
+
+test("登录和清除仅包含目标站点，路径里的空格和引号按单个参数传入", () => {
+  for (const action of ["login", "clear"] as const) {
+    assert.equal(
+      deviceBrowserCommand(
+        "https://mini.example.org",
+        "/Users/me/O'Hara documents",
+        "https://example.org",
+        action,
+      ),
+      `minibot runner device --server https://mini.example.org --root '/Users/me/O'"'"'Hara documents' --browser-site https://example.org --browser-${action} https://example.org`,
+    );
+  }
+});
+
+test("网站持续授权仍需本机逐次确认，文件授权说明保留副本和后续团队可见范围", () => {
+  for (const basis of ["once", "grant"] as const) {
+    const website = deviceReadNotice("browser", basis);
+    assert.match(website, /每次.*Mac.*确认网页摘录/);
+    assert.doesNotMatch(website, /自动执行/);
+    const file = deviceReadNotice("read", basis);
+    assert.match(file, /文件副本.*保留.*工作区/);
+    assert.match(file, /隐藏文件名和正文.*团队.*回复.*交付文件.*后续/);
+    assert.doesNotMatch(deviceReadNotice("disk", basis), /网页摘录|文件副本/);
+  }
+  assert.match(deviceReadNotice("browser", "grant"), /跳过.*网页.*审批/);
+  assert.match(deviceReadNotice("read", "grant"), /自动执行/);
+  assert.doesNotMatch(deviceReadNotice("read", "once"), /自动执行/);
 });

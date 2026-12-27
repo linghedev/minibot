@@ -211,9 +211,18 @@ export function Gallery() {
       title: "群聊 · 跨环境协作",
       note: "请编辑根据活动策划的回复写邀请短信（场景 5）",
     },
-    { to: paths.devices, title: "设备", note: "配对、确认操作、管理策略、授权和记录" },
+    {
+      to: paths.devices,
+      title: "设备",
+      note: "核对网页、Office、Git 操作，管理设备权限和网站授权",
+    },
     { to: `${paths.devices}?empty`, title: "设备 · 首次接入", note: "生成配对码并模拟在终端确认" },
     { to: `${paths.devices}?viewer`, title: "设备 · 团队成员", note: "只看到共享设备的公开信息" },
+    {
+      to: paths.bot("bot-fs-26"),
+      title: "对话 · 使用设备",
+      note: "勾选多台设备并逐台调整操作范围，或把本次任务限定在工作环境",
+    },
     {
       to: paths.bot("bot-host-35"),
       title: "对话 · 只读授权",

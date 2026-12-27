@@ -28,7 +28,13 @@ import {
 } from "#components/ui/alert-dialog.tsx";
 import { FieldHint, Label } from "#components/ui/input.tsx";
 import { Switch } from "#components/ui/switch.tsx";
-import { DEVICE_ACTION, DEVICE_STATUS, DEVICE_TRIGGER } from "#lib/devices/devices.ts";
+import {
+  DEVICE_ACTION,
+  DEVICE_BROWSER_LIMITS,
+  DEVICE_STATUS,
+  DEVICE_TRIGGER,
+  deviceBrowserCommand,
+} from "#lib/devices/devices.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { useAction } from "#lib/use-action.ts";
 import { useNow } from "#lib/use-now.ts";
@@ -92,10 +98,12 @@ function ConfirmDeviceAction({
 
 function PolicyCard({
   device,
+  serverUrl,
   onUpdate,
   onUnpair,
 }: {
   device: OwnedDevice;
+  serverUrl: string | undefined;
   onUpdate: (policy: Policy) => Promise<unknown>;
   onUnpair: () => Promise<unknown>;
 }) {
@@ -162,6 +170,9 @@ function PolicyCard({
             </div>
           ))}
         </div>
+        <FieldHint>
+          在本机停用组件后，原有审批和持续授权会失效。重新启用组件后，请在这里重新打开相应操作并保存策略。
+        </FieldHint>
       </fieldset>
       {owner.computerApps?.length ? (
         <div className="space-y-2">
@@ -178,6 +189,55 @@ function PolicyCard({
           </FieldHint>
         </div>
       ) : null}
+      {owner.browserSites?.length ? (
+        <div className="min-w-0 space-y-2">
+          <p className="text-label-md text-muted-foreground">本机允许读取的网站</p>
+          <ul className="space-y-1 text-mono-md">
+            {owner.browserSites.map((site) => (
+              <li className="wrap-anywhere" key={site}>
+                {site}
+              </li>
+            ))}
+          </ul>
+          <FieldHint>{DEVICE_BROWSER_LIMITS}</FieldHint>
+          <FieldHint>
+            仅限你与 Bot 单聊。即使有持续授权，每次发送网页摘录前也须在这台 Mac 上确认。
+          </FieldHint>
+          <FieldHint>
+            登录状态保留在这台 Mac 的专用浏览器里。桌面端可在
+            <span className="inline-block">「设备 → 管理这台 Mac…」</span>
+            中登录或清除。设备重新连接后，原有授权将失效。
+          </FieldHint>
+          {serverUrl && (
+            <details className="min-w-0">
+              <summary className="cursor-pointer text-label-md">用终端管理网站登录</summary>
+              <FieldHint className="my-2">
+                在接入的 Mac
+                上停止设备进程，用原账号和浏览器配置执行登录或清除命令。登录后关闭浏览器窗口，按终端提示确认保存。再用原接入命令重启设备，保持交互终端开启以确认摘录。
+              </FieldHint>
+              <ul className="space-y-3">
+                {owner.browserSites.map((site) => (
+                  <li key={site} className="grid min-w-0 gap-2">
+                    <p className="text-mono-md wrap-anywhere">{site}</p>
+                    <CopyField
+                      wrap
+                      multiline
+                      value={deviceBrowserCommand(serverUrl, owner.root, site, "login")}
+                      label="复制登录命令"
+                    />
+                    <CopyField
+                      wrap
+                      multiline
+                      value={deviceBrowserCommand(serverUrl, owner.root, site, "clear")}
+                      label="复制清除命令"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      ) : null}
       {changed && <FieldHint>保存策略会使这台设备的待确认请求和持续授权失效。</FieldHint>}
       {save.error && <FieldHint error>没有保存策略：{save.error}</FieldHint>}
       {save.done && !changed && <FieldHint>设备策略已保存。</FieldHint>}
@@ -188,7 +248,7 @@ function PolicyCard({
         <ConfirmDeviceAction
           label="解除配对"
           title={`解除「${device.name}」的配对？`}
-          description="设备会断开连接，现有请求和持续授权将失效。再次接入需要新的配对码。"
+          description="设备会断开连接，现有请求和持续授权将失效。工作区中的文件副本和已交付的内容仍会保留。再次接入需要重新配对。"
           onConfirm={onUnpair}
         />
       </div>
@@ -230,12 +290,12 @@ function GrantRow({
   onRevoke: () => Promise<unknown>;
 }) {
   const active = grant.active && grant.expiresAt > now;
-  const member = grant.kind === "member" && members.find((item) => item.id === grant.memberId);
+  const member = grant.kind !== "routine" && members.find((item) => item.id === grant.memberId);
   return (
     <li className="min-w-0 space-y-2 py-3 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 text-title wrap-anywhere">
-          {grant.kind === "member"
+          {grant.kind !== "routine"
             ? personName(members, grant.memberId)
             : (routineNames.get(grant.routineId) ?? "例行任务")}
         </p>
@@ -245,7 +305,7 @@ function GrantRow({
             <ConfirmDeviceAction
               label="撤销授权"
               title="撤销这条持续授权？"
-              description="撤销会阻止继续用这条规则访问设备。已经交给团队的内容仍可能留在对话和任务中。"
+              description="撤销后不能再用这条授权访问设备。工作区中的文件副本和已交付的内容仍会保留。"
               onConfirm={onRevoke}
             />
           </span>
@@ -280,6 +340,10 @@ function GrantRow({
             {grant.kind === "member" ? (
               <>
                 只读目录 <code>{grant.directory}</code>
+              </>
+            ) : grant.kind === "browser" ? (
+              <>
+                本人单聊 · 只读网站 <code>{grant.site}</code> · 每次摘录需本机确认
               </>
             ) : (
               <>
@@ -373,6 +437,7 @@ function DataSection<T>({
 /** 策略、授权和记录的请求独立加载，修改完成后由外层同步。 */
 export function DeviceManagement({
   device,
+  serverUrl,
   grants,
   machines,
   records,
@@ -386,6 +451,7 @@ export function DeviceManagement({
   onRevoke,
 }: {
   device: OwnedDevice;
+  serverUrl: string | undefined;
   grants: Source<readonly DeviceGrant[]>;
   machines: readonly Machine[];
   records: Source<readonly DeviceRecord[]>;
@@ -401,7 +467,7 @@ export function DeviceManagement({
   const now = useNow(Boolean(grants.data?.some((grant) => grant.active)));
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3">
-      <PolicyCard device={device} onUpdate={onUpdate} onUnpair={onUnpair} />
+      <PolicyCard device={device} serverUrl={serverUrl} onUpdate={onUpdate} onUnpair={onUnpair} />
       <Card>
         <CardHeader className="justify-between">
           <CardTitle>持续授权</CardTitle>

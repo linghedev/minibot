@@ -47,6 +47,34 @@ const frame: LocalFrame = {
 
 const deadline = () => Date.now() + 5000;
 
+test("同一窗口由一个任务占用，改标题不能换任务，结束或超时释放", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const device = deviceComputer(
+    [appId],
+    () => owner,
+    async () => ({ kind: "window", window }),
+  );
+  const observe = instruction({ kind: "observe" });
+  const another = instruction({ kind: "observe" });
+  const signal = new AbortController().signal;
+  async function open(step: typeof observe) {
+    return device.execute(step, device.prepare(step).fingerprint, deadline(), signal, async () =>
+      assert.fail(),
+    );
+  }
+  await open(observe);
+  assert.throws(() => device.prepare(another), /limit/);
+  await assert.rejects(
+    open({ ...another, operation: { ...another.operation, window: "新标题" } }),
+    /limit/,
+  );
+  device.close(observe.computerContext);
+  await open(another);
+  t.mock.timers.tick(181_000);
+  await open(observe);
+  device.stop();
+});
+
 function instruction(step: ComputerAction["step"], computerContext = randomUUID()) {
   return {
     operationId: randomUUID(),

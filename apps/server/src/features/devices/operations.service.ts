@@ -7,6 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import {
   COMPUTER_EXECUTE_MS,
+  DEVICE_BROWSER_EXECUTE_MS,
   COMPUTER_IMAGE_NAME,
   computerAccessSchema,
   deviceCommand,
@@ -74,6 +75,7 @@ type Operation = {
   prepared?: Prepared;
   grantId?: string;
   computer?: { scope: ComputerScope; access: ComputerAccess };
+  browserAccess?: ComputerAccess;
   sent: boolean;
   deadline?: number;
   disconnected?: boolean;
@@ -138,6 +140,7 @@ function instruction(op: Operation): Extract<DeviceServerMessage, { type: "devic
     scope,
     expiresAt: expiresAt.getTime(),
     operation: op.operation,
+    ...(op.browserAccess && { browserAccess: op.browserAccess }),
     ...(op.computer && {
       computerContext: op.computer.scope.id,
       computerAccess: op.computer.access,
@@ -230,7 +233,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       const op = active.get(message.operationId);
       if (!op || op.row.deviceId !== deviceId || op.cancelled) return;
       void queue(operations, message.operationId, async () => {
-        if (!open(op)) return;
+        if (!open(op)) return cancel(op, "stale");
         if (message.type === "device.prepared" && op.row.status === "preparing")
           await onPrepared(op, message);
         else if (message.type === "device.result" && op.row.status === "executing" && op.sent)
@@ -239,21 +242,21 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     },
   });
 
-  const grants = createDeviceGrants(db, events, identity.online, (id) => {
-    revokeMatching((row) => row.grantId === id, "revoked");
-  });
+  function grantsRevoked(ids: readonly string[]) {
+    if (!ids.length) return;
+    const revoked = new Set(ids);
+    revokeMatching((row) => !!row.grantId && revoked.has(row.grantId), "revoked");
+  }
+
+  const grants = createDeviceGrants(db, events, identity.online, (id) => grantsRevoked([id]));
 
   function open(op: Operation) {
     return (
       !op.cancelled &&
       !op.finished &&
-      !op.source.signal?.aborted &&
-      !invalidated.has(op.row.jobId) &&
-      !!hub.job(op.row.jobId) &&
-      (!op.computer ||
-        (computer.current(op.computer.scope) &&
-          Date.now() < (op.deadline ?? op.row.expiresAt.getTime()) &&
-          workInProgress(op.source, op.row.toolCallId, "computer")))
+      Date.now() < (op.deadline ?? op.row.expiresAt.getTime()) &&
+      (!op.computer || computer.current(op.computer.scope)) &&
+      workInProgress(op.source, op.row.toolCallId, op.computer ? "computer" : "device")
     );
   }
 
@@ -363,7 +366,12 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     onPart(job, change) {
       if (!("part" in change)) return;
       const { part } = change;
-      if (part.kind !== "tool" || part.tool !== "computer" || part.state === "running") return;
+      if (
+        part.kind !== "tool" ||
+        (part.tool !== "computer" && part.tool !== "device") ||
+        part.state === "running"
+      )
+        return;
       if (part.state === "error")
         computer.clear((scope) => scope.jobId === job.id && scope.toolCallId === part.id);
       for (const op of active.values())
@@ -419,20 +427,22 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     const row = await db.transaction(async (tx) => {
       if (status === "succeeded") await recheck(tx, op);
       return transition(tx, op.row.id, op.row.status, status, {
+        ...(status === "succeeded" && { checkTime: true, deadline: op.deadline }),
         changes: { endedAt: new Date(), reason: reason ?? null },
       });
     });
     if (!row || !open(op)) return cancel(op, "stale");
     op.row = row;
     if (op.computer && outcome) computer.advance(op.computer.scope, outcome);
-    settle(op, reply ?? operationError(status, reason));
+    settle(op, reply ?? operationError(status, reason, op.sent ? op.operation.action : undefined));
   }
 
   async function receive(op: Operation, outcome: DeviceOutcome) {
     if (outcome.kind === "error")
       return finish(
         op,
-        op.computer && (outcome.code === "denied" || outcome.code === "expired")
+        (op.computer || op.operation.action === "browser") &&
+          (outcome.code === "denied" || outcome.code === "expired")
           ? outcome.code
           : "failed",
         outcome.code,
@@ -510,7 +520,12 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       return;
     }
     const deadline = Math.min(
-      Date.now() + (op.computer ? COMPUTER_EXECUTE_MS : timeLimit),
+      Date.now() +
+        (op.computer
+          ? COMPUTER_EXECUTE_MS
+          : op.operation.action === "browser"
+            ? DEVICE_BROWSER_EXECUTE_MS
+            : timeLimit),
       row.expiresAt.getTime(),
     );
     if (deadline <= Date.now()) return finish(op, "expired", "expired");
@@ -548,14 +563,16 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       const target =
         action.action === "computer"
           ? action.window
-          : posix.join(
-              device.policy.root,
-              action.action === "disk"
-                ? "."
-                : action.action === "command"
-                  ? action.cwd
-                  : action.path,
-            );
+          : action.action === "browser"
+            ? action.url
+            : posix.join(
+                device.policy.root,
+                action.action === "disk"
+                  ? "."
+                  : action.action === "command" || action.action === "git"
+                    ? action.cwd
+                    : action.path,
+              );
       if (reply.target !== target) throw stale();
       return transition(tx, op.row.id, "preparing", "waiting", {
         checkTime: true,
@@ -603,11 +620,12 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     if (!callId || invalidated.has(jobId)) throw inaccessible();
     const { deviceId, operation, toolCallId } = input;
     if (operation.action === "command" && !deviceCommand(operation))
-      throw new AppError("invalid", "设备只支持 df -h .、uname -m 和 true，参数必须完整匹配");
+      throw new AppError("invalid", "设备只支持已列出的诊断命令，程序和参数必须完整匹配");
     const requestHash = digest([deviceId, operation]);
     const actor = await principal(db, hub, source);
     const toolName = operation.action === "computer" ? "computer" : "device";
     let binding: Operation["computer"];
+    let browserAccess: ComputerAccess | undefined;
     const result = await db
       .transaction(async (tx) => {
         watch(source, toolCallId, toolName);
@@ -649,8 +667,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
         if (!grant && actor.origin.kind === "routine") throw inaccessible();
         if (await unresolved(tx, jobId, requestHash)) throw operationError("unknown");
         let computerExpiresAt = Infinity;
-        if (operation.action === "computer") {
-          watch(source, toolCallId, "computer");
+        if (operation.action === "computer" || operation.action === "browser") {
           if (!identity.online(deviceId)) throw inaccessible();
           const access = computerAccessSchema.safeParse({
             ownerId: device.ownerId,
@@ -661,9 +678,13 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
             model: actor.model,
           });
           if (!access.success) throw inaccessible();
-          const claim = computer.claim(source, deviceId, device.ownerId, operation, toolCallId);
-          computerExpiresAt = claim.expiresAt;
-          binding = { scope: claim.scope, access: access.data };
+          if (operation.action === "browser") {
+            browserAccess = access.data;
+          } else {
+            const claim = computer.claim(source, deviceId, device.ownerId, operation, toolCallId);
+            computerExpiresAt = claim.expiresAt;
+            binding = { scope: claim.scope, access: access.data };
+          }
         }
         const scope = immutable(source, actor, device, requestHash, toolCallId, binding?.scope.id);
         const row = await newOperation(tx, {
@@ -735,6 +756,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
       sent: false,
       ...(grant && { grantId: grant.id }),
       ...(binding && { computer: binding }),
+      ...(browserAccess && { browserAccess }),
     };
     active.set(row.id, op);
     source.signal?.addEventListener(
@@ -784,13 +806,27 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
           part.kind === "tool" &&
           part.tool === tool &&
           part.id === toolCallId &&
-          (tool === "device" || part.state === "running"),
+          part.state === "running",
       )
     );
   }
 
   function watch(source: CallSource, toolCallId: string, tool: "device" | "computer") {
-    if (!workInProgress(source, toolCallId, tool)) throw inaccessible();
+    if (workInProgress(source, toolCallId, tool)) return;
+    // 迟到的重复调用只能看到原步骤的未知状态，不能再申请操作或取回内容。
+    if (
+      hub
+        .job(source.jobId)
+        ?.parts.some(
+          (part) =>
+            part.kind === "tool" &&
+            part.tool === tool &&
+            part.id === toolCallId &&
+            part.device?.status === "unknown",
+        )
+    )
+      throw operationError("unknown");
+    throw inaccessible();
   }
 
   async function takeScreenshot(
@@ -824,6 +860,7 @@ export function createDeviceOperations({ db, hub, events }: { db: Db; hub: Hub; 
     identity,
     transfers,
     grants,
+    grantsRevoked,
     async file(jobId: string, id: string) {
       const job = hub.job(jobId);
       const item = completed.get(jobId)?.get(id);

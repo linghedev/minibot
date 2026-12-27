@@ -11,6 +11,7 @@ import { startBrowserProxy } from "./proxy.ts";
 import { BrowserActionError, type BrowserDriver, type BrowserOutput } from "./session.ts";
 import { browserWorker } from "./worker.ts";
 
+const browserRuntime = { startLocalMcp, startBrowserProxy };
 const maxBytes = 20 * 1024 * 1024;
 const downloadId = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/u;
 
@@ -77,7 +78,98 @@ async function output(botId: string, root: string, result: LocalMcpResult, signa
   return { text, images: [image] } satisfies BrowserOutput;
 }
 
-/** 用指定的 Python 与 Chromium 打开隔离的 Browser Use 1.0.12。代理和临时目录由同一个会话持有。 */
+/** 启动独立的代理和 MCP。浏览器配置由调用方准备，close 等待进程结束后删除本次会话目录。 */
+export async function openBrowserWorker(
+  options: {
+    python: string;
+    browserExecutable: string;
+    origins: ReadonlySet<string>;
+    allowActions: boolean;
+    mode?: "device-read" | "device-login";
+    prepareProfile?: (temporaryProfile: string) => Promise<string>;
+    timeoutMs?: number;
+  },
+  signal: AbortSignal,
+  runtime = browserRuntime,
+) {
+  signal.throwIfAborted();
+  const root = await mkdtemp(join(await realpath(tmpdir()), "mb-bu-"));
+  let proxy: Awaited<ReturnType<typeof startBrowserProxy>> | undefined;
+  let client: LocalMcp | undefined;
+  let closing: Promise<void> | undefined;
+
+  function close() {
+    return (closing ??= (async () => {
+      // 等到代理和进程都关闭后再删文件，防止 Chromium 在已清理的位置重新创建文件。
+      try {
+        await Promise.all([proxy?.close(), client?.close()]);
+      } finally {
+        await rm(root, { recursive: true, force: true, maxRetries: 3 });
+      }
+    })());
+  }
+
+  try {
+    const profile = join(root, "profile");
+    const preparedProfile = options.prepareProfile
+      ? await options.prepareProfile(profile)
+      : profile;
+    const folders = ["home", "config", "cache", "data"];
+    if (!options.mode) folders.push("uploads", "downloads");
+    await Promise.all(folders.map((name) => mkdir(join(root, name), { mode: 0o700 })));
+    if (options.origins.size || options.mode)
+      proxy = await runtime.startBrowserProxy(options.origins, undefined, !!options.mode);
+    signal.throwIfAborted();
+    const startup = new AbortController();
+    // 首次调用的取消信号只管握手，后续调用各自传入本轮的信号。
+    const abort = addAbortListener(signal, () => startup.abort());
+    const mcp = (client = await runtime
+      .startLocalMcp(
+        {
+          command: options.python,
+          args: ["-I", "-B", "-u", "-c", browserWorker],
+          cwd: root,
+          env: {
+            PATH: "/usr/bin:/bin",
+            HOME: join(root, "home"),
+            XDG_CONFIG_HOME: join(root, "config"),
+            XDG_CACHE_HOME: join(root, "cache"),
+            XDG_DATA_HOME: join(root, "data"),
+            XDG_RUNTIME_DIR: root,
+            TMPDIR: root,
+            BH_RUNTIME_DIR: root,
+            BH_TMP_DIR: root,
+            BH_TAB_MARKER: "0",
+            PYTHON_DOTENV_DISABLED: "1",
+            ANONYMIZED_TELEMETRY: "false",
+            BROWSER_USE_SETUP_LOGGING: "false",
+            MINIBOT_BROWSER_EXECUTABLE: options.browserExecutable,
+            MINIBOT_BROWSER_PROFILE: preparedProfile,
+            MINIBOT_BROWSER_MODE: options.mode ?? "workspace",
+            ...(proxy && {
+              MINIBOT_BROWSER_PROXY: String(proxy.port),
+              MINIBOT_BROWSER_DENY_PROXY: String(proxy.blockedPort),
+            }),
+            MINIBOT_BROWSER_ORIGINS: JSON.stringify([...options.origins]),
+            MINIBOT_BROWSER_ACTIONS: options.allowActions ? "1" : "0",
+          },
+          timeoutMs: options.timeoutMs ?? 45_000,
+          maxBytes: options.mode ? 2 * 1024 * 1024 : 64 * 1024 * 1024,
+          clientName: "minibot-browser",
+        },
+        startup.signal,
+      )
+      .finally(() => abort[Symbol.dispose]()));
+    signal.throwIfAborted();
+    if (!mcp.tools.includes("browser")) throw new Error("未找到本地浏览器工具");
+    return { root, mcp, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+/** 用指定的 Python 与 Chromium 打开工作环境的临时浏览器，文件经工作区授权接口传输。 */
 export function browserUseDriver(
   options: {
     botId: string;
@@ -86,117 +178,50 @@ export function browserUseDriver(
     origins: ReadonlySet<string>;
     allowActions: boolean;
   },
-  runtime = { startLocalMcp, startBrowserProxy },
+  runtime = browserRuntime,
 ): BrowserDriver {
   return {
     async open(signal) {
-      signal.throwIfAborted();
-      const root = await mkdtemp(join(await realpath(tmpdir()), "mb-bu-"));
-      let proxy: Awaited<ReturnType<typeof startBrowserProxy>> | undefined;
-      let client: LocalMcp | undefined;
-      let closing: Promise<void> | undefined;
+      const { root, mcp, close } = await openBrowserWorker(options, signal, runtime);
       let uploadedBytes = 0;
       let uploadedCount = 0;
-
-      function close() {
-        return (closing ??= (async () => {
-          // 等到代理和进程都关闭后再删文件，防止 Chromium 在已清理的位置重新创建文件。
-          try {
-            await Promise.all([proxy?.close(), client?.close()]);
-          } finally {
-            await rm(root, { recursive: true, force: true, maxRetries: 3 });
-          }
-        })());
-      }
-
-      try {
-        await Promise.all(
-          ["home", "config", "cache", "data", "uploads", "downloads"].map((name) =>
-            mkdir(join(root, name), { mode: 0o700 }),
-          ),
-        );
-        if (options.origins.size) proxy = await runtime.startBrowserProxy(options.origins);
-        signal.throwIfAborted();
-        const startup = new AbortController();
-        // 首次调用的取消信号只管握手，后续调用各自传入本轮的信号。
-        const abort = addAbortListener(signal, () => startup.abort());
-        const mcp = (client = await runtime
-          .startLocalMcp(
-            {
-              command: options.python,
-              args: ["-I", "-B", "-u", "-c", browserWorker],
-              cwd: root,
-              env: {
-                PATH: "/usr/bin:/bin",
-                HOME: join(root, "home"),
-                XDG_CONFIG_HOME: join(root, "config"),
-                XDG_CACHE_HOME: join(root, "cache"),
-                XDG_DATA_HOME: join(root, "data"),
-                XDG_RUNTIME_DIR: root,
-                TMPDIR: root,
-                BH_RUNTIME_DIR: root,
-                BH_TMP_DIR: root,
-                BH_TAB_MARKER: "0",
-                PYTHON_DOTENV_DISABLED: "1",
-                ANONYMIZED_TELEMETRY: "false",
-                BROWSER_USE_SETUP_LOGGING: "false",
-                MINIBOT_BROWSER_EXECUTABLE: options.browserExecutable,
-                ...(proxy && {
-                  MINIBOT_BROWSER_PROXY: String(proxy.port),
-                  MINIBOT_BROWSER_DENY_PROXY: String(proxy.blockedPort),
-                }),
-                MINIBOT_BROWSER_ORIGINS: JSON.stringify([...options.origins]),
-                MINIBOT_BROWSER_ACTIONS: options.allowActions ? "1" : "0",
-              },
-              timeoutMs: 45_000,
-              maxBytes: 64 * 1024 * 1024,
-              clientName: "minibot-browser",
-            },
-            startup.signal,
-          )
-          .finally(() => abort[Symbol.dispose]()));
-        if (!mcp.tools.includes("browser")) throw new Error("未找到本地浏览器工具");
-        return {
-          async execute(args, operationSignal) {
-            let request: Record<string, unknown> = args;
-            if (args.op === "upload") {
-              if (uploadedCount >= 32 || uploadedBytes >= maxBytes * 4)
-                throw new BrowserActionError("本次浏览器会话的上传暂存已达到上限");
-              const limit = Math.min(maxBytes, maxBytes * 4 - uploadedBytes);
-              const file = await readWorkspaceFile(
-                options.botId,
-                args.path,
-                limit,
-                undefined,
-                operationSignal,
-              ).catch(() => {
-                throw new BrowserActionError("无法读取此工作区文件");
-              });
-              if (!file.data) throw new BrowserActionError("此文件超过浏览器上传大小上限");
-              operationSignal.throwIfAborted();
-              const token = randomUUID().replaceAll("-", "");
-              const name = filename(basename(args.path));
-              const folder = join(root, "uploads", token);
-              await mkdir(folder, { mode: 0o700 });
-              await writeFile(join(folder, name), file.data, {
-                mode: 0o600,
-                flag: "wx",
-                signal: operationSignal,
-              });
-              uploadedBytes += file.size;
-              uploadedCount += 1;
-              request = { op: args.op, ref: args.ref, staged: `${token}/${name}` };
-            }
-            const result = await mcp.call("browser", request, operationSignal);
+      return {
+        async execute(args, operationSignal) {
+          let request: Record<string, unknown> = args;
+          if (args.op === "upload") {
+            if (uploadedCount >= 32 || uploadedBytes >= maxBytes * 4)
+              throw new BrowserActionError("本次浏览器会话的上传暂存已达到上限");
+            const limit = Math.min(maxBytes, maxBytes * 4 - uploadedBytes);
+            const file = await readWorkspaceFile(
+              options.botId,
+              args.path,
+              limit,
+              undefined,
+              operationSignal,
+            ).catch(() => {
+              throw new BrowserActionError("无法读取此工作区文件");
+            });
+            if (!file.data) throw new BrowserActionError("此文件超过浏览器上传大小上限");
             operationSignal.throwIfAborted();
-            return output(options.botId, root, result, operationSignal);
-          },
-          close,
-        };
-      } catch (error) {
-        await close();
-        throw error;
-      }
+            const token = randomUUID().replaceAll("-", "");
+            const name = filename(basename(args.path));
+            const folder = join(root, "uploads", token);
+            await mkdir(folder, { mode: 0o700 });
+            await writeFile(join(folder, name), file.data, {
+              mode: 0o600,
+              flag: "wx",
+              signal: operationSignal,
+            });
+            uploadedBytes += file.size;
+            uploadedCount += 1;
+            request = { op: args.op, ref: args.ref, staged: `${token}/${name}` };
+          }
+          const result = await mcp.call("browser", request, operationSignal);
+          operationSignal.throwIfAborted();
+          return output(options.botId, root, result, operationSignal);
+        },
+        close,
+      };
     },
   };
 }

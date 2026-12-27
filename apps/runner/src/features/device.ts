@@ -3,36 +3,56 @@
  * 导入独立文件后确认清理。断线恢复只认原操作的内容摘要，不能因此再次读取成员设备。
  */
 import { createHash } from "node:crypto";
-import { DEVICE_FILE_MAX, deviceArgsSchema } from "@minibot/protocol";
+import {
+  DEVICE_FILE_MAX,
+  deviceArgsSchema,
+  deviceCapabilitySchema,
+  withinTaskDevices,
+  type DeviceCapability,
+} from "@minibot/protocol";
 import type { CallOutcome } from "#connection/calls.ts";
 import { importDeviceFile, readWorkspaceFile, workspaceDevicePath } from "#machine/workspace.ts";
 import { workspaceIsolationAvailable, WORKSPACE_UNAVAILABLE } from "#tools/bash.ts";
 import type { Feature, FeatureContext } from "./features.ts";
 
-const parameters = {
-  type: "object",
-  additionalProperties: false,
-  required: ["action"],
-  properties: {
-    action: {
-      type: "string",
-      enum: ["list", "read", "disk", "create", "update", "delete", "command"],
-    },
-    deviceId: { type: "string", description: "list 返回的设备编号，同名时先询问成员" },
-    path: {
-      type: "string",
-      description: "成员明确指定的文件，相对于设备开放目录，不得猜测、扫描或使用绝对路径",
-    },
-    text: { type: "string", description: "create 或 update 要写入的完整内容", maxLength: 65536 },
-    command: {
-      type: "string",
-      description:
-        "仅支持 df（args 为 -h 和 .）、uname（args 为 -m）、true（空参数）。不能传脚本或 Shell",
-    },
-    args: { type: "array", items: { type: "string" }, description: "准确的参数列表" },
-    cwd: { type: "string", description: "命令在设备上的相对工作目录，根目录为 ." },
+const fields = {
+  path: {
+    type: "string",
+    description: "成员明确指定的文件，相对于设备开放目录，不得猜测、扫描或使用绝对路径",
   },
+  text: { type: "string", description: "要写入的完整文件内容", maxLength: 65536 },
+  url: {
+    type: "string",
+    description: "仅 browser 使用。设备允许的站点内的完整 HTTPS 网址，不含账号、密码或令牌",
+  },
+  op: {
+    type: "string",
+    enum: ["status", "log", "branch"],
+    description: "仅 git 使用，读取仓库状态、近期提交或分支",
+  },
+  command: {
+    type: "string",
+    description:
+      "仅支持 df -h .、uname -m、uname -s、date -u、sw_vers -productVersion、true。参数分开放在 args 里",
+  },
+  args: { type: "array", items: { type: "string" }, description: "准确的参数列表" },
+  cwd: { type: "string", description: "设备上的相对工作目录，根目录为 ." },
 };
+
+const operations = {
+  read: { help: "取文件副本", fields: ["path"] },
+  disk: { help: "查容量", fields: [] },
+  create: { help: "新建文件", fields: ["path", "text"] },
+  update: { help: "完整改写文件", fields: ["path", "text"] },
+  delete: { help: "删除文件", fields: ["path"] },
+  command: { help: "运行固定命令", fields: ["command", "args", "cwd"] },
+  browser: { help: "用设备专用浏览器读取获准页面的静态文字", fields: ["url"] },
+  office: { help: "在设备上提取指定 Office 文件的部分内容", fields: ["path"] },
+  git: { help: "只读本地仓库", fields: ["op", "cwd"] },
+} satisfies Record<
+  Exclude<DeviceCapability, "computer">,
+  { help: string; fields: (keyof typeof fields)[] }
+>;
 
 async function receiveFile(
   ctx: FeatureContext,
@@ -80,25 +100,59 @@ async function receiveFile(
 export const deviceFeature: Feature = {
   tools(ctx) {
     if (!ctx.job.devices) return [];
+    const targets = ctx.job.deviceTargets;
+    const actions = deviceCapabilitySchema.options
+      .filter((action) => action !== "computer")
+      .filter(
+        (action) => !targets || targets.some((target) => target.capabilities.includes(action)),
+      );
+    if (!actions.length) return [];
+    const allowedFields = new Set(actions.flatMap((action) => operations[action].fields));
     return [
       {
         name: "device",
         policy: { execution: "sequential", replay: "safe", visibility: "private" },
-        parameters,
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["action"],
+          properties: {
+            action: { type: "string", enum: ["list", ...actions] },
+            deviceId: { type: "string", description: "list 返回的设备编号，同名时先询问成员" },
+            ...Object.fromEntries([...allowedFields].map((name) => [name, fields[name]])),
+          },
+        },
         description:
-          "只在成员确实需要操作另一台设备时使用。list 查看当前可请求的设备。一次只请求一步，disk 只取磁盘容量，read 读取指定文件，create 新建，update 改写，delete 删除，command 仅接受本机允许的程序。不得自行选择同名目标或用工作环境代替。拒绝或离线时继续独立步骤。结果未知时停止该步，禁止自动重做。",
+          (targets
+            ? "成员为本次任务指定了设备。先 list 分别核对各台设备允许的操作。"
+            : "只在任务明确需要成员设备时使用。先 list 核对可请求的设备和能力。") +
+          actions.map((action) => action + " " + operations[action].help).join("，") +
+          "。一次只请求一步。目标不明先询问，不得用工作环境或其他设备代替。结果未知时禁止重做。",
         async execute(input, signal, toolCallId) {
           const { deviceId, ...operation } = input;
           const parsed = deviceArgsSchema.safeParse(
             input.action === "list"
-              ? { toolCallId, ...input }
+              ? { ...input, toolCallId }
               : { toolCallId, action: "request", operation, deviceId },
           );
-          if (!parsed.success)
+          if (
+            !parsed.success ||
+            "toolCallId" in input ||
+            (parsed.data.action === "list"
+              ? parsed.data.capability !== undefined
+              : parsed.data.operation.action === "computer")
+          )
             throw new Error("请先 list 核对设备编号，再只填写对应操作需要的参数和相对路径");
+          if (
+            parsed.data.action === "request" &&
+            !withinTaskDevices(targets, parsed.data.deviceId, parsed.data.operation.action)
+          )
+            throw new Error("这台设备或操作不在本次任务的选择范围内。");
           if (input.action === "read" && !workspaceIsolationAvailable())
             throw new Error(WORKSPACE_UNAVAILABLE);
           const reply = await ctx.call("device", parsed.data, signal);
+          if (reply.images?.length || (reply.deviceFile && input.action !== "read"))
+            throw new Error("设备返回了未获准的文件或图片。");
           return reply.deviceFile ? receiveFile(ctx, reply.deviceFile, signal) : reply.content;
         },
       },

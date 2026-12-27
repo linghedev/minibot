@@ -1,11 +1,14 @@
 /**
- * 构建 CLI 和独立 Runner 时，把本次 macOS 组件的版本、签名身份和两个摘要一起编入程序。
+ * 构建 CLI、独立 Runner 和桌面设备进程时，把本次 macOS 组件的版本、签名身份和两个摘要一起编入程序。
  * 空构建显式编入 null，发布物不从当前目录、下载地址或安装记录获取信任依据。
  */
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import pkg from "#package.json" with { type: "json" };
+import { ComponentError } from "./component-store.ts";
 
-/** teamId 为空时只接受开发者明确指定、与本次构建匹配的本地归档。 */
+/** teamId 为空时只接受 CLI 显式指定或桌面包随附的匹配归档。 */
 export type ComputerRelease = {
   version: string;
   repository: string;
@@ -18,6 +21,54 @@ export type ComputerRelease = {
 
 const digest = /^[a-f0-9]{64}$/;
 declare const MINIBOT_BUNDLED_COMPUTER: ComputerRelease | null;
+declare const MINIBOT_DESKTOP_LOCAL_COMPUTER: boolean;
+
+/** 开发时和打包后，归档都与设备进程所在的 app 或 app.asar 同级。 */
+export const desktopComputerZip = "minibot-computer-use-darwin-arm64.zip";
+
+/** 桌面构建可以省略电脑操作。随签名包启用电脑操作时必须使用正式清单，绝不附带本地归档。 */
+export function desktopComputerBytes(
+  release: ComputerRelease | null,
+  signed: boolean,
+  source: URL,
+) {
+  if (!release || release.teamId) return;
+  if (signed)
+    throw new Error(
+      "签名桌面包需要含 Apple Team ID 的正式 computer 发布清单。请先构建或下载正式组件清单。",
+    );
+  let bytes: Buffer;
+  try {
+    const stat = lstatSync(source);
+    if (!stat.isFile() || !stat.size || stat.size > 64 * 1024 * 1024) throw new Error("归档无效");
+    bytes = readFileSync(source);
+  } catch (error) {
+    throw new Error(
+      "缺少可用的本地 computer 归档。请依次运行 pnpm build:computer 和 pnpm build:desktop。",
+      { cause: error },
+    );
+  }
+  if (createHash("sha256").update(bytes).digest("hex") !== release.sha256)
+    throw new Error(
+      "本地 computer 归档与本次清单的 SHA256 不一致。请依次运行 pnpm build:computer 和 pnpm build:desktop。",
+    );
+  return bytes;
+}
+
+/** 桌面端确认安装后调用。正式组件由安装器下载，开发组件只读随包归档。未附带清单时说明重新构建步骤。 */
+export function desktopComputerArchive(): string | undefined {
+  if (typeof MINIBOT_BUNDLED_COMPUTER === "undefined" || !MINIBOT_BUNDLED_COMPUTER)
+    throw new ComponentError(
+      "当前桌面包缺少 computer 组件清单。请安装含该组件的桌面包，或依次运行 pnpm build:computer 和 pnpm build:desktop。",
+    );
+  if (MINIBOT_BUNDLED_COMPUTER.teamId) return;
+  if (typeof MINIBOT_DESKTOP_LOCAL_COMPUTER === "undefined" || !MINIBOT_DESKTOP_LOCAL_COMPUTER)
+    throw new ComponentError("当前桌面包未包含本地 computer 开发归档。请重新构建桌面包。");
+  const file = fileURLToPath(new URL("../" + desktopComputerZip, import.meta.url));
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile())
+    throw new ComponentError("当前桌面包的 computer 开发归档缺失或损坏。请重新构建桌面包。");
+  return file;
+}
 
 /** 仅供源码入口和打包工具读取。缺少清单时普通构建照常进行，残缺或跨版本的清单会阻止打包。 */
 export function loadComputerRelease(

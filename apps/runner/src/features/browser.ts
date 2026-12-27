@@ -6,7 +6,9 @@ import type { Feature } from "./features.ts";
 export const browserFeature: Feature = {
   tools(ctx) {
     const browser = ctx.capabilities?.browser;
-    if (!browser) return [];
+    // 成员明确指定设备浏览器时不提供另一个同用途入口，避免登录页面被工作环境直接访问。
+    if (!browser || ctx.job.deviceTargets?.some((item) => item.capabilities.includes("browser")))
+      return [];
     const supportsImages = ctx.job.model.input?.includes("image");
     return [
       {

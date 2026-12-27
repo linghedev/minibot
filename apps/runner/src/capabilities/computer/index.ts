@@ -156,21 +156,10 @@ function supportedMac(): boolean {
   );
 }
 
-/** 只检查本机具备非 root 的 Aqua 前台交互终端和受支持的平台。 */
-export async function computerTerminalAvailable(signal?: AbortSignal): Promise<boolean> {
+/** 供桌面设备入口检查图形用户。原生组件仍会对每步单独检查会话并显示确认框。 */
+export async function computerDesktopAvailable(signal?: AbortSignal): Promise<boolean> {
   const uid = process.getuid?.();
-  if (
-    !supportedMac() ||
-    signal?.aborted ||
-    !uid ||
-    uid !== process.geteuid?.() ||
-    !process.stdin.isTTY ||
-    !process.stdout.isTTY ||
-    process.env.SSH_CONNECTION !== undefined ||
-    process.env.SSH_CLIENT !== undefined ||
-    process.env.SSH_TTY !== undefined
-  )
-    return false;
+  if (!supportedMac() || signal?.aborted || !uid || uid !== process.geteuid?.()) return false;
   try {
     if (statSync("/dev/console").uid !== uid) return false;
     const domain = await runProcess({
@@ -187,6 +176,17 @@ export async function computerTerminalAvailable(signal?: AbortSignal): Promise<b
     // 图形用户可能在检查期间退出。
     return false;
   }
+}
+
+/** CLI 另外要求本机交互终端，禁止通过重定向或 SSH 启动。 */
+export async function computerTerminalAvailable(signal?: AbortSignal): Promise<boolean> {
+  return (
+    Boolean(process.stdin.isTTY && process.stdout.isTTY) &&
+    process.env.SSH_CONNECTION === undefined &&
+    process.env.SSH_CLIENT === undefined &&
+    process.env.SSH_TTY === undefined &&
+    (await computerDesktopAvailable(signal))
+  );
 }
 
 function countFields(value: unknown): number {
@@ -282,12 +282,13 @@ async function diagnose(
   executable: string,
   op: "doctor" | "permissions",
   signal?: AbortSignal,
+  available = computerTerminalAvailable,
 ): Promise<{ ok: boolean; lines: string[] }> {
   const cancelled = { ok: false, lines: ["电脑组件检查已取消。"] };
   if (signal?.aborted) return cancelled;
   if (!supportedMac())
     return { ok: false, lines: ["电脑组件需要 Apple silicon 和 macOS 14 或更新版本。"] };
-  if (!(await computerTerminalAvailable(signal)))
+  if (!(await available(signal)))
     return signal?.aborted
       ? cancelled
       : { ok: false, lines: ["请在已解锁的 Mac 本机前台交互终端运行。"] };
@@ -327,6 +328,15 @@ export function requestComputerPermissions(
   signal?: AbortSignal,
 ): Promise<{ ok: boolean; lines: string[] }> {
   return diagnose(executable, "permissions", signal);
+}
+
+/** 固定由桌面本地菜单调用。只有前台图形会话可检查权限或触发系统授权。 */
+export function desktopComputerPermissions(
+  executable: string,
+  request: boolean,
+  signal: AbortSignal,
+): Promise<{ ok: boolean; lines: string[] }> {
+  return diagnose(executable, request ? "permissions" : "doctor", signal, computerDesktopAvailable);
 }
 
 async function installationStamp(executable: string) {

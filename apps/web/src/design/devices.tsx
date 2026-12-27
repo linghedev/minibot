@@ -10,11 +10,12 @@ import type {
   Message,
   Routine,
 } from "@minibot/protocol/api";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import type { DeviceDecision } from "#components/devices/request-card.tsx";
 import { DeviceApprovalsProvider } from "#components/devices/requests.tsx";
 import { Button } from "#components/ui/button.tsx";
+import { deviceChoices } from "#lib/devices/targets.ts";
 import { DeviceGrantDialog } from "#views/devices/grant-form.tsx";
 import { DevicesView } from "#views/devices/index.tsx";
 import { DeviceManagement, type OwnedDevice } from "#views/devices/manage.tsx";
@@ -32,9 +33,10 @@ const laptop: OwnedDevice = {
   owner: {
     root: "/Users/demo/minibot-device",
     version: 1,
-    capabilities: ["read", "create", "update", "delete", "disk", "computer"],
-    enabled: ["read", "create", "update", "delete", "disk", "computer"],
+    capabilities: ["read", "create", "update", "delete", "disk", "computer", "browser", "office"],
+    enabled: ["read", "create", "update", "delete", "disk", "computer", "browser", "office"],
     computerApps: ["com.apple.TextEdit"],
+    browserSites: ["https://sales.example.org", "https://docs.example.org"],
   },
 };
 const buildServer: OwnedDevice = {
@@ -47,8 +49,8 @@ const buildServer: OwnedDevice = {
   owner: {
     root: "/Users/build/minibot/jobs",
     version: 1,
-    capabilities: ["read", "disk", "command"],
-    enabled: ["read", "disk", "command"],
+    capabilities: ["read", "disk", "command", "git"],
+    enabled: ["read", "disk", "command", "git"],
   },
 };
 const teamDisk: Device = {
@@ -58,9 +60,29 @@ const teamDisk: Device = {
   online: false,
   paused: false,
   shared: true,
+  available: ["disk"],
 };
 const weeklyDirectory =
   "inventory/archive/production-server-disk-inventory-and-capacity-review/weekly/本周各项目构建产物与归档备份占用情况";
+const readRequest: DeviceRequest = {
+  id: "demo-read",
+  version: "a".repeat(64),
+  deviceId: laptop.id,
+  deviceName: laptop.name,
+  botId: "bot-host-35",
+  botName: "团队助手",
+  machineId: "host",
+  machineName: "主机",
+  chatId: "c-bot-host-35",
+  chatName: "团队助手的对话",
+  memberId: "wang",
+  memberName: "Linghe",
+  memberEmail: "linghe@example.com",
+  model: "openai-codex/gpt-5.5",
+  target: `${laptop.owner.root}/reports/销售数据.xlsx`,
+  operation: { action: "read", path: "reports/销售数据.xlsx" },
+  expiresAt: loadedAt + 5 * 60 * 1000,
+};
 const requests: DeviceRequest[] = [
   {
     id: "demo-computer",
@@ -90,25 +112,7 @@ const requests: DeviceRequest[] = [
     },
     expiresAt: loadedAt + 60_000,
   },
-  {
-    id: "demo-read",
-    version: "a".repeat(64),
-    deviceId: laptop.id,
-    deviceName: laptop.name,
-    botId: "bot-host-35",
-    botName: "团队助手",
-    machineId: "host",
-    machineName: "主机",
-    chatId: "c-bot-host-35",
-    chatName: "团队助手的对话",
-    memberId: "wang",
-    memberName: "Linghe",
-    memberEmail: "linghe@example.com",
-    model: "openai-codex/gpt-5.5",
-    target: `${laptop.owner.root}/reports/销售数据.xlsx`,
-    operation: { action: "read", path: "reports/销售数据.xlsx" },
-    expiresAt: loadedAt + 5 * 60 * 1000,
-  },
+  readRequest,
   {
     id: "demo-command",
     version: "b".repeat(64),
@@ -156,6 +160,28 @@ const requests: DeviceRequest[] = [
     },
     expiresAt: loadedAt + 5 * 60 * 1000,
   },
+  {
+    ...readRequest,
+    id: "demo-browser",
+    version: "e".repeat(64),
+    target: "https://sales.example.org/orders/weekly",
+    operation: { action: "browser", url: "https://sales.example.org/orders/weekly" },
+  },
+  {
+    ...readRequest,
+    id: "demo-office",
+    version: "f".repeat(64),
+    operation: { action: "office", path: "reports/销售数据.xlsx" },
+  },
+  {
+    ...readRequest,
+    id: "demo-git",
+    version: "1".repeat(64),
+    deviceId: buildServer.id,
+    deviceName: buildServer.name,
+    target: `${buildServer.owner.root}/minibot`,
+    operation: { action: "git", op: "status", cwd: "minibot" },
+  },
 ];
 
 let demo = {
@@ -192,6 +218,40 @@ function setDevices(update: Partial<typeof demo>) {
 export function useDesignDeviceVariant() {
   const [search] = useSearchParams();
   return search.has("viewer") ? "viewer" : search.has("empty") ? "empty" : "owner";
+}
+
+function useVisibleDevices() {
+  const { devices } = useDevices();
+  const variant = useDesignDeviceVariant();
+  return useMemo(
+    () =>
+      devices.flatMap((item) => {
+        const device = item.owner ? { ...item, available: item.owner.enabled } : item;
+        if (device.id.startsWith(`paired-${variant}-`)) return [device];
+        if (variant === "empty" || device.id.startsWith("paired-")) return [];
+        if (variant === "viewer") {
+          const { owner: _owner, ...publicDevice } = device;
+          return device.shared
+            ? [
+                {
+                  ...publicDevice,
+                  available: (device.available ?? []).filter(
+                    (action) => action !== "browser" && action !== "computer",
+                  ),
+                },
+              ]
+            : [];
+        }
+        return [device];
+      }),
+    [devices, variant],
+  );
+}
+
+/** 设备管理和输入框共享同一份模拟列表。更改权限或解绑后要同步更新可选目标。 */
+export function useDesignTaskDevices() {
+  const devices = useVisibleDevices();
+  return useMemo(() => ({ data: deviceChoices(devices) }), [devices]);
 }
 
 function changeStatus(id: string, status: DeviceStatus) {
@@ -377,6 +437,7 @@ function DesignManagement({ device, close }: { device: OwnedDevice; close: () =>
   return (
     <DeviceManagement
       device={device}
+      serverUrl={s.serverUrl}
       bots={s.bots}
       machines={s.machines}
       chats={s.chats}
@@ -431,22 +492,13 @@ function DesignManagement({ device, close }: { device: OwnedDevice; close: () =>
 
 /** 设备页设计稿可以生成配对码并模拟终端确认，无需真实设备。 */
 export function DesignDevices() {
-  const state = useDevices();
+  const devices = useVisibleDevices();
   const variant = useDesignDeviceVariant();
   const s = useDesign();
   const [devError, setDevError] = useState(false);
   const [params] = useSearchParams();
   const showError = params.has("error") && !devError;
   const prefix = `paired-${variant}-`;
-  const devices = state.devices.flatMap((device) => {
-    if (device.id.startsWith(prefix)) return [device];
-    if (variant === "empty") return [];
-    if (variant === "viewer") {
-      const { owner: _owner, ...publicDevice } = device;
-      return device.shared ? [publicDevice] : [];
-    }
-    return device.id.startsWith("paired-") ? [] : [device];
-  });
   return (
     <DevicesView
       key={variant}
@@ -460,7 +512,7 @@ export function DesignDevices() {
         expiresAt: Date.now() + 5 * 60 * 1000,
         serverUrl: s.serverUrl,
       })}
-      renderPairingExtra={(finish) => (
+      renderPairingExtra={(finish, policy) => (
         <Button
           variant="outline"
           className="justify-self-start"
@@ -468,7 +520,17 @@ export function DesignDevices() {
             setDevices({
               devices: [
                 ...demo.devices,
-                { ...laptop, id: prefix + crypto.randomUUID(), name: "新接入的 Mac" },
+                {
+                  ...laptop,
+                  id: prefix + crypto.randomUUID(),
+                  name: "新接入的 Mac",
+                  owner: {
+                    root: laptop.owner.root,
+                    version: 1,
+                    ...policy,
+                    enabled: policy.capabilities,
+                  },
+                },
               ],
             });
             finish();

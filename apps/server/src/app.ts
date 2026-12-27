@@ -262,6 +262,7 @@ export function assemble(config: AppConfig): App {
     invalidateDeviceAccess: devices.invalidate,
     invalidateComputer: devices.invalidateComputer,
     computerAvailable: devices.identity.computerAvailable,
+    checkDevices: devices.identity.checkDevices,
     jobContext: (input) => jobContext({ skills, connections, attachments }, input),
   });
   const im: ImService = createImService({
@@ -329,6 +330,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
     settled: runs.settled,
     memorySettled: persist.settled,
+    grantsRevoked: devices.grantsRevoked,
     pruneConnections: () => connections.prune(),
     onRemoved: async (id) => {
       im.removed(id);
@@ -343,8 +345,14 @@ export function assemble(config: AppConfig): App {
     joinKey,
     serverUrl,
     timezoneChanged: (ids) => routines.timezoneChanged(ids),
+    grantsRevoked: devices.grantsRevoked,
   });
-  const providers = createProvidersService({ db, models, events });
+  const providers = createProvidersService({
+    db,
+    models,
+    events,
+    grantsRevoked: devices.grantsRevoked,
+  });
   const machines = createMachinesService({
     db,
     hub,

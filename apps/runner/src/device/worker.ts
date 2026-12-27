@@ -1,6 +1,6 @@
 /**
- * macOS 文件执行器由固定的系统 Ruby 程序实现。目录逐段用 openat 打开，后续操作都相对已打开的描述符，
- * 因此父目录的名称被替换时，内核不会借新路径访问另一棵目录。预检只使用描述符的元数据。
+ * macOS 设备执行器用系统 Ruby 逐段打开并复核目录。文件操作相对已打开的描述符，Git 与诊断命令在
+ * 已打开的目录中启动并受各自的 Seatbelt 策略约束。预检只使用描述符的元数据。
  */
 
 /** 由设备 Runner 固定传给系统 Ruby，操作参数只从 stdin 解码。 */
@@ -31,6 +31,25 @@ METADATA = 0x00008000
 RENAME_EXCL = 4
 RENAME_NOFOLLOW_ANY = 16
 UID = Process.euid
+GIT_MAX_ENTRIES = 50_000
+GIT_REDIRECTS = %w[commondir objects/info/alternates objects/info/http-alternates].freeze
+GIT_ARGS = {
+  'status' => %w[status --porcelain=v1 --branch --untracked-files=normal --ignore-submodules=all --no-ahead-behind --no-renames],
+  'log' => %w[log --ignore-missing -n20 --format=%h%x20%s --encoding=UTF-8 --no-show-signature --no-notes
+              --no-decorate --no-patch --no-color HEAD --],
+  'branch' => ['for-each-ref', '--count=100', '--format=%(HEAD) %(refname:lstrip=2)', 'refs/heads/']
+}.freeze
+GIT_ENV = {
+  'LANG' => 'C.UTF-8', 'GIT_DIR' => '.git', 'GIT_COMMON_DIR' => '.git', 'GIT_WORK_TREE' => '.',
+  'GIT_CONFIG_NOSYSTEM' => '1', 'GIT_CONFIG_GLOBAL' => '/dev/null',
+  'GIT_OPTIONAL_LOCKS' => '0', 'GIT_ATTR_NOSYSTEM' => '1', 'GIT_NO_REPLACE_OBJECTS' => '1',
+  'GIT_NO_LAZY_FETCH' => '1', 'GIT_ALLOW_PROTOCOL' => '', 'GIT_TERMINAL_PROMPT' => '0',
+  'GIT_EXEC_PATH' => '/var/empty'
+}.freeze
+GIT_CONFIG = %w[
+  --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false
+  -c core.excludesFile=/dev/null -c core.attributesFile=/dev/null -c core.quotePath=true -c color.ui=false
+].freeze
 
 class Rejected < StandardError; end
 
@@ -94,6 +113,57 @@ def check_deadline(request)
   reject('expired') if Process.clock_gettime(Process::CLOCK_REALTIME, :millisecond) >= request.fetch('deadline')
 end
 
+def audit_git(io, path, git_path, root_device, request, remaining)
+  reject('changed') unless CHDIR.call(io.fileno) == 0 && path_matches?(io, path)
+  git_prefix = git_path + '/'
+  Dir.each_child('.') do |name|
+    remaining -= 1
+    reject('limit') if remaining < 0
+    check_deadline(request)
+    child_path = path + '/' + name
+    metadata = child_path.start_with?(git_prefix)
+    reject('denied') if metadata && GIT_REDIRECTS.include?(child_path.delete_prefix(git_prefix).downcase)
+    # 工作树的链接可出现在状态结果里。执行 Git 时，实际指向目录外的文件仍受隔离策略限制。
+    next if !metadata && File.lstat(name).symlink?
+    item = at(io, name, METADATA)
+    begin
+      reject('denied') unless item.stat.dev == root_device
+      if item.stat.directory?
+        child = at(io, name, DIRECTORY)
+        begin
+          reject('changed') unless item.stat.ino == child.stat.ino && item.stat.dev == child.stat.dev
+          directory(child, child_path, true)
+          remaining = audit_git(child, child_path, git_path, root_device, request, remaining)
+        ensure
+          child.close
+        end
+        reject('changed') unless CHDIR.call(io.fileno) == 0 && path_matches?(io, path)
+      else
+        file_info(item)
+      end
+    ensure
+      item.close
+    end
+  end
+  remaining
+end
+
+def execute_git(request, current, path, git, git_path, git_identity)
+  args = GIT_ARGS.fetch(request.fetch('op'))
+  if request.fetch('op') == 'status'
+    audit_git(current, path, git_path, git_identity.first, request, GIT_MAX_ENTRIES)
+  else
+    audit_git(git, git_path, git_path, git_identity.first, request, GIT_MAX_ENTRIES)
+  end
+  reject('changed') unless directory(git, git_path, true) == git_identity
+  reject('changed') unless CHDIR.call(current.fileno) == 0 && path_matches?(current, path)
+  check_deadline(request)
+  executable = request.fetch('gitProgram')
+  exec(GIT_ENV, ['/usr/bin/sandbox-exec', 'sandbox-exec'], '-D', 'EXE=' + executable,
+       '-D', 'TARGET=' + path, '-D', 'GIT_DIR=' + git_path, *request.fetch('gitSandbox'),
+       executable, *GIT_CONFIG, *args, unsetenv_others: true, close_others: true)
+end
+
 def prepare(request)
   root = request.fetch('root')
   parts = root.split('/').reject(&:empty?)
@@ -116,7 +186,7 @@ def prepare(request)
   action = request.fetch('action')
   relative = request['relative']
   entries = relative && relative != '.' ? relative.split('/') : []
-  is_file = ['read', 'create', 'update', 'delete'].include?(action)
+  is_file = ['read', 'create', 'update', 'delete', 'office'].include?(action)
   name = entries.pop if is_file
   entries.each do |part|
     child = at(current, part, DIRECTORY)
@@ -133,7 +203,20 @@ def prepare(request)
     reject('denied') unless path_matches?(file, target)
     info = file_info(file)
     reject('denied') if info.first != root_device
-    reject('limit') if action == 'read' && info[5] > request.fetch('limit')
+    reject('limit') if ['read', 'office'].include?(action) && info[5] > request.fetch('limit')
+  end
+  if action == 'git'
+    git_path = target + '/.git'
+    git = at(current, '.git', DIRECTORY)
+    git_identity = directory(git, git_path, true)
+    reject('denied') unless git_identity.first == root_device
+    head = at(git, 'HEAD', METADATA)
+    begin
+      reject('denied') unless path_matches?(head, git_path + '/HEAD') && file_info(head).first == root_device
+    ensure
+      head.close
+    end
+    info = [git_identity, request.fetch('op'), request.fetch('gitProgram')]
   end
   fingerprint = Digest::SHA256.hexdigest(JSON.generate([action, target, chain, info]))
   return { target: target, fingerprint: fingerprint } if request['phase'] == 'prepare'
@@ -141,7 +224,7 @@ def prepare(request)
   check_deadline(request)
 
   case action
-  when 'read'
+  when 'read', 'office'
     opened = at(current, name, File::RDONLY)
     reject('changed') unless path_matches?(opened, target) && file_info(opened) == info
     check_deadline(request)
@@ -149,6 +232,8 @@ def prepare(request)
     reject('limit') if bytes.bytesize > request.fetch('limit')
     reject('changed') unless path_matches?(opened, target) && file_info(opened) == info
     { data: Base64.strict_encode64(bytes) }
+  when 'git'
+    execute_git(request, current, path, git, git_path, git_identity)
   when 'disk'
     buffer = Fiddle::Pointer.malloc(4096)
     reject('unavailable') unless STAT_FS.call(current.fileno, buffer) == 0

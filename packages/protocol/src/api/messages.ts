@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { ATTACHMENTS_MAX } from "#common/files.ts";
+import { taskDeviceTargetsSchema } from "#common/device-selection.ts";
 import type { JobStatus } from "#common/job-status.ts";
 import type { BuiltinTool } from "#common/tool-metadata.ts";
 import { limitParam, modelRef, textField } from "./fields.ts";
@@ -70,7 +71,7 @@ export type Part =
       state: "running" | "ok" | "error";
       /** 只有允许公开内容的工具才带输出。 */
       output?: string;
-      /** 输出超过 4 KB 被截断了（PRD C-3）。 */
+      /** 旧版工作记录只存下了部分输出。 */
       truncated?: boolean;
       /**
        * 只有 `routine` 工具成功创建、修改、删除了一条例行任务时才有，由 server 在工具调用结束时填上：
@@ -313,6 +314,7 @@ const attachmentId = z
 export const sendMessageBodySchema = z
   .object({
     clientMessageId: z.uuid().optional(),
+    deviceTargets: taskDeviceTargetsSchema.optional(),
     replyTo: messageKey("引用的消息编号").optional(),
     attachments: z
       .array(attachmentId, { error: ATTACHMENTS_ERROR })

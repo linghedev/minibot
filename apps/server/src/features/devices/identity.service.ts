@@ -7,6 +7,8 @@ import {
   deviceClientSchema,
   PROTOCOL_VERSION,
   type DeviceCapability,
+  type TaskDeviceTarget,
+  withinTaskDevices,
   type DeviceClientMessage,
   type DeviceServerMessage,
 } from "@minibot/protocol";
@@ -16,6 +18,7 @@ import type { z } from "zod";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
+import { availableCapabilities } from "./capabilities.ts";
 import {
   clearExpiredPairs,
   consumePair,
@@ -124,6 +127,7 @@ function present(row: DeviceRow, memberId: string, online: boolean): Device {
     shared,
     paused,
     online,
+    available: online ? availableCapabilities(row, memberId, true) : [],
     ...(row.ownerId === memberId && {
       owner: {
         root: row.policy.root,
@@ -131,6 +135,7 @@ function present(row: DeviceRow, memberId: string, online: boolean): Device {
         capabilities: [...row.policy.capabilities],
         enabled: [...row.enabled],
         ...(row.policy.computerApps && { computerApps: [...row.policy.computerApps] }),
+        ...(row.policy.browserSites && { browserSites: [...row.policy.browserSites] }),
       },
     }),
   };
@@ -332,7 +337,8 @@ export function createDeviceIdentity({
         !policyChanged &&
         (stored.policy.root !== policy.root ||
           !sameCapabilities(stored.policy.capabilities, policy.capabilities) ||
-          JSON.stringify(stored.policy.computerApps) !== JSON.stringify(policy.computerApps))
+          JSON.stringify(stored.policy.computerApps) !== JSON.stringify(policy.computerApps) ||
+          JSON.stringify(stored.policy.browserSites) !== JSON.stringify(policy.browserSites))
       )
         throw new Rejected("invalid");
       if (!policyChanged && stored.name === name && stored.os === os)
@@ -484,19 +490,35 @@ export function createDeviceIdentity({
     /** 仅当前已认证且心跳仍有效的连接算在线。 */
     online,
 
+    /** 写入触发消息前核对每一台目标。统一报错，避免探测其他成员的私人设备。 */
+    checkDevices(memberId: string, deviceTargets: TaskDeviceTarget[], direct: boolean): void {
+      for (const { deviceId: id, capabilities } of deviceTargets) {
+        const connection = current.get(id);
+        const available =
+          connection?.phase.kind === "ready"
+            ? availableCapabilities(connection.phase.device, memberId, direct)
+            : [];
+        if (
+          connection?.phase.kind !== "ready" ||
+          connection.phase.revoking ||
+          !alive(connection) ||
+          policyWrites.has(id) ||
+          !capabilities.every((value) => available.includes(value))
+        )
+          throw new AppError("conflict", "所选设备不可用，请重新选择设备。");
+      }
+    },
+
     /** 派发时只向有可用个人设备的成员声明电脑工具。实际权限在操作和领取时重新核对。 */
-    computerAvailable(ownerId: string): boolean {
+    computerAvailable(ownerId: string, deviceTargets?: TaskDeviceTarget[]): boolean {
       for (const connection of current.values()) {
         if (connection.phase.kind !== "ready" || connection.phase.revoking || !alive(connection))
           continue;
         const { device } = connection.phase;
         if (
-          device.ownerId === ownerId &&
-          device.os === "darwin" &&
+          withinTaskDevices(deviceTargets, device.id, "computer") &&
           !policyWrites.has(device.id) &&
-          !device.paused &&
-          device.enabled.includes("computer") &&
-          device.policy.capabilities.includes("computer") &&
+          availableCapabilities(device, ownerId, true).includes("computer") &&
           device.policy.computerApps?.length
         )
           return true;

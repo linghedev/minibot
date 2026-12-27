@@ -63,6 +63,8 @@ export type BotsServiceDeps = {
   settled: () => Promise<void>;
   /** 已经收到的记忆全部写入主本后才允许切换工作环境。 */
   memorySettled: () => Promise<void>;
+  /** 在模型或工作环境变更提交后停止依赖已撤销授权的操作。 */
+  grantsRevoked: (ids: readonly string[]) => void;
   /** 删 Bot 之后断开它自己的连接（`connections.prune`）。 */
   pruneConnections: () => Promise<void>;
   /** 保留团队文档，移除维护者并标记待核对的执行请求。 */
@@ -173,8 +175,10 @@ export function createBotsService(deps: BotsServiceDeps) {
           checkTarget();
           if (Object.keys(changes).length === 0) return { changed: false };
           if (!(await updateBot(tx, id, changes))) throw new AppError("not-found", "没有这个 Bot");
-          if (moving || (rest.model !== undefined && rest.model !== current.model))
-            await revokeDestinations(tx, { botId: id });
+          const revoked =
+            moving || (rest.model !== undefined && rest.model !== current.model)
+              ? await revokeDestinations(tx, { botId: id })
+              : [];
           const note = moving
             ? await messages.write(tx, {
                 chatId: current.chatId,
@@ -191,10 +195,12 @@ export function createBotsService(deps: BotsServiceDeps) {
           return {
             changed: true,
             renamed: rest.name !== undefined && rest.name !== current.name,
+            revoked,
             note,
           };
         });
       });
+      if (result.revoked) deps.grantsRevoked(result.revoked);
       if (result.changed) events.publish({ type: "changed", resource: "bots" });
       if (result.renamed) events.publish({ type: "changed", resource: "deliverables" });
       if (result.note) messages.publish(result.note);

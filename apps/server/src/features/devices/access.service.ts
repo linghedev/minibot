@@ -2,7 +2,7 @@
  * 从正在执行的任务和数据库恢复设备请求的来源。会话编号、聊天历史、模型参数和转交的任务均不能充当成员身份。
  * 审批和领取结果时用同一组条件重新核对，拒绝后不说明个人设备是否存在。
  */
-import type { DeviceAction } from "@minibot/protocol";
+import { type DeviceAction, type DeviceCapability, withinTaskDevices } from "@minibot/protocol";
 import type { DeviceGrantBody } from "@minibot/protocol/api";
 import type { Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
@@ -10,6 +10,7 @@ import type { CallSource, Hub } from "#core/hub/hub.ts";
 import { findChat } from "#features/chats/chats.repository.ts";
 import { chatAllowsBot } from "#features/chats/chats.service.ts";
 import { findRoutine } from "#features/routines/routines.repository.ts";
+import { availableCapabilities } from "./capabilities.ts";
 import { findOwner, listVisibleDevices, type DeviceRow } from "./identity.repository.ts";
 import {
   activeDevice,
@@ -73,37 +74,36 @@ export async function principal(db: Executor, hub: Hub, source: CallSource) {
   };
 }
 
-function computerOwner(device: DeviceRow, actor: Principal): boolean {
+function inScope(device: DeviceRow, actor: Principal, capability: DeviceCapability): boolean {
   return (
-    actor.direct &&
-    actor.origin.kind === "member" &&
-    actor.person?.id === device.ownerId &&
-    device.os === "darwin" &&
-    !device.revokedAt &&
-    !device.paused &&
-    device.enabled.includes("computer") &&
-    device.policy.capabilities.includes("computer")
+    actor.origin.kind !== "member" ||
+    withinTaskDevices(actor.origin.deviceTargets, device.id, capability)
   );
 }
 
 /** 判断设备的可见性。本机和网页批准的能力要同时满足。 */
 export function allowed(device: DeviceRow, actor: Principal, action: DeviceAction) {
-  if (action.action === "computer")
+  if (device.revokedAt || !inScope(device, actor, action.action)) return false;
+  if (actor.origin.kind === "routine")
     return (
-      computerOwner(device, actor) && device.policy.computerApps?.includes(action.appId) === true
+      (action.action === "read" || action.action === "disk") &&
+      !device.paused &&
+      device.enabled.includes(action.action) &&
+      device.policy.capabilities.includes(action.action)
     );
-  return (
-    device.revokedAt === null &&
-    !device.paused &&
-    device.enabled.includes(action.action) &&
-    device.policy.capabilities.includes(action.action) &&
-    (actor.origin.kind === "routine" || device.shared || actor.person?.id === device.ownerId)
-  );
+  if (!availableCapabilities(device, actor.origin.memberId, actor.direct).includes(action.action))
+    return false;
+  if (action.action === "computer")
+    return device.policy.computerApps?.includes(action.appId) === true;
+  if (action.action === "browser")
+    return device.policy.browserSites?.includes(new URL(action.url).origin) === true;
+  return true;
 }
 
 /** 检验持续权限的接收方与触发身份，规则有效时返回对应工作环境。 */
 export async function checkDestination(db: Executor, device: DeviceRow, body: DeviceGrantBody) {
-  const action = body.kind === "member" ? "read" : body.operation.action;
+  const action =
+    body.kind === "routine" ? body.operation.action : body.kind === "browser" ? "browser" : "read";
   if (
     device.paused ||
     device.revokedAt ||
@@ -115,7 +115,15 @@ export async function checkDestination(db: Executor, device: DeviceRow, body: De
     return;
   const chat = await findChat(db, body.chatId);
   if (!chat || !chatAllowsBot(chat, body.botId)) return;
-  if (body.kind === "member") {
+  if (body.kind === "browser") {
+    if (
+      device.os !== "darwin" ||
+      body.memberId !== device.ownerId ||
+      chat.botId !== body.botId ||
+      !device.policy.browserSites?.includes(body.site)
+    )
+      return;
+  } else if (body.kind === "member") {
     if (body.memberId !== device.ownerId && !device.shared) return;
     if (!(await findOwner(db, body.memberId))) return;
   } else {
@@ -148,6 +156,16 @@ function matches(grant: GrantRow, device: DeviceRow, actor: Principal, operation
     body.model !== actor.model
   )
     return false;
+  if (body.kind === "browser") {
+    return (
+      actor.direct &&
+      actor.origin.kind === "member" &&
+      body.memberId === actor.origin.memberId &&
+      body.memberId === device.ownerId &&
+      operation?.action === "browser" &&
+      new URL(operation.url).origin === body.site
+    );
+  }
   if (body.kind === "member") {
     return (
       actor.origin.kind === "member" &&
@@ -203,7 +221,11 @@ export async function choices(
     const devices = await listVisibleDevices(db, actor.origin.memberId);
     return JSON.stringify(
       devices.flatMap((device) =>
-        computerOwner(device, actor) && online(device.id) && device.policy.computerApps?.length
+        inScope(device, actor, "computer") &&
+        online(device.id) &&
+        actor.person &&
+        availableCapabilities(device, actor.person.id, true).includes("computer") &&
+        device.policy.computerApps?.length
           ? [{ id: device.id, name: device.name, apps: device.policy.computerApps }]
           : [],
       ),
@@ -211,17 +233,28 @@ export async function choices(
   }
   const candidates = new Map<
     string,
-    { id: string; name: string; online: boolean; capabilities: string[] }
+    {
+      id: string;
+      name: string;
+      online: boolean;
+      capabilities: string[];
+      browserSites?: string[] | undefined;
+    }
   >();
   if (actor.origin.kind === "member") {
     for (const device of await listVisibleDevices(db, actor.origin.memberId)) {
-      const capabilities = device.enabled.filter((value) => value !== "computer");
-      if (device.paused || !capabilities.length) continue;
+      const capabilities = availableCapabilities(
+        device,
+        actor.origin.memberId,
+        actor.direct,
+      ).filter((value) => value !== "computer" && inScope(device, actor, value));
+      if (!capabilities.length) continue;
       candidates.set(device.id, {
         id: device.id,
         name: device.name,
         online: online(device.id),
         capabilities,
+        ...(capabilities.includes("browser") && { browserSites: device.policy.browserSites }),
       });
     }
   } else {

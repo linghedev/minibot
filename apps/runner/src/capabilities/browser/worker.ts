@@ -60,6 +60,58 @@ class PageTools:
             raise ActionError('当前页面不可用，请打开可访问的 HTTP 或 HTTPS 网址')
         return (self.active, frame['id'], frame['loaderId'], frame['url'])
 
+    async def navigate(self, session, url):
+        self.refs.clear()
+        if not permitted(url):
+            raise ActionError('网址不符合浏览器的站点设置')
+        result = await self.cdp.call('Page.navigate', session, url=url)
+        if result.get('errorText') or result.get('isDownload'):
+            # 工作环境可以继续发起导航，用空白页替换还未完成提交的错误页。
+            if MODE == 'workspace' and not result.get('isDownload'):
+                failed = self.active
+                await self.select()
+                await self.cdp.close_tab(failed)
+            raise ActionError('网页未能打开，请核对站点授权和网页是否可用')
+        return result
+
+    async def device_read(self, url):
+        session = await self.cdp.page(self.active)
+        result = await self.navigate(session, url)
+        async with asyncio.timeout(12):
+            while (session, result.get('loaderId')) not in self.cdp.ready_documents:
+                if self.cdp.failed:
+                    raise ConnectionError('DevTools 已断开')
+                await asyncio.sleep(0.05)
+        document = await self.frame(session)
+        if not permitted(document[3]) or document[2] != result.get('loaderId'):
+            raise ActionError('网页已经改变，请核对允许访问的站点')
+        nodes = (await self.cdp.call('Accessibility.getFullAXTree', session, frameId=document[1]))['nodes']
+        by_id = {node['nodeId']: node for node in nodes}
+        pending = nodes[:1]
+        visited = set()
+        lines = []
+        length = 0
+        while pending and length <= 24000:
+            node = pending.pop()
+            if node['nodeId'] in visited:
+                continue
+            visited.add(node['nodeId'])
+            role = self.ax.val(node.get('role'))
+            if (role in ('textbox', 'searchbox', 'combobox', 'spinbutton')
+                    or self.ax.prop(node, 'editable') or self.ax.prop(node, 'protected')):
+                continue
+            pending.extend(by_id[key] for key in reversed(node.get('childIds', [])) if key in by_id)
+            if node.get('ignored') or role != 'StaticText':
+                continue
+            # 只收集文本节点，保留相邻表格单元格或不同记录上内容相同的数值。
+            text = self.ax.norm(self.ax.val(node.get('name')))[:24001 - length]
+            if text:
+                lines.append(text)
+                length += len(text) + 1
+        if document != await self.frame(session):
+            raise ActionError('网页已经改变，请核对允许访问的站点')
+        return {'message': '\n'.join(lines) + ('\n…' if pending else ''), 'url': document[3]}
+
     async def world(self, session, frame):
         return (await self.cdp.call('Page.createIsolatedWorld', session, frameId=frame,
                                     worldName='minibot-browser'))['executionContextId']
@@ -216,17 +268,7 @@ class PageTools:
 
         session = await self.cdp.page(self.active)
         if op == 'navigate' or (op == 'newTab' and 'url' in args):
-            self.refs.clear()
-            if not permitted(args['url']):
-                raise ActionError('网址不符合浏览器的站点设置')
-            result = await self.cdp.call('Page.navigate', session, url=args['url'])
-            if result.get('errorText') or result.get('isDownload'):
-                # Chromium 先报告拦截，稍后才把失败站点写进错误页。下一次导航不能沿用将要关闭的目标。
-                if result.get('errorText') and not result.get('isDownload'):
-                    failed = self.active
-                    await self.select()
-                    await self.cdp.close_tab(failed)
-                raise ActionError('网页未能打开，请核对站点授权和网页是否可用')
+            await self.navigate(session, args['url'])
             return {'data': {'url': (await self.frame(session))[3]}}
         if op == 'newTab':
             return {'message': '已打开空白标签页。'}
@@ -280,11 +322,21 @@ def reply(request_id, **payload):
     print(json.dumps({'jsonrpc': '2.0', 'id': request_id, **payload}), flush=True)
 
 
+async def read_device_commands(queue, owner):
+    while line := await asyncio.to_thread(sys.stdin.buffer.readline):
+        await queue.put(line)
+    # Runner 意外退出时，仍在等待人工操作的浏览器也必须关闭。
+    owner.cancel()
+
+
 async def serve():
     runtime = BrowserRuntime()
     tools = None
+    used = False
+    queue = asyncio.Queue(maxsize=8) if MODE != 'workspace' else None
+    reader = asyncio.create_task(read_device_commands(queue, asyncio.current_task())) if queue else None
     try:
-        while line := await asyncio.to_thread(sys.stdin.buffer.readline):
+        while line := await (queue.get() if queue else asyncio.to_thread(sys.stdin.buffer.readline)):
             request = json.loads(line)
             if 'id' not in request:
                 continue
@@ -297,12 +349,30 @@ async def serve():
                 reply(request_id, result={'tools': [{'name': 'browser', 'inputSchema': {'type': 'object'}}]})
             elif method == 'tools/call' and params['name'] == 'browser':
                 try:
+                    args = params['arguments']
+                    if MODE != 'workspace':
+                        expected = 'deviceRead' if DEVICE_READ else 'deviceLogin'
+                        if used or args.get('op') != expected:
+                            raise ActionError('设备浏览器不支持该操作')
+                        used = True
                     if tools is None:
                         await runtime.start()
                         tools = PageTools(runtime.cdp)
-                        await tools.start()
-                    result = await tools.operate(params['arguments'])
-                    if runtime.cdp.failed:
+                        if DEVICE_LOGIN:
+                            await tools.select()
+                        else:
+                            await tools.start()
+                    if DEVICE_READ:
+                        result = await tools.device_read(args['url'])
+                    elif DEVICE_LOGIN:
+                        session = await runtime.cdp.page(tools.active)
+                        await tools.navigate(session, next(iter(ORIGINS)))
+                        await tools.frame(session)
+                        await runtime.wait_for_login_window()
+                        result = {'message': '专用浏览器已关闭。'}
+                    else:
+                        result = await tools.operate(args)
+                    if not DEVICE_LOGIN and runtime.cdp.failed:
                         raise ConnectionError('浏览器进程已断开')
                 except ActionError as error:
                     result = {'error': str(error)}
@@ -319,7 +389,12 @@ async def serve():
                     break
             else:
                 reply(request_id, error={'code': -32601, 'message': '浏览器工作进程不支持该请求'})
+    except asyncio.CancelledError:
+        if not reader or not reader.done():
+            raise
     finally:
+        if reader:
+            reader.cancel()
         await runtime.close()
 
 

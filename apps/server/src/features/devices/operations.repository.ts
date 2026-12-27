@@ -186,6 +186,7 @@ export async function transition(
   options: {
     version?: string;
     checkTime?: boolean;
+    deadline?: number;
     changes?: Partial<
       Pick<OperationRow, "version" | "decidedBy" | "decidedAt" | "grantId" | "reason" | "endedAt">
     >;
@@ -201,6 +202,9 @@ export async function transition(
         isNull(deviceOperations.endedAt),
         options.version ? eq(deviceOperations.version, options.version) : undefined,
         options.checkTime ? gt(deviceOperations.expiresAt, sql`clock_timestamp()`) : undefined,
+        options.deadline !== undefined
+          ? sql`clock_timestamp() < ${new Date(options.deadline).toISOString()}::timestamptz`
+          : undefined,
       ),
     )
     .returning();
@@ -274,7 +278,7 @@ export function routineUses(db: Executor, botId: string) {
     );
 }
 
-/** 接收环境、群成员或模型变化后，旧权限不能因再次改回原值而恢复。调用方在同一事务内更新接收范围。 */
+/** 同一事务内更新接收范围并撤权。返回本次撤销的授权编号，提交后才可通知仍在执行的设备。 */
 export async function revokeDestinations(
   tx: Executor,
   scope:
@@ -298,10 +302,12 @@ export async function revokeDestinations(
                 eq(grant.chatId, scope.chatId),
                 sql`not (${inArray(grant.botId, scope.allowed)})`,
               );
-  await tx
+  const rows = await tx
     .update(grant)
     .set({ revokedAt: new Date() })
-    .where(and(isNull(grant.revokedAt), byScope));
+    .where(and(isNull(grant.revokedAt), byScope))
+    .returning({ id: grant.id });
+  return rows.map((row) => row.id);
 }
 
 /** 仅对有有效定时授权的一次性任务延迟删除，保留执行中的身份和撤权入口。 */
@@ -325,7 +331,7 @@ export async function usesScheduledGrant(db: Executor, routineId: string) {
 export function interruptedOperations(db: Executor, jobId: string) {
   const op = deviceOperations;
   return db
-    .select({ id: op.id, toolCallId: op.toolCallId, status: op.status })
+    .select({ id: op.id, toolCallId: op.toolCallId, action: op.action, status: op.status })
     .from(op)
     .where(eq(op.jobId, jobId))
     .orderBy(op.createdAt);

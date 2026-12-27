@@ -11,7 +11,7 @@
  * 不会给同一个 Bot 在同一段上下文里开出两个任务（runner 上它们会同时写一个会话文件）。
  */
 import { randomUUID } from "node:crypto";
-import type { Job, JobAttachment } from "@minibot/protocol";
+import type { Job, JobAttachment, TaskDeviceTarget } from "@minibot/protocol";
 import {
   type Author,
   findMentions,
@@ -35,6 +35,7 @@ import { chatAllowsBot } from "./chats.service.ts";
 import { createDelegations } from "./delegation.service.ts";
 import type { History } from "./history.service.ts";
 import type { LiveRuns } from "./live-runs.ts";
+import { retryParts } from "./messages.presenter.ts";
 import {
   findSentMessage,
   insertMessage,
@@ -75,6 +76,8 @@ export type DispatchInput = {
   text: string;
   replyTo?: string | undefined;
   clientMessageId?: string | undefined;
+  /** 指定时只允许原发起人在这些设备上请求单步操作。 */
+  deviceTargets?: TaskDeviceTarget[] | undefined;
   routineRevision?: number;
   /** 例行任务的触发标记：这条消息、被唤醒的 Bot 的回复和任务都带着它。 */
   fireId?: string;
@@ -198,6 +201,21 @@ function memberGroupTargets(
     : [];
 }
 
+// 选择顺序不影响操作上限，数据库也不会保留 JSON 对象的键顺序。
+function sameTargets(stored: TaskDeviceTarget[] | null, sent: TaskDeviceTarget[] | undefined) {
+  if (!stored || !sent) return !stored && !sent;
+  return (
+    stored.length === sent.length &&
+    stored.every(({ deviceId, capabilities }) => {
+      const other = sent.find((item) => item.deviceId === deviceId);
+      return (
+        other?.capabilities.length === capabilities.length &&
+        capabilities.every((item) => other.capabilities.includes(item))
+      );
+    })
+  );
+}
+
 /**
  * 创建唤醒和派发这一部分。由 `runs.service.ts` 建一次。
  * @param deps `messages` 存消息、替 Bot 发没执行的说明；`history` 找背景；`jobContext` 取一次任务里由各条功能提供的字段，
@@ -217,7 +235,8 @@ export function createDispatcher(deps: {
   ended: (job: JobState) => void;
   invalidateDeviceAccess?: (jobId: string) => void;
   invalidateComputer?: (jobId: string) => void;
-  computerAvailable?: (memberId: string) => boolean;
+  computerAvailable?: (memberId: string, deviceTargets?: TaskDeviceTarget[]) => boolean;
+  checkDevices: (memberId: string, deviceTargets: TaskDeviceTarget[], direct: boolean) => void;
 }) {
   const { db, hub, models, events, messages, live, attachments, history, jobContext } = deps;
 
@@ -262,6 +281,7 @@ export function createDispatcher(deps: {
     const fireId = task.fireId ?? null;
     const context = await jobContext({ bot, triggerId: task.reference.id });
     const machineName = await findMachineName(db, machineId);
+    const parts = task.retry ? retryParts(task.retry.reply) : [];
     const { run, message, im } = await db.transaction(async (tx) => {
       const runRow = await insertRun(tx, {
         id,
@@ -276,7 +296,7 @@ export function createDispatcher(deps: {
         fireId,
       });
       const reply = task.retry
-        ? await retryReply(tx, task.retry.reply, id)
+        ? await retryReply(tx, task.retry.reply, id, parts)
         : await insertMessage(tx, {
             channelId: task.chatId,
             authorKind: "bot",
@@ -284,7 +304,7 @@ export function createDispatcher(deps: {
             fireId,
             runId: id,
             reference: task.reference,
-            parts: [],
+            parts,
           });
       await deps.routing.start(tx, id, task.reference.id, reply.id, task.placeId);
       return {
@@ -300,13 +320,14 @@ export function createDispatcher(deps: {
         messageId: message.id,
         botId: bot.id,
         run: presentRun(run),
-        retry: { previousRunId: task.retry.reply.runId, parts: message.parts },
+        retry: { previousRunId: task.retry.reply.runId, parts },
       });
     } else events.publish({ type: "message", message: live.message(message, run) });
 
     // 思考强度每次开任务时按 Bot 现在的设置取，所以改了之后从下一次任务开始生效。模型不支持思考时不带，Bot 存的值不动。
     const thinking = bot.thinking !== "off" && model.reasoning === true ? bot.thinking : undefined;
     const wasRunning = hub.running().some((job) => job.botId === bot.id);
+    const deviceTargets = task.origin.kind === "member" ? task.origin.deviceTargets : undefined;
     attachments.grant(id, context.attachments);
     if (!task.parentId || hub.acceptsWork(task.parentId))
       hub.startJob(
@@ -316,13 +337,13 @@ export function createDispatcher(deps: {
           sessionId,
           bot: { id: bot.id, name: bot.name, prompt: bot.prompt },
           model,
-          ...(task.origin.kind === "member" || task.origin.kind === "routine"
-            ? { devices: true }
-            : {}),
+          ...(deviceTargets && { deviceTargets }),
+          ...(deviceTargets?.length !== 0 &&
+            (task.origin.kind === "member" || task.origin.kind === "routine") && { devices: true }),
           ...(task.direct &&
             task.origin.kind === "member" &&
             model.input?.includes("image") &&
-            deps.computerAvailable?.(task.origin.memberId) && { computer: true }),
+            deps.computerAvailable?.(task.origin.memberId, deviceTargets) && { computer: true }),
           ...(thinking && { thinking }),
           teamMemory: task.teamMemory,
           ...(im && { im: true }),
@@ -352,7 +373,7 @@ export function createDispatcher(deps: {
       mcpTools: new Map(),
     };
     // 后续增量下标、执行中快照和最终入库都从同一份工作记录起算。
-    job.parts.push(...message.parts);
+    job.parts.push(...parts);
     live.add({
       id,
       messageId: message.id,
@@ -376,6 +397,8 @@ export function createDispatcher(deps: {
   async function wakeBot(wake: Wake, bot: WakeBot): Promise<Woken> {
     const { chat, input } = wake;
     const { author } = input;
+    // 外部群消息也落在 Bot 自己的对话里。按原消息判断接收范围，避免重试或同一成员插话时借用私人授权。
+    const externalGroup = wake.trigger.source?.group === true;
     // `sessionId`、`steer`、`handoff` 只对作者指定的 Bot 生效，见 `DispatchInput`。
     const chosen = author.kind === "member" || author.botId === bot.id;
     const sessionId = (chosen ? input.sessionId : undefined) ?? chat.id;
@@ -414,6 +437,7 @@ export function createDispatcher(deps: {
         // 本人也可能改口取消上一步。先作废当前帧和待批准动作，再转交插话。
         deps.invalidateComputer?.(busy.id);
         if (
+          externalGroup ||
           author.kind !== "member" ||
           busy.origin?.kind !== "member" ||
           busy.origin.memberId !== author.id
@@ -479,9 +503,14 @@ export function createDispatcher(deps: {
         direct: chat.botId === bot.id,
         reference: messageReference(wake.message),
         ...(input.external && { placeId: input.external.source.placeId }),
-        origin:
-          author.kind === "member"
-            ? { kind: "member", memberId: author.id }
+        origin: externalGroup
+          ? { kind: "mixed" }
+          : author.kind === "member"
+            ? {
+                kind: "member",
+                memberId: author.id,
+                ...(input.deviceTargets && { deviceTargets: input.deviceTargets }),
+              }
             : chosen && input.routineRevision !== undefined
               ? {
                   kind: "routine",
@@ -564,12 +593,15 @@ export function createDispatcher(deps: {
     if (!bot) throw new AppError("not-found", "没有这个 Bot");
     if (chat.botId === null && !chatAllowsBot(chat, bot.id))
       throw new AppError("conflict", `Bot「${bot.name}」不在这个群聊里`);
+    if (trigger.deviceTargets)
+      deps.checkDevices(memberId, trigger.deviceTargets, chat.botId !== null);
     const attached = await attachments.of([trigger.id]);
     const message = live.message(trigger, null, attached.get(trigger.id));
     const wake = await prepareWake(chat, allBots, trigger, message, {
       chatId: chat.id,
       author: { kind: "member", id: memberId },
       text: trigger.parts[0].text,
+      deviceTargets: trigger.deviceTargets ?? undefined,
       steer: false,
     });
     await wakeBot({ ...wake, retry: { reply, model: body.model } }, bot);
@@ -589,6 +621,7 @@ export function createDispatcher(deps: {
       text?.kind !== "text" ||
       text.text !== storable(input.text) ||
       existing.reference?.id !== input.replyTo ||
+      !sameTargets(existing.deviceTargets, input.deviceTargets) ||
       JSON.stringify(files.map((file) => file.id)) !== JSON.stringify(input.attachments ?? [])
     )
       throw new AppError("conflict", "这条消息已发送，内容已变更，请核对后再发");
@@ -629,6 +662,21 @@ export function createDispatcher(deps: {
               },
               allBots,
             );
+      if (input.deviceTargets) {
+        if (!targetIds.length) throw new AppError("invalid", "使用设备时请指定接收任务的 Bot。");
+        // 在写入消息前核对全部目标，避免群聊里一部分 Bot 把选机当作插话，另一部分会开启新任务。
+        if (
+          [...live.all()].some(
+            (run) =>
+              targetIds.includes(run.botId) &&
+              run.chatId === chat.id &&
+              run.job.sessionId === chat.id &&
+              !run.endedAt,
+          )
+        )
+          throw new AppError("conflict", "当前任务尚未结束，请在新任务中选择设备。");
+        deps.checkDevices(author.id, input.deviceTargets, chat.botId !== null);
+      }
       let pending: AppError | undefined;
       for (const id of targetIds) {
         const bot = allBots.find((item) => item.id === id);
@@ -656,6 +704,7 @@ export function createDispatcher(deps: {
       external: input.external,
       replyTo: input.replyTo,
       clientMessageId: input.clientMessageId,
+      deviceTargets: input.deviceTargets,
     });
     const targets =
       mentioned !== undefined

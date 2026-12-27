@@ -38,10 +38,12 @@ export function createProvidersService({
   db,
   models,
   events,
+  grantsRevoked,
 }: {
   db: Db;
   models: Models;
   events: Events;
+  grantsRevoked: (ids: readonly string[]) => void;
 }) {
   const logins = createLogins(models, {
     send: ({ sessionId, loginId, providerId }, step) =>
@@ -77,7 +79,7 @@ export function createProvidersService({
     async logout(providerId: string): Promise<void> {
       const result = await logins.logout(providerId);
       if (!result.ok) throw new AppError(KIND[result.status], result.reason);
-      if (!result.connected) await revokeDestinations(db, { provider: providerId });
+      if (!result.connected) grantsRevoked(await revokeDestinations(db, { provider: providerId }));
       if (!result.connected && (await clearDefaultModelOf(db, providerId)))
         events.publish({ type: "changed", resource: "settings" });
       events.publish({ type: "changed", resource: "providers" });

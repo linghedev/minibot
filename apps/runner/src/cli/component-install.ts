@@ -149,7 +149,9 @@ export async function installComponent(
   dataDir: string,
   name: Exclude<ComponentName, "computer">,
   options: { python?: string | undefined; node?: string | undefined; npm?: string | undefined },
+  stop?: AbortSignal,
 ): Promise<void> {
+  stop?.throwIfAborted();
   const directory = await componentDirectory(dataDir, true);
   if (!directory) throw new ComponentError("无法创建托管组件目录。");
   const inventory = await componentInstallations(directory, name);
@@ -168,6 +170,8 @@ export async function installComponent(
 
   const abort = new AbortController();
   const cancel = () => abort.abort();
+  const signal = stop ? AbortSignal.any([stop, abort.signal]) : abort.signal;
+  signal.throwIfAborted();
   process.on("SIGINT", cancel);
   process.on("SIGTERM", cancel);
   try {
@@ -194,10 +198,10 @@ export async function installComponent(
             env,
             timeoutMs: 10 * 60 * 1000,
             maxBytes: 512 * 1024,
-            signal: abort.signal,
+            signal,
           });
         } catch {
-          throw new ComponentError(abort.signal.aborted ? "组件安装已取消。" : failure);
+          throw new ComponentError(signal.aborted ? "组件安装已取消。" : failure);
         }
       };
       await install({ path: installation.path, scratch, run });
@@ -207,7 +211,7 @@ export async function installComponent(
       const { installations } = await componentInstallations(directory, name);
       if (installations.some((item) => item.readyAt !== undefined))
         throw new ComponentError("另一个组件安装已完成。请用 status 查看。");
-      if (abort.signal.aborted) throw new ComponentError("组件安装已取消。");
+      if (signal.aborted) throw new ComponentError("组件安装已取消。");
       await publishComponent(installation);
     } catch (error) {
       await discardComponent(directory, installation);

@@ -2,7 +2,7 @@
  * 对话的表：对话、群聊成员名单、任务、消息、每个成员读到哪里（D3）。对话删除时里面的消息和任务一起删。
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
-import type { ImSource, MessageReference, Part } from "@minibot/protocol/api";
+import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -68,7 +68,7 @@ export const chatMembers = pgTable(
 
 /** 由派发入口记录的可信来源；不同主体的插话会使这次任务失去设备访问权。 */
 export type RunOrigin =
-  | { kind: "member"; memberId: string }
+  | { kind: "member"; memberId: string; deviceTargets?: TaskDeviceTarget[] }
   | { kind: "routine"; routineId: string; via: "schedule" | "webhook" | "manual"; revision: number }
   | { kind: "delegated"; parentId: string }
   | { kind: "mixed" };
@@ -136,6 +136,8 @@ export const messages = pgTable(
     authorKind: text("author_kind", { enum: ["member", "bot", "routine"] }).notNull(),
     authorId: text("author_id").notNull(),
     clientMessageId: text("client_message_id"),
+    // 仅供原发送者重试与幂等核对。null 表示按需请求，空数组表示明确禁用设备。
+    deviceTargets: jsonb("device_targets").$type<TaskDeviceTarget[]>(),
     routineId: text("routine_id"),
     routineName: text("routine_name"),
     routineVia: text("routine_via", { enum: ["schedule", "webhook", "manual"] }),

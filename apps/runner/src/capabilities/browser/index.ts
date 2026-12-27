@@ -1,9 +1,20 @@
-/** 任务使用的浏览器能力入口。需要专用程序，部署者可以额外限定可访问的 HTTPS 站点。 */
+/** 工作环境与设备的浏览器能力入口。工作环境可选填站点列表，设备的登录资料始终按站点隔离。 */
 import { accessSync, constants, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { workspaceBrowserOrigins } from "#runtime/browser-origins.ts";
 import { browserSessionService } from "./session.ts";
 import { browserUseDriver } from "./browser-use.ts";
+
+/** 设备入口各次调用独立执行，登录和清除只能由本机人工入口触发。 */
+export {
+  clearDeviceBrowser,
+  deviceBrowserExecutable,
+  deviceBrowserRevision,
+  type DeviceBrowserOptions,
+  loginDeviceBrowser,
+  readDevicePage,
+} from "./device-browser.ts";
+export { clearDeviceProfiles, DeviceBrowserFailure } from "./device-profile.ts";
 
 /** 一个任务的浏览器实例。任务结束时调用 close 等待进程和临时目录释放。 */
 export type Browser = ReturnType<typeof browserSessionService>;

@@ -8,7 +8,8 @@
  * - 它们共用的执行中的任务和写库队列：`live-runs.ts`（由 `app.ts` 建好交进来，取消息和已读也用它）。
  * 只管经 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
  */
-import type { Message, Part, SendMessageBody } from "@minibot/protocol/api";
+import { isDeviceTool } from "@minibot/protocol";
+import type { Message, Part, SendMessageBody, TaskDeviceTarget } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import { type Hub, interruptedPart } from "#core/hub/hub.ts";
@@ -20,6 +21,7 @@ import { createDispatcher, type JobContextOf } from "./dispatch.service.ts";
 import { createRunFinish } from "./finish.service.ts";
 import { createHistory } from "./history.service.ts";
 import type { LiveRuns } from "./live-runs.ts";
+import { presentPart } from "./messages.presenter.ts";
 import { findReplyOfRun, repliesOfRuns, updateMessageParts } from "./messages.repository.ts";
 import type { MessagesService } from "./messages.service.ts";
 import type { ReadsService } from "./reads.service.ts";
@@ -48,8 +50,9 @@ export type RunsServiceDeps = {
   invalidateDeviceAccess?: (jobId: string) => void;
   /** 同一成员的插话也会改变电脑操作要达成的目标。 */
   invalidateComputer?: (jobId: string) => void;
-  /** 仅查询当前成员的设备是否开放电脑操作，派发消息不携带设备标识。 */
-  computerAvailable?: (memberId: string) => boolean;
+  /** 仅在成员本次选中的设备范围内查找已启用的电脑操作。 */
+  computerAvailable?: (memberId: string, deviceTargets?: TaskDeviceTarget[]) => boolean;
+  checkDevices: (memberId: string, deviceTargets: TaskDeviceTarget[], direct: boolean) => void;
   /** 成员发了消息之后标成读到了自己这条。 */
   reads: ReadsService;
   /** 取一次任务里由各条功能提供的字段（`app.ts` 交进来的 `job-context.ts`），开始任务时调用一次。 */
@@ -82,6 +85,7 @@ export function createRunsService(deps: RunsServiceDeps) {
     ...(deps.invalidateDeviceAccess && { invalidateDeviceAccess: deps.invalidateDeviceAccess }),
     ...(deps.invalidateComputer && { invalidateComputer: deps.invalidateComputer }),
     ...(deps.computerAvailable && { computerAvailable: deps.computerAvailable }),
+    checkDevices: deps.checkDevices,
   });
 
   return {
@@ -108,6 +112,7 @@ export function createRunsService(deps: RunsServiceDeps) {
         text: body.text,
         replyTo: body.replyTo,
         clientMessageId: body.clientMessageId,
+        deviceTargets: body.deviceTargets,
         attachments: ids,
       });
       if (!sent) throw new AppError("not-found", "没有这个对话");
@@ -152,18 +157,19 @@ export function createRunsService(deps: RunsServiceDeps) {
       const interrupted = await failRunning(db, [...live.ids()], RESTART_ERROR);
       if (interrupted.length === 0) return 0;
       for (const reply of await repliesOfRuns(db, interrupted)) {
-        const parts: Part[] = reply.parts.map((part) =>
-          part.kind === "tool" && part.state === "running" ? interruptedPart(part) : part,
-        );
+        const parts: Part[] = reply.parts.map((source) => {
+          const part = presentPart(source);
+          return part.kind === "tool" && part.state === "running" ? interruptedPart(part) : part;
+        });
         // 设备已有持久回执而共享回复尚未定时存盘时，也必须显示结果并阻止无提示重试。
         if (reply.runId) {
           for (const item of await interruptedOperations(db, reply.runId)) {
             const index = parts.findIndex(
-              (p) => p.kind === "tool" && p.tool === "device" && p.id === item.toolCallId,
+              (p) => p.kind === "tool" && isDeviceTool(p.tool) && p.id === item.toolCallId,
             );
             const part: Part = {
               kind: "tool",
-              tool: "device",
+              tool: item.action === "computer" ? "computer" : "device",
               target: "",
               id: item.toolCallId,
               state: item.status === "succeeded" ? "ok" : "error",

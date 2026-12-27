@@ -56,6 +56,7 @@ import {
   useDesignDeviceMessages,
   useDesignDeviceRoutines,
   useDesignDeviceVariant,
+  useDesignTaskDevices,
 } from "./devices.tsx";
 import type { Bot, ChatImpact, FileRef, Owner, Skill } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "#views/auth/onboarding.tsx";
@@ -96,10 +97,12 @@ const renderDesignFileText = (file: FileRef) => <DesignFileText file={file} />;
 
 function useDir(): ConversationDirectory {
   const s = useDesign();
+  const devices = useDesignTaskDevices();
   const meId = useDesignDeviceVariant() === "viewer" ? "li" : s.meId;
   return useMemo(
     () => ({
       meId,
+      devices,
       onRetry: actions.retry,
       refreshWorkspace: actions.refreshWorkspace,
       providers: s.providers,
@@ -112,7 +115,7 @@ function useDir(): ConversationDirectory {
       pi: onlinePi(s.machines),
       connections: CONNECTION_IDS,
     }),
-    [meId, s.bots, s.members, s.machines, s.providers, s.defaultModel],
+    [meId, devices, s.bots, s.members, s.machines, s.providers, s.defaultModel],
   );
 }
 

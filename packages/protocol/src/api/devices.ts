@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import {
+  browserSiteSchema,
   deviceActionSchema,
   deviceCapabilitySchema,
   type DeviceAction,
@@ -25,12 +26,15 @@ export type Device = {
   online: boolean;
   shared: boolean;
   paused: boolean;
+  /** 本人可请求的能力，不包含其他成员的私有网站与应用配置。 */
+  available?: DeviceCapability[];
   owner?: {
     root: string;
     version: number;
     capabilities: DeviceCapability[];
     enabled: DeviceCapability[];
     computerApps?: string[] | undefined;
+    browserSites?: string[] | undefined;
   };
 };
 
@@ -82,9 +86,15 @@ const destination = {
   expiresAt: z.number().int().positive(),
 };
 
-/** 成员限只读目录。例行任务须固定到具体文件或磁盘查询，手动、定时和 webhook 分别授权。 */
+/** 成员只读指定目录，设备所有者可给自己的 Bot 单聊授权网站。例行任务固定文件或磁盘查询。 */
 export const deviceGrantSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...destination, kind: z.literal("member"), memberId: resource, directory }),
+  z.strictObject({
+    ...destination,
+    kind: z.literal("browser"),
+    memberId: resource,
+    site: browserSiteSchema,
+  }),
   z.strictObject({
     ...destination,
     kind: z.literal("routine"),

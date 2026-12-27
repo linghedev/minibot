@@ -57,7 +57,7 @@ export async function readSettings(db: Executor): Promise<SettingsRow> {
 /** 按名字取这次请求的请求头，如 `(name) => c.req.header(name)`。没设 `MINIBOT_URL` 时用它推断 server 的地址。 */
 export type RequestHeader = (name: string) => string | undefined;
 
-/** 设置这一层要用的东西。最后一项是例行任务的 `routines.timezoneChanged`，由 `app.ts` 交进来。 */
+/** 设置变更影响设备授权和例行任务，提交后再通知对应服务。 */
 export type SettingsServiceDeps = {
   db: Db;
   /** 判断一个 `provider/id` 现在能不能选。 */
@@ -70,6 +70,8 @@ export type SettingsServiceDeps = {
   serverUrl: string | undefined;
   /** 默认时区改了之后，没写时区的例行任务重排定时（`routines.timezoneChanged`）。 */
   timezoneChanged: (revised: readonly string[]) => Promise<void>;
+  /** 默认模型变化时只停止使用被撤销授权的设备操作。 */
+  grantsRevoked: (ids: readonly string[]) => void;
 };
 
 /** 设置这一层，见 `createSettingsService`。 */
@@ -133,20 +135,24 @@ export function createSettingsService(deps: SettingsServiceDeps) {
         changes.defaultTimezone = timezone;
       }
       if (body.web || Object.keys(changes).length > 0) {
-        const revised = await db.transaction(async (tx) => {
+        const result = await db.transaction(async (tx) => {
           const before = (await findSettingsRow(tx, true)) ?? (await loadSettings(tx));
           if (body.web) changes.webTools = nextWebSettings(before.webTools, body.web);
           await updateSettingsRow(tx, changes);
-          if (changes.defaultModel !== undefined && changes.defaultModel !== before.defaultModel)
-            await revokeDestinations(tx, { defaults: true });
-          if (
+          const revoked =
+            changes.defaultModel !== undefined && changes.defaultModel !== before.defaultModel
+              ? await revokeDestinations(tx, { defaults: true })
+              : [];
+          const revised =
             changes.defaultTimezone !== undefined &&
             changes.defaultTimezone !== before.defaultTimezone
-          )
-            return reviseDefaultSchedules(tx);
+              ? await reviseDefaultSchedules(tx)
+              : undefined;
+          return { revoked, revised };
         });
+        deps.grantsRevoked(result.revoked);
         events.publish({ type: "changed", resource: "settings" });
-        if (revised) await deps.timezoneChanged(revised);
+        if (result.revised) await deps.timezoneChanged(result.revised);
       }
       return read(header);
     },

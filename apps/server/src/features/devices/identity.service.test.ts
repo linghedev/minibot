@@ -286,7 +286,15 @@ describe("设备身份", { skip: skipWithoutDatabase }, () => {
     assert.equal(second.status, "rejected");
     assert.equal(second.reason.kind, "conflict");
     assert.deepEqual(await identity.list(peer.id), [
-      { id: deviceId, name: "设备", os: "darwin", online: true, shared: true, paused: false },
+      {
+        id: deviceId,
+        name: "设备",
+        os: "darwin",
+        online: true,
+        shared: true,
+        paused: false,
+        available: ["disk"],
+      },
     ]);
     assert.deepEqual(ownerPage.sent, [changed, changed]);
     assert.deepEqual(peerPage.sent, [changed]);

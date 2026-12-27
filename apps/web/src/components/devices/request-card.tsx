@@ -9,7 +9,12 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Card, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
-import { COMPUTER_STEP, DEVICE_ACTION, deviceTextPreview } from "#lib/devices/devices.ts";
+import {
+  COMPUTER_STEP,
+  DEVICE_ACTION,
+  deviceReadNotice,
+  deviceTextPreview,
+} from "#lib/devices/devices.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { useAction } from "#lib/use-action.ts";
 import { useNow } from "#lib/use-now.ts";
@@ -51,10 +56,14 @@ function FilePreview({ text }: { text: string }) {
 
 function ResultScope({ operation }: { operation: DeviceRequest["operation"] }) {
   switch (operation.action) {
+    case "browser":
     case "read":
-      return "文件内容会送到团队工作环境，可能由所列模型处理。回复对团队可见。";
     case "disk":
-      return "仅将可用容量和总容量送到团队工作环境。回复对团队可见。";
+      return deviceReadNotice(operation.action, "once");
+    case "office":
+      return "这台设备会在本机提取文档文本，提取结果会交给所列模型。回复对团队可见。";
+    case "git":
+      return "Git 查询结果会交给所列模型，可能包含文件名、分支名或提交记录。回复对团队可见。";
     case "command":
       return "命令输出会送到团队工作环境，可能由所列模型处理。回复对团队可见。";
     case "computer":
@@ -66,6 +75,12 @@ function ResultScope({ operation }: { operation: DeviceRequest["operation"] }) {
       return "设备会返回操作结果。回复对团队可见。";
   }
 }
+
+const gitOperation = {
+  status: "查看工作区状态",
+  log: "查看提交记录",
+  branch: "查看分支",
+} as const;
 
 function ComputerDetails({
   operation,
@@ -143,7 +158,7 @@ export function DeviceRequestCard({
           <bdi>{request.memberName}</bdi>{" "}
           <bdi className="text-muted-foreground">{request.memberEmail}</bdi>
         </DetailsRow>
-        {operation.action === "computer" && (
+        {(operation.action === "computer" || operation.action === "browser") && (
           <DetailsRow label="所有者">
             <bdi>{request.memberName}</bdi>
             <code className="block text-mono-md text-muted-foreground">{request.memberId}</code>
@@ -164,13 +179,27 @@ export function DeviceRequestCard({
       ) : (
         <div className="flex min-w-0 flex-col gap-2">
           <p className="text-label-md text-muted-foreground">
-            {operation.action === "command"
-              ? "工作目录"
-              : operation.action === "disk"
-                ? "查询位置"
-                : "完整路径"}
+            {operation.action === "browser"
+              ? "完整网址"
+              : operation.action === "command" || operation.action === "git"
+                ? "工作目录"
+                : operation.action === "disk"
+                  ? "查询位置"
+                  : "完整路径"}
           </p>
-          <CopyField wrap value={request.target} label="复制路径" />
+          <CopyField
+            wrap
+            value={request.target}
+            label={operation.action === "browser" ? "复制网址" : "复制路径"}
+          />
+          {operation.action === "git" && (
+            <>
+              <p className="text-label-md text-muted-foreground">Git 操作</p>
+              <p className="text-body-sm">
+                {gitOperation[operation.op]} · <code>{operation.op}</code>
+              </p>
+            </>
+          )}
           {operation.action === "command" && (
             <>
               <p className="text-label-md text-muted-foreground">命令</p>

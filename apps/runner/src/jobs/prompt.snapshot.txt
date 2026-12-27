@@ -203,7 +203,7 @@
 
 ### device
 
-只在成员确实需要操作另一台设备时使用。list 查看当前可请求的设备。一次只请求一步，disk 只取磁盘容量，read 读取指定文件，create 新建，update 改写，delete 删除，command 仅接受本机允许的程序。不得自行选择同名目标或用工作环境代替。拒绝或离线时继续独立步骤。结果未知时停止该步，禁止自动重做。
+只在任务明确需要成员设备时使用。先 list 核对可请求的设备和能力。read 取文件副本，create 新建文件，update 完整改写文件，delete 删除文件，disk 查容量，command 运行固定命令，browser 用设备专用浏览器读取获准页面的静态文字，git 只读本地仓库，office 在设备上提取指定 Office 文件的部分内容。一次只请求一步。目标不明先询问，不得用工作环境或其他设备代替。结果未知时禁止重做。
 
 {
   "type": "object",
@@ -217,11 +217,14 @@
       "enum": [
         "list",
         "read",
-        "disk",
         "create",
         "update",
         "delete",
-        "command"
+        "disk",
+        "command",
+        "browser",
+        "git",
+        "office"
       ]
     },
     "deviceId": {
@@ -234,12 +237,12 @@
     },
     "text": {
       "type": "string",
-      "description": "create 或 update 要写入的完整内容",
+      "description": "要写入的完整文件内容",
       "maxLength": 65536
     },
     "command": {
       "type": "string",
-      "description": "仅支持 df（args 为 -h 和 .）、uname（args 为 -m）、true（空参数）。不能传脚本或 Shell"
+      "description": "仅支持 df -h .、uname -m、uname -s、date -u、sw_vers -productVersion、true。参数分开放在 args 里"
     },
     "args": {
       "type": "array",
@@ -250,7 +253,20 @@
     },
     "cwd": {
       "type": "string",
-      "description": "命令在设备上的相对工作目录，根目录为 ."
+      "description": "设备上的相对工作目录，根目录为 ."
+    },
+    "url": {
+      "type": "string",
+      "description": "仅 browser 使用。设备允许的站点内的完整 HTTPS 网址，不含账号、密码或令牌"
+    },
+    "op": {
+      "type": "string",
+      "enum": [
+        "status",
+        "log",
+        "branch"
+      ],
+      "description": "仅 git 使用，读取仓库状态、近期提交或分支"
     }
   }
 }

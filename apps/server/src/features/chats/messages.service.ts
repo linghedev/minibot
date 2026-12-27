@@ -8,6 +8,7 @@
 import {
   messageReference,
   type MessageReference,
+  type TaskDeviceTarget,
   type Author,
   type Message,
   type MessagePage,
@@ -64,6 +65,7 @@ export type StoreInput = {
   text: string;
   replyTo?: string | undefined;
   clientMessageId?: string | undefined;
+  deviceTargets?: TaskDeviceTarget[] | undefined;
   fireId?: string | undefined;
   attachments: readonly string[];
 };
@@ -145,6 +147,7 @@ export function createMessagesService(deps: {
           channelId: input.chatId,
           authorKind: author.kind,
           clientMessageId: input.clientMessageId,
+          deviceTargets: input.deviceTargets,
           source: input.external?.source,
           authorId: author.kind === "routine" ? author.botId : author.id,
           ...(author.kind === "routine" && {

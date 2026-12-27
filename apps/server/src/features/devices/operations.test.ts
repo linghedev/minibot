@@ -29,7 +29,12 @@ import type {
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { quotation } from "@minibot/doc/examples";
-import { deviceGrants, deviceOperations, routines } from "#core/db/schema/index.ts";
+import {
+  deviceGrants,
+  deviceOperations,
+  messages as chatMessages,
+  routines,
+} from "#core/db/schema/index.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -198,10 +203,14 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
       const destination =
         operation.action === "computer"
           ? operation.window
-          : localPolicy.root +
-            (operation.action === "disk" || operation.action === "command"
-              ? ""
-              : "/" + operation.path);
+          : operation.action === "browser"
+            ? operation.url
+            : localPolicy.root +
+              (operation.action === "disk" ||
+              operation.action === "command" ||
+              operation.action === "git"
+                ? ""
+                : "/" + operation.path);
       link.receive({
         type: "device.prepared",
         operationId: pre.operationId,
@@ -1515,18 +1524,34 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
   });
 
   test("Server 重启后审批全部作废，断线期间的执行只记为结果未知，不恢复派发", async () => {
-    const mac = await pair(false);
+    const mac = await pair(false, computerPolicy);
     const job = await start();
-    invoke(job, mac.id, write);
+    const writing = invoke(job, mac.id, write);
     const sent = await mac.request();
     await decide(sent);
     await mac.execute();
-    invoke(job, mac.id, disk);
+    const observing = invoke(job, mac.id, computerAction({ kind: "observe" }));
     const waiting = await mac.request(1);
     await app.runs.settled();
+    // 旧回复还留有设备文件的正文。前两笔操作已写进回复，最后一笔只来得及写入设备操作表。
+    const saved = app.hub.job(job)!.parts;
+    assert.equal(saved.length, 2);
+    const oldRead = { kind: "tool", tool: "read", state: "ok", id: "old-read" } as const;
+    const byJob = eq(chatMessages.runId, job);
+    await database.db
+      .update(chatMessages)
+      .set({ parts: [{ ...oldRead, target: "device/1/私人文件", output: "个人资料" }, ...saved] })
+      .where(byJob);
+    const checking = invoke(job, mac.id, disk);
+    const checkingRequest = await mac.request(2);
     const restarted = await testDeps(database.db);
     await restarted.devices.recover();
     await restarted.runs.recover();
+    const [restored] = await database.db
+      .select({ parts: chatMessages.parts })
+      .from(chatMessages)
+      .where(byJob);
+    assert.deepEqual(restored?.parts[0], { ...oldRead, target: "" });
     await assert.rejects(
       restarted.devices.decision(lin.id, waiting.id, {
         decision: "allow",
@@ -1538,7 +1563,7 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
     assert.equal(mac.executes().length, 1);
     assert.deepEqual(
       (await restarted.devices.records(lin.id, mac.id)).map((item) => item.status),
-      ["cancelled", "unknown"],
+      ["cancelled", "cancelled", "unknown"],
     );
     const client = testClient(restarted.http);
     await client.post("/api/login", { email: "lin@example.com", password: "password1234" });
@@ -1546,8 +1571,15 @@ describe("设备操作授权与去重", { skip: skipWithoutDatabase }, () => {
     const reply = page.body.messages.find((item) => item.run?.id === job)!;
     assert.equal(reply.run?.status, "failed");
     assert.deepEqual(
-      reply.parts.flatMap((part) => (part.kind === "tool" ? [part.device?.status] : [])),
-      ["unknown", "cancelled"],
+      reply.parts
+        .filter((part) => part.kind === "tool")
+        .map((part) => [part.id, part.tool, part.device?.id, part.device?.status, part.state]),
+      [
+        [oldRead.id, "read", undefined, undefined, "ok"],
+        [writing.args.toolCallId, "device", sent.id, "unknown", "error"],
+        [observing.args.toolCallId, "computer", waiting.id, "cancelled", "error"],
+        [checking.args.toolCallId, "device", checkingRequest.id, "cancelled", "error"],
+      ],
     );
   });
 
