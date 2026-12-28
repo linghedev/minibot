@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { checkCron, cronText, formatTime, nextCronRun, parseAt } from "./schedule.ts";
+import {
+  checkCron,
+  cronText,
+  formatTime,
+  missedPlan,
+  nextCronRun,
+  nextPlan,
+  parseAt,
+} from "./schedule.ts";
 
 const SH = "Asia/Shanghai";
 const NY = "America/New_York";
@@ -58,6 +66,56 @@ describe("时间和文字", () => {
     assert.equal(
       nextCronRun("0 9 * * *", NY, utc("2027-03-15T00:00:00Z")),
       utc("2027-03-15T13:00:00Z"),
+    );
+  });
+
+  test("停机跨越夏令时，错过的首尾两个当地九点相差 23 小时，下一次仍在当地九点", () => {
+    const schedule = { enabled: true, revision: 3, onceAt: null, timezone: NY, cron: "0 9 * * *" };
+    const first = new Date("2027-03-13T14:00:00Z");
+    const last = new Date("2027-03-14T13:00:00Z");
+    const plan = nextPlan(schedule, SH, first.getTime() - 1);
+    assert.deepEqual(plan, { nextAt: first, nextRevision: 3, nextTimezone: NY });
+    const row = { ...schedule, ...plan };
+    assert.equal(missedPlan(row, SH, first.getTime() - 1), undefined);
+    assert.deepEqual(missedPlan(row, SH, last.getTime() - 1), { scheduledAt: first, timezone: NY });
+    assert.deepEqual(missedPlan(row, SH, last.getTime()), {
+      scheduledAt: first,
+      missedThrough: last,
+      timezone: NY,
+    });
+    assert.equal(
+      nextPlan(schedule, SH, last.getTime()).nextAt?.toISOString(),
+      "2027-03-15T13:00:00.000Z",
+    );
+    assert.equal(missedPlan({ ...row, cron: "0 10 * * *" }, SH, last.getTime()), undefined);
+  });
+
+  test("旧库长时间停机只记一段范围，不能把不符合原表达式的旧时间当作漏跑", () => {
+    const scheduledAt = new Date("2025-01-01T00:00:00Z");
+    const missedThrough = new Date("2028-02-29T23:59:00Z");
+    const row = {
+      enabled: true,
+      revision: 1,
+      timezone: null,
+      cron: "* * * * *",
+      onceAt: null,
+      nextAt: scheduledAt,
+      nextRevision: null,
+      nextTimezone: null,
+    };
+    assert.deepEqual(missedPlan(row, "UTC", missedThrough.getTime() + 58_500), {
+      scheduledAt,
+      missedThrough,
+      timezone: "UTC",
+    });
+    assert.equal(missedPlan({ ...row, nextAt: null }, "UTC", missedThrough.getTime()), undefined);
+    assert.equal(
+      missedPlan(
+        { ...row, nextAt: new Date(scheduledAt.getTime() + 1) },
+        "UTC",
+        missedThrough.getTime(),
+      ),
+      undefined,
     );
   });
 

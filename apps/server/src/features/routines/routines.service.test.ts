@@ -474,6 +474,49 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     await deps.persist.settled();
   });
 
+  for (const [delivery, status, expected] of [
+    ["pending", "succeeded", "partial"],
+    ["accepted", "succeeded", "partial"],
+    ["applied", "succeeded", "succeeded"],
+    ["applied", "failed", "partial"],
+  ] as const) {
+    test(`群聊里忙碌的 Bot 收到插话（${delivery}），runner 报告 ${status}，本次触发 ${expected}`, async () => {
+      const task = (await deps.routines.list(hostBot.id, "")).find(
+        (item) => item.name === "一起报时",
+      )!;
+      await web.post(`/api/chats/${group.id}/messages`, { text: "@db-01 确认备份" });
+      const jobId = jobs(fileServer).at(-1).jobId;
+      const reply = (await page(group.id)).find((m) => m.run?.id === jobId)!;
+      const { fireId } = (await web.post<{ fireId: string }>(`/api/routines/${task.id}/trigger`))
+        .body;
+      const input = (await byFire(group.id, fireId)).find((m) => m.author.kind === "routine")!;
+      assert.equal(jobs(fileServer).at(-1).jobId, jobId);
+      if (delivery !== "pending") {
+        fileServer.receive({
+          type: "event",
+          jobId,
+          seq: next(jobId),
+          event: { kind: "input", messageId: input.id, state: delivery },
+        });
+      }
+      say(host, jobs(host).at(-1).jobId, "主机确认");
+      await settle();
+      assert.equal((await row(task.id))!.lastStatus, "running");
+      say(fileServer, jobId, "备份检查结果", status);
+      await settle();
+      const history = await deps.routines.history(hostBot.id, { routineId: task.id });
+      const result = history.items.find((item) => item.fireId === fireId)!;
+      assert.equal(result.status, expected);
+      assert.equal((await row(task.id))!.lastStatus, expected);
+      const actual = delivery === "applied" ? status : "partial";
+      assert.deepEqual(result.steers, [
+        { botId: db01.id, name: db01.name, delivery, status: actual, replyId: reply.id },
+      ]);
+      if (delivery !== "applied") assert.match(result.reason!, /没有应用这条插话/);
+      if (status === "failed") assert.match(result.reason!, /原任务没有全部完成/);
+    });
+  }
+
   test("例行任务所属的 Bot 离线：对话里是离线提示，结果是失败", async () => {
     const [mine] = await t.db.select().from(routines).where(eq(routines.botId, db01.id));
     fileServer.close();

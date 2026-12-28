@@ -25,6 +25,8 @@ import { feishu } from "./feishu.ts";
 import { createInbox, scopeOf } from "./inbox.service.ts";
 import { acceptsFiles, routing, sendNext, enqueueReply } from "./delivery.service.ts";
 import { createScans } from "./scan.service.ts";
+import { createDrafts } from "./drafts.service.ts";
+import { currentDraft, hasDraft, insertDraft } from "./drafts.repository.ts";
 import { receipt, source, timeline } from "./im.presenter.ts";
 import * as repo from "./im.repository.ts";
 import * as queue from "./queue.repository.ts";
@@ -208,6 +210,7 @@ export function createImService(deps: {
   const scans = createScans(save);
   return {
     save,
+    ...createDrafts(db),
     async hook(botId: string, key: string, request: Request) {
       const instance = [...live.values()].find(
         (i) => i.app.botId === botId && i.app.platform === key,
@@ -275,16 +278,34 @@ export function createImService(deps: {
           )
             continue;
           const label = imLabel(source(app.platform, place));
+          const destination = place.group ? label : label + " · " + name;
           if (args.action === "list") {
             targets.push({
               target: place.id,
-              name: place.group ? label : label + " · " + name,
+              name: destination,
               text: true,
               files: acceptsFiles(app.platform) ? "支持" : "不支持",
             });
             continue;
           }
           if (args.target !== place.id || !callId) continue;
+          if (args.action === "draft") {
+            const draft = await insertDraft(tx, {
+              runId,
+              messageId,
+              callId: args.toolCallId,
+              eventId: event.id,
+              approvalRevision: place.approvalRevision,
+              account: app.name,
+              name: destination,
+              text: args.text,
+            });
+            if (!(await currentDraft(tx, draft.id)))
+              throw new AppError("conflict", "当前任务或接收方不能创建外发草稿");
+            return draft;
+          }
+          if (await hasDraft(tx, runId, place.id))
+            throw new AppError("conflict", "该目标已有草稿，请由成员在原对话核对并确认发送");
           if (args.fileId && !acceptsFiles(app.platform))
             throw new AppError("invalid", "该平台只支持发送文字，请到 minibot 网页查看成果文件");
           const base = { messageId, runId, kind: "explicit" as const };
@@ -301,7 +322,7 @@ export function createImService(deps: {
           }
           return;
         }
-        if (args.action === "send")
+        if (args.action !== "list")
           throw new AppError("invalid", "目标无效或未授权，请用 list 检查可用会话");
         return targets;
       });

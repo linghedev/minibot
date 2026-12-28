@@ -8,12 +8,16 @@ import { AppError } from "#core/errors.ts";
 import type { FilesService } from "#features/files/files.service.ts";
 import { type Adapter, Rejected, type Outgoing } from "./adapter.ts";
 import { source } from "./im.presenter.ts";
+import { currentDraft, hasDraft, interruptedDrafts } from "./drafts.repository.ts";
 import * as repo from "./im.repository.ts";
 import * as queue from "./queue.repository.ts";
 
 type Origin = NonNullable<Awaited<ReturnType<typeof queue.origin>>>;
 type Output = Patch & { text: string; key: string; kind: queue.Draft["kind"] };
-type Patch = Pick<queue.Draft, "messageId" | "runId" | "fileId" | "fileName" | "nextAt">;
+type Patch = Pick<
+  queue.Draft,
+  "messageId" | "runId" | "fileId" | "fileName" | "nextAt" | "draftId"
+>;
 
 /** 只列出实现了文件上传的适配器，实际能否发送仍取决于账号权限和大小限制。 */
 export function acceptsFiles(platform: string) {
@@ -75,6 +79,25 @@ export const routing = {
   record: queue.recordInput,
   release: queue.releaseInput,
   available: queue.available,
+  /** 直接外发的调用编号与网页步骤编号不同。只补一条入队提示，逐条送达状态以原回复下的回执为准。 */
+  async savedSteps(db: Executor, runId: string): Promise<Extract<Part, { kind: "tool" }>[]> {
+    const [drafts, delivery] = await Promise.all([
+      interruptedDrafts(db, runId),
+      queue.directDeliveryId(db, runId),
+    ]);
+    if (!delivery) return drafts;
+    return [
+      ...drafts,
+      {
+        kind: "tool",
+        tool: "im",
+        id: "delivery:" + delivery,
+        target: "send",
+        state: "ok",
+        output: "已加入发送队列，请核对送达状态。",
+      },
+    ];
+  },
   async start(tx: Executor, runId: string, triggerId: string, replyId: string, placeId?: string) {
     await queue.recordInput(tx, runId, triggerId, placeId ?? null, false);
     if (!placeId) return;
@@ -116,8 +139,10 @@ export const routing = {
         )
       )
         continue;
-      if (await queue.hasExplicit(tx, runId, place.id)) {
-        if (await queue.progress(tx, runId, place.id))
+      const drafted = await hasDraft(tx, runId, place.id);
+      if (drafted || (await queue.hasExplicit(tx, runId, place.id))) {
+        // 草稿正文只留在网页。没有进度消息时也要指路，仍在发送的进度由投递时再查编号替换。
+        if (drafted || (await queue.progress(tx, runId, place.id)))
           await enqueueReply(
             tx,
             { app, place, event },
@@ -126,7 +151,7 @@ export const routing = {
               messageId: replyId,
               key: runId + ":" + place.id + ":settled",
               kind: "status",
-              text: "任务已结束，已单独安排回复。",
+              text: drafted ? "请到 minibot 原对话查看草稿。" : "任务已结束，已单独安排回复。",
             },
           );
         continue;
@@ -248,6 +273,8 @@ export async function sendNext(
       )
     )
       throw new AppError("gone", "成员已解绑");
+    if (row.draftId && (await currentDraft(db, row.draftId))?.state !== "confirmed")
+      throw new AppError("gone", "原任务或发送授权已失效");
     if (signal.aborted) throw new AppError("gone", "接入已停止");
     attempted = true;
     const externalId = await adapter.send(out);

@@ -23,6 +23,8 @@ const EDIT_TEXT: Record<RoutineEdit, string> = {
   instruction: "指令",
   "schedule-removed": "去掉了定时触发",
   schedule: "定时",
+  watch: "监控条件",
+  "watch-off": "取消了监控",
   "webhook-on": "开了 webhook",
   "webhook-off": "关掉了 webhook（原来的链接已经失效）",
 };
@@ -52,6 +54,20 @@ function describe(
   else if (schedule?.kind === "once")
     lines.push(`  定时：一次性，${formatTime(schedule.at, zone)}（${zoneNote}），触发后自动删除`);
   else lines.push("  定时：没有");
+  if (routine.watch) {
+    lines.push(
+      `  监控：${routine.enabled ? "正在监控" : "已停用"}，规则 ${JSON.stringify(routine.watch)}`,
+    );
+    if (routine.enabled) {
+      const baseline = routine.watchState?.baselineAt;
+      lines.push(
+        baseline === undefined
+          ? "  基准：等待首次成功检查"
+          : `  基准：${formatTime(baseline, zone)}（${zone}）`,
+      );
+      if (routine.watchState?.failed) lines.push("  上次检查失败，未推进基准");
+    }
+  }
   lines.push(
     routine.webhook
       ? `  webhook：${routine.webhook}（GET 或 POST 都会触发一次）`

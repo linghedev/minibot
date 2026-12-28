@@ -3,7 +3,7 @@
  * 本功能的 `routines.service.ts` 和 `scheduler.service.ts` 共用。
  */
 import type { Part, RunStatus } from "@minibot/protocol/api";
-import { and, asc, desc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import {
   bots,
@@ -11,8 +11,10 @@ import {
   docRoutines,
   documents,
   messages,
+  routineOccurrences as occurrences,
   routines,
   runs,
+  sourceWatchStates,
 } from "#core/db/schema/index.ts";
 
 /** `routines` 表的一行。 */
@@ -33,6 +35,20 @@ export async function findRoutine(db: Executor, id: string): Promise<RoutineRow 
   return row;
 }
 
+/** 在事务内锁住计划，读取与领取之间不允许启停、换版或删除。 */
+export async function lockRoutine(tx: Executor, id: string) {
+  const [row] = await tx.select().from(routines).where(eq(routines.id, id)).for("update");
+  return row;
+}
+
+/** 启动时已锁定定义。为旧指令补接收人，不改变设备授权、计划版本或漏跑记录。 */
+export async function bindLegacyMentions(tx: Executor, id: string, mentionBotIds: string[]) {
+  await tx
+    .update(routines)
+    .set({ mentionBotIds })
+    .where(and(eq(routines.id, id), isNull(routines.mentionBotIds)));
+}
+
 /** 这个 Bot 名下的一条例行任务；不是它名下的、没有这一条时是 `undefined`。 */
 export async function findBotRoutine(
   db: Executor,
@@ -46,11 +62,34 @@ export async function findBotRoutine(
   return row;
 }
 
+// 领取后仍关联同一条记录，旧窗口的立即触发不能再走新建记录的路径。
+const missedOnce = and(
+  eq(routines.id, occurrences.routineId),
+  eq(routines.revision, occurrences.revision),
+  eq(routines.onceAt, occurrences.scheduledAt),
+  or(eq(occurrences.status, "missed"), eq(occurrences.via, "makeup")),
+);
+
+/** 只匹配当前版本错过的一次性计划，手动停用或周期计划仍可另行触发。 */
+export async function missedOnceId(db: Executor, id: string) {
+  const [row] = await db
+    .select({ id: occurrences.id })
+    .from(routines)
+    .innerJoin(occurrences, missedOnce)
+    .where(eq(routines.id, id));
+  return row?.id;
+}
+
 /** 这个 Bot 名下的全部例行任务，按创建的先后排。 */
 export async function listBotRoutines(db: Executor, botId: string) {
   const rows = await db
     .select({
       row: routines,
+      missedId: occurrences.id,
+      claimed: occurrences.fireId,
+      baselineAt: sourceWatchStates.baselineAt,
+      checkedAt: sourceWatchStates.checkedAt,
+      checkFailed: sourceWatchStates.failed,
       docId: docRoutines.docId,
       title: sql<
         string | null
@@ -58,20 +97,38 @@ export async function listBotRoutines(db: Executor, botId: string) {
       paused: sql<boolean>`${documents.id} is null or ${documents.trashedAt} is not null`,
     })
     .from(routines)
+    .leftJoin(occurrences, missedOnce)
+    .leftJoin(
+      sourceWatchStates,
+      and(
+        eq(sourceWatchStates.routineId, routines.id),
+        eq(sourceWatchStates.revision, routines.revision),
+      ),
+    )
     .leftJoin(docRoutines, eq(docRoutines.routineId, routines.id))
     .leftJoin(documents, eq(documents.id, docRoutines.docId))
     .where(eq(routines.botId, botId))
     .orderBy(asc(routines.createdAt), asc(routines.id));
-  return rows.map(({ row, docId, title, paused }) => ({
-    ...row,
-    ...(docId && {
-      document: {
-        ...(title && { id: docId }),
-        title: title ?? (paused ? "已移除的文档" : "未交付的文档"),
-        paused,
-      },
+  return rows.map(
+    ({ row, docId, title, paused, baselineAt, checkedAt, checkFailed, missedId, claimed }) => ({
+      ...row,
+      ...(missedId && { missedOnce: { id: missedId, claimed: !!claimed } }),
+      ...(row.watch && {
+        watchState: {
+          ...(baselineAt && { baselineAt: baselineAt.getTime() }),
+          ...(checkedAt && { checkedAt: checkedAt.getTime() }),
+          failed: checkFailed ?? false,
+        },
+      }),
+      ...(docId && {
+        document: {
+          ...(title && { id: docId }),
+          title: title ?? (paused ? "已移除的文档" : "未交付的文档"),
+          paused,
+        },
+      }),
     }),
-  }));
+  );
 }
 
 /** 全部例行任务，不排序。 */
@@ -95,18 +152,28 @@ export async function findRunChat(db: Executor, runId: string): Promise<string |
 }
 
 /**
- * 这个 Bot 名下叫这个名字（不区分大小写）的例行任务的 id。
+ * 在新建和改名的事务中先锁所属 Bot，再按不区分大小写的名称查重。
+ * 锁住 Bot 而非任务，第一次新建时也能串行检查，旧库的重名任务仍可以改名。
  * @returns 没有时是 `undefined`
  */
-export async function findSameName(
+export async function lockAndFindSameName(
   db: Executor,
   botId: string,
   name: string,
+  except?: string,
 ): Promise<string | undefined> {
+  await db.select({ id: bots.id }).from(bots).where(eq(bots.id, botId)).for("update");
   const [same] = await db
     .select({ id: routines.id })
     .from(routines)
-    .where(and(eq(routines.botId, botId), sql`lower(${routines.name}) = lower(${name})`));
+    .where(
+      and(
+        eq(routines.botId, botId),
+        sql`lower(${routines.name}) = lower(${name})`,
+        except ? ne(routines.id, except) : undefined,
+      ),
+    )
+    .limit(1);
   return same?.id;
 }
 
@@ -130,16 +197,16 @@ export async function reviseDefaultSchedules(tx: Executor) {
   return rows.map((row) => row.id);
 }
 
-/** 修改定义并递增版本。返回实际写入的完整定义，已删除时返回 undefined。`changes` 不能是空的（空的 `set` 是一条不合法的 SQL）。 */
+/** 只修改校验过的版本，避免并发写入把互不兼容的监控和 webhook 合在一起。 */
 export async function updateRoutine(
   db: Executor,
-  id: string,
+  current: RoutineRow,
   changes: RoutineChanges,
 ): Promise<RoutineRow | undefined> {
   const [row] = await db
     .update(routines)
     .set({ ...changes, revision: sql`${routines.revision}+1` })
-    .where(eq(routines.id, id))
+    .where(and(eq(routines.id, current.id), eq(routines.revision, current.revision)))
     .returning();
   return row;
 }
@@ -156,14 +223,24 @@ export async function deleteRoutine(db: Executor, id: string): Promise<string | 
   return row?.botId;
 }
 
-/** 删掉触发过的一次性例行任务。触发期间被改成别的时间或改成 cron 的（`once_at` 不再是 `onceAt`）不删。 */
-export async function deleteFiredOnce(db: Executor, id: string, onceAt: Date): Promise<void> {
-  await db.delete(routines).where(and(eq(routines.id, id), eq(routines.onceAt, onceAt)));
+/** 只删除触发时的那一版一次性任务，执行期间被改过的定义保留。 */
+export async function deleteFiredOnce(db: Executor, id: string, revision: number): Promise<void> {
+  await db
+    .delete(routines)
+    .where(and(eq(routines.id, id), eq(routines.revision, revision), isNotNull(routines.onceAt)));
 }
 
-/** 记下一条例行任务下次触发的时间，`null` 是不会再定时触发。 */
-export async function setNextAt(db: Executor, id: string, nextAt: Date | null): Promise<void> {
-  await db.update(routines).set({ nextAt }).where(eq(routines.id, id));
+/** 下次到点的时刻和当时使用的时区、版本。 */
+export type NextPlan = Pick<RoutineRow, "nextAt" | "nextRevision" | "nextTimezone">;
+
+/** 旧版本排好的定时器不能覆盖新定义的计划。启动时过期的一次性任务在同一事务中自动停用。 */
+export async function setNextAt(db: Executor, row: RoutineRow, plan: NextPlan, expired = false) {
+  const rows = await db
+    .update(routines)
+    .set({ ...plan, ...(expired && { enabled: false }) })
+    .where(and(eq(routines.id, row.id), eq(routines.revision, row.revision)))
+    .returning({ id: routines.id });
+  return rows.length > 0;
 }
 
 /** 记下这一次触发：时间、触发标记，结果改成执行中，累计次数加一。 */
@@ -171,10 +248,12 @@ export async function markFired(
   db: Executor,
   id: string,
   fire: { at: Date; fireId: string },
+  plan?: NextPlan,
 ): Promise<void> {
   await db
     .update(routines)
     .set({
+      ...plan,
       lastAt: fire.at,
       lastFireId: fire.fireId,
       lastStatus: "running",
@@ -203,14 +282,6 @@ export async function setLastStatus(
 /** server 启动时：上次进程退出时结果还是执行中的，改成失败。 */
 export async function failRunning(db: Executor): Promise<void> {
   await db.update(routines).set({ lastStatus: "failed" }).where(eq(routines.lastStatus, "running"));
-}
-
-/** server 启动时：启用的一次性例行任务时间不晚于 `now` 的，停用并去掉下次时间。 */
-export async function disableExpired(db: Executor, now: Date): Promise<void> {
-  await db
-    .update(routines)
-    .set({ enabled: false, nextAt: null })
-    .where(and(eq(routines.enabled, true), lte(routines.onceAt, now)));
 }
 
 /**

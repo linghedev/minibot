@@ -2,7 +2,20 @@
  * 外部收发与任务输入。派发和完成通过同一个 runs 行锁排序，事务里不访问平台。
  */
 import { alias } from "drizzle-orm/pg-core";
-import { and, eq, notExists, ne, inArray, isNotNull, isNull, lte, desc, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  notExists,
+  ne,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  desc,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import {
   imApps as apps,
@@ -11,6 +24,7 @@ import {
   imInbound as inbox,
   imDeliveries as outbox,
   imInputs as inputs,
+  channels,
   runs,
   messages,
   users,
@@ -153,6 +167,7 @@ export async function schedule(db: Executor, item: Draft) {
     if (
       old?.text !== item.text ||
       old?.placeId !== item.placeId ||
+      old?.draftId !== (item.draftId ?? null) ||
       old?.fileId !== (item.fileId ?? null)
     )
       throw new AppError("conflict", "发送内容已经变化，请重新确认");
@@ -168,6 +183,17 @@ export async function hasExplicit(db: Executor, runId: string, placeId: string) 
       .limit(1)
   )[0];
 }
+/** 只取直接外发的第一张回执编号。文字与附件可能分两次投递，草稿有自己的步骤。 */
+export async function directDeliveryId(db: Executor, runId: string) {
+  const [row] = await db
+    .select({ id: outbox.id })
+    .from(outbox)
+    .where(and(eq(outbox.runId, runId), eq(outbox.kind, "explicit"), isNull(outbox.draftId)))
+    .orderBy(outbox.createdAt, outbox.id)
+    .limit(1);
+  return row?.id;
+}
+
 /** 同一目标的分片按排队顺序投递。某个目标退避时，其他会话仍可继续。 */
 export async function claim(db: Executor, appId: string) {
   const before = alias(outbox, "before_delivery");
@@ -177,7 +203,15 @@ export async function claim(db: Executor, appId: string) {
     .where(
       and(
         eq(before.placeId, outbox.placeId),
-        ne(before.kind, "progress"),
+        // 进度通常不阻塞外发，但收尾提示要等同一任务的在途进度拿到平台编号。
+        or(
+          ne(before.kind, "progress"),
+          and(
+            eq(before.state, "sending"),
+            eq(before.runId, outbox.runId),
+            eq(outbox.kind, "status"),
+          ),
+        ),
         inArray(before.state, ["queued", "retry", "sending"]),
         sql`(${before.createdAt}, ${before.key}) < (${outbox.createdAt}, ${outbox.key})`,
       ),
@@ -207,6 +241,10 @@ export async function claim(db: Executor, appId: string) {
 }
 /** 文件下载期间成员可能解绑或群可能停用，发给平台前重新关联有效授权。 */
 export async function authorizedPlace(db: Executor, id: string, version: string) {
+  const running = db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.id, outbox.runId), eq(runs.status, "running")));
   const [row] = await db
     .select({ place: places })
     .from(outbox)
@@ -217,6 +255,8 @@ export async function authorizedPlace(db: Executor, id: string, version: string)
       and(
         eq(outbox.id, id),
         eq(outbox.state, "sending"),
+        // 进度被限流的回执可能晚于任务结束，不能在收尾提示之后又发出「正在处理」。
+        or(ne(outbox.kind, "progress"), exists(running)),
         eq(apps.version, version),
         eq(outbox.version, version),
         isNotNull(apps.credentials),
@@ -305,12 +345,14 @@ export async function recover(db: Executor) {
     .delete(outbox)
     .where(and(eq(outbox.kind, "progress"), inArray(outbox.state, ["queued", "retry"])));
 }
-/** 核对后补发原分片。 */
+/** 核对后补发原分片。草稿只能经成员确认领取一次，结果未知时由成员去原会话核对。 */
 export async function retry(db: Executor, id: string) {
   const [row] = await db
     .update(outbox)
     .set({ state: "queued", reason: null, nextAt: new Date() })
-    .where(and(eq(outbox.id, id), inArray(outbox.state, ["failed", "unknown"])))
+    .where(
+      and(eq(outbox.id, id), isNull(outbox.draftId), inArray(outbox.state, ["failed", "unknown"])),
+    )
     .returning();
   if (!row) throw new AppError("conflict", "这条记录不能补发，请刷新");
   return row;
@@ -422,13 +464,31 @@ export async function latest(db: Executor, placeId: string, version: string) {
       .limit(1)
   )[0];
 }
-/** 只查主对话的当前任务。 */
-export async function active(db: Executor, botId: string) {
+/** 先限定主对话中收到过本次来源的任务，避免后启动的群协作遮住它。停之前仍要核对全部插话。 */
+export async function active(
+  db: Executor,
+  app: Pick<typeof apps.$inferSelect, "botId" | "version">,
+  placeId: string,
+  accountId: string,
+) {
   const [row] = await db
     .select({ id: runs.id })
     .from(runs)
-    .where(and(eq(runs.botId, botId), eq(runs.status, "running"), isNull(runs.fireId)))
-    .orderBy(desc(runs.startedAt))
+    .innerJoin(channels, eq(channels.id, runs.channelId))
+    .innerJoin(inputs, eq(inputs.runId, runs.id))
+    .innerJoin(inbox, and(eq(inbox.messageId, inputs.messageId), eq(inbox.placeId, inputs.placeId)))
+    .where(
+      and(
+        eq(channels.botId, app.botId),
+        eq(runs.botId, app.botId),
+        eq(runs.status, "running"),
+        isNull(runs.fireId),
+        eq(inputs.placeId, placeId),
+        eq(inbox.accountId, accountId),
+        eq(inbox.version, app.version),
+      ),
+    )
+    .orderBy(desc(runs.startedAt), desc(runs.id))
     .limit(1);
   return row?.id;
 }

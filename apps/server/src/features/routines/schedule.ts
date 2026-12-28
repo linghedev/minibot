@@ -5,6 +5,7 @@
  */
 import { Cron } from "croner";
 import { AppError } from "#core/errors.ts";
+import type { NextPlan, RoutineRow } from "./routines.repository.ts";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
@@ -145,6 +146,45 @@ export function checkCron(raw: string, timezone: string, now: number): string {
  */
 export function nextCronRun(expr: string, timezone: string, after: number): number | undefined {
   return cronJob(expr, timezone).nextRun(new Date(after))?.getTime();
+}
+
+type Schedule = Pick<RoutineRow, "enabled" | "revision" | "timezone" | "onceAt" | "cron">;
+
+/** 下一次实际到点的时间和计算依据一起保存，默认时区变动后仍能判断旧计划是否有效。 */
+export function nextPlan(row: Schedule, timezone: string, after: number): NextPlan {
+  const zone = row.timezone ?? timezone;
+  let at: number | undefined;
+  if (row.enabled) {
+    if (row.cron) at = nextCronRun(row.cron, zone, after);
+    else if (row.onceAt && row.onceAt.getTime() > after) at = row.onceAt.getTime();
+  }
+  return at === undefined
+    ? { nextAt: null, nextRevision: null, nextTimezone: null }
+    : { nextAt: new Date(at), nextRevision: row.revision, nextTimezone: zone };
+}
+
+/**
+ * 先核对停机前留下的时刻。旧库没有计划版本和时区时，仍按当时保存的下次时间识别。
+ * 反向查最后一个到点时刻，不逐分钟遍历停机期间的全部计划。
+ */
+export function missedPlan(row: Schedule & NextPlan, timezone: string, now: number) {
+  const zone = row.timezone ?? timezone;
+  const scheduledAt = row.nextAt ?? row.onceAt;
+  if (!row.enabled || !scheduledAt || scheduledAt.getTime() > now) return;
+  if (row.nextRevision !== null && row.nextRevision !== row.revision) return;
+  if (row.nextTimezone !== null && row.nextTimezone !== zone) return;
+  if (row.onceAt?.getTime() === scheduledAt.getTime()) return { scheduledAt, timezone: zone };
+  if (!row.cron) return;
+  const cron = cronJob(row.cron, zone);
+  if (cron.nextRun(new Date(scheduledAt.getTime() - 1000))?.getTime() !== scheduledAt.getTime())
+    return;
+  // previousRuns 不包含传入的时刻，重启恰好落在整分钟时也要算上这一刻。
+  const [last] = cron.previousRuns(1, new Date(now + 1));
+  return {
+    scheduledAt,
+    timezone: zone,
+    ...(last && last > scheduledAt && { missedThrough: last }),
+  };
 }
 
 const DOW_ORDER = [1, 2, 3, 4, 5, 6, 0];

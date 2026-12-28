@@ -16,7 +16,13 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import type { Bot, MessagePage, Routine, TriggerResult } from "@minibot/protocol/api";
+import type {
+  Bot,
+  MessagePage,
+  Routine,
+  RoutineHistoryPage,
+  TriggerResult,
+} from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { eq } from "drizzle-orm";
 import { WebSocketServer } from "ws";
@@ -161,6 +167,16 @@ describe("例行任务的端到端流程", { skip: skipWithoutDatabase }, () => 
 
     const latest = (await web.get<Routine[]>(`/api/bots/${bot.id}/routines`)).body[0]!;
     assert.deepEqual([latest.count, latest.lastStatus], [1, "succeeded"]);
+    const history = (await web.get<RoutineHistoryPage>(`/api/bots/${bot.id}/routines/history`))
+      .body;
+    assert.equal(history.items.length, 1);
+    const [entry] = history.items;
+    assert.deepEqual(
+      [entry!.routineId, entry!.status, entry!.fireId, entry!.messageId, entry!.replyIds],
+      [routine.id, "succeeded", fireId, instruction!.id, [answer!.id]],
+    );
+    assert.equal(entry!.startedAt, latest.lastAt);
+    assert.ok(entry!.endedAt! >= entry!.startedAt!);
 
     runner.kill();
     await until(() => deps!.hub.machines().length === 0);

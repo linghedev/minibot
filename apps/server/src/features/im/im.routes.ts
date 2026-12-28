@@ -1,6 +1,7 @@
 /** 配置操作要求网页登录。扫码和绑定码严格按当前成员隔离。 */
 import {
   imCredentialsSchema,
+  imDraftDecisionSchema,
   imPinSchema,
   scanPlatformSchema,
   imApprovalSchema,
@@ -75,6 +76,18 @@ export function createImRoutes(im: ImService) {
       return c.json({ ok: true });
     })
     .get("/im/bots/:id/receipts", async (c) => c.json(await im.receipts(c.req.param("id"))))
+    .get("/im/drafts/:id", async (c) =>
+      c.json(await im.draft(c.req.param("id"), currentMember(c).id)),
+    )
+    .post("/im/drafts/:id", async (c) =>
+      c.json(
+        await im.decideDraft(
+          c.req.param("id"),
+          currentMember(c).id,
+          await parseBody(c, imDraftDecisionSchema),
+        ),
+      ),
+    )
     .get("/im/places/:id/history", async (c) => c.json(await im.history(c.req.param("id"))))
     .post("/im/messages/:id/reply", async (c) => {
       const { text, requestId } = await parseBody(c, imReplySchema);

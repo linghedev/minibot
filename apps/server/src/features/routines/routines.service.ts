@@ -12,11 +12,13 @@
 import { randomBytes } from "node:crypto";
 import type { RoutineArgs, RoutineSchedule } from "@minibot/protocol";
 import type { Routine } from "@minibot/protocol/api";
-import type { Db } from "#core/db/client.ts";
+import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { CallSource } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
+import { currentRoutineMentions } from "#features/chats/chats.service.ts";
 import { parseTimezone } from "#features/settings/timezone.ts";
+import { createRoutineHistory } from "./history.service.ts";
 import { presentRoutine } from "./routines.presenter.ts";
 import {
   botExists,
@@ -26,15 +28,16 @@ import {
   findHookTarget,
   findRoutine,
   findRunChat,
-  findSameName,
+  lockAndFindSameName,
   insertRoutine,
   listAllRoutines,
   listBotRoutines,
+  missedOnceId,
   type RoutineChat,
   type RoutineRow,
   updateRoutine,
 } from "./routines.repository.ts";
-import { checkCron, cronText, parseAt } from "./schedule.ts";
+import { checkCron, cronText, nextPlan, parseAt } from "./schedule.ts";
 import type { Scheduler } from "./scheduler.service.ts";
 import type { HookRequest } from "./webhook.ts";
 
@@ -52,12 +55,14 @@ export type BotRoutine = {
   chat?: RoutineChat | undefined;
 };
 
-/** `update` 这次改了什么，按改动的先后：名称、指令、去掉了定时、定时、开了 webhook、关掉了 webhook。 */
+/** `update` 这次改了哪些项，供工具按顺序报告给 Bot。 */
 export type RoutineEdit =
   | "name"
   | "instruction"
   | "schedule-removed"
   | "schedule"
+  | "watch"
+  | "watch-off"
   | "webhook-on"
   | "webhook-off";
 
@@ -97,12 +102,52 @@ function checkInstruction(raw: string): string {
 
 const newToken = () => randomBytes(24).toString("base64url");
 
+async function assertUniqueName(tx: Executor, botId: string, name: string, except?: string) {
+  const same = await lockAndFindSameName(tx, botId, name, except);
+  if (same !== undefined)
+    throw new AppError(
+      "conflict",
+      `你名下已经有一条叫「${name}」的例行任务（id ${same}）。要改它就用 update；要另建一条就换一个名称`,
+    );
+}
+
+function checkWatchSchedule(cron: string | null | undefined, webhook: boolean) {
+  if (!cron || webhook)
+    throw new AppError("invalid", "监控只能用周期性的 cron，不能配一次性时间或 webhook");
+}
+
+// 校验定时触发的参数。返回要写进库的几列。
+function checkSchedule(schedule: RoutineSchedule, defaultZone: string, now: number) {
+  let timezone: string | null = null;
+  if (schedule.timezone !== undefined) {
+    const zone = parseTimezone(schedule.timezone.trim());
+    if (!zone)
+      throw new AppError(
+        "invalid",
+        `时区「${schedule.timezone}」不存在。要写 IANA 时区名，例如 Asia/Shanghai；成员没有特别说明时不要写 timezone，会用团队默认时区（现在是 ${defaultZone}）`,
+      );
+    timezone = zone;
+  }
+  const zone = timezone ?? defaultZone;
+  if (schedule.cron !== undefined) {
+    const cron = checkCron(schedule.cron, zone, now);
+    return { cron, cronText: cronText(cron), onceAt: null, timezone };
+  }
+  return {
+    cron: null,
+    cronText: null,
+    onceAt: new Date(parseAt(schedule.at, zone, now)),
+    timezone,
+  };
+}
+
 /** 例行任务这一层，见 `createRoutinesService`。 */
 export type RoutinesService = ReturnType<typeof createRoutinesService>;
 
 /** 创建例行任务这一层。一个 server 进程只建一个（`app.ts`）。 */
 export function createRoutinesService(deps: RoutinesServiceDeps) {
   const { db, events, scheduler, serverUrl } = deps;
+  const history = createRoutineHistory(deps);
   let notedUrl: string | undefined;
 
   const changed = (botId: string) =>
@@ -126,41 +171,6 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     return target;
   }
 
-  async function assertUniqueName(botId: string, name: string, except?: string) {
-    const same = await findSameName(db, botId, name);
-    if (same !== undefined && same !== except)
-      throw new AppError(
-        "conflict",
-        `你名下已经有一条叫「${name}」的例行任务（id ${same}）。要改它就用 update；要另建一条就换一个名称`,
-      );
-  }
-
-  // 校验定时触发的参数。返回要写进库的几列。
-  function checkSchedule(schedule: RoutineSchedule, defaultZone: string) {
-    let timezone: string | null = null;
-    if (schedule.timezone !== undefined) {
-      const zone = parseTimezone(schedule.timezone.trim());
-      if (!zone)
-        throw new AppError(
-          "invalid",
-          `时区「${schedule.timezone}」不存在。要写 IANA 时区名，例如 Asia/Shanghai；成员没有特别说明时不要写 timezone，会用团队默认时区（现在是 ${defaultZone}）`,
-        );
-      timezone = zone;
-    }
-    const zone = timezone ?? defaultZone;
-    const now = scheduler.now();
-    if (schedule.cron !== undefined) {
-      const cron = checkCron(schedule.cron, zone, now);
-      return { cron, cronText: cronText(cron), onceAt: null, timezone };
-    }
-    return {
-      cron: null,
-      cronText: null,
-      onceAt: new Date(parseAt(schedule.at, zone, now)),
-      timezone,
-    };
-  }
-
   async function ownRoutine(botId: string, id: string): Promise<RoutineRow> {
     const row = await findBotRoutine(db, botId, id.trim());
     if (!row)
@@ -172,6 +182,8 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
   }
 
   return {
+    ...history,
+
     // ---- Bot 的 `routine` 工具 ----
 
     /**
@@ -190,22 +202,30 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
       const name = checkName(args.name);
       const instruction = checkInstruction(args.instruction);
       const timezone = await deps.defaultTimezone();
-      const when = args.schedule ? checkSchedule(args.schedule, timezone) : undefined;
+      const now = scheduler.now();
+      const when = args.schedule ? checkSchedule(args.schedule, timezone, now) : undefined;
+      if (args.watch) checkWatchSchedule(when?.cron, args.webhook);
       if (!when && !args.webhook)
         throw new AppError(
           "invalid",
           "至少要有一种触发方式：写 cron 或 at，或者把 webhook 设为 true",
         );
-      await assertUniqueName(source.botId, name);
-      const row = await insertRoutine(db, {
-        botId: source.botId,
-        name,
-        instruction,
-        channelId,
-        ...when,
-        webhookToken: args.webhook ? newToken() : null,
+      const row = await db.transaction(async (tx) => {
+        await assertUniqueName(tx, source.botId, name);
+        return insertRoutine(tx, {
+          botId: source.botId,
+          name,
+          instruction,
+          channelId,
+          mentionBotIds: await currentRoutineMentions(tx, channelId, instruction),
+          watch: args.watch ?? null,
+          ...when,
+          ...(when && nextPlan({ ...when, enabled: true, revision: 1 }, timezone, now)),
+          webhookToken: args.webhook ? newToken() : null,
+        });
       });
-      await scheduler.reschedule(row, timezone);
+      scheduler.armSaved(row);
+      scheduler.prime(row);
       changed(source.botId);
       return forBot(row, timezone);
     },
@@ -225,20 +245,19 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
       const changes: Partial<RoutineRow> = {};
       const edits: RoutineEdit[] = [];
       if (args.name !== undefined) {
-        const name = checkName(args.name);
-        await assertUniqueName(source.botId, name, row.id);
-        changes.name = name;
+        changes.name = checkName(args.name);
         edits.push("name");
       }
       if (args.instruction !== undefined) {
         changes.instruction = checkInstruction(args.instruction);
         edits.push("instruction");
       }
+      const now = scheduler.now();
       if (args.schedule === null) {
         Object.assign(changes, { cron: null, cronText: null, onceAt: null, timezone: null });
         if (row.cron || row.onceAt) edits.push("schedule-removed");
       } else if (args.schedule !== undefined) {
-        Object.assign(changes, checkSchedule(args.schedule, timezone));
+        Object.assign(changes, checkSchedule(args.schedule, timezone, now));
         edits.push("schedule");
       }
       if (args.webhook === true && !row.webhookToken) {
@@ -248,18 +267,34 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
         changes.webhookToken = null;
         edits.push("webhook-off");
       }
+      if (args.watch !== undefined) {
+        changes.watch = args.watch;
+        edits.push(args.watch ? "watch" : "watch-off");
+      }
       const next: RoutineRow = { ...row, ...changes };
+      if (next.watch) checkWatchSchedule(next.cron, Boolean(next.webhookToken));
       if (!next.cron && !next.onceAt && !next.webhookToken)
         throw new AppError(
           "invalid",
           "改完之后就没有任何触发方式了，没有修改。要保留 webhook 就不要写 webhook: false；要保留定时就不要写 removeSchedule；要停掉这条例行任务就用 delete",
         );
       if (Object.keys(changes).length > 0) {
-        const saved = await updateRoutine(db, row.id, changes);
-        if (!saved) throw new AppError("not-found", "没有这条例行任务");
+        const plan = nextPlan({ ...next, revision: row.revision + 1 }, timezone, now);
+        const saved = await db.transaction(async (tx) => {
+          if (changes.name) await assertUniqueName(tx, source.botId, changes.name, row.id);
+          if (changes.instruction)
+            changes.mentionBotIds = await currentRoutineMentions(
+              tx,
+              row.channelId,
+              changes.instruction,
+            );
+          return updateRoutine(tx, row, { ...changes, ...plan });
+        });
+        if (!saved) throw new AppError("conflict", "例行任务已修改或删除，请先用 list 核对");
         Object.assign(next, saved);
         deps.routineChanged?.(row.id);
-        await scheduler.reschedule(next, timezone);
+        scheduler.armSaved(next);
+        scheduler.prime(next);
         changed(source.botId);
       }
       return { routine: await forBot(next, timezone), edits };
@@ -322,15 +357,18 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     ): Promise<Routine | "missing" | "expired"> {
       const row = await findRoutine(db, id);
       if (!row) return "missing";
-      if (enabled && row.onceAt && row.onceAt.getTime() <= scheduler.now() && !row.webhookToken)
+      const now = scheduler.now();
+      if (enabled && row.onceAt && row.onceAt.getTime() <= now && !row.webhookToken)
         return "expired";
       const timezone = await deps.defaultTimezone();
       if (row.enabled !== enabled) {
-        const saved = await updateRoutine(db, id, { enabled });
-        if (!saved) return "missing";
+        const plan = nextPlan({ ...row, enabled, revision: row.revision + 1 }, timezone, now);
+        const saved = await updateRoutine(db, row, { enabled, ...plan });
+        if (!saved) throw new AppError("conflict", "例行任务已修改或删除，请刷新后重试");
         Object.assign(row, saved);
         deps.routineChanged?.(id);
-        await scheduler.reschedule(row, timezone);
+        scheduler.armSaved(row);
+        scheduler.prime(row);
         changed(row.botId);
       }
       const routine = presentRoutine(row, { timezone, base });
@@ -353,12 +391,14 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     },
 
     /**
-     * 成员在网页上立即触发一次（`via` 是 `manual`），停用的也可以。和到点触发走同一段代码，一次性的不会因此被删。
+     * 手动停用的任务也可立即触发。错过的一次性计划只能领取原记录，旧窗口仍按同样的补跑条件核对。
      * 返回时指令已经发出、Bot 已经唤醒，还没做完。
      * @returns 这次的触发标记
      * @throws 没有这一条时 `not-found`
      */
     async trigger(id: string): Promise<string> {
+      const missed = await missedOnceId(db, id);
+      if (missed) return history.makeup(missed);
       const fireId = await scheduler.fire(id, "manual");
       if (!fireId) throw new AppError("not-found", "没有这条例行任务");
       return fireId;
@@ -380,7 +420,7 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     async hook(token: string, request: HookRequest): Promise<string> {
       const target = await hookTarget(token);
       if (!target.enabled) throw new AppError("conflict", "这条例行任务已经停用，这次调用没有触发");
-      const fireId = await scheduler.fire(target.id, "webhook", request);
+      const fireId = await scheduler.fire(target.id, "webhook", request, token);
       if (!fireId) throw new AppError("not-found", "没有这个 webhook");
       return fireId;
     },
@@ -396,6 +436,7 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
       for (const row of rows) {
         if (row.timezone !== null) continue;
         await scheduler.reschedule(row, timezone);
+        if (row.watch && revised.includes(row.id)) scheduler.prime(row);
         touched.add(row.botId);
       }
       for (const botId of touched) changed(botId);

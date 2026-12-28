@@ -12,20 +12,23 @@ import {
   type ApiError,
   type Ok,
   type Routine,
+  type RoutineCheckResult,
+  type RoutineHistoryPage,
+  routineHistoryQuerySchema,
   type TriggerResult,
   updateRoutineBodySchema,
 } from "@minibot/protocol/api";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { AppError } from "#core/errors.ts";
-import { parseBody } from "#core/http/body.ts";
+import { parseBody, parseQuery } from "#core/http/body.ts";
 import type { ApiContext, ApiEnv } from "#core/http/env.ts";
 import { resolveServerUrl } from "#core/http/server-url.ts";
 import type { RoutinesService } from "./routines.service.ts";
 import { WEBHOOK_BODY_MAX } from "./webhook.ts";
 
 /**
- * 例行任务的四个接口。webhook 链接里的 server 地址按这次请求推断（设了 `MINIBOT_URL` 时用它）。
+ * 例行任务和发生记录的接口。webhook 链接里的 server 地址按这次请求推断（设了 `MINIBOT_URL` 时用它）。
  * @param serverUrl 环境变量 `MINIBOT_URL` 的值，没设时是 `undefined`
  */
 export function createRoutinesRoutes(routines: RoutinesService, serverUrl: string | undefined) {
@@ -33,6 +36,18 @@ export function createRoutinesRoutes(routines: RoutinesService, serverUrl: strin
   return new Hono<ApiEnv>()
     .get("/bots/:id/routines", async (c) =>
       c.json((await routines.list(c.req.param("id"), base(c))) satisfies Routine[]),
+    )
+    .get("/bots/:id/routines/history", async (c) => {
+      const query = parseQuery(c, routineHistoryQuerySchema);
+      return c.json(
+        (await routines.history(c.req.param("id"), query)) satisfies RoutineHistoryPage,
+      );
+    })
+    .post("/routine-occurrences/:id/makeup", async (c) =>
+      c.json({ fireId: await routines.makeup(c.req.param("id")) } satisfies TriggerResult),
+    )
+    .post("/routines/:id/check", async (c) =>
+      c.json((await routines.check(c.req.param("id"))) satisfies RoutineCheckResult),
     )
     .patch("/routines/:id", async (c) => {
       const body = await parseBody(c, updateRoutineBodySchema);

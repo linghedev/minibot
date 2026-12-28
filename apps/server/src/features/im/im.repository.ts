@@ -2,7 +2,7 @@
  * 平台账号、私聊绑定和内部群审批。所有地址均由适配器提供，接口只使用内部编号。
  * 断开会撤销全部待发授权，保留历史以便成员核对。
  */
-import { and, eq, gt, lt, inArray, desc, isNotNull } from "drizzle-orm";
+import { and, eq, gt, lt, inArray, desc, isNotNull, sql } from "drizzle-orm";
 import { type Executor, pgErrorCode } from "#core/db/client.ts";
 import {
   imApps,
@@ -239,7 +239,10 @@ export async function place(db: Executor, id: string) {
 export async function approve(db: Executor, id: string, approved: boolean) {
   const [row] = await db
     .update(imPlaces)
-    .set({ approved })
+    .set({
+      approved,
+      ...(!approved && { approvalRevision: sql`${imPlaces.approvalRevision} + 1` }),
+    })
     .where(and(eq(imPlaces.id, id), eq(imPlaces.group, true)))
     .returning();
   if (!row) throw new AppError("not-found", "没有这个群");

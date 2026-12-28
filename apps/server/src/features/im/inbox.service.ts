@@ -153,12 +153,19 @@ export function createInbox(
         .catch(() => undefined);
     if (!place.approved) return;
     if (/^(?:@\S+\s+)?\/stop$/i.test(text)) {
-      const runId = await queue.active(db, app.botId);
+      const runId = await queue.active(db, app, place.id, account.id);
       if (runId) {
         const sources = await queue.sources(db, runId);
         if (
           sources.length &&
-          sources.every((s) => s.event?.accountId === account.id && s.place?.id === place.id)
+          sources.every(
+            (s) =>
+              s.event?.accountId === account.id &&
+              s.event.version === app.version &&
+              s.app?.version === app.version &&
+              s.place?.id === place.id &&
+              s.place.approved,
+          )
         ) {
           await runs.stop(runId);
           return;
