@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { findMentions } from "@minibot/protocol/api";
 import {
   activeMention,
+  unavailableRecipients,
   applyMention,
   activeSkill,
   applySkill,
@@ -159,4 +160,13 @@ test("单聊只列出目标 Bot 可见的技能。群聊先列内置和团队技
   assert.deepEqual(list(a), ["grill-me-内置", "ops-工作环境", "pdf-Bot 专属"]);
   assert.deepEqual(list(b), ["grill-me-内置", "pdf-团队", "docs-Bot 专属"]);
   assert.deepEqual(list(a, b), ["grill-me-内置", "pdf-多个 Bot"]);
+});
+
+test("指派、全角点名和引用都提醒，排除可联系成员和邮箱，按人去重", () => {
+  const a = { id: "a", name: "小刘", email: "a", availability: { status: "busy" as const } };
+  const b = { id: "b", name: "Lin", email: "b", availability: { status: "leave" as const } };
+  const people = [a, b, { id: "c", name: "小刘同学", email: "c" }];
+  assert.deepEqual(unavailableRecipients("指派给 @小刘 ＠Lin @小刘", people, "a"), [a, b]);
+  assert.deepEqual(unavailableRecipients("@小刘同学 hi@Lin.com", people), []);
+  assert.deepEqual(unavailableRecipients("", people, "b"), [b]);
 });

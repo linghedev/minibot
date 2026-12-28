@@ -544,6 +544,7 @@ function DesignSettings({ section }: { section: SettingsSection }) {
       onLogout={() => navigate(to.login)}
       onChangePassword={actions.changePassword}
       onReset={actions.createReset}
+      onAvailability={actions.updateAvailability}
       onRemove={actions.removeMember}
     />
   );

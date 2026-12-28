@@ -3,7 +3,13 @@
  * 接入模型的状态由页面跟服务器同步，提供方详情和默认模型共用同一份模型目录。
  */
 import type { ReactNode } from "react";
-import type { Member } from "@minibot/protocol/api";
+import { AvailabilityEditor } from "./availability.tsx";
+import {
+  availabilityLabels,
+  availabilityText,
+  useCurrentMembers,
+} from "#lib/account/availability.ts";
+import type { Availability, Member } from "@minibot/protocol/api";
 import { MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { CopyField } from "#components/copy-field.tsx";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
@@ -103,6 +109,7 @@ function MemberFields({
   now,
   onInvite,
   onReset,
+  onAvailability,
   onRemove,
 }: {
   members: readonly Member[];
@@ -112,18 +119,43 @@ function MemberFields({
   now: number;
   onInvite: () => Promise<unknown> | void;
   onReset: (memberId: string) => Promise<unknown> | void;
+  onAvailability: (value: Availability) => Promise<unknown>;
   onRemove: (memberId: string) => Promise<unknown> | void;
 }) {
   const createInvite = useAction(onInvite);
+  const current = useCurrentMembers(members);
+  const me = current.find((m) => m.id === meId);
+  const away = current.filter((m) => m.availability);
   return (
     <>
+      {me && <AvailabilityEditor member={me} onSave={onAvailability} />}
+      {away.length > 0 && (
+        <div className="rounded-md bg-muted p-3 text-body-sm wrap-anywhere">
+          <span className="font-medium">暂不方便联系（{away.length}）</span>
+          <ul className="mt-1 space-y-1">
+            {away.map((m) => (
+              <li key={m.id}>
+                {m.name} · {availabilityText(m)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <ul className="flex flex-col divide-y">
-        {members.map((m) => (
+        {current.map((m) => (
           <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
             <MemberAvatar member={m} size={32} />
             <span className="min-w-0 flex-1 max-sm:basis-2/3">
-              <span className="block truncate text-label-lg">
-                {m.name}
+              <span className="flex items-center text-label-lg">
+                <span className="truncate">{m.name}</span>
+                <span
+                  className={cn(
+                    "ml-2 shrink-0 text-label-sm",
+                    m.availability ? "text-attention" : "text-muted-foreground",
+                  )}
+                >
+                  {availabilityLabels[m.availability?.status ?? "available"]}
+                </span>
                 {m.id === meId && <span className="text-muted-foreground">（你）</span>}
               </span>
               <span className="block truncate text-label-sm text-muted-foreground">{m.email}</span>
@@ -187,6 +219,7 @@ export function SettingsView({
   onLogout,
   onChangePassword,
   onReset,
+  onAvailability,
   onRemove,
 }: {
   section: SettingsSection;
@@ -204,6 +237,7 @@ export function SettingsView({
   onLogout: () => Promise<unknown> | void;
   onChangePassword: (body: { current: string; password: string }) => Promise<unknown> | void;
   onReset: (memberId: string) => Promise<unknown> | void;
+  onAvailability: (value: Availability) => Promise<unknown>;
   onRemove: (memberId: string) => Promise<unknown> | void;
 }) {
   return (
@@ -252,6 +286,7 @@ export function SettingsView({
                   now={now}
                   onInvite={onInvite}
                   onReset={onReset}
+                  onAvailability={onAvailability}
                   onRemove={onRemove}
                 />
               </Card>

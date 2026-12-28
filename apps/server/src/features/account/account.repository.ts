@@ -2,6 +2,7 @@
  * 账号的数据库查询：成员（`users`）、登录会话（`sessions`）、邀请链接（`invites`）、重置密码的链接（`password_resets`）。
  * 只有本功能的 `account.service.ts` 调用。随机串和密码在这里都已经是哈希，邮箱已经统一成小写（service 做）。
  */
+import type { Availability } from "@minibot/protocol/api";
 import { and, asc, count, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { invites, passwordResets, sessions, users } from "#core/db/schema/index.ts";
@@ -94,8 +95,21 @@ export async function setPasswordHash(
 }
 
 /** 全部成员，按注册的先后（同一时刻按 id）。 */
-export async function listUsers(db: Executor): Promise<MemberRow[]> {
-  return db.select(memberColumns).from(users).orderBy(asc(users.createdAt), asc(users.id));
+export async function listUsers(db: Executor) {
+  return db
+    .select({ ...memberColumns, availability: users.availability })
+    .from(users)
+    .orderBy(asc(users.createdAt), asc(users.id));
+}
+
+/** 手动恢复时一起清除说明和恢复时间。 */
+export async function setAvailability(db: Executor, id: string, value: Availability) {
+  const [row] = await db
+    .update(users)
+    .set({ availability: value.status === "available" ? null : value })
+    .where(eq(users.id, id))
+    .returning({ id: users.id });
+  return row;
 }
 
 /** 有没有这个成员。 */

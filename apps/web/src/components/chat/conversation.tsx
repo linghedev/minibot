@@ -9,6 +9,11 @@
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
+import {
+  availabilityText,
+  availabilityLabels,
+  useCurrentMembers,
+} from "#lib/account/availability.ts";
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
@@ -234,6 +239,7 @@ export function Conversation({
   now: number;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
+  const people = new Map(useCurrentMembers([...dir.members.values()]).map((m) => [m.id, m]));
   const mentions = useMemo(
     () =>
       new Set([
@@ -281,7 +287,7 @@ export function Conversation({
             );
           const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
           const bot = botId ? dir.bots.get(botId) : undefined;
-          const member = a.kind === "member" ? dir.members.get(a.id) : undefined;
+          const member = a.kind === "member" ? people.get(a.id) : undefined;
           if (variant === "bot" && bot?.chatId === item.messages[0]!.chatId)
             return (
               <div key={item.key} className="flex flex-col items-start gap-1">
@@ -303,6 +309,14 @@ export function Conversation({
                 <div className="flex min-h-7 flex-wrap items-center gap-2 px-1 text-label-sm text-muted-foreground">
                   {botId ? (bot?.name ?? "已删除的 Bot") : (member?.name ?? "已离开的成员")}
                   <ImOrigin message={item.messages[0]!} im={dir.im} />
+                  {member && (
+                    <span
+                      title={availabilityText(member)}
+                      className={member.availability ? "text-attention" : undefined}
+                    >
+                      {availabilityLabels[member.availability?.status ?? "available"]}
+                    </span>
+                  )}
                   {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
                 </div>
                 {body}

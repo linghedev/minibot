@@ -1,5 +1,5 @@
 /**
- * 对话底部的输入框（DESIGN.md「输入框」「输入框里的附件」两条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 提及 Bot、`/` 选技能；
+ * 对话底部的输入框（DESIGN.md「输入框」「输入框里的附件」两条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 提及成员或 Bot、`/` 选技能；
  * 左边的按钮附上文件，也可以把文件拖进对话区、在输入框里粘贴图片（D7）。
  * 用输入法打中文时，选字的回车不算发送。@ 的识别和替换在 `composer.logic.ts`，草稿和上传由 `lib/chats/draft.ts` 管理。
  * 发送成功后才清空文字和附件；失败时原因显示在输入框上面，写的内容和附件都留着，可以直接再发。
@@ -21,7 +21,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { skillCommand } from "@minibot/protocol/api";
+import { availabilityText, useCurrentMembers } from "#lib/account/availability.ts";
+import { findMentions, skillCommand } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { ChatCovered } from "./chat-pane.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
@@ -43,6 +44,7 @@ import {
 } from "#lib/chats/attachments.ts";
 import { createDraft, type Draft, type Send } from "#lib/chats/draft.ts";
 import {
+  unavailableRecipients,
   activeMention,
   applyMention,
   activeSkill,
@@ -151,15 +153,28 @@ export function Composer({
   });
   const commandBots = botId ? [] : bots;
   const suggesting = focused && !covered && !composing && caret !== null;
-  const mention =
-    suggesting && candidates.length ? activeMention(value, caret, candidates) : undefined;
+  const people = useCurrentMembers(
+    dir ? [...dir.members.values()].filter((m) => m.id !== dir.meId) : [],
+  );
+  const unavailable = unavailableRecipients(
+    text,
+    people,
+    reference?.author.kind === "member" ? reference.author.id : undefined,
+  );
+  const names = [...candidates, ...people];
+  const mention = suggesting && names.length ? activeMention(value, caret, names) : undefined;
   const slash = suggesting ? activeSkill(value, caret, commandBots) : undefined;
   const active = mention ?? slash;
   const matches: Suggestion[] = [];
   if (mention) {
     const choices = mentionChoices(candidates, mention.query, mentionAll);
-    matches.push(...choices.matches.map((c) => ({ ...c, kind: "bot" as const })));
-    if (choices.everyone) matches.push({ kind: "all", names: choices.everyone });
+    const assigning = value.slice(0, mention.start).endsWith("指派给 ");
+    const humanChoices = mentionChoices(people, mention.query, false);
+    if (!assigning) {
+      matches.push(...choices.matches.map((c) => ({ ...c, kind: "bot" as const })));
+      if (choices.everyone) matches.push({ kind: "all", names: choices.everyone });
+    }
+    matches.push(...humanChoices.matches.map((m) => ({ ...m, kind: "member" as const })));
   } else if (slash && dir?.pi) {
     const query = slash.query.toLowerCase();
     const choices = skillChoices(
@@ -198,13 +213,10 @@ export function Composer({
     const next =
       choice.kind === "skill"
         ? applySkill(value, caret, active, choice.name)
-        : applyMention(
-            value,
-            caret,
-            active,
-            choice.kind === "all" ? choice.names : choice.name,
-            bots,
-          );
+        : applyMention(value, caret, active, choice.kind === "all" ? choice.names : choice.name, [
+            ...bots,
+            ...people,
+          ]);
     selection.current = next.caret;
     area.current?.focus({ preventScroll: true });
     setDismissed({ start: active.start, value: next.value });
@@ -382,6 +394,16 @@ export function Composer({
           )}
         </div>
       )}
+      {unavailable.length > 0 && (
+        <div role="status" className="px-5 pb-2 text-label-sm text-attention wrap-anywhere">
+          {unavailable.map((m) => (
+            <p key={m.id}>
+              {m.name} · {availabilityText(m)}
+            </p>
+          ))}
+          <p>可能无法及时回复，仍可发送。</p>
+        </div>
+      )}
       {needsBot && !open && (
         <p role="status" className="px-5 pb-2 text-label-sm text-muted-foreground">
           {candidates.length ? "请在正文里 @ 要处理这条指令的 Bot。" : "请先在侧栏新建一个 Bot。"}
@@ -403,7 +425,9 @@ export function Composer({
                 ? `交给 ${recipients} 处理`
                 : issue === "former"
                   ? "被引用的 Bot 已不在群聊。消息只发到群里。"
-                  : "没有匹配的 Bot。消息只发到群里。"}
+                  : findMentions(text, people).length
+                    ? "消息只发到群里。"
+                    : "没有匹配的 Bot。消息只发到群里。"}
             </p>
           )
         ))}
@@ -489,6 +513,22 @@ export function Composer({
           </ul>
         )}
         <div className="flex items-end gap-2">
+          {!botId && people.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => {
+                const next = (value.trimEnd() ? value.trimEnd() + "\n" : "") + "指派给 @";
+                draft.change(next);
+                setHighlight(0);
+                setDismissed(undefined);
+                draft.requestFocus();
+              }}
+            >
+              指派
+            </Button>
+          )}
           <Button
             size="composer"
             variant="attach"
@@ -526,11 +566,11 @@ export function Composer({
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-description={
-              !candidates.length
+              !names.length
                 ? "输入 / 选择技能"
                 : botId
-                  ? "输入 / 选择技能。输入 @ 提及其他 Bot，可请当前 Bot 联系它们。"
-                  : "输入 / 选择技能，输入 @ 提及 Bot"
+                  ? "输入 / 选择技能。输入 @ 提及成员或其他 Bot。"
+                  : "输入 / 选择技能，输入 @ 提及成员或 Bot"
             }
             aria-controls={open ? listId : undefined}
             aria-activedescendant={open && current >= 0 ? `${listId}-${current}` : undefined}

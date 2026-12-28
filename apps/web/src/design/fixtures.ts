@@ -169,7 +169,12 @@ export function seed(): DesignState {
 
   const members: Member[] = [
     { ...DESIGN_MEMBER },
-    { id: "li", name: "小李", email: "li@example.com" },
+    {
+      id: "li",
+      name: "小李",
+      email: "li@example.com",
+      availability: { status: "busy", note: "项目评审", until: now + HOUR },
+    },
     { id: "zhao", name: "老赵", email: "zhao@example.com" },
   ];
   const pi = {
