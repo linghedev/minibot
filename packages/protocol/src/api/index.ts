@@ -8,6 +8,7 @@
  * 哪些接口有 schema，见 `docs/architecture.md` 第 6 节。`fields.ts` 是这些 schema 共用的写法，只在本包里用，不从这里导出。
  */
 export * from "./account.ts";
+export * from "./apps.ts";
 export * from "./bots.ts";
 export * from "./chats.ts";
 export * from "./connections.ts";

@@ -310,3 +310,13 @@ test("一步的文字：命令原样，文件工具写成中文动作，连接�
   assert.equal(mcp.label, 'github · search {"q":"x"}');
   assert.equal(mcp.full, '{\n  "q": "x"\n}');
 });
+
+test("应用步骤只展示动作，未知参数和输出不会进入步骤标题", () => {
+  const preview = tool("a", { tool: "app", target: "preview", state: "running" });
+  assert.deepEqual(stepText(preview), { label: "正在生成应用预览", full: "" });
+  assert.equal(stepText({ ...preview, target: "deploy", state: "error" }).label, "发布应用失败");
+  assert.deepEqual(
+    stepText({ ...preview, target: "来自应用的数据", output: "日志", state: "ok" }),
+    { label: "已处理应用", full: "" },
+  );
+});

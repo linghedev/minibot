@@ -13,6 +13,7 @@ import type { JobCapabilities } from "#capabilities/index.ts";
 import type { CallOutcome } from "#connection/calls.ts";
 import type { ToolDef } from "#tools/shared.ts";
 import { workspaceTools } from "#tools/tools.ts";
+import { appFeature } from "./app.ts";
 import { attachmentsFeature } from "./attachments.ts";
 import { browserFeature } from "./browser.ts";
 import { computerFeature } from "./computer.ts";
@@ -62,6 +63,7 @@ const FEATURES: Feature[] = [
   routineFeature,
   deliverFeature,
   docFeature,
+  appFeature,
   skillFeature,
   mcpFeature,
   resultsFeature,

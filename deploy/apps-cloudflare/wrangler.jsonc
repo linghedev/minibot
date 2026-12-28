@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "minibot-apps-gateway",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "worker_loaders": [{ "binding": "LOADER" }],
+  "r2_buckets": [{ "binding": "STORE", "bucket_name": "minibot-apps" }],
+  "vars": { "TURSO_ORG": "replace-with-organization", "TURSO_GROUP": "default" },
+}

@@ -26,6 +26,7 @@ const job: Job = {
   skills: [{ name: "meeting-notes", description: "整理会议记录", owner: "team" }],
   mcpTools: [],
   devices: true,
+  apps: true,
   computer: true,
   teammates: [{ id: "b2", name: "校对" }],
   attachments: [],

@@ -5,7 +5,8 @@
  * 什么时候弹：
  * - `run` 事件里任务结束（完成、失败、已停止），不论在哪个对话、谁触发的（自己触发的也弹：人已经切到别的窗口了）；
  * - Bot 名义的、带触发标记、没有任务的消息：例行任务这次没能执行（没有机器、机器离线、没有模型），也是一次结果；
- * - `part` 事件里出现一张 `waiting` 的凭证卡片。
+ * - `part` 事件里出现一张 `waiting` 的凭证卡片；
+ * - 已授权的应用向当前成员发送通知。
  * 回复的内容先从消息缓存里找，这个对话没取过时向 server 取最新的一页。
  *
  * 「不在前台」是这个浏览器里没有任何一个 minibot 标签页既可见又有焦点。各个标签页把自己在前台的时刻写进 `localStorage`，
@@ -23,6 +24,7 @@ import { notificationsOn, setNotifyMember } from "./prefs.ts";
 import {
   type Burst,
   NO_BURST,
+  appNotice,
   type NotifyContent,
   planNotice,
   rememberNotified,
@@ -103,6 +105,7 @@ async function contentFor(
   client: QueryClient,
   event: ServerEvent,
 ): Promise<NotifyContent | undefined> {
+  if (event.type === "app.notification") return appNotice(event);
   const chats = client.getQueryData<Chat[]>(chatQueries.list().queryKey);
   const bots = client.getQueryData<{ id: string; name: string }[]>(botQueries.list().queryKey);
   const botName = (id: string) => bots?.find((b) => b.id === id)?.name ?? "Bot";
@@ -167,7 +170,9 @@ export function useNotifications(me: Member, pageTitle?: string): void {
   // 点通知时要用最新的地址拼法和对话列表，事件订阅只建一次。
   const open = useRef<(content: NotifyContent) => void>(() => {});
   useEffect(() => {
-    open.current = ({ chatId, focus }) => {
+    open.current = (notice) => {
+      if (notice.appId !== undefined) return void navigate(paths.app(notice.appId));
+      const { chatId, focus } = notice;
       const chat = client
         .getQueryData<Chat[]>(chatQueries.list().queryKey)
         ?.find((c) => c.id === chatId);

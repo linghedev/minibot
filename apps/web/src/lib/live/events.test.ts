@@ -8,6 +8,7 @@ import {
   parseEvent,
   refreshAfterConnect,
 } from "./events.ts";
+import { appQueries } from "#lib/apps/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -103,6 +104,7 @@ test("machine：机器列表还没取过时不凭空造出数据", () => {
 test("changed：每种资源作废各自的缓存，例行任务只作废那个 Bot 的", () => {
   const c = fakeCache();
   const events: ServerEvent[] = [
+    { type: "changed", resource: "apps" },
     { type: "changed", resource: "machines" },
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
@@ -114,6 +116,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
   ];
   for (const event of events) applyEvent(c.cache, event);
   assert.deepEqual(c.invalidated, [
+    k(appQueries.all()),
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),
@@ -415,4 +418,19 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   const c = fakeCache();
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
+});
+
+test("应用通知直接交给订阅者，既不改应用缓存也不生成对话", () => {
+  const event: ServerEvent = {
+    type: "app.notification",
+    id: "n1",
+    appId: "a1",
+    name: "清单",
+    message: "有新任务",
+  };
+  const cache = fakeCache();
+  assert.deepEqual(parseEvent(JSON.stringify(event)), event);
+  applyEvent(cache.cache, event);
+  assert.deepEqual(cache.invalidated, []);
+  assert.equal(chatOfEvent(event), undefined);
 });

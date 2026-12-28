@@ -31,6 +31,7 @@ export type TestDeps = App;
 export async function testDeps(
   db: Db,
   over: {
+    hosting?: import("#features/apps/backends.ts").HostingConfig;
     imConnect?: import("#features/im/adapter.ts").Connect;
     models?: Models;
     joinKey?: JoinKeyService;
@@ -48,6 +49,7 @@ export async function testDeps(
     serverUrl: over.serverUrl,
     fallbackUrl: "http://localhost:3000",
     filesDir: mkdtempSync(join(tmpdir(), "minibot-test-files-")),
+    hosting: { root: join(tmpdir(), "minibot-apps-" + crypto.randomUUID()), ...over.hosting },
     ...(over.imConnect && { imConnect: over.imConnect }),
     ...(over.clock && { clock: over.clock }),
   });

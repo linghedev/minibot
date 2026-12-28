@@ -350,6 +350,7 @@ export function createDispatcher(deps: {
           ...(thinking && { thinking }),
           teamMemory: task.teamMemory,
           ...(im && { im: true }),
+          ...(task.origin.kind === "member" && { apps: true }),
           ...context,
           ...(initialTools.length && { initialMcpTools: initialTools }),
           ...(task.teammates?.length && { teammates: task.teammates }),

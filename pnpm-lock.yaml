@@ -245,15 +245,33 @@ importers:
       '@tencent-connect/qqbot-nodejs':
         specifier: 1.1.0
         version: 1.1.0
+      '@tursodatabase/database':
+        specifier: 0.8.4
+        version: 0.8.4
       chat:
         specifier: 4.49.0
         version: 4.49.0(zod@4.6.7)
       discord.js:
         specifier: 14.29.0
         version: 14.29.0
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      hono:
+        specifier: ^5.0.1
+        version: 5.0.1
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
       typebox:
         specifier: 'catalog:'
         version: 1.3.27
+      workerd:
+        specifier: 1.20261223.1
+        version: 1.20261223.1
     devDependencies:
       '@minibot/runner':
         specifier: workspace:*
@@ -355,6 +373,9 @@ importers:
       '@tencent-connect/qqbot-nodejs':
         specifier: 1.1.0
         version: 1.1.0
+      '@tursodatabase/database':
+        specifier: 0.8.4
+        version: 0.8.4
       '@wecom/aibot-node-sdk':
         specifier: 1.0.7
         version: 1.0.7(debug@4.4.3)
@@ -376,6 +397,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(postgres@4.3.0)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       fast-xml-parser:
         specifier: 5.12.2
         version: 5.12.2
@@ -385,6 +409,15 @@ importers:
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      workerd:
+        specifier: 1.20261223.1
+        version: 1.20261223.1
       ws:
         specifier: ^8.23.2
         version: 8.23.2
@@ -613,6 +646,36 @@ packages:
   '@chat-adapter/whatsapp@4.49.0':
     resolution: {integrity: sha512-tBho6enku0wGDilpjPKiH3i5TNjsUdeHmBOj49Ahe7qaTRpPthqh1FkJSbsu7nT1kGhEVH2nSrr6VPkQ4lVMBg==}
     engines: {node: '>=20'}
+
+  '@cloudflare/workerd-darwin-64@1.20261223.1':
+    resolution: {integrity: sha512-sGENMovmRAW8rb8De4nuD0hL0nXqURxqYrRNXqMOxy92R6iTiKD98kc8/AfsVXkZOPBjm76gnpZuwaFdY/B96Q==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@cloudflare/workerd-darwin-arm64@1.20261223.1':
+    resolution: {integrity: sha512-8v6VwghCGG/cOcQdX5Q32u8omgEgAGXE+B80YapyKBecT1OUaPj1uPC4coK9q2O/QSDW2MVB4OUg6XR/Fr1Iuw==}
+    engines: {node: '>=16'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@cloudflare/workerd-linux-64@1.20261223.1':
+    resolution: {integrity: sha512-zJVTrFy0KpVYHv3nxiOwHVgHs6a47PFPh2IFoQYDSHKVdqBmWQHYQl4ZSvDaEia0oR/Ek4Av8YTIZRRatn5HXA==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [linux]
+
+  '@cloudflare/workerd-linux-arm64@1.20261223.1':
+    resolution: {integrity: sha512-UgRfAFAA8eVERhyA4+NrsX7OiE0nrjbE+z26bg4SHLKOxJGSZzlitX1XGSDnw7toeR8qO2tErRX3EX73j6AbGQ==}
+    engines: {node: '>=16'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@cloudflare/workerd-windows-64@1.20261223.1':
+    resolution: {integrity: sha512-ASkMsMK9AAHG8ztZGI60uv57jS/fYxj+0DT9Rvns+qpsjt7ls2YKgrJAKkiwxFk41e5hWMPG/bh2XeSmlmoItw==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [win32]
 
   '@discordjs/builders@1.16.0':
     resolution: {integrity: sha512-QxXSh9U2iXKCRaNdzQasjJ/cDIellQ0V+NkKBgs6YZ8RB+cnw08nFQXPGqDki5rN+a9uO8rERjs73mhx59RzbQ==}
@@ -2868,6 +2931,34 @@ packages:
       silk-wasm:
         optional: true
 
+  '@tursodatabase/database-common@0.8.4':
+    resolution: {integrity: sha512-7GguqHmnZjnEzflnstsyT9boWOEi3huyeFusBS/xHnQ6OV1kYyA6ONamL9Xqsz9qQlNO9WaMmtxMiYvMiLoqeA==}
+
+  '@tursodatabase/database-darwin-arm64@0.8.4':
+    resolution: {integrity: sha512-9gD8DH/pH/ZXcwoDC95K9aPPAWIdGJk+RLTIiXLNLsi8MLJey0xQemqUKqEYuhm8VNy4+g67z9vmVb5YZCHHwA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@tursodatabase/database-linux-arm64-gnu@0.8.4':
+    resolution: {integrity: sha512-iUMQUzwbRDCfG3A9XJWC/MuGOQwhn6bZ+2koQ5LjQJltHqLeXsDn09/3pDaFczDmfSfjQW6Ab2QpQ5q4aG0MCQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tursodatabase/database-linux-x64-gnu@0.8.4':
+    resolution: {integrity: sha512-gGaS21vusrbJ3Aw6ZcgPrmE7LgHPjJibh2n3JHgmLTmNVq0enfbtNqmlm5X20Dw3OvTHR5WPd6blGvk9gpvorw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@tursodatabase/database-win32-x64-msvc@0.8.4':
+    resolution: {integrity: sha512-85lyfmrtrberCfILhTTIME4VzjCNkLWZFMm9bYZKp1w7S2bwJ/Vl4UwXuhl7+vRVIJix1i7bn4wjBJ8k6sl82A==}
+    cpu: [x64]
+    os: [win32]
+
+  '@tursodatabase/database@0.8.4':
+    resolution: {integrity: sha512-jPkAsBhJg0pT4t/t/GARCQ2J+8/+I0znOpyM3BmwLIBR+u1dPYSBNetJdoQW+6sVULQsuYpEkjEU9SGQBwyz5g==}
+
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
 
@@ -4777,6 +4868,11 @@ packages:
     engines: {node: '>= 8'}
     hasBin: true
 
+  workerd@1.20261223.1:
+    resolution: {integrity: sha512-L7kUw+Y20Efhgj1vHZS5lF4/pCOjyG2d8HkxqWiq+OWtYMn3jLvnnvt34NC/xuhFgg8Jr45wLKLQO6vIAs68mg==}
+    engines: {node: '>=16'}
+    hasBin: true
+
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
@@ -5075,6 +5171,21 @@ snapshots:
       - supports-color
       - workflow
       - zod
+
+  '@cloudflare/workerd-darwin-64@1.20261223.1':
+    optional: true
+
+  '@cloudflare/workerd-darwin-arm64@1.20261223.1':
+    optional: true
+
+  '@cloudflare/workerd-linux-64@1.20261223.1':
+    optional: true
+
+  '@cloudflare/workerd-linux-arm64@1.20261223.1':
+    optional: true
+
+  '@cloudflare/workerd-windows-64@1.20261223.1':
+    optional: true
 
   '@discordjs/builders@1.16.0':
     dependencies:
@@ -6984,6 +7095,29 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@tursodatabase/database-common@0.8.4': {}
+
+  '@tursodatabase/database-darwin-arm64@0.8.4':
+    optional: true
+
+  '@tursodatabase/database-linux-arm64-gnu@0.8.4':
+    optional: true
+
+  '@tursodatabase/database-linux-x64-gnu@0.8.4':
+    optional: true
+
+  '@tursodatabase/database-win32-x64-msvc@0.8.4':
+    optional: true
+
+  '@tursodatabase/database@0.8.4':
+    dependencies:
+      '@tursodatabase/database-common': 0.8.4
+    optionalDependencies:
+      '@tursodatabase/database-darwin-arm64': 0.8.4
+      '@tursodatabase/database-linux-arm64-gnu': 0.8.4
+      '@tursodatabase/database-linux-x64-gnu': 0.8.4
+      '@tursodatabase/database-win32-x64-msvc': 0.8.4
 
   '@tybys/wasm-util@0.10.5':
     dependencies:
@@ -9094,6 +9228,14 @@ snapshots:
   which@2.0.2:
     dependencies:
       isexe: 2.0.0
+
+  workerd@1.20261223.1:
+    optionalDependencies:
+      '@cloudflare/workerd-darwin-64': 1.20261223.1
+      '@cloudflare/workerd-darwin-arm64': 1.20261223.1
+      '@cloudflare/workerd-linux-64': 1.20261223.1
+      '@cloudflare/workerd-linux-arm64': 1.20261223.1
+      '@cloudflare/workerd-windows-64': 1.20261223.1
 
   wrappy@1.0.2:
     optional: true

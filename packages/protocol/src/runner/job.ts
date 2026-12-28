@@ -107,6 +107,8 @@ export const jobSchema = looseObject({
   initialMcpTools: z.array(z.string()).max(3).optional(),
   attachments: z.array(jobAttachmentSchema),
   im: z.boolean().optional(),
+  // 只在能够确认发起成员身份的任务中提供应用工具。
+  apps: z.boolean().optional(),
   prompt: z.string(),
   // 只识别成员本次输入的命令，不解析背景、引用和附件里的指令。
   skillCommand: skillNameSchema.optional(),

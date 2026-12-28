@@ -60,6 +60,39 @@ test("每次任务的工具：四个基本工具在前，之后是各功能登�
   assert.deepEqual(await prepare(ctx), { text: "", images: [] });
 });
 
+test("应用工具只在成员任务开放，拒绝指定操作者、本机路径和重复文件", async () => {
+  const sent: unknown[] = [];
+  const ctx: FeatureContext = {
+    job,
+    serverUrl: "http://s",
+    call: async (name, args) => {
+      sent.push([name, args]);
+      return { content: "预览地址" };
+    },
+  };
+  assert.ok(!jobTools(ctx).some((tool) => tool.name === "app"));
+  const app = jobTools({ ...ctx, job: { ...job, apps: true } }).find(
+    (tool) => tool.name === "app",
+  )!;
+  assert.deepEqual(app.policy, { execution: "sequential", replay: "never", visibility: "summary" });
+  const create = { action: "create", name: "任务", slug: "tasks" };
+  const file = { path: "server.ts", content: "export default {fetch(){}}" };
+  for (const extra of [
+    { ownerId: "other" },
+    { access: "public" },
+    { files: [{ ...file, path: "../secret.ts" }] },
+    { files: [file, file] },
+    { command: "npm install" },
+  ])
+    await assert.rejects(app.execute({ ...create, ...extra }), /应用工具参数/);
+  await assert.rejects(
+    app.execute({ action: "preview", id: crypto.randomUUID(), files: [file] }),
+    /应用工具参数/,
+  );
+  assert.equal(await app.execute(create), "预览地址");
+  assert.deepEqual(sent, [["app", create]]);
+});
+
 test("文档导出只选一份来源，卡片绑定本次调用，不接受模型指定其他调用", async () => {
   const sent: unknown[] = [];
   const doc = jobTools({

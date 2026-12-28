@@ -20,6 +20,7 @@ import type {
   Message,
   ServerEvent,
 } from "@minibot/protocol/api";
+import { appQueries } from "#lib/apps/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -62,6 +63,7 @@ export type EventCache = {
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "message",
+  "app.notification",
   "device.request",
   "doc.changed",
   "part.delta",
@@ -94,6 +96,7 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 
 // `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
+  apps: appQueries.all(),
   devices: deviceQueries.all(),
   machines: machineQueries.list().queryKey,
   bots: botQueries.list().queryKey,
@@ -215,6 +218,9 @@ export function docKey(event: Extract<ServerEvent, { type: "doc.changed" }>) {
  */
 export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: string): void {
   switch (event.type) {
+    case "app.notification":
+      // 私有通知只交给当前订阅者，不保存到查询缓存。
+      return;
     case "device.request": {
       if (!memberId) return;
       const queryKey = deviceQueries.requests(memberId).queryKey;

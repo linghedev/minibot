@@ -1,6 +1,6 @@
 /**
  * 设置页里的「通知」一节（D3，DESIGN.md「设置页的『通知』」）：每个成员为这个浏览器自己打开（要浏览器授权），只存在这个浏览器里。
- * 网页不在前台时，任务结束、有凭证要填时弹一条系统通知。默认关闭。
+ * 网页不在前台时，任务结束、有凭证要填或收到应用通知时弹一条系统通知。默认关闭。
  * 开关的状态来自浏览器（`lib/notify/prefs.ts`），不经 server；界面本身是 `NotificationSettingsView`，设计稿直接给它各种状态。
  */
 import { Card } from "#components/ui/card.tsx";
@@ -14,7 +14,7 @@ import {
 import { cn } from "#lib/utils.ts";
 
 const HINTS = {
-  normal: "网页不在前台时，任务结束、有凭证要填时弹一条系统通知。",
+  normal: "网页不在前台时，接收任务结果、凭证请求和已授权的应用通知。",
   denied: "浏览器拒绝了通知。到浏览器的网站设置里允许这个网址发通知，再回来打开。",
   unsupported: "这个浏览器现在不能发通知。用 HTTPS 打开网页才能接收通知。",
 };

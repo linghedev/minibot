@@ -28,6 +28,7 @@ const TOOL_ICONS: Partial<Record<string, IconName>> = {
   get_search_content: "link",
   source_check: "link",
   deliver: "file",
+  app: "board",
   routine: "clock",
   skill: "skill",
   mcp: "plug",

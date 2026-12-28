@@ -25,6 +25,7 @@ export const settings = pgTable(
       onDelete: "set null",
     }),
     webTools: jsonb("web_tools").$type<WebSettingsInput>(),
+    appBackend: text("app_backend").notNull().default("local"),
     defaultModel: text("default_model"),
     defaultTimezone: text("default_timezone").notNull(),
     hostBotCreated: boolean("host_bot_created").notNull().default(false),
