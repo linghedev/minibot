@@ -191,3 +191,21 @@ export const chatReads = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
+
+/** 同一成员对一条消息只保留一个提醒，到期后留到本人确认或原消息删除。 */
+export const messageReminders = pgTable(
+  "message_reminders",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    dueAt: time("due_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.messageId] }),
+    index("message_reminders_message_idx").on(t.messageId),
+  ],
+);
