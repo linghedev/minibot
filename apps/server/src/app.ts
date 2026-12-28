@@ -40,6 +40,8 @@ import { createSessionRoutes } from "#features/account/session.routes.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
+import { createTagsService } from "#features/tags/tags.service.ts";
+import { createTagsRoutes } from "#features/tags/tags.routes.ts";
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
@@ -186,6 +188,7 @@ type Modules = {
   connections: ConnectionsService;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
+  tags: ReturnType<typeof createTagsService>;
 };
 
 /**
@@ -388,6 +391,7 @@ export function assemble(config: AppConfig): App {
     deviceIdentity: devices.identity,
     persist,
     skills,
+    tags: createTagsService(db, events),
     teamMemory,
   };
 
@@ -472,6 +476,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
+    createTagsRoutes(deps.tags),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),

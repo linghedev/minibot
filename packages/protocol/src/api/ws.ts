@@ -18,6 +18,7 @@ export type ChangedResource =
   | "settings"
   | "memory"
   | "providers"
+  | "tags"
   | "deliverables"
   | "skills"
   | "connections";

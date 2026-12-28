@@ -56,6 +56,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "chat_reads",
         "connection_secrets",
         "connections",
+        "content_tags",
         "deliverables",
         "device_calls",
         "device_grants",
@@ -96,6 +97,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "skill_drafts",
         "skill_files",
         "skills",
+        "tag_links",
         "users",
       ],
     );
