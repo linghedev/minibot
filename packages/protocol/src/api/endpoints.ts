@@ -12,6 +12,7 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { Poll, CreatePoll, PollAction } from "./polls.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -145,6 +146,12 @@ export type Api = ExtensionApi &
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
      */
     "POST /api/chats/:id/read": { body: MarkReadBody; response: ReadState };
+    /** 只返回当前成员可见的选择和名单。 */
+    "GET /api/chats/:id/polls": { response: Poll[] };
+    /** 在群聊里同时发布通知。 */
+    "POST /api/chats/:id/polls": { body: CreatePoll; response: Poll };
+    /** 改票、结束或写回最终结果。 */
+    "POST /api/chats/:id/polls/action": { body: PollAction; response: Poll };
     /** 建一个群聊。 */
     "POST /api/chats": { body: CreateChatBody; response: Chat };
     /** 编辑群聊名称、成员和默认负责人。没有这个对话时 404；是 Bot 自己的对话时 409。成功后发 `changed: chats`。 */

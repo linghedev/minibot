@@ -21,6 +21,7 @@ import { findMentions, type Chat, type Message, type UpdateChatBody } from "@min
 import type { Send } from "#lib/chats/draft.ts";
 import type { Uploader } from "#lib/chats/attachments.ts";
 import { useChatState } from "#components/chat/session.tsx";
+import { PollDialog, type PollPanel } from "./poll-dialog.tsx";
 import { zh } from "#lib/text/spacing.ts";
 import { type ChatMenu, ChatTitleMenu } from "./chat-menu.tsx";
 
@@ -33,6 +34,7 @@ function GroupChatHeader({
   members,
   lead,
   active,
+  polls,
   menu,
   onSave,
 }: {
@@ -41,6 +43,7 @@ function GroupChatHeader({
   members: readonly MentionCandidate[];
   lead: MentionCandidate | undefined;
   active: ReadonlySet<string>;
+  polls: PollPanel | undefined;
   menu: ChatMenu | undefined;
   onSave: SaveGroupChat;
 }) {
@@ -72,6 +75,7 @@ function GroupChatHeader({
           </span>
         </div>
       </div>
+      {polls && <PollDialog panel={polls} />}
       <GroupChatSettingsDialog
         open={managing}
         onOpenChange={setManaging}
@@ -172,6 +176,7 @@ export function GroupChatView({
   onSave,
   onFillSecret,
   upload,
+  polls,
   menu,
 }: {
   chat: GroupChat;
@@ -186,6 +191,7 @@ export function GroupChatView({
   onSave: SaveGroupChat;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
   upload: Uploader;
+  polls?: PollPanel;
   menu?: ChatMenu;
 }) {
   const state = useChatState(chat.id);
@@ -223,6 +229,7 @@ export function GroupChatView({
         members={members}
         lead={lead}
         active={active}
+        polls={polls}
         menu={menu}
         onSave={onSave}
       />
