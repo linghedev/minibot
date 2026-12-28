@@ -62,6 +62,7 @@ export function paths(base: string) {
     chatMessage: (chatId: string, messageId: string) =>
       `${base}/chats/${chatId}${messageSearch(messageId)}`,
     devices: `${base}/devices`,
+    blockers: `${base}/blockers`,
     library: `${base}/library`,
     doc: (id: string, seq?: number) =>
       `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,

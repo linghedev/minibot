@@ -25,6 +25,7 @@ import type {
   SessionState,
   SignedIn,
 } from "./account.ts";
+import type { Blocker, CreateBlocker, ResolveBlocker } from "./blockers.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
@@ -89,6 +90,9 @@ export type Api = ExtensionApi &
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
     /** 成员列表，按加入的先后排。 */
+    "GET /api/blockers": { response: Blocker[] };
+    "POST /api/blockers": { body: CreateBlocker; response: Ok };
+    "POST /api/blockers/:id/resolve": { body: ResolveBlocker; response: Ok };
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */
     "POST /api/invites": { response: Invite };

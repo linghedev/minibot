@@ -98,6 +98,8 @@ import {
   readSettings,
   type SettingsService,
 } from "#features/settings/settings.service.ts";
+import { createBlockersRoutes } from "#features/blockers/blockers.routes.ts";
+import { createBlockersService } from "#features/blockers/blockers.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
@@ -182,6 +184,7 @@ type Modules = {
   routines: RoutinesService;
   /** 技能（skills，D4）。 */
   skills: SkillsService;
+  blockers: ReturnType<typeof createBlockersService>;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
   connections: ConnectionsService;
   /** 团队记忆（team-memory，D6）。 */
@@ -387,6 +390,7 @@ export function assemble(config: AppConfig): App {
     devices,
     deviceIdentity: devices.identity,
     persist,
+    blockers: createBlockersService({ db, events }),
     skills,
     teamMemory,
   };
@@ -480,6 +484,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeliverablesRoutes(deps.deliverables, deps.hub),
     createFilesRoutes(deps.files),
     createReadsRoutes(deps.reads),
+    createBlockersRoutes(deps.blockers),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),

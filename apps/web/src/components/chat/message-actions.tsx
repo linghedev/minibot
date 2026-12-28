@@ -8,6 +8,7 @@ import {
   type MessageReference,
 } from "@minibot/protocol/api";
 import { useState } from "react";
+import { BlockerDialog } from "#components/blocker-dialog.tsx";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -140,6 +141,9 @@ export function MessageActions({
   dir: ConversationDirectory;
 }) {
   const { draft } = useChatState(message.chatId);
+  const paths = usePaths();
+  const [blocking, setBlocking] = useState(false);
+  const [recorded, setRecorded] = useState(false);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -191,6 +195,26 @@ export function MessageActions({
   };
   return (
     <>
+      {blocking && dir.onBlock && (
+        <BlockerDialog
+          close={() => setBlocking(false)}
+          mode={{
+            kind: "create",
+            members: [...dir.members.values()],
+            meId: dir.meId,
+            message: { id: message.id, text },
+            save: async (body) => {
+              await dir.onBlock?.(body);
+              setRecorded(true);
+            },
+          }}
+        />
+      )}
+      {recorded && (
+        <Link className="text-label-md text-brand hover:underline" to={paths.blockers}>
+          已记为阻塞 · 查看
+        </Link>
+      )}
       {busy && (
         <span role="status" className="text-label-sm text-attention">
           这条对话正在发送消息，请稍后再试。
@@ -232,6 +256,9 @@ export function MessageActions({
               >
                 继续处理
               </DropdownMenuItem>
+              {dir.onBlock && (
+                <DropdownMenuItem onSelect={() => setBlocking(true)}>记为阻塞</DropdownMenuItem>
+              )}
               {canRegenerate && (
                 <DropdownMenuItem
                   onSelect={() =>
