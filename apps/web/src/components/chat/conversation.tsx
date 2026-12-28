@@ -18,6 +18,7 @@ import { renderPart } from "./part-kinds.tsx";
 import { EventLine, FailureLine, RunLine } from "./parts.tsx";
 import type { SecretFill } from "./secret-card.tsx";
 import { MessageActions, QuotedMessage } from "./message-actions.tsx";
+import { RunReplay } from "./run-replay.tsx";
 import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
@@ -197,6 +198,17 @@ const MessageBody = memo(function MessageBody({
       {dir.im && <ImReceipts id={message.id} im={dir.im} />}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}
+        {run && message.author.kind === "bot" && (
+          <RunReplay
+            message={message}
+            group={group}
+            bot={
+              !group || groupBotIds?.has(message.author.id)
+                ? dir.bots.get(message.author.id)
+                : undefined
+            }
+          />
+        )}
         <MessageActions
           message={message}
           dir={dir}

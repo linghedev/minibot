@@ -62,10 +62,10 @@ test("历史消息和实时回复都隐藏直接访问设备副本时的路径�
   ];
   assert.deepEqual(presentMessage({ ...row, parts }).parts, expected);
   assert.deepEqual(presentMessage(row, { parts }).parts, expected);
-  assert.deepEqual(
-    retryParts({ ...row, parts, runId: "r1" }),
-    expected.map((part, index) => ({ ...part, id: `previous:r1:${index}` })),
-  );
+  assert.deepEqual(retryParts({ ...row, parts, runId: "r1" }), [
+    ...expected.map((part, index) => ({ ...part, id: `previous:r1:${index}` })),
+    { kind: "retry", mode: "manual" },
+  ]);
   assert.equal(parts[0]!.output, "个人资料");
 });
 

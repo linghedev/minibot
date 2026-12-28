@@ -47,6 +47,7 @@ type PartView<K extends Part["kind"]> = (
 // 一段文字按 Markdown 分块，每块一个气泡：代码块和表格可以撑满整行。
 // 单独一行、指向 server 上文件的图片不放进气泡，直接显示图片；别的地址的图片留在气泡里按原文显示。
 const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
+  retry: () => null,
   text: (part, key, { self, mentions, message: { parts } }) =>
     parseBlocks(part.text).map((block, b) => {
       const image = block.kind === "image" ? block : undefined;
