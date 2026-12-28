@@ -8,6 +8,7 @@
 import {
   messageReference,
   type MessageReference,
+  type SetPinBody,
   type TaskDeviceTarget,
   type Author,
   type Message,
@@ -26,6 +27,8 @@ import { chatExists } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage } from "./messages.presenter.ts";
 import {
+  pinnedMessages,
+  setMessagePin,
   insertMessage,
   latestMessages,
   type MessageRow,
@@ -169,6 +172,23 @@ export function createMessagesService(deps: {
       const message = presentMessage(row, { attachments: attached });
       events.publish({ type: "message", message });
       return { row, message };
+    },
+
+    /** 只返回引用摘要，不把任务步骤带入置顶列表。 */
+    async pins(chatId: string): Promise<MessageReference[]> {
+      if (!(await chatExists(db, chatId))) throw new AppError("not-found", "没有这个对话");
+      const rows = await pinnedMessages(db, chatId);
+      const files = await attachments.of(rows.map((row) => row.id));
+      return rows.map((row) =>
+        messageReference(presentMessage(row, { attachments: files.get(row.id) })),
+      );
+    },
+
+    /** 写入成功后通知在线成员刷新当前对话的置顶列表。 */
+    async setPin(chatId: string, { messageId, pinned }: SetPinBody) {
+      if (!(await setMessagePin(db, chatId, messageId, pinned)))
+        throw new AppError("not-found", "对话里没有这条消息");
+      events.publish({ type: "changed", resource: "pins", chatId });
     },
 
     /** 全部成员共享对话。命中结果每页 20 条，只给出正文片段。 */

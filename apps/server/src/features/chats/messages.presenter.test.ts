@@ -19,6 +19,7 @@ const row: MessageRow = {
   runId: null,
   reference: null,
   source: null,
+  pinnedAt: null,
   createdAt: at,
 };
 

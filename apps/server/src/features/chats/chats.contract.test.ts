@@ -66,6 +66,33 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     group = (await web.post<Chat>("/api/chats", { name: "值班" })).body;
   });
 
+  test("置顶按对话共享，重复置顶不重排，取消不删除消息", async () => {
+    const path = `/api/chats/${group.id}`;
+    const send = async (text: string) =>
+      (await web.post<Message>(path + "/messages", { text })).body.id;
+    const first = await send("会议链接");
+    const second = await send("周五交付");
+    const pins = async () =>
+      (await web.get<{ text: string }[]>(path + "/pins")).body.map((item) => item.text);
+    const set = (messageId: string, pinned: boolean) =>
+      web.post(path + "/pins", { messageId, pinned });
+    assert.equal(
+      (await web.post(`/api/chats/${hostBot.chatId}/pins`, { messageId: first, pinned: true }))
+        .status,
+      404,
+    );
+    await set(first, true);
+    assert.deepEqual(seen().at(-1), { type: "changed", resource: "pins", chatId: group.id });
+    await set(second, true);
+    await set(first, true);
+    assert.deepEqual(await pins(), ["周五交付", "会议链接"]);
+    await set(second, false);
+    assert.deepEqual(await pins(), ["会议链接"]);
+    assert.equal((await latest(group.id)).id, second);
+    await set(first, false);
+    assert.deepEqual(await pins(), []);
+  });
+
   test("引用由 server 从同一对话取，原文的 @ 不会唤醒 Bot，重试能找到触发消息", async () => {
     const path = `/api/chats/${group.id}/messages`;
     const first = (await web.post<Message>(path, { text: "@团队助手 整理 80%_AB" })).body;

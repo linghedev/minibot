@@ -10,6 +10,7 @@ import {
   type Message,
   type MessagePage,
   messagesQuerySchema,
+  setPinBodySchema,
   retryMessageBodySchema,
   searchMessagesQuerySchema,
   type Ok,
@@ -28,6 +29,11 @@ export function createMessagesRoutes(messages: MessagesService, runs: RunsServic
     .get("/chats/search", async (c) =>
       c.json(await messages.search(parseQuery(c, searchMessagesQuerySchema))),
     )
+    .get("/chats/:id/pins", async (c) => c.json(await messages.pins(c.req.param("id"))))
+    .post("/chats/:id/pins", async (c) => {
+      await messages.setPin(c.req.param("id"), await parseBody(c, setPinBodySchema));
+      return c.json({ ok: true } satisfies Ok);
+    })
     .get("/chats/:id/messages", async (c) => {
       const query = parseQuery(c, messagesQuerySchema);
       return c.json((await messages.page(c.req.param("id"), query)) satisfies MessagePage);

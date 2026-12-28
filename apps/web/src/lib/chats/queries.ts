@@ -5,6 +5,7 @@
  */
 import type {
   CreateChatBody,
+  SetPinBody,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -33,6 +34,11 @@ export const chatQueries = {
       enabled: Boolean(q),
       gcTime: 0,
       staleTime: 0,
+    }),
+  pins: (id: string) =>
+    queryOptions({
+      queryKey: ["pins", id] as const,
+      queryFn: () => api("GET /api/chats/:id/pins", { params: { id } }),
     }),
   allMessages: () => ["messages"] as const,
   /**
@@ -156,5 +162,14 @@ export function useMarkRead() {
   return useMutation({
     mutationFn: ({ chatId, messageId }: { chatId: string; messageId: string }) =>
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
+  });
+}
+
+/** 即使实时连接暂时断开，操作成功后也刷新本地的置顶列表。 */
+export function useSetPin(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SetPinBody) => api("POST /api/chats/:id/pins", { params: { id }, body }),
+    onSuccess: () => client.invalidateQueries({ queryKey: chatQueries.pins(id).queryKey }),
   });
 }

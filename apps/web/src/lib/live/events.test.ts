@@ -416,3 +416,9 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
 });
+
+test("消息置顶只刷新对应对话的置顶列表", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, { type: "changed", resource: "pins", chatId: "c1" });
+  assert.deepEqual(c.invalidated, [k(chatQueries.pins("c1").queryKey)]);
+});

@@ -3,6 +3,7 @@
  * 消息由当前 Bot 接收，正文可以 @ 其他 Bot，请它联系同事。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
+import { PinnedMessages } from "#components/chat/message-actions.tsx";
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
@@ -71,6 +72,7 @@ export function BotChatView({
   );
   return (
     <ChatPane
+      header={<PinnedMessages dir={dir} chatId={bot.chatId} botId={bot.id} />}
       state={state}
       footer={footer}
       older={older}

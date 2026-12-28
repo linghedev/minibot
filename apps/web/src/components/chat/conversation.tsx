@@ -26,6 +26,8 @@ import type {
   Bot,
   Member,
   Message,
+  MessageReference,
+  SetPinBody,
   PiCatalog,
   Provider,
   RetryMessageBody,
@@ -40,6 +42,13 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  pins?: {
+    items: MessageReference[] | undefined;
+    ids: ReadonlySet<string>;
+    set: (body: SetPinBody) => Promise<unknown>;
+    error: string | undefined;
+    retry: () => void;
+  };
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
   im?: ImConversation;

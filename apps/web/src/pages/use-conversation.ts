@@ -14,7 +14,7 @@ import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
-import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import { chatQueries, useSetPin, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -51,6 +51,8 @@ export function useConversation(chatId: string) {
     select: deviceChoices,
   });
   const send = useSendMessage(chatId);
+  const { data: pins, error: pinError, refetch: reloadPins } = useQuery(chatQueries.pins(chatId));
+  const { mutateAsync: setPin } = useSetPin(chatId);
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
@@ -113,6 +115,13 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      pins: {
+        items: pins,
+        ids: new Set(pins?.map((pin) => pin.id)),
+        set: setPin,
+        error: pinError ? errorText(pinError) : undefined,
+        retry: () => void reloadPins(),
+      },
       drafts: {
         id: draftId,
         open: setSelected,
@@ -147,6 +156,10 @@ export function useConversation(chatId: string) {
     };
   }, [
     meId,
+    pins,
+    setPin,
+    pinError,
+    reloadPins,
     draftId,
     draft,
     draftError,
