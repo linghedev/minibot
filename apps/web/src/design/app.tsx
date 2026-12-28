@@ -42,6 +42,8 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { BookmarksView } from "#views/bookmarks.tsx";
+import type { Bookmark } from "@minibot/protocol/api";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -365,6 +367,37 @@ function DesignSkills({
   );
 }
 
+function DesignBookmarks() {
+  const [items, setItems] = useState<Bookmark[]>([
+    {
+      id: "repo",
+      title: "项目仓库",
+      url: "https://github.com/linghedev/minibot",
+      category: "开发",
+      description: "提需求、查版本和看代码",
+      source: null,
+    },
+    {
+      id: "guide",
+      title: "部署手册",
+      url: "https://github.com/linghedev/minibot/blob/main/docs/deploy.md",
+      category: "文档",
+      description: "新成员搭建本地环境时用",
+      source: null,
+    },
+  ]);
+  return (
+    <BookmarksView
+      items={items}
+      onSave={async (body, id) => {
+        const row = { ...body, id: id ?? crypto.randomUUID(), source: null };
+        setItems(id ? items.map((item) => (item.id === id ? row : item)) : [row, ...items]);
+      }}
+      onRemove={async (id) => setItems(items.filter((item) => item.id !== id))}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +682,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="bookmarks" element={page(<DesignBookmarks />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

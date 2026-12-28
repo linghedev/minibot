@@ -100,6 +100,8 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createBookmarksRoutes } from "#features/bookmarks/bookmarks.routes.ts";
+import { createBookmarksService } from "#features/bookmarks/bookmarks.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -186,6 +188,7 @@ type Modules = {
   connections: ConnectionsService;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
+  bookmarks: ReturnType<typeof createBookmarksService>;
 };
 
 /**
@@ -389,6 +392,7 @@ export function assemble(config: AppConfig): App {
     persist,
     skills,
     teamMemory,
+    bookmarks: createBookmarksService({ db, events }),
   };
 
   const http = new Hono();
@@ -473,6 +477,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
+    createBookmarksRoutes(deps.bookmarks),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),

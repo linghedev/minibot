@@ -21,6 +21,7 @@ export * from "./routines.ts";
 export * from "./settings.ts";
 export * from "./web-tools.ts";
 export * from "./skills.ts";
+export * from "./bookmarks.ts";
 export * from "./team-memory.ts";
 export * from "./ws.ts";
 export * from "./docs.ts";
