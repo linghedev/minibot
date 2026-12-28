@@ -143,42 +143,43 @@ export function AppShell({ me }: { me: Member }) {
   return (
     <BotLooksProvider value={looks}>
       <FileTextProvider value={renderServerFile}>
-        <Shell
-          sidebar={sidebar}
-          notice={
-            live === "reconnecting" &&
-            "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
-          }
+        <ChatSession
+          key={me.id}
+          memberId={me.id}
+          chats={chats.data}
+          bots={bots.data}
+          upload={uploadFile}
+          onNewBot={() => setNewBot(true)}
         >
-          <ChatSession
-            key={me.id}
-            chats={chats.data}
-            bots={bots.data}
-            upload={uploadFile}
-            onNewBot={() => setNewBot(true)}
+          <Shell
+            sidebar={sidebar}
+            notice={
+              live === "reconnecting" &&
+              "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
+            }
           >
             <DeviceApprovalsShell memberId={me.id}>
               <Outlet />
             </DeviceApprovalsShell>
-          </ChatSession>
-          <NewBot open={newBot} onOpenChange={setNewBot} />
-          <NewChatDialog
-            open={newChat}
-            onOpenChange={setNewChat}
-            bots={
-              bots.data
-                ? { data: bots.data }
-                : {
-                    error: bots.isError ? errorText(bots.error) : undefined,
-                    onRetry: () => void bots.refetch(),
-                  }
-            }
-            onCreate={async (body) => {
-              const chat = await createChat.mutateAsync(body);
-              await navigate(paths.chat(chat.id));
-            }}
-          />
-        </Shell>
+            <NewBot open={newBot} onOpenChange={setNewBot} />
+            <NewChatDialog
+              open={newChat}
+              onOpenChange={setNewChat}
+              bots={
+                bots.data
+                  ? { data: bots.data }
+                  : {
+                      error: bots.isError ? errorText(bots.error) : undefined,
+                      onRetry: () => void bots.refetch(),
+                    }
+              }
+              onCreate={async (body) => {
+                const chat = await createChat.mutateAsync(body);
+                await navigate(paths.chat(chat.id));
+              }}
+            />
+          </Shell>
+        </ChatSession>
       </FileTextProvider>
     </BotLooksProvider>
   );
