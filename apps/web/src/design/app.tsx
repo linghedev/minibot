@@ -42,6 +42,8 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { RolesView } from "#views/roles.tsx";
+import type { TeamRole, Handoff } from "@minibot/protocol/api";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -365,6 +367,61 @@ function DesignSkills({
   );
 }
 
+function DesignRoles() {
+  const s = useDesign();
+  const editor = s.members.find((m) => m.id === s.meId)!.name;
+  const [entries, setEntries] = useState<TeamRole[]>(() => [
+    ...s.members.map(({ id, name }, i) => ({
+      id,
+      name,
+      kind: "member" as const,
+      role:
+        i === 0
+          ? {
+              owns: "版本发布",
+              skills: "更新日志",
+              avoid: "竞品整理",
+              editor,
+              updatedAt: Date.now(),
+            }
+          : null,
+    })),
+    ...s.bots.map(({ id, name }, i) => ({
+      id,
+      name,
+      kind: "bot" as const,
+      role:
+        i === 0
+          ? {
+              owns: "竞品整理",
+              skills: "行业研究",
+              avoid: "版本发布",
+              editor,
+              updatedAt: Date.now(),
+            }
+          : null,
+    })),
+  ]);
+  const [pending, setPending] = useState<Handoff[]>([]);
+  return (
+    <RolesView
+      entries={entries}
+      pending={pending}
+      save={async (entry, body) =>
+        setEntries(
+          entries.map((item) =>
+            item === entry ? { ...entry, role: { ...body, editor, updatedAt: Date.now() } } : item,
+          ),
+        )
+      }
+      assign={async (body) =>
+        setPending([{ ...body, id: crypto.randomUUID(), sender: editor }, ...pending])
+      }
+      finish={async (id) => setPending(pending.filter((item) => item.id !== id))}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +706,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="roles" element={page(<DesignRoles />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

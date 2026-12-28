@@ -116,8 +116,11 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
   assert.deepEqual(c.invalidated, [
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
+    k(["roles"]),
     k(chatQueries.list().queryKey),
     k(accountQueries.members().queryKey),
+    k(["roles"]),
+    k(["handoffs"]),
     k(settingsQueries.settings().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),

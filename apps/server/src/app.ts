@@ -34,6 +34,8 @@ import { createEvents, type Events } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
 import { type AccountService, createAccountService } from "#features/account/account.service.ts";
 import { createInvitesRoutes } from "#features/account/invites.routes.ts";
+import { createRolesRoutes } from "#features/roles/roles.routes.ts";
+import { createRolesService } from "#features/roles/roles.service.ts";
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
@@ -467,6 +469,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDocsRoutes(deps.docs),
     createInvitesRoutes(account),
     createMembersRoutes(account),
+    createRolesRoutes(createRolesService(deps.db, deps.events)),
     createPasswordRoutes(account),
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),

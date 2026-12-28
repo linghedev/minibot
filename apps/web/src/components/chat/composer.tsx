@@ -21,7 +21,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { skillCommand } from "@minibot/protocol/api";
+import { RoleDirectory } from "#lib/roles/context.ts";
+import { zh } from "#lib/text/spacing.ts";
+import { roleWarning, skillCommand } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { ChatCovered } from "./chat-pane.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
@@ -148,6 +150,14 @@ export function Composer({
     leadBotId,
     quotedBotId: reference?.author.kind === "bot" ? reference.author.id : undefined,
     members: new Set(candidates.map((c) => c.botId)),
+  });
+  const roles = useContext(RoleDirectory);
+  const warnings = roles.flatMap((entry) => {
+    if (entry.kind !== "bot" || !targets.includes(entry.id)) return [];
+    const task = text.replaceAll("@" + entry.name, "").trim();
+    if (!task || /找谁|谁负责|哪个\s*bot|[?？]$/i.test(task)) return [];
+    const warning = roleWarning(entry, task);
+    return warning ? [{ id: entry.id, name: entry.name, warning }] : [];
   });
   const commandBots = botId ? [] : bots;
   const suggesting = focused && !covered && !composing && caret !== null;
@@ -387,6 +397,13 @@ export function Composer({
           {candidates.length ? "请在正文里 @ 要处理这条指令的 Bot。" : "请先在侧栏新建一个 Bot。"}
         </p>
       )}
+      {warnings.map(({ id, name, warning }) => (
+        <p key={id} role="status" className="px-5 pb-2 text-label-sm text-attention wrap-anywhere">
+          {zh`${name}的`}
+          {warning}
+          {ready ? "，仍可发送。" : "。"}
+        </p>
+      ))}
       {showRecipients &&
         (outside !== undefined ? (
           <p role="status" className="px-5 pb-1.5 text-label-sm text-destructive">

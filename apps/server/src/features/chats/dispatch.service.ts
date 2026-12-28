@@ -10,6 +10,7 @@
  * 派发一条一条来（`exclusive` 排队）：两条消息同时到时，后一条能看到前一条开出来的任务，于是算插话，
  * 不会给同一个 Bot 在同一段上下文里开出两个任务（runner 上它们会同时写一个会话文件）。
  */
+import { roleContext } from "#features/roles/roles.service.ts";
 import { randomUUID } from "node:crypto";
 import type { Job, JobAttachment, TaskDeviceTarget } from "@minibot/protocol";
 import {
@@ -428,6 +429,7 @@ export function createDispatcher(deps: {
       at: wake.message.createdAt,
       text: wake.text || (wake.attachments.length > 0 ? "（只发了附件，没有文字）" : ""),
     };
+    if (author.kind === "member" && !input.external) said.text += await roleContext(db, wake.text);
     if (maySteer || wake.retry) {
       const busy = [...live.all()].find(
         (run) =>
