@@ -2,6 +2,7 @@
  * 团队资料库和 Bot 详情面板共用筛选、空状态和列表。在线文档也可由成员导入。
  * 页面按筛选条件取数据，资料库负责输入状态，翻页和加载失败时输入框留在原位。
  */
+import { Link } from "react-router";
 import type { Bot, Chat, Deliverable, DeliverablesQuery, DocSummary } from "@minibot/protocol/api";
 import { type ReactNode, useEffect, useState } from "react";
 import { StartActions } from "#components/chat/start-actions.tsx";
@@ -39,6 +40,7 @@ export function LibraryView({
   onImport?: (file: File) => Promise<void>;
   children: (filter: LibraryFilter) => ReactNode;
 }) {
+  const paths = usePaths();
   const [kind, setKind] = useState<LibraryFilter["kind"]>();
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
@@ -96,7 +98,19 @@ export function LibraryView({
   return bot ? (
     content
   ) : (
-    <Page title="资料库" actions={onImport && <ImportDoc onImport={onImport} />}>
+    <Page
+      title="资料库"
+      actions={
+        <>
+          {paths.home === "/" && (
+            <Button asChild variant="outline">
+              <Link to={paths.handoffs}>新人交接包</Link>
+            </Button>
+          )}
+          {onImport && <ImportDoc onImport={onImport} />}
+        </>
+      }
+    >
       {content}
     </Page>
   );

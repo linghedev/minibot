@@ -64,6 +64,8 @@ import {
   type DeliverablesService,
 } from "#features/files/deliverables.service.ts";
 import { createDocsService, type DocsService } from "#features/docs/docs.service.ts";
+import { createHandoffsRoutes } from "#features/handoffs/handoffs.routes.ts";
+import { createHandoffsService } from "#features/handoffs/handoffs.service.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createFilesRoutes } from "#features/files/files.routes.ts";
 import { createFilesService, type FilesService } from "#features/files/files.service.ts";
@@ -136,6 +138,7 @@ export type AppConfig = {
  * 每个功能的 routes 只拿到自己的 service。
  */
 type Modules = {
+  handoffs: ReturnType<typeof createHandoffsService>;
   im: ImService;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
@@ -362,6 +365,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    handoffs: createHandoffsService(db),
     im,
     db,
     hub,
@@ -465,6 +469,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
   const routes = [
     createSessionRoutes(account),
     createDocsRoutes(deps.docs),
+    createHandoffsRoutes(deps.handoffs),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createPasswordRoutes(account),

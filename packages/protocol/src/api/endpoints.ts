@@ -12,6 +12,7 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { Handoff, HandoffSummary, PublishHandoff } from "./handoffs.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -185,6 +186,10 @@ export type Api = ExtensionApi &
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };
 
+    /** 交接包详情按新到旧返回最近两版。 */
+    "GET /api/handoffs": { response: HandoffSummary[] };
+    "GET /api/handoffs/:id": { response: Handoff[] };
+    "POST /api/handoffs": { body: PublishHandoff; response: Handoff };
     /**
      * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。
      * `before` 不是现有成果的 id 时 400。
