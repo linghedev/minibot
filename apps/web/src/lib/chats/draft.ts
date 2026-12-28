@@ -39,9 +39,9 @@ export type Send = (
   deviceTargets?: TaskDeviceTarget[],
 ) => Promise<unknown> | void;
 
-/** 建一个只在当前页面内存里保存的草稿。设计稿可以传入几份示例附件。 */
-export function createDraft(initial: readonly PendingAttachment[] = []) {
-  let state: Snapshot = { value: "", attached: initial, notices: [], pending: false };
+/** 从保存的文字恢复普通草稿。设计稿可以传入几份示例附件。 */
+export function createDraft(initial: readonly PendingAttachment[] = [], initialText = "") {
+  let state: Snapshot = { value: initialText, attached: initial, notices: [], pending: false };
   const previous: Snapshot[] = [];
   let focus = false;
   let nextKey = 0;
@@ -217,6 +217,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       });
     },
     dispose() {
+      listeners.clear();
       for (const draft of [state, ...previous]) for (const item of draft.attached) release(item);
       previous.length = 0;
       state = { value: "", attached: [], notices: [], pending: false };

@@ -42,3 +42,51 @@ test("列表未刷新时保留新对话，删掉或退出时中止上传，别�
   assert.equal(signals[1]!.aborted, true);
   assert.equal(session.get("b").draft.snapshot().attached.length, 0);
 });
+
+function memoryStorage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  };
+}
+
+test("刷新按成员和对话恢复原文，清空或删除对话只移除对应草稿", () => {
+  const storage = memoryStorage();
+  const session = createChatSession("a", storage);
+  session.get("bot").draft.change("  周报\n下周计划 ");
+  session.get("group").draft.change("群消息");
+  session.dispose();
+  const other = createChatSession("b", storage);
+  assert.equal(other.get("bot").draft.snapshot().value, "");
+  other.get("bot").draft.change("另一位成员");
+  const reload = createChatSession("a", storage);
+  assert.equal(reload.get("bot").draft.snapshot().value, "  周报\n下周计划 ");
+  reload.get("bot").draft.change("");
+  reload.sync([{ id: "group" }]);
+  assert.equal(reload.get("group").draft.snapshot().value, "群消息");
+  reload.sync([]);
+  const next = createChatSession("a", storage);
+  assert.equal(next.get("bot").draft.snapshot().value, "");
+  assert.equal(next.get("group").draft.snapshot().value, "");
+  assert.equal(createChatSession("b", storage).get("bot").draft.snapshot().value, "另一位成员");
+});
+
+test("临时指令、发送失败和发送期间继续输入都不会丢失未发送正文", async () => {
+  const storage = memoryStorage();
+  const open = () => createChatSession("a", storage).get("bot").draft;
+  const draft = open();
+  draft.change("原文");
+  draft.prepare("快捷提问", "临时指令");
+  assert.equal(open().snapshot().value, "原文");
+  await draft.send(() => {});
+  await draft.send(() => Promise.reject(new Error("未发送")));
+  assert.equal(open().snapshot().value, "原文");
+  const sending = draft.send(async () => {});
+  draft.change("又写了一条");
+  await sending;
+  assert.equal(open().snapshot().value, "又写了一条");
+  await draft.send(() => {});
+  assert.equal(open().snapshot().value, "");
+});

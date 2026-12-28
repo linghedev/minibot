@@ -156,31 +156,32 @@ function DesignShell({ children }: { children: ReactNode }) {
   return (
     <BotLooksProvider value={looks}>
       <FileTextProvider value={renderDesignFileText}>
-        <Shell sidebar={sidebar}>
-          <ChatSession
-            key={me.id}
-            chats={s.chats}
-            bots={s.bots}
-            upload={designUpload}
-            onNewBot={() => setNewBot(true)}
-          >
+        <ChatSession
+          key={me.id}
+          memberId={`design.${me.id}`}
+          chats={s.chats}
+          bots={s.bots}
+          upload={designUpload}
+          onNewBot={() => setNewBot(true)}
+        >
+          <Shell sidebar={sidebar}>
             <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
-          </ChatSession>
-          <NewBotDialog
-            open={newBot}
-            onOpenChange={setNewBot}
-            providers={s.providers}
-            defaultModel={s.defaultModel}
-            takenNames={new Set(s.bots.map((b) => b.name))}
-            onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
-          />
-          <NewChatDialog
-            open={newChat}
-            onOpenChange={setNewChat}
-            bots={{ data: s.bots }}
-            onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
-          />
-        </Shell>
+            <NewBotDialog
+              open={newBot}
+              onOpenChange={setNewBot}
+              providers={s.providers}
+              defaultModel={s.defaultModel}
+              takenNames={new Set(s.bots.map((b) => b.name))}
+              onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
+            />
+            <NewChatDialog
+              open={newChat}
+              onOpenChange={setNewChat}
+              bots={{ data: s.bots }}
+              onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
+            />
+          </Shell>
+        </ChatSession>
       </FileTextProvider>
     </BotLooksProvider>
   );

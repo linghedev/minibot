@@ -12,6 +12,7 @@ import {
   type SidebarSearch,
   type useSidebar,
 } from "#lib/chats/sidebar.ts";
+import { useHasDraft } from "#components/chat/session.tsx";
 import { SidebarMenu } from "./sidebar-menu.tsx";
 import { BotAvatar, botTextColor, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
@@ -32,6 +33,22 @@ import type { Bot, Chat, Member } from "@minibot/protocol/api";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
 import { cn } from "#lib/utils.ts";
+
+function DraftLabel({ id, collapsed = false }: { id: string; collapsed?: boolean }) {
+  const hasDraft = useHasDraft(id);
+  if (!hasDraft) return null;
+  return (
+    <span
+      title="文字草稿仅保存在当前浏览器，不会跨设备同步"
+      className={cn(
+        "shrink-0 text-label-sm text-attention",
+        collapsed && "absolute bottom-0 rounded-sm bg-sidebar px-1",
+      )}
+    >
+      草稿
+    </span>
+  );
+}
 
 const rowStyle = "flex items-center rounded-lg hover:bg-accent aria-[current=page]:bg-selected";
 const row = `${rowStyle} gap-2.5 px-2`;
@@ -159,6 +176,7 @@ export function Sidebar({
             onClick={() => visit(item)}
           >
             {avatar}
+            <DraftLabel id={id} collapsed />
             {unread && (
               <span className="absolute top-2 right-1.5">
                 <UnreadDot />
@@ -187,6 +205,7 @@ export function Sidebar({
               {unread && <UnreadDot />}
             </span>
             <span className="flex items-center gap-1.5 pr-7 text-label-md text-muted-foreground">
+              <DraftLabel id={id} />
               {working && <WorkingDots className={botTextColor(bot)} />}
               <span className={cn("truncate", waiting && !working && "text-attention")}>
                 {summary}
