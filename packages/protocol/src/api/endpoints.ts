@@ -12,6 +12,7 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { CreateIncident, Incident, IncidentAction } from "./incidents.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -183,6 +184,9 @@ export type Api = ExtensionApi &
     "POST /api/routines/:id/trigger": { response: TriggerResult };
 
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
+    "GET /api/incidents": { response: Incident[] };
+    "POST /api/incidents": { body: CreateIncident; response: Incident };
+    "POST /api/incidents/:id/actions": { body: IncidentAction; response: Incident };
     "GET /api/memory": { response: TeamMemory };
 
     /**
