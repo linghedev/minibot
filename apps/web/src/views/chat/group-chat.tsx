@@ -30,6 +30,7 @@ type SaveGroupChat = (body: UpdateChatBody) => Promise<unknown> | void;
 function GroupChatHeader({
   chat,
   bots,
+  search,
   members,
   lead,
   active,
@@ -38,6 +39,7 @@ function GroupChatHeader({
 }: {
   chat: GroupChat;
   bots: GroupChatBots;
+  search?: ReactNode;
   members: readonly MentionCandidate[];
   lead: MentionCandidate | undefined;
   active: ReadonlySet<string>;
@@ -48,7 +50,7 @@ function GroupChatHeader({
   const priority = (id: string) => Number(id === lead?.botId) * 2 + Number(active.has(id));
   const avatars = members.toSorted((a, b) => priority(b.botId) - priority(a.botId)).slice(0, 3);
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-2.5 border-b px-3 py-1.5 sm:px-4 md:px-5">
+    <header className="relative flex min-h-14 shrink-0 items-center gap-2.5 border-b px-3 py-1.5 sm:px-4 md:px-5">
       <span
         aria-hidden="true"
         className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-title text-muted-foreground"
@@ -72,6 +74,7 @@ function GroupChatHeader({
           </span>
         </div>
       </div>
+      {search}
       <GroupChatSettingsDialog
         open={managing}
         onOpenChange={setManaging}
@@ -163,6 +166,7 @@ export function GroupChatView({
   chat,
   bots,
   messages,
+  search,
   messageStatus,
   older,
   dir,
@@ -177,6 +181,7 @@ export function GroupChatView({
   chat: GroupChat;
   bots: GroupChatBots;
   messages: readonly Message[];
+  search?: ReactNode;
   messageStatus?: ReactNode;
   older?: OlderMessages;
   dir: ConversationDirectory;
@@ -218,6 +223,7 @@ export function GroupChatView({
   return (
     <div className="flex h-full flex-col">
       <GroupChatHeader
+        search={search}
         chat={chat}
         bots={bots}
         members={members}

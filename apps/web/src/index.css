@@ -263,7 +263,7 @@
 }
 
 [data-message][data-located] {
-  @apply rounded-lg bg-accent;
+  @apply rounded-lg bg-brand/10 ring-2 ring-brand/40;
 }
 
 /* 触屏常驻操作入口。鼠标只在悬停时显示，键盘聚焦或打开菜单后仍然可见。 */

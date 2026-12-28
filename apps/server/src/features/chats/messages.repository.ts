@@ -190,6 +190,11 @@ export function searchMessageRows(
       id: messages.id,
       chatId: messages.channelId,
       createdAt: messages.createdAt,
+      authorKind: messages.authorKind,
+      authorId: messages.authorId,
+      routineId: messages.routineId,
+      routineName: messages.routineName,
+      routineVia: messages.routineVia,
       text: hit.as("excerpt"),
     })
     .from(messages)

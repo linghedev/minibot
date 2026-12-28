@@ -31,11 +31,13 @@ const tab =
 export function BotFrame({
   bot,
   chat,
+  search,
   active,
   children,
 }: {
   bot: Bot;
   chat: ReactNode;
+  search?: ReactNode;
   active: BotTab;
   children: ReactNode;
 }) {
@@ -113,7 +115,7 @@ export function BotFrame({
   return (
     <div className="flex h-full">
       <div data-bot-color={look.color} className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-15 shrink-0 items-center justify-center px-3">
+        <header className="relative flex h-15 shrink-0 items-center justify-center px-14">
           <h1 className="min-w-0 max-w-60">
             <Link
               ref={trigger}
@@ -127,6 +129,7 @@ export function BotFrame({
               <span className="truncate text-title">{bot.name}</span>
             </Link>
           </h1>
+          {search}
         </header>
         <ChatCovered value={open && !inline}>{chat}</ChatCovered>
       </div>
