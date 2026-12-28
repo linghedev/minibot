@@ -96,6 +96,8 @@ export function Sidebar({
   const [folded, setFolded] = useState(new Set<string>());
   const [reveal, setReveal] = useState(false);
   const items = sidebarItems(bots ?? [], chats ?? [], side.prefs);
+  const [onlyMuted, setOnlyMuted] = useState(false);
+  const muted = items.filter((item) => item.pref.muted);
   const byId = new Map(items.map((item) => [item.id, item]));
   const { pinned, hidden, custom, bots: direct, groups } = sidebarSections(items);
   const names = [...new Set(items.flatMap((item) => (item.pref.group ? [item.pref.group] : [])))];
@@ -136,6 +138,16 @@ export function Sidebar({
   const settingsLabel = zh`${me.name}的设置`;
   const renderRow = (item: SidebarItem) => {
     const { bot, name, id, lastAt, unread, preview, waiting } = item;
+    const quiet = item.pref.muted && !item.mentioned;
+    const badge =
+      unread &&
+      (item.pref.muted ? (
+        <span className="shrink-0 text-label-sm text-muted-foreground">
+          {item.unreadCount ? `${item.unreadCount} 条未读` : "未读"}
+        </span>
+      ) : (
+        <UnreadDot />
+      ));
     const look = bot && botLook(bot);
     const working = bot && look?.mood === "working";
     const status = look?.status || (waiting ? "等待你的回复" : "");
@@ -153,15 +165,23 @@ export function Sidebar({
           <NavLink
             key={id}
             to={to}
-            aria-label={name}
-            title={name + "\n" + summary}
+            aria-label={
+              name + (item.pref.muted ? "，免打扰" : "") + (item.mentioned ? "，有人 @ 我" : "")
+            }
+            title={name + (item.pref.muted ? "（免打扰）" : "") + "\n" + summary}
             className={`${iconRow} relative h-13.5`}
             onClick={() => visit(item)}
           >
             {avatar}
             {unread && (
               <span className="absolute top-2 right-1.5">
-                <UnreadDot />
+                {quiet ? (
+                  <span className="rounded-full bg-background px-1 text-label-sm text-muted-foreground">
+                    {item.unreadCount || "未读"}
+                  </span>
+                ) : (
+                  <UnreadDot />
+                )}
               </span>
             )}
           </NavLink>
@@ -178,15 +198,23 @@ export function Sidebar({
                 <span
                   className={cn(
                     "shrink-0 text-label-sm",
-                    unread ? "text-foreground" : "text-faint-foreground",
+                    unread && !quiet ? "text-foreground" : "text-faint-foreground",
                   )}
                 >
                   {formatTime(lastAt, now)}
                 </span>
               )}
-              {unread && <UnreadDot />}
+              {badge}
             </span>
             <span className="flex items-center gap-1.5 pr-7 text-label-md text-muted-foreground">
+              {item.mentioned && (
+                <span className="shrink-0 text-label-sm font-medium text-brand">@我</span>
+              )}
+              {item.pref.muted && (
+                <span className="shrink-0 text-label-sm" title="仅在此浏览器生效，@ 我时仍提醒">
+                  免打扰
+                </span>
+              )}
               {working && <WorkingDots className={botTextColor(bot)} />}
               <span className={cn("truncate", waiting && !working && "text-attention")}>
                 {summary}
@@ -317,6 +345,26 @@ export function Sidebar({
           )}
         </div>
       )}
+      {!collapsed && !side.searching && (muted.length > 0 || onlyMuted) && (
+        <div className="flex items-center gap-1 pb-1">
+          <Button
+            size="sm"
+            variant={onlyMuted ? "ghost" : "outline-muted"}
+            aria-pressed={!onlyMuted}
+            onClick={() => setOnlyMuted(false)}
+          >
+            全部
+          </Button>
+          <Button
+            size="sm"
+            variant={onlyMuted ? "outline-muted" : "ghost"}
+            aria-pressed={onlyMuted}
+            onClick={() => setOnlyMuted(true)}
+          >
+            免打扰 · {muted.length}
+          </Button>
+        </div>
+      )}
       {side.temporary && !collapsed && <Hint>浏览器无法保存，整理结果仅本次有效。</Hint>}
       {error && (
         <div className="flex items-center gap-2 px-2 text-label-sm text-destructive">
@@ -403,6 +451,11 @@ export function Sidebar({
                 </div>
               </>
             )}
+          </>
+        ) : onlyMuted && !collapsed && !side.searching ? (
+          <>
+            <Hint>仅在此浏览器生效，@ 我时仍提醒。</Hint>
+            {muted.length ? muted.map(renderRow) : <Hint>没有免打扰的对话</Hint>}
           </>
         ) : (
           <>

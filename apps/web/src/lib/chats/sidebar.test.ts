@@ -86,3 +86,20 @@ test("Bot 优先使用自己的模型，默认模型未选或已经断开时给�
     ["one", "two"],
   );
 });
+
+test("Bot 和群聊的免打扰独立保存，未读条数和提及不受影响", () => {
+  const prefs = readPreferences(
+    '[["c1",{"muted":true}],["g",{"muted":true,"hidden":true}],["g2",{"muted":"true"}]]',
+  );
+  const list = sidebarItems(
+    [bot],
+    chats.map((c) => (c.id === "g" ? { ...c, unreadCount: 3, mentioned: true } : c)),
+    prefs,
+  );
+  assert.deepEqual(
+    list.filter((i) => i.pref.muted).map((i) => i.id),
+    ["g", "c1"],
+  );
+  assert.equal(list[0]?.unreadCount, 3);
+  assert.equal(list[0]?.mentioned, true);
+});

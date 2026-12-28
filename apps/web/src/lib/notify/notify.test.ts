@@ -5,6 +5,7 @@ import {
   BURST_MAX,
   BURST_MS,
   firstParagraph,
+  mentionsMe,
   NO_BURST,
   notifySupport,
   planNotice,
@@ -167,4 +168,25 @@ test("任务通知和对话共用结果，失败优先给出原因，等待凭�
     ],
   });
   assert.equal(runNotice({ botName: "助手", reply: waiting })?.body, "等待你的回复 · 48 秒");
+});
+
+test("免打扰时标题只计入有 @ 的对话", () => {
+  const mutedChat: Chat = { kind: "group", id: "g", name: "群聊", unread: true, unreadCount: 5 };
+  const prefs = new Map([["g", { muted: true }]]);
+  assert.equal(unreadTitle("团队", [mutedChat], prefs), "团队");
+  assert.equal(unreadTitle("团队", [{ ...mutedChat, mentioned: true }], prefs), "(1) 团队");
+});
+
+test("只有其他成员在正文里明确 @ 当前名称才提醒", () => {
+  const me = { id: "me", name: "Anna", email: "anna@example.com" };
+  const ping = (body: string, id = "other") =>
+    mentionsMe(
+      reply({ author: { kind: "member", id }, parts: [{ kind: "text", text: body }] }),
+      me,
+    );
+  assert.equal(ping("@anna，看看"), true);
+  assert.equal(ping("a@anna.com"), false);
+  assert.equal(ping("@Anna-2"), false);
+  assert.equal(ping("@Anna", "me"), false);
+  assert.equal(mentionsMe(reply({ parts: [{ kind: "text", text: "@Anna" }] }), me), false);
 });

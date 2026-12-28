@@ -6,15 +6,27 @@
  * - 其余消息：`created_at`。
  * `read_at` 存的是这样算出来的时间，全程在 SQL 里比较，不经过 JS 的 `Date`（库里的时间精确到微秒，转成毫秒会丢精度）。
  */
+import { findMentions } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
-import { channels, chatReads, messages, runs } from "#core/db/schema/index.ts";
+import { channels, chatReads, messages, runs, users } from "#core/db/schema/index.ts";
 
 /** 一个成员在一条对话上的未读状态：读到的时间（从没读过时是 `null`），有没有未读。 */
-export type ReadStateRow = { chatId: string; readAt: Date | null; unread: boolean };
+export type ReadStateRow = {
+  chatId: string;
+  readAt: Date | null;
+  unreadCount: number;
+  mentioned: boolean;
+};
 
 // `db.execute` 不经过表定义的列类型，时间列由驱动给出，可能是 `Date` 也可能是字符串。
-type Raw = { chat_id: string; read_at: Date | string | null; unread: boolean };
+type Raw = {
+  chat_id: string;
+  read_at: Date | string | null;
+  total: number;
+  name: string;
+  candidates: string[][] | null;
+};
 
 /**
  * 一个成员在每条对话（或只在 `chatId` 这一条）上的未读状态，一条 SQL 查完，不按对话逐条查。
@@ -25,31 +37,32 @@ export async function readStateRows(
   memberId: string,
   chatId?: string,
 ): Promise<ReadStateRow[]> {
-  // 两个 exists 分开写是为了各自走索引：第一个按 (channel_id, created_at) 找读过之后才发的消息，
-  // 第二个找读过之后才做完的任务（回复发出的时间可能早于 read_at）。还在执行的任务两边都不算。
+  // 按消息计数，回复跨过已读时间才结束也只算一次。只取含 @ 的成员正文，沿用协议里的名称匹配规则。
   const rows = await db.execute<Raw>(sql`
-    select c.id as chat_id, r.read_at,
-      (
-        exists (
-          select 1 from ${messages} m left join ${runs} t on t.id = m.run_id
-          where m.channel_id = c.id
-            and (r.read_at is null or m.created_at > r.read_at)
-            and not (m.author_kind = 'member' and m.author_id = ${memberId})
-            and (t.id is null or t.status <> 'running')
-        )
-        or exists (
-          select 1 from ${runs} t
-          where t.channel_id = c.id and t.status <> 'running' and r.read_at is not null and t.ended_at > r.read_at
-        )
-      ) as unread
+    select c.id as chat_id, r.read_at, u.name, pending.total, pending.candidates
     from ${channels} c
-    left join ${chatReads} r on r.channel_id = c.id and r.user_id = ${memberId}
+    join ${users} u on u.id = ${memberId}
+    left join ${chatReads} r on r.channel_id = c.id and r.user_id = u.id
+    cross join lateral (
+      select count(*)::int as total,
+        jsonb_agg(jsonb_path_query_array(m.parts, '$[*] ? (@.kind == "text").text'))
+          filter (where m.author_kind = 'member' and m.parts::text like '%@%') as candidates
+      from ${messages} m left join ${runs} t on t.id = m.run_id
+      where m.channel_id = c.id
+        and not (m.author_kind = 'member' and m.author_id = u.id)
+        and (t.id is null or t.status <> 'running')
+        and (r.read_at is null or coalesce(t.ended_at, m.created_at) > r.read_at)
+    ) pending
     ${chatId === undefined ? sql`` : sql`where c.id = ${chatId}`}
   `);
   return rows.map((row) => ({
     chatId: row.chat_id,
     readAt: row.read_at === null ? null : new Date(row.read_at),
-    unread: row.unread,
+    unreadCount: row.total,
+    mentioned:
+      row.candidates?.some((parts) =>
+        parts.some((text) => findMentions(text, [{ id: memberId, name: row.name }]).length > 0),
+      ) ?? false,
   }));
 }
 

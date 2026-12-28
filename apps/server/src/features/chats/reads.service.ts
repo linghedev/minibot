@@ -38,8 +38,8 @@ export function createReadsService(deps: { db: Db; events: Events; settled: () =
       events.publishToMember(memberId, {
         type: "read",
         chatId,
+        ...state,
         readAt: state.readAt,
-        unread: state.unread,
       });
     return state;
   }

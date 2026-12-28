@@ -118,7 +118,7 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
     await a.post<Message>(`/api/chats/${group.id}/messages`, { text: "还在吗" });
     assert.equal((await chatOf(b, group.id)).unread, true);
     const res = await b.post<ReadState>(`/api/chats/${group.id}/read`, { messageId: first.id });
-    assert.deepEqual(res.body, { readAt: first.createdAt, unread: true });
+    assert.deepEqual(res.body, { readAt: first.createdAt, unread: true, unreadCount: 1 });
     const latest = (
       await b.get<{ messages: Message[] }>(`/api/chats/${group.id}/messages`)
     ).body.messages.at(-1)!;
@@ -137,6 +137,19 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
       readAt: latest.createdAt,
       unread: false,
     });
+  });
+
+  test("未读条数按成员区分，后来的普通消息不盖掉 @，读过提及后只剩普通未读", async () => {
+    const path = `/api/chats/${group.id}`;
+    const ping = (await a.post<Message>(path + "/messages", { text: "@小王 请确认" })).body;
+    const next = (await a.post<Message>(path + "/messages", { text: "补充说明" })).body;
+    const state = await chatOf(b, group.id);
+    assert.equal(state.unreadCount, 2);
+    assert.equal(state.mentioned, true);
+    assert.equal((await chatOf(a, group.id)).mentioned, undefined);
+    const partial = await b.post<ReadState>(path + "/read", { messageId: ping.id });
+    assert.deepEqual(partial.body, { readAt: ping.createdAt, unread: true, unreadCount: 1 });
+    await b.post(path + "/read", { messageId: next.id });
   });
 
   test("Bot 的回复：执行中不算未读，做完才算；读到它之前那条的人，做完之后又变成未读", async () => {

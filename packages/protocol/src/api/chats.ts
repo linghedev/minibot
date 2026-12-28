@@ -10,8 +10,14 @@ import { textField } from "./fields.ts";
  * - `readAt`：读到的那条消息的时间；从没读过时没有。
  * - `unread`：这条对话里有没有排在 `readAt` 之后、不是自己发的消息（别人发的、Bot 的回复、例行任务的指令都算；
  *   server 替 Bot 说的提示也算）。从没读过的对话，有任何不是自己发的消息就算未读。
+ * - 有未读时带条数，未读里有其他成员 @ 自己时带 mentioned。
  */
-export type ReadState = { readAt?: number; unread: boolean };
+export type ReadState = {
+  readAt?: number;
+  unread: boolean;
+  unreadCount?: number;
+  mentioned?: boolean;
+};
 
 /**
  * 对话：某个 Bot 自己的对话，或成员建的群聊。`lastMessageAt` 是最后一条消息的时间，还没有消息时没有。
