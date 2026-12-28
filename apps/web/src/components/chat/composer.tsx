@@ -8,6 +8,7 @@
  * - 拖放的范围是整个对话区：输入框往上找带 `data-drop-zone` 的元素（`ChatPane` 的最外层），在它上面监听拖放、盖上提示。
  *   这是和 React 之外的 DOM 同步，所以写在 `useEffect` 里。
  */
+import { useOpenReplies } from "#components/canned-replies.tsx";
 import {
   type ClipboardEvent,
   useContext,
@@ -96,6 +97,7 @@ export function Composer({
   upload: Uploader;
   initial?: readonly PendingAttachment[];
 }) {
+  const replies = useOpenReplies();
   const [draft] = useState(() => shared ?? createDraft(initial));
   useEffect(() => (shared ? undefined : draft.dispose), [draft, shared]);
   const {
@@ -497,6 +499,33 @@ export function Composer({
           >
             <Icon name="attach" />
           </Button>
+          {replies && (
+            <Button
+              size="composer"
+              variant="attach"
+              aria-label="插入常用回复"
+              title="插入常用回复"
+              disabled={pending}
+              onClick={() => {
+                const input = area.current;
+                if (!input) return;
+                const { selectionStart: start, selectionEnd: end } = input;
+                replies({
+                  insert: (body) => {
+                    if (area.current !== input) return;
+                    draft.change(value.slice(0, start) + body + value.slice(end));
+                    requestAnimationFrame(() => {
+                      input.focus();
+                      input.setSelectionRange(start + body.length, start + body.length);
+                      setCaret(start + body.length);
+                    });
+                  },
+                });
+              }}
+            >
+              <Icon name="board" />
+            </Button>
+          )}
           <input
             ref={picker}
             type="file"

@@ -1,6 +1,7 @@
 /**
  * 重试直接指定原回复和任务，保留输入框的草稿。引用和重新生成由成员确认后作为新消息发送。
  */
+import { useOpenReplies } from "#components/canned-replies.tsx";
 import {
   messageReference,
   messageText,
@@ -140,6 +141,7 @@ export function MessageActions({
   dir: ConversationDirectory;
 }) {
   const { draft } = useChatState(message.chatId);
+  const replies = useOpenReplies();
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -227,6 +229,11 @@ export function MessageActions({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align={self ? "end" : "start"}>
+              {replies && (
+                <DropdownMenuItem onSelect={() => replies({ message: text })}>
+                  保存为常用回复
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >

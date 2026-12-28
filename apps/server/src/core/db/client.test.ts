@@ -51,6 +51,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
       rows.map((r) => r.table_name),
       [
         "bots",
+        "canned_replies",
         "channels",
         "chat_members",
         "chat_reads",

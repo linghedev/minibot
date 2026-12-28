@@ -3,6 +3,7 @@
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数、Bot 页的标题和图标、浏览器通知（D3）也由它挂着。
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
+import { cannedRepliesQuery, useReplyActions } from "#lib/canned-replies/queries.ts";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -10,6 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
+import { ReplyProvider } from "#components/canned-replies.tsx";
 import { BotLooksProvider, botLook } from "#components/graphics/bot-avatar.tsx";
 import { botAvatarFavicon } from "#components/graphics/bot-avatar-shapes.ts";
 import { Shell } from "#components/layout/layout.tsx";
@@ -87,6 +89,8 @@ function useFavicon(bot: Bot | undefined) {
  */
 export function AppShell({ me }: { me: Member }) {
   useLiveConnection(me.id);
+  const replies = useQuery(cannedRepliesQuery);
+  const actions = useReplyActions();
   const live = useLiveStatus();
   const paths = usePaths();
   const navigate = useNavigate();
@@ -142,44 +146,52 @@ export function AppShell({ me }: { me: Member }) {
   );
   return (
     <BotLooksProvider value={looks}>
-      <FileTextProvider value={renderServerFile}>
-        <Shell
-          sidebar={sidebar}
-          notice={
-            live === "reconnecting" &&
-            "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
-          }
-        >
-          <ChatSession
-            key={me.id}
-            chats={chats.data}
-            bots={bots.data}
-            upload={uploadFile}
-            onNewBot={() => setNewBot(true)}
-          >
-            <DeviceApprovalsShell memberId={me.id}>
-              <Outlet />
-            </DeviceApprovalsShell>
-          </ChatSession>
-          <NewBot open={newBot} onOpenChange={setNewBot} />
-          <NewChatDialog
-            open={newChat}
-            onOpenChange={setNewChat}
-            bots={
-              bots.data
-                ? { data: bots.data }
-                : {
-                    error: bots.isError ? errorText(bots.error) : undefined,
-                    onRetry: () => void bots.refetch(),
-                  }
+      <ReplyProvider
+        key={me.id}
+        items={replies.data}
+        error={replies.isError ? errorText(replies.error) : undefined}
+        retry={() => void replies.refetch()}
+        {...actions}
+      >
+        <FileTextProvider value={renderServerFile}>
+          <Shell
+            sidebar={sidebar}
+            notice={
+              live === "reconnecting" &&
+              "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
             }
-            onCreate={async (body) => {
-              const chat = await createChat.mutateAsync(body);
-              await navigate(paths.chat(chat.id));
-            }}
-          />
-        </Shell>
-      </FileTextProvider>
+          >
+            <ChatSession
+              key={me.id}
+              chats={chats.data}
+              bots={bots.data}
+              upload={uploadFile}
+              onNewBot={() => setNewBot(true)}
+            >
+              <DeviceApprovalsShell memberId={me.id}>
+                <Outlet />
+              </DeviceApprovalsShell>
+            </ChatSession>
+            <NewBot open={newBot} onOpenChange={setNewBot} />
+            <NewChatDialog
+              open={newChat}
+              onOpenChange={setNewChat}
+              bots={
+                bots.data
+                  ? { data: bots.data }
+                  : {
+                      error: bots.isError ? errorText(bots.error) : undefined,
+                      onRetry: () => void bots.refetch(),
+                    }
+              }
+              onCreate={async (body) => {
+                const chat = await createChat.mutateAsync(body);
+                await navigate(paths.chat(chat.id));
+              }}
+            />
+          </Shell>
+        </FileTextProvider>
+      </ReplyProvider>
     </BotLooksProvider>
   );
 }

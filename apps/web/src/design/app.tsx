@@ -16,6 +16,7 @@ import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import { NewBotDialog, NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
+import { ReplyProvider } from "#components/canned-replies.tsx";
 import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
@@ -139,6 +140,14 @@ function DesignShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
+  const [replies, setReplies] = useState([
+    {
+      id: "issue",
+      title: "提交问题",
+      category: "协作",
+      body: "请附上版本号、复现步骤和预期结果。",
+    },
+  ]);
   const sidebarState = useDesignSidebar();
   const viewer = useDesignDeviceVariant() === "viewer";
   const me = s.members.find((m) => m.id === (viewer ? "li" : s.meId))!;
@@ -155,33 +164,44 @@ function DesignShell({ children }: { children: ReactNode }) {
   );
   return (
     <BotLooksProvider value={looks}>
-      <FileTextProvider value={renderDesignFileText}>
-        <Shell sidebar={sidebar}>
-          <ChatSession
-            key={me.id}
-            chats={s.chats}
-            bots={s.bots}
-            upload={designUpload}
-            onNewBot={() => setNewBot(true)}
-          >
-            <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
-          </ChatSession>
-          <NewBotDialog
-            open={newBot}
-            onOpenChange={setNewBot}
-            providers={s.providers}
-            defaultModel={s.defaultModel}
-            takenNames={new Set(s.bots.map((b) => b.name))}
-            onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
-          />
-          <NewChatDialog
-            open={newChat}
-            onOpenChange={setNewChat}
-            bots={{ data: s.bots }}
-            onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
-          />
-        </Shell>
-      </FileTextProvider>
+      <ReplyProvider
+        items={replies}
+        save={async (body, id) =>
+          setReplies((list) => [
+            ...list.filter((r) => r.id !== id),
+            { ...body, id: id ?? crypto.randomUUID() },
+          ])
+        }
+        remove={async (id) => setReplies((list) => list.filter((r) => r.id !== id))}
+      >
+        <FileTextProvider value={renderDesignFileText}>
+          <Shell sidebar={sidebar}>
+            <ChatSession
+              key={me.id}
+              chats={s.chats}
+              bots={s.bots}
+              upload={designUpload}
+              onNewBot={() => setNewBot(true)}
+            >
+              <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
+            </ChatSession>
+            <NewBotDialog
+              open={newBot}
+              onOpenChange={setNewBot}
+              providers={s.providers}
+              defaultModel={s.defaultModel}
+              takenNames={new Set(s.bots.map((b) => b.name))}
+              onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
+            />
+            <NewChatDialog
+              open={newChat}
+              onOpenChange={setNewChat}
+              bots={{ data: s.bots }}
+              onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
+            />
+          </Shell>
+        </FileTextProvider>
+      </ReplyProvider>
     </BotLooksProvider>
   );
 }

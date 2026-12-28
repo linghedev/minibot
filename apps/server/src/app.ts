@@ -100,6 +100,8 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createCannedReplyRoutes } from "#features/canned-replies/canned-replies.routes.ts";
+import { createCannedReplyService } from "#features/canned-replies/canned-replies.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -184,6 +186,7 @@ type Modules = {
   skills: SkillsService;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
   connections: ConnectionsService;
+  cannedReplies: ReturnType<typeof createCannedReplyService>;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
 };
@@ -387,6 +390,7 @@ export function assemble(config: AppConfig): App {
     devices,
     deviceIdentity: devices.identity,
     persist,
+    cannedReplies: createCannedReplyService(db, events),
     skills,
     teamMemory,
   };
@@ -473,6 +477,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
+    createCannedReplyRoutes(deps.cannedReplies),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),

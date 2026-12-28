@@ -60,6 +60,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
+import type { CannedReply, CannedReplyBody } from "./canned-replies.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -181,6 +182,12 @@ export type Api = ExtensionApi &
     "DELETE /api/routines/:id": { response: Ok };
     /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
     "POST /api/routines/:id/trigger": { response: TriggerResult };
+
+    /** 常用回复由团队成员共同维护。 */
+    "GET /api/canned-replies": { response: CannedReply[] };
+    "POST /api/canned-replies": { body: CannedReplyBody; response: CannedReply };
+    "PUT /api/canned-replies/:id": { body: CannedReplyBody; response: CannedReply };
+    "DELETE /api/canned-replies/:id": { response: Ok };
 
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };

@@ -30,6 +30,7 @@ import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
+import { cannedRepliesQuery } from "#lib/canned-replies/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
@@ -100,6 +101,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   chats: chatQueries.list().queryKey,
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,
+  "canned-replies": cannedRepliesQuery.queryKey,
   memory: teamMemoryQueries.memory().queryKey,
   providers: settingsQueries.providers().queryKey,
   deliverables: fileQueries.allDeliverables(),
