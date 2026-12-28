@@ -10,6 +10,7 @@ import type { LoginStep } from "./providers.ts";
  * `deliverables` 是成果（全团队的和每个 Bot 的都重新取，D2）；`skills`（D4）、`connections`（D5，含状态和工具清单）。
  */
 export type ChangedResource =
+  | "todos"
   | "devices"
   | "machines"
   | "bots"
