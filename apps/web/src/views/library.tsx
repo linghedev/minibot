@@ -2,6 +2,7 @@
  * 团队资料库和 Bot 详情面板共用筛选、空状态和列表。在线文档也可由成员导入。
  * 页面按筛选条件取数据，资料库负责输入状态，翻页和加载失败时输入框留在原位。
  */
+import { useSearchParams } from "react-router";
 import type { Bot, Chat, Deliverable, DeliverablesQuery, DocSummary } from "@minibot/protocol/api";
 import { type ReactNode, useEffect, useState } from "react";
 import { StartActions } from "#components/chat/start-actions.tsx";
@@ -32,13 +33,17 @@ const kinds = [
 /** 指定 Bot 时嵌在详情面板里，否则作为独立的团队资料库页面。 */
 export function LibraryView({
   bot,
+  tags,
   children,
   onImport,
 }: {
   bot?: Bot | undefined;
   onImport?: (file: File) => Promise<void>;
+  tags?: ReactNode;
   children: (filter: LibraryFilter) => ReactNode;
 }) {
+  const [params, setParams] = useSearchParams();
+  const tagging = !!tags && params.has("tags");
   const [kind, setKind] = useState<LibraryFilter["kind"]>();
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
@@ -69,28 +74,43 @@ export function LibraryView({
               <button
                 key={label}
                 type="button"
-                aria-pressed={kind === value}
+                aria-pressed={!tagging && kind === value}
                 className="h-7 cursor-pointer rounded-full px-2 @sm:px-3 text-label-md font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border max-md:h-10"
-                onClick={() => setKind(value)}
+                onClick={() => {
+                  if (tagging) setParams({});
+                  setKind(value);
+                }}
               >
                 {label}
               </button>
             ))}
+          {tags && (
+            <button
+              type="button"
+              aria-pressed={tagging}
+              className="h-7 cursor-pointer rounded-full px-2 @sm:px-3 text-label-md font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border max-md:h-10"
+              onClick={() => setParams({ tags: "" })}
+            >
+              标签
+            </button>
+          )}
         </div>
-        <Input
-          type="search"
-          className="@xl:w-72"
-          placeholder={placeholder}
-          aria-label={placeholder}
-          maxLength={100}
-          value={input}
-          onChange={(event) => {
-            setInput(event.target.value);
-            if (!event.target.value.trim()) setSearch("");
-          }}
-        />
+        {!tagging && (
+          <Input
+            type="search"
+            className="@xl:w-72"
+            placeholder={placeholder}
+            aria-label={placeholder}
+            maxLength={100}
+            value={input}
+            onChange={(event) => {
+              setInput(event.target.value);
+              if (!event.target.value.trim()) setSearch("");
+            }}
+          />
+        )}
       </div>
-      {children({ kind, q: search || undefined })}
+      {tagging ? tags : children({ kind, q: search || undefined })}
     </div>
   );
   return bot ? (

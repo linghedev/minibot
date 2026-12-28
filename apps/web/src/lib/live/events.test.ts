@@ -416,3 +416,9 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
 });
+
+test("其他成员修改标签后刷新团队索引", () => {
+  const { cache, invalidated } = fakeCache();
+  applyEvent(cache, { type: "changed", resource: "tags" });
+  assert.deepEqual(invalidated, [k(["tags"])]);
+});
