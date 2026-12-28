@@ -61,6 +61,7 @@ export function paths(base: string) {
     /** 群聊，打开后滚到这条消息。 */
     chatMessage: (chatId: string, messageId: string) =>
       `${base}/chats/${chatId}${messageSearch(messageId)}`,
+    blueprints: `${base}/blueprints`,
     devices: `${base}/devices`,
     library: `${base}/library`,
     doc: (id: string, seq?: number) =>

@@ -37,6 +37,8 @@ import { createInvitesRoutes } from "#features/account/invites.routes.ts";
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
+import { createBlueprintRoutes } from "#features/blueprints/blueprints.routes.ts";
+import { createBlueprintService } from "#features/blueprints/blueprints.service.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
@@ -162,6 +164,7 @@ type Modules = {
   deliverables: DeliverablesService;
   /** Bot 的增删改查（bots）。 */
   bots: BotsService;
+  blueprints: ReturnType<typeof createBlueprintService>;
   /** 首次初始化时建主机 Bot（bots）。 */
   hostBot: HostBotService;
   /** 登录会话、成员、邀请、密码（account）。 */
@@ -378,6 +381,7 @@ export function assemble(config: AppConfig): App {
     attachments,
     deliverables,
     bots,
+    blueprints: createBlueprintService({ db, bots, events, models, scheduler, defaultTimezone }),
     hostBot,
     account,
     settings,
@@ -471,6 +475,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
+    createBlueprintRoutes(deps.blueprints),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
