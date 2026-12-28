@@ -179,7 +179,21 @@ export function useConversation(chatId: string) {
   );
 
   useMarkReadWhenSeen(chatId, messages);
+  const [archive, setArchive] = useState<{ chatId: string; before: string }>();
+  const history = useQuery(
+    chatQueries.resources(chatId, archive?.chatId === chatId ? archive.before : ""),
+  );
   const older: OlderMessages = {
+    history: {
+      open: (show) =>
+        setArchive(
+          show && query.hasNextPage && messages[0] ? { chatId, before: messages[0].id } : undefined,
+        ),
+      items: history.data ?? [],
+      loading: history.isFetching,
+      error: history.error ? errorText(history.error) : undefined,
+      retry: () => void history.refetch(),
+    },
     hasMore: query.hasNextPage,
     loading: query.isFetchingNextPage,
     error: query.isFetchNextPageError ? errorText(query.error) : undefined,

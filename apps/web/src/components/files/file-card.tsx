@@ -84,29 +84,32 @@ export function DownloadButton({ file }: { file: FileRef }) {
 
 /**
  * 一张文件卡片。
- * @param props.note 一句说明（只有成果有），写在大小后面
+ * @param props.note 写在大小后面的说明
+ * @param props.compact 在列表里只显示小缩略图，避免图片占满一屏
  * @param props.removed 文件已删除：只留文件名，写明「文件已删除」，不能下载和预览
  */
 export function FileCard({
   file,
   note,
+  compact = false,
   removed = false,
   className,
 }: {
   file: FileRef;
   note?: string | undefined;
+  compact?: boolean;
   removed?: boolean | undefined;
   className?: string;
 }) {
   const opener = useFileOpener(file);
   const [failedId, setFailedId] = useState<string>();
-  const image = file.preview === "image" && !removed && failedId !== file.id;
+  const image = !compact && file.preview === "image" && !removed && failedId !== file.id;
   const detail = removed
     ? "文件已删除"
     : [formatFileSize(file.size), note].filter(Boolean).join(" · ");
   const body = (
     <>
-      <FileThumb file={file} removed={removed} icon />
+      <FileThumb file={file} removed={removed} icon={!compact} />
       <span className="flex min-w-0 flex-1 flex-col">
         <FileName name={file.name} className={removed ? "text-faint-foreground" : undefined} />
         <span className="truncate text-label-sm text-muted-foreground">{detail}</span>

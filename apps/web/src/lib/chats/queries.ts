@@ -16,6 +16,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
+import { chatResources, type ChatResource } from "./resources.ts";
 import { insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
@@ -33,6 +34,28 @@ export const chatQueries = {
       enabled: Boolean(q),
       gcTime: 0,
       staleTime: 0,
+    }),
+  /** 弹窗单独读取尚未显示的历史，不把所有消息插入聊天区。关闭时取消剩余请求。 */
+  resources: (chatId: string, before: string) =>
+    queryOptions({
+      queryKey: ["chatResources", chatId, before],
+      enabled: !!before,
+      gcTime: 0,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        const items: ChatResource[] = [];
+        let cursor: string | undefined = before;
+        while (cursor) {
+          const page = await api("GET /api/chats/:id/messages", {
+            params: { id: chatId },
+            query: { before: cursor },
+            signal,
+          });
+          items.push(...chatResources(page.messages));
+          cursor = olderCursor(page);
+        }
+        return items;
+      },
     }),
   allMessages: () => ["messages"] as const,
   /**
