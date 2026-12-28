@@ -5,7 +5,14 @@ import { randomUUID } from "node:crypto";
 import { quotation, visualReport } from "@minibot/doc/examples";
 import { unpackDoc } from "@minibot/doc/archive";
 import type { Receipt } from "@minibot/doc";
-import type { Bot, DocPage, DocSummary, DocUpdates, MessagePage } from "@minibot/protocol/api";
+import type {
+  Artifact,
+  Bot,
+  DocPage,
+  DocSummary,
+  DocUpdates,
+  MessagePage,
+} from "@minibot/protocol/api";
 import { testDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -112,6 +119,13 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
       reply.parts.filter((p) => p.kind === "doc").map((p) => p.seq),
       [undefined, 1],
     );
+    const artifacts = async () =>
+      (await web.get<Artifact[]>("/api/artifacts")).body.find((item) =>
+        item.versions[0]?.id.startsWith(docId + "@"),
+      );
+    const original = await artifacts();
+    assert.equal(original?.versions[0]?.source?.messageId, reply.id);
+    assert.equal(original?.versions[0]?.initiator, "成员");
     const listed = async () => (await web.get<DocSummary[]>("/api/docs")).body;
     const delivery = await listed();
     assert.equal(delivery.length, 1);
@@ -122,6 +136,13 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
       expectedSeq: 1,
       ops: [{ op: "configure", set: { title: "第二期询价" } }],
     });
+    const updated = await artifacts();
+    assert.equal(updated?.key, original?.key);
+    assert.deepEqual(
+      updated?.versions.map((v) => v.id),
+      [docId + "@2", docId + "@1"],
+    );
+    assert.equal(updated?.versions[0]?.title, "第二期询价");
     assert.equal((await listed())[0]!.deliveredAt, delivery[0]!.deliveredAt);
     assert.equal((await chat()).length, 2);
     assert.equal((await web.get<DocPage>(url + "?seq=1")).body.snapshot.title, quotation.title);

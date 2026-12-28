@@ -37,7 +37,14 @@ import type {
 import type { Connection, FillSecretBody } from "./connections.ts";
 import type { DeviceApi } from "./devices.ts";
 import type { DocApi } from "./docs.ts";
-import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
+import type {
+  Artifact,
+  ArtifactProject,
+  Deliverable,
+  DeliverablesQuery,
+  FileRef,
+  FileUsage,
+} from "./files.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
   Message,
@@ -185,6 +192,8 @@ export type Api = ExtensionApi &
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };
 
+    "GET /api/artifacts": { response: Artifact[] };
+    "PUT /api/artifacts/project": { body: ArtifactProject; response: Ok };
     /**
      * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。
      * `before` 不是现有成果的 id 时 400。

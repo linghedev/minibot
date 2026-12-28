@@ -12,6 +12,7 @@ import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
+import { fileQueries } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
@@ -381,14 +382,28 @@ test("parseEvent：认识的事件原样返回，其余的都忽略", () => {
   assert.equal(parseEvent(new ArrayBuffer(2)), undefined);
 });
 
-test("文档通知只让被修改的阅读位置补拉，组件停用可以通知所有已打开的文档", () => {
+test("新附件消息会刷新团队产物库", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, {
+    type: "message",
+    message: {
+      ...said("m1", 1),
+      attachments: [{ id: "file", name: "报名.csv", mime: "text/csv", size: 10 }],
+    },
+  });
+  assert.ok(c.invalidated.includes(k(fileQueries.artifacts().queryKey)));
+});
+test("文档通知刷新目录和被修改的阅读位置，组件停用可以通知所有已打开的文档", () => {
   const c = fakeCache();
   applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5 });
   applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5, allVersions: true });
   applyEvent(c.cache, { type: "doc.changed", docId: "*", seq: 0 });
   assert.deepEqual(c.invalidated, [
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read", "weekly", "live"]),
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read", "weekly"]),
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read"]),
   ]);
 });

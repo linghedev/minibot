@@ -23,7 +23,7 @@ const PAGE_SIZE = 50;
  * 只在打开预览时读取文件。文档归档必须按字节读取，不能先解码成文字。
  * 和 `lib/api.ts` 的 `api()` 一样，失败时抛带中文原因的错误。
  */
-async function fetchPreview(id: string, signal: AbortSignal): Promise<Response> {
+export async function fetchPreview(id: string, signal: AbortSignal): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(fileUrl(id, true), { signal });
@@ -46,6 +46,12 @@ async function fetchPreview(id: string, signal: AbortSignal): Promise<Response> 
  * 交付和删除成果后一起作废，查询之间不共用游标。
  */
 export const fileQueries = {
+  artifacts: () =>
+    queryOptions({
+      queryKey: [...fileQueries.allDeliverables(), "artifacts"],
+      queryFn: () => api("GET /api/artifacts"),
+      staleTime: 0,
+    }),
   allDeliverables: () => ["deliverables"] as const,
   /** 团队和 Bot 资料库都按时间倒序翻页。一页不满就是取完了。 */
   library: (botId: string | undefined, filter: Pick<DeliverablesQuery, "kind" | "q">) =>

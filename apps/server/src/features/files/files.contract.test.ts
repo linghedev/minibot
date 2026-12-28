@@ -12,6 +12,7 @@ import {
   FILE_MAX_BYTES,
 } from "@minibot/protocol";
 import type {
+  Artifact,
   Bot,
   Deliverable,
   FileRef,
@@ -114,6 +115,7 @@ describe("文件的契约", { skip: skipWithoutDatabase }, () => {
   test("没登录：成果、文件、上传的网页接口都是 401", async () => {
     const guest = testClient(deps.http);
     for (const res of [
+      await guest.get("/api/artifacts"),
       await guest.get("/api/deliverables"),
       await guest.get(`/api/bots/${hostBot.id}/deliverables`),
       await guest.delete("/api/deliverables/x"),
@@ -254,5 +256,46 @@ describe("文件的契约", { skip: skipWithoutDatabase }, () => {
     assert.equal(ok.status, 200);
     assert.equal(await ok.text(), "日志");
     await finish();
+  });
+
+  test("产物库分开归档同名附件和交付文件，版本链接保留原文", async () => {
+    const list = async () =>
+      (await web.get<Artifact[]>("/api/artifacts")).body.filter(
+        (a) => a.versions[0]?.title === "log.txt",
+      );
+    const [attachment] = await list();
+    assert.equal(attachment?.versions[0]?.initiator, boss.name);
+    assert.equal(attachment?.versions[0]?.botId, null);
+    const file = (await upload(named("log.txt"), "新日志")).body as FileRef;
+    await startJob("整理", [file.id]);
+    await deliver(named("log.txt"), "第一份");
+    await finish();
+    const first = (await list()).find((a) => a.versions[0]?.botId === hostBot.id)!;
+    assert.equal(first.versions[0]?.source?.chatId, hostBot.chatId);
+    assert.equal(first.versions[0]?.initiator, boss.name);
+    assert.equal(
+      (await web.put("/api/artifacts/project", { key: first.key, project: " 运维 " })).status,
+      200,
+    );
+    await startJob("继续整理");
+    await deliver(named("log.txt"), "第二份");
+    await finish();
+    const groups = await list();
+    assert.equal(groups.length, 2);
+    const result = groups.find((a) => a.project === "运维")!;
+    assert.equal(result.versions.length, 2);
+    assert.equal(result.versions[1]?.id, first.versions[0]?.id);
+    assert.equal(
+      await (
+        await deps.http.request("/api/files/" + result.versions[1]!.id, { headers: { cookie } })
+      ).text(),
+      "第一份",
+    );
+    assert.equal(groups.find((a) => !a.project)?.versions.length, 2);
+    assert.equal(
+      (await web.put("/api/artifacts/project", { key: first.key, project: "" })).status,
+      200,
+    );
+    assert.ok((await list()).every((item) => !item.project));
   });
 });

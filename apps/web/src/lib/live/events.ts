@@ -226,6 +226,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       return;
     }
     case "doc.changed":
+      cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
       cache.invalidateQueries({
         queryKey: docKey(event),
       });
@@ -277,6 +278,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       }
       return;
     case "message":
+      if (event.message.attachments?.length)
+        cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
       onMessage(cache, event.message);
       return;
     case "part.delta":

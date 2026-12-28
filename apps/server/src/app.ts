@@ -65,6 +65,8 @@ import {
 } from "#features/files/deliverables.service.ts";
 import { createDocsService, type DocsService } from "#features/docs/docs.service.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
+import { createArtifactsRoutes } from "#features/files/artifacts.routes.ts";
+import { createArtifactsService } from "#features/files/artifacts.service.ts";
 import { createFilesRoutes } from "#features/files/files.routes.ts";
 import { createFilesService, type FilesService } from "#features/files/files.service.ts";
 import { createUploadsRoutes } from "#features/files/uploads.routes.ts";
@@ -160,6 +162,7 @@ type Modules = {
   attachments: AttachmentsService;
   /** 成果的列出、删除和交付（files）。 */
   deliverables: DeliverablesService;
+  artifacts: ReturnType<typeof createArtifactsService>;
   /** Bot 的增删改查（bots）。 */
   bots: BotsService;
   /** 首次初始化时建主机 Bot（bots）。 */
@@ -377,6 +380,7 @@ export function assemble(config: AppConfig): App {
     files,
     attachments,
     deliverables,
+    artifacts: createArtifactsService(db, events, live.all),
     bots,
     hostBot,
     account,
@@ -479,6 +483,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createRoutinesRoutes(deps.routines, deps.serverUrl),
     createDeliverablesRoutes(deps.deliverables, deps.hub),
     createFilesRoutes(deps.files),
+    createArtifactsRoutes(deps.artifacts),
     createReadsRoutes(deps.reads),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),

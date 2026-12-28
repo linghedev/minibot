@@ -63,3 +63,9 @@ export const messageAttachments = pgTable(
   },
   (t) => [primaryKey({ columns: [t.messageId, t.position] })],
 );
+
+/** 产物按稳定分组键归入团队项目，历史版本共用一条归档记录。 */
+export const artifactProjects = pgTable("artifact_projects", {
+  key: text("key").primaryKey(),
+  project: text("project").notNull(),
+});
