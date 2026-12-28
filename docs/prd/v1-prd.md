@@ -11,6 +11,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-28 | 团队资料库新增新人交接包，可从对话、文档和成果整理草稿，确认发布后对照上一版或导出 Markdown。 |
 | 2026-12-12 | 去掉审批与容器隔离；模型认证改为每个 Bot 一个独立账号；部署支持 npm 与 Docker；数据库只用 PostgreSQL 16+；核心记忆放 server，工作日志与机器台账放机器本地 |
 | 2026-12-12 | 按极简重写：定位改为微小企业的本地机器运维与巡检；不考虑安全；去掉调度器、模型代理、角色权限、审计、kernel 子进程 |
 | 2026-12-12 | 一台机器可以有多个 Bot，任务并发执行，不排队；新增机器上的操作日志，所有 Bot 共用，回滚靠 Bot 读日志自己判断，不设计护栏 |
@@ -500,6 +501,7 @@ apps/
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        handoffs/         团队交接包，按版本保存发布内容与署名
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用
       cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
@@ -556,6 +558,7 @@ apps/
       pages/              路由组件：取数据、处理跳转；auth/ 是登录前的几页，shell.tsx 是登录后的外框和侧栏
       views/              每个页面的界面，只接收数据和回调；pages/ 和 design/ 共用
       components/         共用的零件，不取数据：ui/（从 shadcn/ui 拷进来的）、graphics/（图标、logo、Bot 头像，全站只有这里写 <svg>）、layout/（外框、侧栏），以及 chat、files、models、bots 几个领域
+      pages/handoffs.tsx  交接包选材、编辑、发布与版本对照，摘录和导出见 lib/handoffs/
       pages/library.tsx   按团队或 Bot 范围、关键词和类型分页取已交付的文件和文档
       pages/doc.tsx       团队阅读页与外部分享页
       lib/docs/           文档请求、同步、离线导出、代码组件的 Worker
