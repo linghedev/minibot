@@ -4,7 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { OncallView } from "#views/oncall.tsx";
+import { type OncallShift, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -94,6 +95,50 @@ function DesignFileText({ file }: { file: FileRef }) {
 }
 
 const renderDesignFileText = (file: FileRef) => <DesignFileText file={file} />;
+
+function DesignOncall() {
+  const { members, meId } = useDesign();
+  const other = members.find((m) => m.id !== meId)!.id;
+  const today = "2026-12-28";
+  const [shifts, setShifts] = useState<OncallShift[]>([
+    {
+      id: crypto.randomUUID(),
+      memberId: other,
+      start: "2026-12-27",
+      end: "2026-12-27",
+      note: "发布已经完成，今天请留意用户反馈。",
+    },
+    { id: crypto.randomUUID(), memberId: meId, start: today, end: today, note: "" },
+    { id: crypto.randomUUID(), memberId: other, start: "2026-12-29", end: "2026-12-31", note: "" },
+  ]);
+  return (
+    <OncallView
+      members={members}
+      me={meId}
+      roster={{ today, timezone: "Asia/Shanghai", shifts }}
+      onChange={async (change) => {
+        if (change.kind === "schedule") {
+          const { start, end, memberId } = change;
+          setShifts(
+            [...shifts, { id: crypto.randomUUID(), start, end, memberId, note: "" }].toSorted(
+              (a, b) => a.start.localeCompare(b.start),
+            ),
+          );
+        } else if (change.kind === "cancel") setShifts(shifts.filter((s) => s.id !== change.id));
+        else
+          setShifts(
+            shifts.map((s) =>
+              s.id !== change.id
+                ? s
+                : change.kind === "note"
+                  ? { ...s, note: change.note }
+                  : { ...s, memberId: change.memberId },
+            ),
+          );
+      }}
+    />
+  );
+}
 
 function useDir(): ConversationDirectory {
   const s = useDesign();
@@ -648,6 +693,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="oncall" element={page(<DesignOncall />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
