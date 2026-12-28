@@ -72,6 +72,8 @@ Ask a bot, “Build an event signup page for 20 people. Let me ask you who signe
 
 Try the app in the same conversation. Use 点选修改 to select a button and ask the bot to rename it. Say “Publish it for the team” when ready, or request a live app from the start. You never need to pick a version. Preview entries stay out of the live app.
 
+Switch between apps, documents, files and code in the [chat workspace](docs/apps/workspace.png). Select text and choose 引用 to quote it in chat. Pin a published app with 置顶 to open it from the sidebar. Pins sync across your devices and stay private to your account.
+
 On Linux and macOS the server starts a shared workerd process on demand. Each app gets its own local Turso database. Team members can open the link without installing anything. Use local hosting with trusted authors and back up `MINIBOT_HOME/apps/` alongside PostgreSQL.
 
 You can [configure per-app subdomains and Cloudflare execution](docs/deploy.en.md#hosting-web-apps). Switching an existing app’s runtime keeps its link, database and files in place.

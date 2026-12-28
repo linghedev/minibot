@@ -72,6 +72,8 @@ HOST=127.0.0.1 node apps/cli/dist/cli.mjs server
 
 在原对话里试填，点「点选修改」选中按钮，再说「改成确认报名」。满意后告诉 Bot「发布给团队」。也可以一开始就要求直接上线，全程不用选版本。试填的数据不会带到正式应用。
 
+在[对话工作区](docs/apps/workspace.png)里切换应用、文档、文件和代码，选中文字后点「引用」继续提问。发布后点「置顶」，下次从左侧栏直接打开正式应用。置顶只对自己可见，会同步到其他设备。
+
 Linux 和 macOS 上默认由 Server 按需启动共享的 workerd，使用每个应用独立的本地 Turso 库。成员无需安装开发环境。请只在信任应用作者的团队中使用本地运行，备份 PostgreSQL 时一并备份 `MINIBOT_HOME/apps/`。
 
 配置 HTTPS 的 `MINIBOT_URL`、`MINIBOT_APPS_DOMAIN` 和通配符 DNS、证书、反向代理后，应用会使用独立子域名。可选的 `MINIBOT_APPS_GATEWAY` 和 `MINIBOT_APPS_TOKEN` 用于接入 Cloudflare。创建者可从应用详情切换已有应用的运行环境，数据库和文件仍在原位。详见[应用部署与限制](docs/deploy.md#63-应用托管)和[网关配置](deploy/apps-cloudflare/README.md)。

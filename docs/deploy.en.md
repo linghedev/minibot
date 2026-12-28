@@ -127,6 +127,7 @@ On Linux and macOS, keep the platform-specific optional packages for workerd, Tu
 
 1. Add a test name in the [chat preview](apps/preview.png) and check that it survives a refresh. Use 点选修改 to select the signup button and ask for a new label. Each new draft starts with fresh preview data.
 2. Ask the bot to publish for the team. Open the [live app](apps/published.png), check that the test name is absent, sign up and ask the bot to confirm the registration. The screenshots use sample data.
+3. Select 置顶 on the published app card. Reopen it from the [pinned section in the sidebar](apps/workspace.png) and check the registration. Only your account sees the pin, including on your other devices.
 
 You can also request immediate publication for your own use. The bot can set the app to private when it creates it. Creating, editing and publishing require no version numbers. To restore earlier code, ask the bot to roll back or open 发布与历史记录 in the app settings.
 
@@ -309,7 +310,7 @@ The installer prints the privileged command with the environment variable names 
 
 ## Upgrade and restore
 
-Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 7. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history. Migration `0024_hosted_apps` adds the app catalog, releases, logs and default runtime setting. See [app backups](#hosting-web-apps) before upgrading.
+Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 7. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history. Migration `0024_hosted_apps` adds the app catalog, releases, logs and default runtime setting. Migration `0025_app_pins` stores personal pins. Existing apps start unpinned. See [app backups](#hosting-web-apps) before upgrading.
 
 Workspace Runners store web and local results under `bots/<botId>/results/<sessionId>/`. The server stores redacted MCP results in PostgreSQL and checks current access on each read. Each store keeps up to 128 results and 64 MiB per bot and session. References expire after seven days. Quotas can remove older results sooner. Work logs and conversation histories have separate lifetimes. Direct fetch accepts responses up to 4 MiB and provider responses are limited to 2 MiB.
 
