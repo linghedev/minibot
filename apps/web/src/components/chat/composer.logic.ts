@@ -1,5 +1,11 @@
 /** 输入框里 @ 提及和 / 技能命令共用一组键盘操作。群聊的技能取决于消息里提到的 Bot。 */
-import { findMentions, skillCommandStart, type Skill, type PiCatalog } from "@minibot/protocol/api";
+import {
+  type Member,
+  findMentions,
+  skillCommandStart,
+  type Skill,
+  type PiCatalog,
+} from "@minibot/protocol/api";
 
 const BEFORE_AT = /[A-Za-z0-9._-]/;
 const ASCII_NAME_CHAR = /[A-Za-z0-9_-]/;
@@ -196,4 +202,10 @@ export function applySkill(value: string, caret: number, skill: ActiveMention, n
     value: value.slice(0, skill.start) + insert + value.slice(caret).replace(/^[^\s]*[ \t]?/, ""),
     caret: skill.start + insert.length,
   };
+}
+
+/** 点名、指派和引用同一人时只提醒一次。 */
+export function unavailableRecipients(text: string, people: readonly Member[], replyId?: string) {
+  const ids = findMentions(text.replaceAll("＠", "@"), people);
+  return people.filter((m) => m.availability && (m.id === replyId || ids.includes(m.id)));
 }

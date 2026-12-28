@@ -6,8 +6,36 @@
 import { z } from "zod";
 import { textField } from "./fields.ts";
 
-/** 团队成员。 */
-export type Member = { id: string; name: string; email: string };
+/** 恢复时间是毫秒时间戳，省略时要手动恢复。 */
+export const availabilitySchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("available") }),
+  z.strictObject({
+    status: z.enum(["busy", "leave"]),
+    note: z
+      .string()
+      .trim()
+      .max(100, "说明最多写 100 个字符")
+      .regex(/^[^\r\n]*$/, "说明只能写一行")
+      .optional(),
+    until: z
+      .number()
+      .int()
+      .max(8640000000000000)
+      .refine((t) => t > Date.now(), "预计恢复时间要晚于现在")
+      .optional(),
+  }),
+]);
+
+/** 只有忙碌和请假会保存说明及恢复时间。 */
+export type Availability = z.infer<typeof availabilitySchema>;
+
+/** 成员列表省略可联系状态，登录和重置链接不带状态。 */
+export type Member = {
+  id: string;
+  name: string;
+  email: string;
+  availability?: Exclude<Availability, { status: "available" }>;
+};
 
 /**
  * `GET /api/session` 的响应，三种情况：`setup` 是还没有任何账号，网页进首次访问流程（PRD D-4）；

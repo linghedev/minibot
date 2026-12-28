@@ -14,6 +14,7 @@
  */
 import type {
   AccountBody,
+  Availability,
   ChangePasswordBody,
   Invite,
   InviteStatus,
@@ -90,6 +91,7 @@ export type Api = ExtensionApi &
     "POST /api/logout": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
+    "PUT /api/members/me/availability": { body: Availability; response: Ok };
     /** 生成一条邀请。 */
     "POST /api/invites": { response: Invite };
     /** 不用登录。邀请页打开时调它；邀请不存在、用过、过期都是 200 加 `valid: false`。 */

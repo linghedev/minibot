@@ -11,6 +11,7 @@ import {
   messageText,
   findMentions,
   retryMode,
+  type Availability,
   type RetryMessageBody,
 } from "@minibot/protocol/api";
 import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
@@ -644,6 +645,18 @@ export const actions = {
         ...s.resets.filter((r) => r.memberId !== memberId),
         { memberId, link, expiresAt: Date.now() + 24 * 3600_000 },
       ],
+    }));
+  },
+  /** 设计稿里的状态只保留到刷新页面。 */
+  async updateAvailability(value: Availability) {
+    set((s) => ({
+      members: s.members.map((m) =>
+        m.id !== s.meId
+          ? m
+          : value.status === "available"
+            ? { id: m.id, name: m.name, email: m.email }
+            : { ...m, availability: value },
+      ),
     }));
   },
   /** 移除一个成员：他说过的话留着，按查不到的成员显示成「已离开的成员」。 */

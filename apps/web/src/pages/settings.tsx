@@ -14,6 +14,7 @@ import {
   useCreateInvite,
   useCreateReset,
   useLogout,
+  useUpdateAvailability,
   useRemoveMember,
 } from "#lib/account/queries.ts";
 import {
@@ -65,6 +66,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   const logout = useLogout();
   const changePassword = useChangePassword();
   const createReset = useCreateReset();
+  const availability = useUpdateAvailability();
   const removeMember = useRemoveMember();
   // 每个成员只留最新生成的那一条：之前的已经被 server 作废了。
   const [resets, setResets] = useState<ResetLink[]>([]);
@@ -148,6 +150,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
           { memberId, link, expiresAt: reset.expiresAt },
         ]);
       }}
+      onAvailability={availability.mutateAsync}
       onRemove={(memberId) => removeMember.mutateAsync(memberId)}
     />
   );
