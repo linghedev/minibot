@@ -319,3 +319,21 @@ test("发送期间不能更换本次设备，成功后新输入的文字不继�
   assert.equal(draft.snapshot().value, "第二条");
   assert.equal(draft.snapshot().deviceTargets, undefined);
 });
+
+test("快捷指令发送失败保留简写，展开内容变化后使用新的请求编号", async () => {
+  const draft = createDraft();
+  draft.change("/周报");
+  const attempts: string[] = [];
+  const send: Send = async (text, _files, _reference, id) => {
+    attempts.push(id);
+    if (text === "第一版") throw new Error("断线");
+  };
+  await draft.send(send, "第一版");
+  assert.equal(draft.snapshot().value, "/周报");
+  await draft.send(send, "第一版");
+  await draft.send(send, "第二版");
+  assert.equal(attempts[0], attempts[1]);
+  assert.notEqual(attempts[1], attempts[2]);
+  assert.equal(draft.snapshot().value, "");
+  draft.dispose();
+});

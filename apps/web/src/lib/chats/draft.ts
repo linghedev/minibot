@@ -171,8 +171,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       dispatch({ type: "retry", key: item.key });
       void start(item.key, source.file, upload);
     },
-    async send(onSend: Send) {
-      const text = state.value.trim();
+    async send(onSend: Send, text = state.value.trim()) {
       const sent = state.attached;
       if (state.pending || !canSend(text, sent)) return;
       const reference = state.reference;
