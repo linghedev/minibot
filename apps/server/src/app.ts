@@ -80,6 +80,8 @@ import {
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createTimeLogRoutes } from "#features/time-logs/time-logs.routes.ts";
+import { createTimeLogService } from "#features/time-logs/time-logs.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -180,6 +182,7 @@ type Modules = {
   persist: PersistService;
   /** 例行任务（routines）：增删改查、webhook、定时器的开始和停止。 */
   routines: RoutinesService;
+  timeLogs: ReturnType<typeof createTimeLogService>;
   /** 技能（skills，D4）。 */
   skills: SkillsService;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
@@ -362,6 +365,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    timeLogs: createTimeLogService(db, events),
     im,
     db,
     hub,
@@ -464,6 +468,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
 
   const routes = [
     createSessionRoutes(account),
+    createTimeLogRoutes(deps.timeLogs),
     createDocsRoutes(deps.docs),
     createInvitesRoutes(account),
     createMembersRoutes(account),

@@ -49,6 +49,7 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { TimeLog, TimeLogBody } from "./time-logs.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
@@ -90,6 +91,14 @@ export type Api = ExtensionApi &
     "POST /api/logout": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
+    /** 全团队工时，日期倒序。 */
+    "GET /api/time-logs": { response: TimeLog[] };
+    /** 以当前成员身份记录工时。 */
+    "POST /api/time-logs": { body: TimeLogBody; response: Ok };
+    /** 只能修改自己的工时。 */
+    "PUT /api/time-logs/:id": { body: TimeLogBody; response: Ok };
+    /** 只能删除自己的工时。 */
+    "DELETE /api/time-logs/:id": { response: Ok };
     /** 生成一条邀请。 */
     "POST /api/invites": { response: Invite };
     /** 不用登录。邀请页打开时调它；邀请不存在、用过、过期都是 200 加 `valid: false`。 */
