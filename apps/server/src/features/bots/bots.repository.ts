@@ -19,7 +19,14 @@ type BotColumns = typeof bots.$inferInsert;
 /** 新建 Bot 时写的列。职责说明、思考强度和记忆等未指定的列用表的默认值。 */
 export type NewBot = Pick<
   BotColumns,
-  "name" | "machineId" | "workspaceAssignment" | "prompt" | "model" | "avatarShape" | "avatarColor"
+  | "name"
+  | "machineId"
+  | "workspaceAssignment"
+  | "prompt"
+  | "model"
+  | "avatarShape"
+  | "avatarColor"
+  | "thinking"
 >;
 
 /** 编辑 Bot 时能改的列，只改写了的。`model` 为 `null` 是改回默认模型。 */
@@ -114,8 +121,9 @@ export async function insertBot(db: Executor, values: NewBot): Promise<string> {
 }
 
 /** 给 Bot 建它自己的对话（每个 Bot 恰好一个）。 */
-export async function insertBotChat(db: Executor, botId: string): Promise<void> {
-  await db.insert(channels).values({ botId });
+export async function insertBotChat(db: Executor, botId: string): Promise<string> {
+  const [row] = await db.insert(channels).values({ botId }).returning({ id: channels.id });
+  return row!.id;
 }
 
 /**

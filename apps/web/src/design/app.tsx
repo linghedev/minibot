@@ -4,7 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { BlueprintsView } from "#views/blueprints.tsx";
+import { blueprintSchema, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -16,7 +17,7 @@ import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import { NewBotDialog, NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
-import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
+import { botLook, BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { useDesignSidebar } from "./sidebar.ts";
@@ -630,6 +631,64 @@ function DesignReset() {
   );
 }
 
+function DesignBlueprints() {
+  const s = useDesign();
+  const navigate = useNavigate();
+  const template = blueprintSchema.parse({
+    version: 1,
+    kind: "team",
+    name: "团队日常助理组",
+    description: "整理会议决定、待办和日程冲突。",
+    lead: "日程管家",
+    bots: [
+      { name: "日程管家", prompt: "协调团队优先级和日程。" },
+      { name: "会议记录员", prompt: "整理已确认的决定和行动项。" },
+    ],
+  });
+  return (
+    <BlueprintsView
+      bots={s.bots}
+      chats={s.chats}
+      catalog={[template]}
+      onPreview={async (blueprint) => ({ blueprint, warnings: [], schedules: {} })}
+      onExport={async (kind, id) => {
+        const group = s.chats.find((c) => c.id === id);
+        const members = s.bots.filter((b) =>
+          group?.kind === "group" ? (group.memberBotIds?.includes(b.id) ?? true) : b.id === id,
+        );
+        return blueprintSchema.parse({
+          version: 1,
+          kind,
+          name: group?.kind === "group" ? group.name : members[0]?.name,
+          bots: members,
+          lead:
+            group?.kind === "group"
+              ? members.find((b) => b.id === group.leadBotId)?.name
+              : undefined,
+        });
+      }}
+      onCreate={async (b, context) => {
+        const ids = b.bots.map((r) =>
+          actions.createBot({
+            name: r.name,
+            model: r.model,
+            avatar: r.avatar ?? botLook(r.name),
+            prompt: r.prompt + "\n" + context,
+          }),
+        );
+        if (b.kind === "team") {
+          const id = await actions.createChat({
+            name: b.name,
+            memberBotIds: ids,
+            leadBotId: ids[b.bots.findIndex((r) => r.name === b.lead)],
+          });
+          await navigate(to.chat(id));
+        } else await navigate(to.bot(ids[0]!));
+      }}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -648,6 +707,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="blueprints" element={page(<DesignBlueprints />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
