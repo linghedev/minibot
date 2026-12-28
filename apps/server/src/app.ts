@@ -105,6 +105,11 @@ import {
   createTeamMemoryService,
   type TeamMemoryService,
 } from "#features/team-memory/team-memory.service.ts";
+import { createKnowledgeRoutes } from "#features/knowledge/knowledge.routes.ts";
+import {
+  createKnowledgeService,
+  type KnowledgeService,
+} from "#features/knowledge/knowledge.service.ts";
 import { jobContext } from "./job-context.ts";
 import { callHandlers } from "./tools.ts";
 
@@ -186,6 +191,7 @@ type Modules = {
   connections: ConnectionsService;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
+  knowledge: KnowledgeService;
 };
 
 /**
@@ -213,6 +219,7 @@ export function assemble(config: AppConfig): App {
   const events = createEvents();
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
+  const knowledge = createKnowledgeService({ db, events });
   const teamMemory = createTeamMemoryService({ db, events });
   const machineAuth = createMachineAuthService({
     db,
@@ -263,7 +270,7 @@ export function assemble(config: AppConfig): App {
     invalidateComputer: devices.invalidateComputer,
     computerAvailable: devices.identity.computerAvailable,
     checkDevices: devices.identity.checkDevices,
-    jobContext: (input) => jobContext({ skills, connections, attachments }, input),
+    jobContext: (input) => jobContext({ skills, connections, attachments, knowledge }, input),
   });
   const im: ImService = createImService({
     db,
@@ -389,6 +396,7 @@ export function assemble(config: AppConfig): App {
     persist,
     skills,
     teamMemory,
+    knowledge,
   };
 
   const http = new Hono();
@@ -474,6 +482,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
+    createKnowledgeRoutes(deps.knowledge),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
     createRoutinesRoutes(deps.routines, deps.serverUrl),

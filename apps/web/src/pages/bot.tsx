@@ -116,12 +116,15 @@ function RoutinesTab({ bot }: { bot: Bot }) {
 }
 
 function DetailsTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }) {
+  const update = useUpdateBot();
   const now = useNow(false);
   const skills = useQuery(skillQueries.list());
   const connections = useQuery(connectionQueries.list());
   const own = (owner: Owner) => owner.kind === "bot" && owner.botId === bot.id;
   return (
     <BotDetailsView
+      key={bot.id}
+      onSaveMemory={(memory) => update.mutateAsync({ id: bot.id, memory })}
       bot={bot}
       machine={machine}
       now={now}

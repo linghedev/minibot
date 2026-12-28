@@ -42,6 +42,7 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { DesignKnowledge } from "./knowledge.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -239,6 +240,8 @@ function DesignBot({ tab }: { tab: BotTab }) {
     >
       {tab === "details" && (
         <BotDetailsView
+          key={bot.id}
+          onSaveMemory={async (memory) => actions.saveMemory(bot.id, memory)}
           bot={bot}
           machine={machine}
           now={now}
@@ -649,6 +652,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="knowledge" element={page(<DesignKnowledge />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

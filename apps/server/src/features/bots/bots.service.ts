@@ -161,7 +161,9 @@ export function createBotsService(deps: BotsServiceDeps) {
         if (moving && hub.running().some((job) => job.botId === id))
           throw new AppError("conflict", "它正在执行任务，请等任务结束后再更换工作环境");
         // 任务可能已经结束，记忆仍在排队写库。先保存它，再使旧分配的补报失效。
-        if (moving) await deps.memorySettled();
+        if (body.memory !== undefined && hub.running().some((job) => job.botId === id))
+          throw new AppError("conflict", "请等任务结束后再编辑记忆");
+        if (moving || body.memory !== undefined) await deps.memorySettled();
         const checkTarget = () => {
           if (moving && !hub.isOnline(machineId))
             throw new AppError("conflict", "目标工作环境已离线，请刷新后重新选择");

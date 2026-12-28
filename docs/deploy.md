@@ -1136,7 +1136,7 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 
 协议 7 增加插话回执、部分完成状态、工具输出分段和请求统计。等在途任务结束，备份 PostgreSQL 和各工作环境的数据目录，再成套升级 Server、网页、各工作环境、命令行设备和作为设备使用的桌面端。旧协议连接会被拒绝。Server 重启会将仍在执行的任务标记为失败。
 
-Server 启动时按顺序运行迁移。`0019_task_device_selection` 保留任务选机范围。`0020_harness_delivery` 增加插话进度和部分完成状态，旧消息不补造回执。`0021_result_archive` 保存 MCP 原文和授权版本，`0022_context_samples` 保存请求统计，`0023_skill_drafts` 保存草案、版本和可撤销的旧文件。回退时使用升级前的配套备份。
+Server 启动时按顺序运行迁移。`0019_task_device_selection` 保留任务选机范围。`0020_harness_delivery` 增加插话进度和部分完成状态，旧消息不补造回执。`0021_result_archive` 保存 MCP 原文和授权版本，`0022_context_samples` 保存请求统计，`0023_skill_drafts` 保存草案、版本和可撤销的旧文件。`0024_team_knowledge` 新增知识库、文档、片段索引和 Bot 绑定，随 PostgreSQL 一起备份。回退时使用升级前的配套备份。
 
 迁移 `0016` 为 Bot 记忆和新任务记录版本。已有记忆与任务历史保留。升级前应先让运行中的任务结束并完成回传。旧任务没有派发时的版本，升级后补发的记忆无法核对，不会覆盖主本。
 

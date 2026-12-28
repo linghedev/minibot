@@ -41,6 +41,8 @@ function respond(messages: PiMessage[]): AssistantMessage {
       stopReason: "toolUse",
     });
   if (asks.length === 1) return fauxAssistantMessage(fauxText(`磁盘正常：${textOf(last).trim()}`));
+  if (asks.at(-1)?.includes("发布窗口为周三下午"))
+    return fauxAssistantMessage(fauxText("周三下午发布。"));
   const previous = asks.at(-2)!.split("\n").at(-1);
   return fauxAssistantMessage(fauxText(`这是第 ${asks.length} 条，上一条是「${previous}」`));
 }
@@ -181,6 +183,29 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(next.at(-1)!.parts, [
       { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },
     ]);
+
+    const base = (await web.post<{ id: string }>("/api/knowledge", { name: "项目手册" })).body;
+    const path = `/api/knowledge/${base.id}`;
+    await web.post(path + "/documents", {
+      kind: "text",
+      name: "流程.md",
+      text: "发布窗口为周三下午",
+    });
+    await web.patch(path + "/bindings", { botId: bot.id, bound: true });
+    events.length = 0;
+    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "发布窗口是什么时候？" });
+    await until(runEnded);
+    await deps.runs.settled();
+    const result = (
+      await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)
+    ).body.messages.at(-1)!;
+    assert.deepEqual(result.parts[0], { kind: "text", text: "周三下午发布。" });
+    assert.match(JSON.stringify(result.parts[1]), /流程.md.*发布窗口为周三下午/);
+    assert.ok(
+      events.some(
+        (e) => e.type === "part" && e.part.kind === "text" && e.part.text.includes("流程.md"),
+      ),
+    );
 
     // 在临时库删掉之前结束 runner，让它断开的记录写完。
     runner.kill();

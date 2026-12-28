@@ -24,9 +24,9 @@ export type NewBot = Pick<
 
 /** 编辑 Bot 时能改的列，只改写了的。`model` 为 `null` 是改回默认模型。 */
 export type BotChanges = {
-  [K in "name" | "prompt" | "model" | "thinking" | "machineId" | "workspaceAssignment"]?:
-    | BotColumns[K]
-    | undefined;
+  [
+    K in "name" | "prompt" | "model" | "thinking" | "memory" | "machineId" | "workspaceAssignment"
+  ]?: BotColumns[K] | undefined;
 };
 
 // 写入被数据库拒绝时，换成给用户看的原因；别的错原样抛出。
@@ -129,7 +129,10 @@ export async function updateBot(db: Executor, id: string, changes: BotChanges): 
     .set({
       ...changes,
       // 即使换回同一台机器，也不再接受上一次分配期间的旧任务补报。
-      ...(changes.machineId !== undefined && { memoryRevision: sql`${bots.memoryRevision} + 1` }),
+      ...(changes.memory !== undefined && { memoryUpdatedAt: new Date() }),
+      ...((changes.machineId !== undefined || changes.memory !== undefined) && {
+        memoryRevision: sql`${bots.memoryRevision} + 1`,
+      }),
     })
     .where(eq(bots.id, id))
     .returning({ id: bots.id })
