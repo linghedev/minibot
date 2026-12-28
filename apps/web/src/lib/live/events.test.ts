@@ -9,18 +9,25 @@ import {
   refreshAfterConnect,
 } from "./events.ts";
 import { announcementQueries } from "#lib/announcements/queries.ts";
+import { oncallQueries } from "#lib/oncall/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
+import { retroQueries } from "#lib/retros/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+import { sprintQueries } from "#lib/sprints/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { knowledgeQueries } from "#lib/knowledge/queries.ts";
 import { bookmarkQueries } from "#lib/bookmarks/queries.ts";
 import { goalQueries } from "#lib/goals/queries.ts";
 import { tableQueries } from "#lib/tables/queries.ts";
+import { bugQueries } from "#lib/bugs/queries.ts";
+import { incidentQueries } from "#lib/incidents/queries.ts";
+import { milestoneQueries } from "#lib/milestones/queries.ts";
+import { requestList } from "#lib/requests/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -109,9 +116,13 @@ test("machine：机器列表还没取过时不凭空造出数据", () => {
 test("changed：每种资源作废各自的缓存，例行任务只作废那个 Bot 的", () => {
   const c = fakeCache();
   const events: ServerEvent[] = [
+    { type: "changed", resource: "oncall" },
+    { type: "changed", resource: "sprints" },
+    { type: "changed", resource: "retros" },
     { type: "changed", resource: "machines" },
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
+    { type: "changed", resource: "blockers" },
     { type: "changed", resource: "members" },
     { type: "changed", resource: "approvals" },
     { type: "changed", resource: "settings" },
@@ -120,12 +131,19 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "announcements" },
     { type: "changed", resource: "goals" },
     { type: "changed", resource: "tables" },
+    { type: "changed", resource: "incidents" },
+    { type: "changed", resource: "milestones" },
+    { type: "changed", resource: "requests" },
     { type: "changed", resource: "memory" },
+    { type: "changed", resource: "bugs" },
     { type: "changed", resource: "providers" },
     { type: "changed", resource: "routines", botId: "b1" },
   ];
   for (const event of events) applyEvent(c.cache, event);
   assert.deepEqual(c.invalidated, [
+    k(oncallQueries.list().queryKey),
+    k(sprintQueries.list().queryKey),
+    k(retroQueries.list().queryKey),
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(bookmarkQueries.list().queryKey),
@@ -133,19 +151,31 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(chatQueries.list().queryKey),
     k(bookmarkQueries.list().queryKey),
     k(["approvals"]),
+    k(["blockers"]),
+    k(["blockers"]),
+    k(bugQueries.list().queryKey),
     k(accountQueries.members().queryKey),
     k(announcementQueries.list().queryKey),
     k(goalQueries.list().queryKey),
     k(["roles"]),
     k(["roleHandoffs"]),
     k(["approvals"]),
+    k(["blockers"]),
+    k(bugQueries.list().queryKey),
+    k(milestoneQueries.list().queryKey),
+    k(oncallQueries.list().queryKey),
     k(settingsQueries.settings().queryKey),
     k(knowledgeQueries.list().queryKey),
     k(bookmarkQueries.list().queryKey),
     k(announcementQueries.list().queryKey),
     k(goalQueries.list().queryKey),
     k(tableQueries.list().queryKey),
+    k(incidentQueries.list().queryKey),
+    k(milestoneQueries.list().queryKey),
+    k(oncallQueries.list().queryKey),
+    k(requestList.queryKey),
     k(teamMemoryQueries.memory().queryKey),
+    k(bugQueries.list().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),
   ]);

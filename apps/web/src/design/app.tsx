@@ -4,6 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import type { Sprint } from "@minibot/protocol/api";
+import { SprintsView } from "#views/sprints.tsx";
 import { randomId } from "#lib/id.ts";
 import { GlossaryView } from "#views/glossary.tsx";
 import { type Term, defaultWebSettings } from "@minibot/protocol/api";
@@ -13,6 +15,17 @@ import { SkillLibraryView } from "#views/team-skills.tsx";
 import { teamSkillExamples } from "@minibot/protocol/api";
 import { BlueprintsView } from "#views/blueprints.tsx";
 import { blueprintSchema } from "@minibot/protocol/api";
+import { BugsView } from "#views/bugs.tsx";
+import { type Bug } from "@minibot/protocol/api";
+import { IncidentsView } from "#views/incidents.tsx";
+import { incidentStatus, type Incident } from "@minibot/protocol/api";
+import { MilestonesView } from "#views/milestones.tsx";
+import { teamDay } from "#views/milestones.logic.ts";
+import { type Milestone } from "@minibot/protocol/api";
+import { OncallView } from "#views/oncall.tsx";
+import { type OncallShift } from "@minibot/protocol/api";
+import { ReleasesView } from "#views/releases.tsx";
+import { type Release } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -27,6 +40,7 @@ import { FileTextProvider, FileTextView } from "#components/files/file-preview.t
 import { botLook, BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
+import { DesignRetros } from "./retros.tsx";
 import { useDesignSidebar } from "./sidebar.ts";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
@@ -65,6 +79,11 @@ import { ArtifactsView } from "#views/artifacts.tsx";
 import { DesignTables } from "./tables.tsx";
 import type { BoardTask } from "@minibot/protocol/api";
 import { BoardView } from "#views/board.tsx";
+import type { Blocker } from "@minibot/protocol/api";
+import { BlockersView } from "#views/blockers.tsx";
+import { ReleaseChecksView } from "#views/release-checks.tsx";
+import { RequestsView } from "#views/requests.tsx";
+import type { PoolRequest } from "@minibot/protocol/api";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -120,6 +139,50 @@ function DesignFileText({ file }: { file: FileRef }) {
 }
 
 const renderDesignFileText = (file: FileRef) => <DesignFileText file={file} />;
+
+function DesignOncall() {
+  const { members, meId } = useDesign();
+  const other = members.find((m) => m.id !== meId)!.id;
+  const today = "2026-12-28";
+  const [shifts, setShifts] = useState<OncallShift[]>([
+    {
+      id: crypto.randomUUID(),
+      memberId: other,
+      start: "2026-12-27",
+      end: "2026-12-27",
+      note: "发布已经完成，今天请留意用户反馈。",
+    },
+    { id: crypto.randomUUID(), memberId: meId, start: today, end: today, note: "" },
+    { id: crypto.randomUUID(), memberId: other, start: "2026-12-29", end: "2026-12-31", note: "" },
+  ]);
+  return (
+    <OncallView
+      members={members}
+      me={meId}
+      roster={{ today, timezone: "Asia/Shanghai", shifts }}
+      onChange={async (change) => {
+        if (change.kind === "schedule") {
+          const { start, end, memberId } = change;
+          setShifts(
+            [...shifts, { id: crypto.randomUUID(), start, end, memberId, note: "" }].toSorted(
+              (a, b) => a.start.localeCompare(b.start),
+            ),
+          );
+        } else if (change.kind === "cancel") setShifts(shifts.filter((s) => s.id !== change.id));
+        else
+          setShifts(
+            shifts.map((s) =>
+              s.id !== change.id
+                ? s
+                : change.kind === "note"
+                  ? { ...s, note: change.note }
+                  : { ...s, memberId: change.memberId },
+            ),
+          );
+      }}
+    />
+  );
+}
 
 function useDir(): ConversationDirectory {
   const s = useDesign();
@@ -585,6 +648,174 @@ function DesignBoard() {
   );
 }
 
+function DesignBugs() {
+  const { members } = useDesign();
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const [bugs, setBugs] = useState<Bug[]>([
+    {
+      id: "sample",
+      title: "导出报表后日期少一天",
+      steps: "选择本周，导出 CSV 后核对最后一行。",
+      severity: "高",
+      status: "修复中",
+      revision: 1,
+      ownerId: members[0]?.id ?? null,
+      updatedAt: Date.parse("2026-12-28"),
+      source: null,
+    },
+  ]);
+  return (
+    <BugsView
+      members={members}
+      bugs={bugs}
+      draft={state}
+      onClear={() => void navigate(to.bugs, { replace: true })}
+      onSave={async (change) => {
+        const updatedAt = Date.now();
+        if ("id" in change)
+          setBugs((rows) =>
+            rows.map((b) =>
+              b.id === change.id
+                ? { ...b, ...change.body, revision: b.revision + 1, updatedAt }
+                : b,
+            ),
+          );
+        else
+          setBugs((rows) => [
+            {
+              ...change.body,
+              id: crypto.randomUUID(),
+              updatedAt,
+              status: "待处理",
+              revision: 1,
+              source: null,
+            },
+            ...rows,
+          ]);
+      }}
+    />
+  );
+}
+
+function DesignReleases() {
+  const now = useNow(false);
+  const location = useLocation();
+  const source = { kind: "文档" as const, id: "launch", label: "知识库上线进度" };
+  const sample: Release = {
+    id: "4a22bb1e-c4f0-45aa-beaf-2c313962c7a7",
+    version: 1,
+    title: "知识库开放试用",
+    author: "小满",
+    createdAt: now,
+    items: [
+      {
+        id: "aca91d94-c243-4bae-94ad-18d969fd4f42",
+        section: "新增",
+        text: "支持从扫描件中检索内容",
+        source,
+      },
+    ],
+  };
+  const [history, setHistory] = useState([sample]);
+  return (
+    <ReleasesView
+      key={location.key}
+      history={history}
+      sources={[source]}
+      generate={async () => ({ items: sample.items, truncated: false })}
+      publish={async (body) => {
+        const saved = {
+          ...body,
+          id: body.base?.id ?? randomId(),
+          version: (body.base?.version ?? 0) + 1,
+          author: "小满",
+          createdAt: Date.now(),
+        };
+        setHistory([saved, ...history]);
+        return saved;
+      }}
+    />
+  );
+}
+function DesignRequests() {
+  const [items, setItems] = useState<PoolRequest[]>([
+    {
+      id: "demo",
+      version: 1,
+      title: "导出客户反馈",
+      description: "按月份导出表格",
+      source: "客户访谈",
+      proposer: "小林",
+      priority: "高",
+      status: "待评估",
+      reason: "",
+      followUp: "",
+      origin: null,
+    },
+  ]);
+  return (
+    <RequestsView
+      items={items}
+      create={async (body) =>
+        setItems([
+          {
+            ...body,
+            id: crypto.randomUUID(),
+            version: 1,
+            status: "待评估",
+            reason: "",
+            followUp: "",
+            origin: null,
+          },
+          ...items,
+        ])
+      }
+      update={async (id, body) =>
+        setItems(items.map((item) => (item.id === id ? { ...item, ...body } : item)))
+      }
+    />
+  );
+}
+
+function DesignSprints() {
+  const s = useDesign();
+  const [members] = useState(() => s.members.map((m) => ({ ...m, id: crypto.randomUUID() })));
+  const [plans, setPlans] = useState<Sprint[]>([]);
+  return (
+    <SprintsView
+      plans={plans}
+      members={members}
+      timezone={s.timezone}
+      create={async (input) => {
+        const id = crypto.randomUUID();
+        setPlans((prev) =>
+          [{ ...input, id, items: [] }, ...prev].toSorted((a, b) => b.start.localeCompare(a.start)),
+        );
+        return { id };
+      }}
+      add={async (input) => {
+        const id = crypto.randomUUID();
+        setPlans((prev) =>
+          prev.map((p) =>
+            p.id === input.sprintId
+              ? { ...p, items: [...p.items, { ...input, id, status: "todo" }] }
+              : p,
+          ),
+        );
+      }}
+      update={async ({ id, status }) =>
+        setPlans((prev) =>
+          prev.map((p) => ({
+            ...p,
+            items: p.items.map((i) => (i.id === id ? { ...i, status } : i)),
+          })),
+        )
+      }
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignSkillLibrary() {
   const { bots } = useDesign();
@@ -601,6 +832,49 @@ function DesignSkillLibrary() {
       onRun={async () => {
         throw new Error("请在团队站点运行技能");
       }}
+    />
+  );
+}
+
+function DesignBlockers() {
+  const s = useDesign();
+  const [items, setItems] = useState<Blocker[]>(() => [
+    {
+      id: "demo",
+      ownerId: s.meId,
+      problem: "支付沙箱还没有开通退款权限",
+      impact: "退款流程无法联调",
+      createdAt: Date.now() - 5400000,
+      resolvedAt: null,
+      result: null,
+      source: null,
+    },
+  ]);
+  return (
+    <BlockersView
+      items={items}
+      members={s.members}
+      meId={s.meId}
+      create={async (body) =>
+        setItems([
+          {
+            ...body,
+            id: crypto.randomUUID(),
+            createdAt: Date.now(),
+            resolvedAt: null,
+            result: null,
+            source: null,
+          },
+          ...items,
+        ])
+      }
+      resolve={async ({ id, result }) =>
+        setItems(
+          items.map((item) =>
+            item.id === id ? { ...item, resolvedAt: Date.now(), result } : item,
+          ),
+        )
+      }
     />
   );
 }
@@ -1130,6 +1404,9 @@ export default function DesignApp() {
         <Route path="goals" element={page(<DesignGoals />)} />
         <Route path="blueprints" element={page(<DesignBlueprints />)} />
         <Route path="triggers" element={page(<DesignTriggers />)} />
+        <Route path="milestones" element={page(<DesignMilestones />)} />
+        <Route path="oncall" element={page(<DesignOncall />)} />
+        <Route path="retros/:retroId?" element={page(<DesignRetros />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="knowledge" element={page(<DesignKnowledge />)} />
         <Route path="calendar" element={page(<DesignCalendar />)} />
@@ -1146,6 +1423,38 @@ export default function DesignApp() {
         <Route path="tables" element={page(<DesignTables />)} />
         <Route path="board" element={page(<DesignBoard />)} />
         <Route path="drafts" element={page(<DesignDrafts />)} />
+        <Route path="blockers" element={page(<DesignBlockers />)} />
+        <Route path="bugs" element={page(<DesignBugs />)} />
+        <Route path="incidents" element={page(<DesignIncidents />)} />
+        <Route
+          path="release-checks"
+          element={page(
+            <ReleaseChecksView
+              lists={[
+                {
+                  id: "preview",
+                  title: "miniBot 0.3",
+                  date: "2027-01-08",
+                  revision: 1,
+                  finishedAt: null,
+                  items: [
+                    {
+                      id: "notes",
+                      title: "编写变更说明",
+                      required: true,
+                      note: "已补充升级步骤",
+                      checked: { name: "小林", id: "lin", at: 1798407000000 },
+                    },
+                    { id: "test", title: "确认测试通过", required: true, note: "", checked: null },
+                  ],
+                },
+              ]}
+            />,
+          )}
+        />
+        <Route path="releases/:releaseId?" element={page(<DesignReleases />)} />
+        <Route path="requests" element={page(<DesignRequests />)} />
+        <Route path="sprints" element={page(<DesignSprints />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
@@ -1171,5 +1480,87 @@ export default function DesignApp() {
         <Route path="*" element={page(<NotFound what="页面" />)} />
       </Routes>
     </PathBaseProvider>
+  );
+}
+
+function DesignIncidents() {
+  const { members, meId } = useDesign();
+  const me = members.find((m) => m.id === meId)!;
+  const [rows, setRows] = useState<Incident[]>(() => [
+    {
+      title: "登录请求超时",
+      ownerId: me.id,
+      owner: me.name,
+      impact: "使用邮箱登录的成员",
+      description: "发布后登录页一直显示加载中。",
+      id: "sample",
+      occurredAt: Date.now() - 3600000,
+      status: "active",
+      timeline: [],
+    },
+  ]);
+  return (
+    <IncidentsView
+      members={members}
+      incidents={rows}
+      create={async (body) => {
+        const row: Incident = {
+          ...body,
+          id: crypto.randomUUID(),
+          owner: members.find((m) => m.id === body.ownerId)!.name,
+          status: "active",
+          timeline: [],
+        };
+        setRows((old) => [row, ...old].toSorted((a, b) => b.occurredAt - a.occurredAt));
+        return row;
+      }}
+      append={async ({ id, body }) => {
+        const entry = { ...body, author: me.name, id: crypto.randomUUID(), at: Date.now() };
+        setRows((old) =>
+          old.map((row) => {
+            if (row.id !== id) return row;
+            const timeline = [...row.timeline, entry];
+            return { ...row, timeline, status: incidentStatus(timeline) };
+          }),
+        );
+      }}
+    />
+  );
+}
+
+function DesignMilestones() {
+  const s = useDesign();
+  const [items, setItems] = useState<Milestone[]>(() => [
+    {
+      id: "review",
+      name: "文档评审",
+      targetDate: teamDay(Date.now() - 86400000, s.timezone),
+      ownerId: s.meId,
+      status: "pending",
+      description: "",
+    },
+    {
+      id: "release",
+      name: "发布候选版本",
+      targetDate: teamDay(Date.now() + 86400000, s.timezone),
+      ownerId: s.meId,
+      status: "active",
+      description: "确认安装说明和升级步骤。",
+    },
+  ]);
+  return (
+    <MilestonesView
+      items={items}
+      members={s.members}
+      timezone={s.timezone}
+      onSave={async (body, id = crypto.randomUUID()) => {
+        setItems((old) =>
+          [...old.filter((m) => m.id !== id), { ...body, id }].toSorted((a, b) =>
+            a.targetDate.localeCompare(b.targetDate),
+          ),
+        );
+      }}
+      onRemove={async (id) => setItems((old) => old.filter((m) => m.id !== id))}
+    />
   );
 }

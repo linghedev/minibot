@@ -19,6 +19,13 @@ import { HandoffsPage } from "#pages/handoffs.tsx";
 import { TablesPage } from "#pages/tables.tsx";
 import { BoardPage } from "#pages/board.tsx";
 import { DraftsPage } from "#pages/drafts.tsx";
+import { BlockersPage } from "#pages/blockers.tsx";
+import { BugsPage } from "#pages/bugs.tsx";
+import { IncidentsPage } from "#pages/incidents.tsx";
+import { ReleaseChecksPage } from "#pages/release-checks.tsx";
+import { ReleasesPage } from "#pages/releases.tsx";
+import { RequestsPage } from "#pages/requests.tsx";
+import { SprintsPage } from "#pages/sprints.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
@@ -30,6 +37,9 @@ import { InvitePage } from "#pages/auth/invite.tsx";
 import { GoalsPage } from "#pages/goals.tsx";
 import { BlueprintsPage } from "#pages/blueprints.tsx";
 import { TriggersPage } from "#pages/triggers.tsx";
+import { MilestonesPage } from "#pages/milestones.tsx";
+import { OncallPage } from "#pages/oncall.tsx";
+import { RetrosPage } from "#pages/retros.tsx";
 import { DevicesPage } from "#pages/devices.tsx";
 import { ResetPage } from "#pages/auth/reset.tsx";
 import { SettingsPage } from "#pages/settings.tsx";
@@ -60,6 +70,9 @@ export const router = createBrowserRouter([
       { path: "goals", element: <GoalsPage /> },
       { path: "blueprints", element: <BlueprintsPage /> },
       { path: "triggers", element: <TriggersPage /> },
+      { path: "milestones", element: <MilestonesPage /> },
+      { path: "oncall", element: <OncallPage /> },
+      { path: "retros/:retroId?", element: <RetrosPage /> },
       { path: "devices", element: <DevicesPage /> },
       { path: "knowledge", element: <KnowledgePage /> },
       { path: "calendar", element: <CalendarPage /> },
@@ -78,7 +91,14 @@ export const router = createBrowserRouter([
       { path: "drafts", element: <DraftsPage /> },
       { path: "forms", element: <FormsPage /> },
       { path: "forms/:id", element: <ResultsPage /> },
+      { path: "blockers", element: <BlockersPage /> },
+      { path: "incidents", element: <IncidentsPage /> },
+      { path: "release-checks", element: <ReleaseChecksPage /> },
+      { path: "requests", element: <RequestsPage /> },
+      { path: "sprints", element: <SprintsPage /> },
       { path: "library", element: <LibraryPage /> },
+      { path: "bugs", element: <BugsPage /> },
+      { path: "releases/:releaseId?", element: <ReleasesPage /> },
       {
         path: "docs/:docId",
         HydrateFallback: Loading,

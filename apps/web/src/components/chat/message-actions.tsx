@@ -11,6 +11,8 @@ import { messageLinks } from "#lib/bookmarks/links.ts";
 import { BookmarkFromChat } from "#components/bookmark-dialog.tsx";
 import { useContext, useState } from "react";
 import { extractTeamSkill } from "./team-skill.logic.ts";
+import { BlockerDialog } from "#components/blocker-dialog.tsx";
+import { useNavigate } from "react-router";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -143,8 +145,11 @@ export function MessageActions({
   dir: ConversationDirectory;
 }) {
   const paths = usePaths();
+  const navigate = useNavigate();
   const { draft } = useChatState(message.chatId);
   const bookmark = useContext(BookmarkFromChat);
+  const [blocking, setBlocking] = useState(false);
+  const [recorded, setRecorded] = useState(false);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -197,6 +202,26 @@ export function MessageActions({
   };
   return (
     <>
+      {blocking && dir.onBlock && (
+        <BlockerDialog
+          close={() => setBlocking(false)}
+          mode={{
+            kind: "create",
+            members: [...dir.members.values()],
+            meId: dir.meId,
+            message: { id: message.id, text },
+            save: async (body) => {
+              await dir.onBlock?.(body);
+              setRecorded(true);
+            },
+          }}
+        />
+      )}
+      {recorded && (
+        <Link className="text-label-md text-brand hover:underline" to={paths.blockers}>
+          已记为阻塞 · 查看
+        </Link>
+      )}
       {busy && (
         <span role="status" className="text-label-sm text-attention">
           这条对话正在发送消息，请稍后再试。
@@ -256,10 +281,41 @@ export function MessageActions({
               <DropdownMenuItem asChild>
                 <Link to={paths.decisionDraft(message.id)}>提取决策</Link>
               </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to={paths.bugs} state={{ messageId: message.id, text: text.slice(0, 12000) }}>
+                  记为缺陷
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >
                 继续处理
+              </DropdownMenuItem>
+              {dir.onBlock && (
+                <DropdownMenuItem onSelect={() => setBlocking(true)}>记为阻塞</DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onSelect={() =>
+                  navigate(paths.requests, {
+                    state: {
+                      requestDraft: {
+                        title: text.trim().split("\n")[0]?.slice(0, 80),
+                        description: text,
+                        source: group ? "群聊" : "Bot 对话",
+                        messageId: message.id,
+                        priority: "中",
+                        proposer:
+                          (author.kind === "member"
+                            ? dir.members.get(author.id)?.name
+                            : author.kind === "routine"
+                              ? author.name
+                              : bot?.name) ?? "",
+                      },
+                    },
+                  })
+                }
+              >
+                收进需求池
               </DropdownMenuItem>
               {canRegenerate && (
                 <DropdownMenuItem

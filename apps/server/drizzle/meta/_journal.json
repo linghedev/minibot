@@ -323,6 +323,76 @@
       "when": 1798380233884,
       "tag": "0045_member_availability",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798380233885,
+      "tag": "0046_team_blockers",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798380233886,
+      "tag": "0047_team_bug_tracker",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798380233887,
+      "tag": "0048_team_incidents",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798380233888,
+      "tag": "0049_team_milestones",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798380233889,
+      "tag": "0050_team_oncall_roster",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798380233890,
+      "tag": "0051_release_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798380233891,
+      "tag": "0052_team_release_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798380233892,
+      "tag": "0053_team_request_pool",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798380233893,
+      "tag": "0054_sprint_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798380233894,
+      "tag": "0055_sprint_retros",
+      "breakpoints": true
     }
   ]
 }

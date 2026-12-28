@@ -145,6 +145,9 @@ export function Sidebar({
     { to: paths.board, label: "编排看板", icon: "board" },
     { to: paths.blueprints, label: "模板中心", icon: "board" },
     { to: paths.triggers, label: "事件触发", icon: "link" },
+    { to: paths.milestones, label: "里程碑", icon: "clock" },
+    { to: paths.oncall, label: "值班", icon: "clock" },
+    { to: paths.retros, label: "回顾", icon: "board" },
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.knowledge, label: "知识库", icon: "memory" },
     { to: paths.calendar, label: "日历", icon: "clock" },
@@ -157,7 +160,14 @@ export function Sidebar({
     { to: paths.tables, label: "数据表", icon: "board" },
     { to: paths.drafts, label: "待确认", icon: "check" },
     { to: paths.forms, label: "收集表单", icon: "board" },
+    { to: paths.blockers, label: "阻塞", icon: "pause" },
+    { to: paths.incidents, label: "事故", icon: "clock" },
+    { to: paths.releaseChecks, label: "发布检查", icon: "check" },
+    { to: paths.requests, label: "需求池", icon: "board" },
+    { to: paths.sprints, label: "迭代", icon: "board" },
     { to: paths.library, label: "资料库", icon: "file" },
+    { to: paths.bugs, label: "缺陷", icon: "board" },
+    { to: paths.releases, label: "发布说明", icon: "edit" },
   ];
   const settingsLabel = zh`${me.name}的设置`;
   const renderRow = (item: SidebarItem) => {

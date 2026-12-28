@@ -84,6 +84,8 @@ import {
 import { createDocsService, type DocsService } from "#features/docs/docs.service.ts";
 import { createHandoffsRoutes } from "#features/handoffs/handoffs.routes.ts";
 import { createHandoffsService } from "#features/handoffs/handoffs.service.ts";
+import { createReleaseRoutes } from "#features/releases/releases.routes.ts";
+import { createReleaseService } from "#features/releases/releases.service.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createArtifactsRoutes } from "#features/files/artifacts.routes.ts";
 import { createArtifactsService } from "#features/files/artifacts.service.ts";
@@ -96,6 +98,8 @@ import {
 } from "#features/devices/operations.service.ts";
 import { createDeviceRoutes } from "#features/devices/devices.routes.ts";
 import { createMachineAuthService } from "#features/machines/machine-auth.service.ts";
+import { createRetrosRoutes } from "#features/retros/retros.routes.ts";
+import { createRetrosService } from "#features/retros/retros.service.ts";
 import { createMachinesRoutes } from "#features/machines/machines.routes.ts";
 import {
   createMachinesService,
@@ -106,6 +110,10 @@ import { createCalendarRoutes } from "#features/calendar/calendar.routes.ts";
 import { createCalendarService } from "#features/calendar/calendar.service.ts";
 import { createIntakeRoutes } from "#features/intake/intake.routes.ts";
 import { createIntakeService } from "#features/intake/intake.service.ts";
+import { createOncallRoutes } from "#features/oncall/oncall.routes.ts";
+import { createOncallService, type OncallService } from "#features/oncall/oncall.service.ts";
+import { createSprintsService } from "#features/sprints/sprints.service.ts";
+import { createSprintsRoutes } from "#features/sprints/sprints.routes.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -124,6 +132,8 @@ import {
   readSettings,
   type SettingsService,
 } from "#features/settings/settings.service.ts";
+import { createBlockersRoutes } from "#features/blockers/blockers.routes.ts";
+import { createBlockersService } from "#features/blockers/blockers.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
 import { createBookmarksRoutes } from "#features/bookmarks/bookmarks.routes.ts";
@@ -144,6 +154,18 @@ import {
 } from "#features/decisions/decisions.service.ts";
 import { createTablesRoutes } from "#features/tables/tables.routes.ts";
 import { createTablesService, type TablesService } from "#features/tables/tables.service.ts";
+import { createBugRoutes } from "#features/bugs/bugs.routes.ts";
+import { createBugService } from "#features/bugs/bugs.service.ts";
+import { createIncidentsRoutes } from "#features/incidents/incidents.routes.ts";
+import { createIncidentsService } from "#features/incidents/incidents.service.ts";
+import { createMilestonesRoutes } from "#features/milestones/milestones.routes.ts";
+import {
+  createMilestonesService,
+  type MilestonesService,
+} from "#features/milestones/milestones.service.ts";
+import { createReleaseRoutes as createReleaseCheckRoutes } from "#features/release-checks/release-checks.routes.ts";
+import { createRequestsRoutes } from "#features/requests/requests.routes.ts";
+import { createRequestsService } from "#features/requests/requests.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -230,6 +252,8 @@ type Modules = {
   joinKey: JoinKeyService;
   /** 模型接入（settings）。 */
   providers: ProvidersService;
+  /** 团队回顾的收集、整理与确认。 */
+  retros: ReturnType<typeof createRetrosService>;
   /** 机器的列表、改名、移除（machines）。 */
   machines: MachinesService;
   devices: DeviceOperations;
@@ -238,8 +262,13 @@ type Modules = {
   persist: PersistService;
   /** 例行任务（routines）：增删改查、webhook、定时器的开始和停止。 */
   routines: RoutinesService;
+  /** 团队值班与交接。 */
+  oncall: OncallService;
+  /** 团队迭代计划和事项进度。 */
+  sprints: ReturnType<typeof createSprintsService>;
   /** 技能（skills，D4）。 */
   skills: SkillsService;
+  blockers: ReturnType<typeof createBlockersService>;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
   connections: ConnectionsService;
   tables: TablesService;
@@ -253,6 +282,9 @@ type Modules = {
   goals: ReturnType<typeof createGoalService>;
   decisions: DecisionsService;
   tags: ReturnType<typeof createTagsService>;
+  bugs: ReturnType<typeof createBugService>;
+  milestones: MilestonesService;
+  requests: ReturnType<typeof createRequestsService>;
 };
 
 /**
@@ -448,6 +480,8 @@ export function assemble(config: AppConfig): App {
     handoffs: createHandoffsService(db),
     workflows: createWorkflows(db, chats, runs, live),
     drafts,
+    oncall: createOncallService({ db, events, defaultTimezone }),
+    sprints: createSprintsService(db, events),
     im,
     db,
     hub,
@@ -472,18 +506,23 @@ export function assemble(config: AppConfig): App {
     settings,
     joinKey,
     providers,
+    retros: createRetrosService(db, events),
     machines,
     devices,
     deviceIdentity: devices.identity,
     persist,
+    blockers: createBlockersService({ db, events }),
     skills,
     glossary,
     goals: createGoalService(db, events),
     tables,
     tags: createTagsService(db, events),
+    milestones: createMilestonesService({ db, events }),
+    requests: createRequestsService(db, events),
     teamMemory,
     knowledge,
     bookmarks: createBookmarksService({ db, events }),
+    bugs: createBugService(db, events),
   };
 
   const http = new Hono();
@@ -565,11 +604,13 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDocsRoutes(deps.docs),
     createHandoffsRoutes(deps.handoffs),
     createIntakeRoutes(createIntakeService(deps.db)),
+    createReleaseRoutes(createReleaseService(deps.db)),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createRolesRoutes(createRolesService(deps.db, deps.events)),
     createApprovalsRoutes(deps.approvals),
     createPasswordRoutes(account),
+    createRetrosRoutes(deps.retros),
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
@@ -584,18 +625,26 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createAnnouncementRoutes(createAnnouncementService(deps)),
     createGoalRoutes(deps.goals),
     createTablesRoutes(deps.tables),
+    createIncidentsRoutes(createIncidentsService(deps)),
+    createMilestonesRoutes(deps.milestones),
+    createReleaseCheckRoutes(deps.db),
     createTeamMemoryRoutes(deps.teamMemory),
     createKnowledgeRoutes(deps.knowledge),
     createGlossaryRoutes(deps.glossary),
     createDecisionsRoutes(deps.decisions),
+    createBugRoutes(deps.bugs),
+    createOncallRoutes(deps.oncall),
+    createRequestsRoutes(deps.requests),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
+    createSprintsRoutes(deps.sprints),
     createRoutinesRoutes(deps.routines, deps.serverUrl),
     createDeliverablesRoutes(deps.deliverables, deps.hub),
     createFilesRoutes(deps.files),
     createArtifactsRoutes(deps.artifacts),
     createReadsRoutes(deps.reads),
     createPollsRoutes(createPollsService(deps.db, deps.messages)),
+    createBlockersRoutes(deps.blockers),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),

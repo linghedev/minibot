@@ -16,6 +16,7 @@ import type { Poll, CreatePoll, PollAction } from "./polls.ts";
 import type { TeamRole, RoleHandoff, RoleBody, HandoffBody } from "./roles.ts";
 import type { Project, NewProject, ProjectChange, ProjectDetail } from "./projects.ts";
 import type { Handoff, HandoffSummary, PublishHandoff } from "./handoffs.ts";
+import type { CreateIncident, Incident, IncidentAction } from "./incidents.ts";
 import type {
   AccountBody,
   Availability,
@@ -32,6 +33,7 @@ import type {
 } from "./account.ts";
 import type { CreateApproval, DecideApproval, TeamApproval } from "./approvals.ts";
 import type { BlueprintApi } from "./blueprints.ts";
+import type { Blocker, CreateBlocker, ResolveBlocker } from "./blockers.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
@@ -43,6 +45,7 @@ import type {
 } from "./chats.ts";
 import type { Connection, FillSecretBody } from "./connections.ts";
 import type { DeviceApi } from "./devices.ts";
+import type { ReleaseApi } from "./releases.ts";
 import type { DocApi } from "./docs.ts";
 import type {
   Artifact,
@@ -52,6 +55,7 @@ import type {
   FileRef,
   FileUsage,
 } from "./files.ts";
+import type { Retro, NewRetro, RetroChange } from "./retros.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
   Message,
@@ -65,6 +69,8 @@ import type {
   ComparisonBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { OncallChange, OncallRoster } from "./oncall.ts";
+import type { Sprint, SprintInput, SprintItemInput, SprintStatusChange } from "./sprints.ts";
 import type { CalendarBody, CalendarRecord } from "./calendar.ts";
 import type {
   Routine,
@@ -94,6 +100,10 @@ import type { Goal, GoalBody } from "./goals.ts";
 import type { TeamSkill, TeamSkillBody, RunTeamSkillBody } from "./team-skills.ts";
 import type { Decision, DecisionInput, DecisionDraft } from "./decisions.ts";
 import type { SharedTable, TableChange, TableRecord } from "#common/tables.ts";
+import type { Bug, CreateBug, UpdateBug } from "./bugs.ts";
+import type { Milestone, MilestoneBody } from "./milestones.ts";
+import type { ReleaseChange, ReleaseCheck } from "./release-checks.ts";
+import type { PoolRequest, CreateRequest, UpdateRequest } from "./requests.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -102,7 +112,8 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = BlueprintApi &
+type ExtensionApi = ReleaseApi &
+  BlueprintApi &
   import("./drafts.ts").DraftApi &
   IntakeApi & {
     "GET /api/tags": { response: import("./tags.ts").TagLibrary };
@@ -132,6 +143,10 @@ export type Api = ExtensionApi &
     "POST /api/approvals": { body: CreateApproval; response: Ok };
     /** 只接受待审批事项。 */
     "POST /api/approvals/:id/decision": { body: DecideApproval; response: Ok };
+    "GET /api/sprints": { response: Sprint[] };
+    "POST /api/sprints": { body: SprintInput; response: { id: string } };
+    "POST /api/sprint-items": { body: SprintItemInput; response: Ok };
+    "PATCH /api/sprint-items": { body: SprintStatusChange; response: Ok };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 
@@ -150,6 +165,9 @@ export type Api = ExtensionApi &
     "POST /api/role-handoffs": { body: HandoffBody; response: Ok };
     "DELETE /api/role-handoffs/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
+    "GET /api/blockers": { response: Blocker[] };
+    "POST /api/blockers": { body: CreateBlocker; response: Ok };
+    "POST /api/blockers/:id/resolve": { body: ResolveBlocker; response: Ok };
     "GET /api/members": { response: Member[] };
     "PUT /api/members/me/availability": { body: Availability; response: Ok };
     /** 生成一条邀请。 */
@@ -178,6 +196,9 @@ export type Api = ExtensionApi &
      */
     "POST /api/resets/:token/accept": { body: ResetPasswordBody; response: SignedIn };
 
+    "GET /api/retros": { response: Retro[] };
+    "POST /api/retros": { body: NewRetro; response: Retro };
+    "PATCH /api/retros/:id": { body: RetroChange; response: Retro };
     /** 工作环境及待确认的旧机器，主机排第一。个人和共享设备不在此列。 */
     "GET /api/machines": { response: Machine[] };
     /** 改名。 */
@@ -247,6 +268,9 @@ export type Api = ExtensionApi &
     /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */
     "POST /api/runs/:id/stop": { response: Ok };
 
+    /** 按团队日期列出全部班次。 */
+    "GET /api/oncall": { response: OncallRoster };
+    "POST /api/oncall": { body: OncallChange; response: Ok };
     /** 一个 Bot 名下的例行任务，按创建的先后排。 */
     "GET /api/bots/:id/routines": { response: Routine[] };
     /** 启用或停用。 */
@@ -283,12 +307,28 @@ export type Api = ExtensionApi &
     /** 仅返回本次写入的行，建表和添加列时为空数组。 */
     "POST /api/tables": { body: TableChange; response: TableRecord[] };
 
+    /** 团队共享，按目标日期升序返回。 */
+    "GET /api/milestones": { response: Milestone[] };
+    "POST /api/milestones": { body: MilestoneBody; response: Milestone };
+    "PUT /api/milestones/:id": { body: MilestoneBody; response: Milestone };
+    "DELETE /api/milestones/:id": { response: Ok };
+    "GET /api/release-checks": { response: ReleaseCheck[] };
+    "POST /api/release-checks": { body: ReleaseChange; response: ReleaseCheck };
+    "GET /api/requests": { response: PoolRequest[] };
+    "POST /api/requests": { body: CreateRequest; response: PoolRequest };
+    "PATCH /api/requests/:id": { body: UpdateRequest; response: PoolRequest };
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
+    "GET /api/incidents": { response: Incident[] };
+    "POST /api/incidents": { body: CreateIncident; response: Incident };
+    "POST /api/incidents/:id/actions": { body: IncidentAction; response: Incident };
     "GET /api/memory": { response: TeamMemory };
     "GET /api/decisions": { response: Decision[] };
     "GET /api/decisions/draft/:id": { response: DecisionDraft };
     "POST /api/decisions": { body: DecisionInput; response: Ok };
     "POST /api/decisions/:id/replace": { body: { replacedBy: string }; response: Ok };
+    "GET /api/bugs": { response: Bug[] };
+    "POST /api/bugs": { body: CreateBug; response: Ok };
+    "PATCH /api/bugs/:id": { body: UpdateBug; response: Ok };
 
     "GET /api/artifacts": { response: Artifact[] };
     "PUT /api/artifacts/project": { body: ArtifactProject; response: Ok };

@@ -22,6 +22,7 @@ import type {
 } from "@minibot/protocol/api";
 import { announcementQueries } from "#lib/announcements/queries.ts";
 import { approvalQueries } from "#lib/approvals/queries.ts";
+import { oncallQueries } from "#lib/oncall/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { roleQueries } from "#lib/roles/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
@@ -29,15 +30,22 @@ import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
+import { retroQueries } from "#lib/retros/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+import { sprintQueries } from "#lib/sprints/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
+import { blockerQueries } from "#lib/blockers/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
 import { knowledgeQueries } from "#lib/knowledge/queries.ts";
 import { bookmarkQueries } from "#lib/bookmarks/queries.ts";
 import { goalQueries } from "#lib/goals/queries.ts";
 import { tableQueries } from "#lib/tables/queries.ts";
 import { tagLibrary } from "#lib/tags/queries.ts";
+import { bugQueries } from "#lib/bugs/queries.ts";
+import { incidentQueries } from "#lib/incidents/queries.ts";
+import { milestoneQueries } from "#lib/milestones/queries.ts";
+import { requestList } from "#lib/requests/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
@@ -102,7 +110,10 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 
 // `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
+  oncall: oncallQueries.list().queryKey,
   devices: deviceQueries.all(),
+  sprints: sprintQueries.list().queryKey,
+  retros: retroQueries.list().queryKey,
   machines: machineQueries.list().queryKey,
   roles: roleQueries.list().queryKey,
   roleHandoffs: roleQueries.pending().queryKey,
@@ -118,9 +129,14 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   goals: goalQueries.list().queryKey,
   tables: tableQueries.list().queryKey,
   tags: tagLibrary.queryKey,
+  incidents: incidentQueries.list().queryKey,
+  milestones: milestoneQueries.list().queryKey,
+  requests: requestList.queryKey,
   memory: teamMemoryQueries.memory().queryKey,
+  bugs: bugQueries.list().queryKey,
   providers: settingsQueries.providers().queryKey,
   deliverables: fileQueries.allDeliverables(),
+  blockers: blockerQueries.list().queryKey,
   skills: skillQueries.all(),
   connections: connectionQueries.list().queryKey,
 };
@@ -278,6 +294,15 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: roleQueries.pending().queryKey });
       // 对话删除后，审批记录保留，原消息链接随之失效。
       if (event.resource === "chats") cache.invalidateQueries({ queryKey: approvalQueries.all() });
+      // 删除对话或成员会清空阻塞上的来源或跟进人。
+      if (event.resource === "chats" || event.resource === "members")
+        cache.invalidateQueries({ queryKey: blockerQueries.list().queryKey });
+      if (event.resource === "members" || event.resource === "chats")
+        cache.invalidateQueries({ queryKey: bugQueries.list().queryKey });
+      if (event.resource === "members")
+        cache.invalidateQueries({ queryKey: milestoneQueries.list().queryKey });
+      if (event.resource === "members" || event.resource === "settings")
+        cache.invalidateQueries({ queryKey: oncallQueries.list().queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
