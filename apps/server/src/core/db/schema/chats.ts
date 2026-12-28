@@ -3,7 +3,13 @@
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
 import type { ContextSample } from "@minibot/protocol";
-import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
+import type {
+  ReactionBody,
+  ImSource,
+  MessageReference,
+  Part,
+  TaskDeviceTarget,
+} from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -190,4 +196,19 @@ export const chatReads = pgTable(
     readAt: time("read_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);
+
+/** 回应按消息、成员和种类去重，删除消息或成员时一起删除。 */
+export const messageReactions = pgTable(
+  "message_reactions",
+  {
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ReactionBody["kind"]>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.memberId, t.kind] })],
 );

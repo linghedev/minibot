@@ -23,6 +23,7 @@ import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 import { workspaceStatus } from "#lib/bots/workspace.ts";
 import type { ConversationDirectory } from "./conversation.tsx";
+import { ReactionPicker, ReactionCounts } from "./reactions.tsx";
 import { useChatState } from "./session.tsx";
 
 /** 引用只显示原作者和原文摘要，点击时由消息区负责翻页和定位。 */
@@ -162,7 +163,12 @@ export function MessageActions({
     message.run?.status === "running" ||
     message.run?.status === "lost"
   )
-    return null;
+    return (
+      <>
+        <ReactionCounts message={message} dir={dir} />
+        <ReactionPicker message={message} dir={dir} />
+      </>
+    );
   const original = author.kind === "bot" ? message.reference : undefined;
   const ref = text ? messageReference(message) : undefined;
   const canRegenerate =
@@ -191,6 +197,7 @@ export function MessageActions({
   };
   return (
     <>
+      <ReactionCounts message={message} dir={dir} />
       {busy && (
         <span role="status" className="text-label-sm text-attention">
           这条对话正在发送消息，请稍后再试。
@@ -207,6 +214,7 @@ export function MessageActions({
             self ? "left-0" : "right-0",
           )}
         >
+          <ReactionPicker message={message} dir={dir} />
           <Button
             variant="ghost"
             size="icon-sm"

@@ -5,6 +5,7 @@
  */
 import type {
   CreateChatBody,
+  ReactionBody,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -16,7 +17,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
-import { insertMessage, olderCursor } from "./messages.ts";
+import { insertMessage, olderCursor, withReaction, updateMessage } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
@@ -156,5 +157,19 @@ export function useMarkRead() {
   return useMutation({
     mutationFn: ({ chatId, messageId }: { chatId: string; messageId: string }) =>
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
+  });
+}
+
+/** 断线期间仍能通过 HTTP 设置自己的回应，重连时随消息同步其他成员的变化。 */
+export function useReactToMessage(chatId: string, memberId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReactionBody }) =>
+      api("POST /api/messages/:id/reaction", { params: { id }, body }),
+    onSuccess: (_, { id, body }) =>
+      client.setQueryData(
+        chatQueries.messages(chatId).queryKey,
+        (data) => data && updateMessage(data, id, (m) => withReaction(m, { ...body, memberId })),
+      ),
   });
 }

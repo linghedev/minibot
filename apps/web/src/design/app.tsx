@@ -4,7 +4,7 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { type Message, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -103,6 +103,7 @@ function useDir(): ConversationDirectory {
     () => ({
       meId,
       devices,
+      onReact: actions.react.bind(null, meId),
       onRetry: actions.retry,
       refreshWorkspace: actions.refreshWorkspace,
       providers: s.providers,
@@ -186,6 +187,14 @@ function DesignShell({ children }: { children: ReactNode }) {
   );
 }
 
+// 设备和成果示例由页面临时生成，回应按消息编号单独保存。
+function designReactions(messages: Message[], s: ReturnType<typeof useDesign>) {
+  return messages.map((m) => {
+    const reactions = s.reactions.get(m.id);
+    return reactions ? { ...m, reactions } : m;
+  });
+}
+
 function DesignBot({ tab }: { tab: BotTab }) {
   const s = useDesign();
   const dir = useDir();
@@ -226,7 +235,7 @@ function DesignBot({ tab }: { tab: BotTab }) {
             bot={bot}
             candidates={candidates}
             running={messages.some((m) => m.run?.status === "running")}
-            messages={messages}
+            messages={designReactions(messages, s)}
             dir={{ ...dir, im: history.im }}
             now={now}
             onSend={(text, _files, replyTo) => actions.send(bot.chatId, text, replyTo)}
@@ -306,7 +315,10 @@ function DesignChat() {
       key={chat.id}
       chat={chat}
       bots={{ data: s.bots }}
-      messages={[...s.messages.filter((m) => m.chatId === chat.id), ...deviceMessages]}
+      messages={designReactions(
+        [...s.messages.filter((m) => m.chatId === chat.id), ...deviceMessages],
+        s,
+      )}
       dir={dir}
       now={now}
       candidates={candidates}

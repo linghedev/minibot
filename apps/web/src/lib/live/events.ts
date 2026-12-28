@@ -38,6 +38,7 @@ import {
   type MessagePages,
   type PartsChange,
   replacePart,
+  withReaction,
   updateMessage,
 } from "#lib/chats/messages.ts";
 
@@ -61,6 +62,7 @@ export type EventCache = {
 };
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
+  "reaction",
   "message",
   "device.request",
   "doc.changed",
@@ -118,6 +120,7 @@ export function chatOfEvent(event: ServerEvent): string | undefined {
   switch (event.type) {
     case "message":
       return event.message.chatId;
+    case "reaction":
     case "part.delta":
     case "part":
     case "run":
@@ -215,6 +218,12 @@ export function docKey(event: Extract<ServerEvent, { type: "doc.changed" }>) {
  */
 export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: string): void {
   switch (event.type) {
+    case "reaction":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.chatId).queryKey,
+        (data) => data && updateMessage(data, event.messageId, (m) => withReaction(m, event)),
+      );
+      return;
     case "device.request": {
       if (!memberId) return;
       const queryKey = deviceQueries.requests(memberId).queryKey;

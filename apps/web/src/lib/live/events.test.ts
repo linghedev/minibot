@@ -416,3 +416,28 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
 });
+
+test("回应重放不重复计数，不新增消息或作废旧页", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const c = fakeCache({ [k(key)]: loaded(reply("m", 1)) });
+  const event = {
+    type: "reaction",
+    chatId: "c",
+    messageId: "m",
+    memberId: "a",
+    kind: "seen",
+    active: true,
+  } as const;
+  assert.deepEqual(parseEvent(JSON.stringify(event)), event);
+  assert.equal(chatOfEvent(event), "c");
+  applyEvent(c.cache, event);
+  applyEvent(c.cache, event);
+  applyEvent(c.cache, { ...event, memberId: "b" });
+  applyEvent(c.cache, { ...event, messageId: "older" });
+  const read = () => flattenMessages(c.get(key));
+  assert.equal(read().length, 1);
+  assert.equal(read()[0]?.reactions?.length, 2);
+  applyEvent(c.cache, { ...event, active: false });
+  assert.deepEqual(read()[0]?.reactions, [{ kind: "seen", memberId: "b" }]);
+  assert.deepEqual(c.invalidated, []);
+});
