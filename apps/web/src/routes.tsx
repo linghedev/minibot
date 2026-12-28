@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { Loading, NotFound } from "#components/layout/layout.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
 import { SETTINGS_SECTIONS, settingsRoute } from "#lib/paths.ts";
+import { AnnouncementsPage } from "#pages/announcements.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
@@ -37,6 +38,7 @@ export const router = createBrowserRouter([
       { path: "bots/:botId/library", element: <BotPage tab="library" /> },
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
+      { path: "announcements", element: <AnnouncementsPage /> },
       { path: "devices", element: <DevicesPage /> },
       { path: "library", element: <LibraryPage /> },
       {

@@ -100,6 +100,8 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createAnnouncementRoutes } from "#features/announcements/announcements.routes.ts";
+import { createAnnouncementService } from "#features/announcements/announcements.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -473,6 +475,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
+    createAnnouncementRoutes(createAnnouncementService(deps)),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),

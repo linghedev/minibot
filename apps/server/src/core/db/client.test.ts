@@ -50,6 +50,8 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(
       rows.map((r) => r.table_name),
       [
+        "announcement_reads",
+        "announcements",
         "bots",
         "channels",
         "chat_members",

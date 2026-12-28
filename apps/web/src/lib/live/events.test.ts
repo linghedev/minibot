@@ -8,6 +8,7 @@ import {
   parseEvent,
   refreshAfterConnect,
 } from "./events.ts";
+import { announcementQueries } from "#lib/announcements/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -108,6 +109,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "chats" },
     { type: "changed", resource: "members" },
     { type: "changed", resource: "settings" },
+    { type: "changed", resource: "announcements" },
     { type: "changed", resource: "memory" },
     { type: "changed", resource: "providers" },
     { type: "changed", resource: "routines", botId: "b1" },
@@ -118,7 +120,9 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),
     k(accountQueries.members().queryKey),
+    k(announcementQueries.list().queryKey),
     k(settingsQueries.settings().queryKey),
+    k(announcementQueries.list().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),
