@@ -8,6 +8,7 @@ import {
   type MessageReference,
 } from "@minibot/protocol/api";
 import { useState } from "react";
+import { extractTeamSkill } from "./team-skill.logic.ts";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -139,6 +140,7 @@ export function MessageActions({
   self: boolean;
   dir: ConversationDirectory;
 }) {
+  const paths = usePaths();
   const { draft } = useChatState(message.chatId);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
@@ -248,6 +250,13 @@ export function MessageActions({
               >
                 创建例行任务
               </DropdownMenuItem>
+              {message.run?.status === "succeeded" && author.kind === "bot" && (
+                <DropdownMenuItem asChild>
+                  <Link to={paths.teamSkills} state={{ draft: extractTeamSkill(message) }}>
+                    保存为团队技能
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() =>
                   prepare("保存为技能", "把这条消息里的做法整理并保存为可复用的技能。")

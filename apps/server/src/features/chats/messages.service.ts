@@ -55,6 +55,7 @@ export type BotNote = {
  * `attachments` 是附件的文件 id（D7），按显示的顺序，已经校验过。
  */
 export type StoreInput = {
+  stored?: ((tx: Executor, id: string) => Promise<void>) | undefined;
   external?:
     | {
         source: NonNullable<Message["source"]>;
@@ -161,6 +162,7 @@ export function createMessagesService(deps: {
           parts: [{ kind: "text", text: input.text }],
         });
         await attachments.attach(tx, inserted.id, input.attachments);
+        await input.stored?.(tx, inserted.id);
         await input.external?.stored(tx, inserted.id);
         return inserted;
       });

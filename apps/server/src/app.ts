@@ -43,6 +43,8 @@ import { createHostBotService, type HostBotService } from "#features/bots/host-b
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
+import { createTeamSkillsService } from "#features/team-skills/team-skills.service.ts";
+import { createTeamSkillsRoutes } from "#features/team-skills/team-skills.routes.ts";
 import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
 import { createReadsRoutes } from "#features/chats/reads.routes.ts";
@@ -472,6 +474,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
+    createTeamSkillsRoutes(createTeamSkillsService(deps.db, deps.runs, deps.reads)),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),

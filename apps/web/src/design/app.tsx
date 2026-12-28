@@ -4,7 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { SkillLibraryView } from "#views/team-skills.tsx";
+import { teamSkillExamples, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -366,6 +367,25 @@ function DesignSkills({
 }
 
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
+function DesignSkillLibrary() {
+  const { bots } = useDesign();
+  const [skills, set] = useState(teamSkillExamples);
+  return (
+    <SkillLibraryView
+      skills={skills}
+      bots={bots}
+      onSave={async (body, id) => {
+        const key = id ?? crypto.randomUUID();
+        set([{ ...body, id: key, history: [] }, ...skills.filter((s) => s.id !== key)]);
+        return key;
+      }}
+      onRun={async () => {
+        throw new Error("请在团队站点运行技能");
+      }}
+    />
+  );
+}
+
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
   const now = useNow(false);
@@ -649,6 +669,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="team-skills" element={page(<DesignSkillLibrary />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

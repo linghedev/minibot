@@ -60,6 +60,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
+import type { TeamSkill, TeamSkillBody, RunTeamSkillBody } from "./team-skills.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -77,6 +78,10 @@ type ExtensionApi = ImApi & DocApi;
  */
 export type Api = ExtensionApi &
   DeviceApi & {
+    "GET /api/team-skills": { response: TeamSkill[] };
+    "POST /api/team-skills": { body: TeamSkillBody; response: { id: string } };
+    "PUT /api/team-skills/:id": { body: TeamSkillBody; response: { id: string } };
+    "POST /api/team-skills/:id/run": { body: RunTeamSkillBody; response: { messageId: string } };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 
