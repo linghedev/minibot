@@ -65,6 +65,8 @@ function whoSaid(
     return `Bot ${owner} 的例行任务「${row.routineName ?? ""}」`;
   }
   if (row.authorId === reader.id) {
+    if (!run && row.mentions?.some((mention) => mention.kind === "bot"))
+      return "你在群里发给同事的请求";
     if (!run) return "server 的记录";
     if (here && run.sessionId === here.sessionId && run.machineId !== here.machineId)
       return "你自己（在另一台机器上的回复）";
@@ -133,13 +135,21 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
       const missing = inputs
         .filter((i) => i.delivery === "pending" || i.delivery === "accepted")
         .map((i) => i.id);
+      // 等待群聊接话时，后续消息会先于 Bot 的回复入库。上次实际只读到触发消息，不能从回复之后才开始补。
+      const readThrough =
+        chat.botId === null && last?.reference?.author.kind === "member"
+          ? last.reference.id
+          : last?.id;
       const fresh = await messagesBetween(db, chat.id, {
         before: trigger.id,
-        after: last?.id,
+        after: readThrough,
+        except: last?.id,
         limit: last ? NEW_MESSAGES_MAX : FIRST_WAKE_MESSAGES,
       });
       // 排在它上一条回复之前、但那时还没做完的回复（同一条消息 @ 了几个 Bot，各自的回复几乎同时建好）：上次没读到内容，这次补上。
-      const late = last ? await repliesUnfinishedAt(db, chat.id, last.id, LATE_REPLIES_MAX) : [];
+      const late = last
+        ? await repliesUnfinishedAt(db, chat.id, last.id, LATE_REPLIES_MAX, readThrough)
+        : [];
 
       // 即使中间群聊消息很多，未收到回执的插话也不能被最近消息条数挤掉。
       const pending = missing.filter(
@@ -154,6 +164,8 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
             // D5 成员填了凭证）。同一段上下文里的它本来就记得；只留别的上下文里的（如例行任务的结果、在别的机器上的回复）。
             if (run === null)
               return (
+                message.mentions?.some((mention) => mention.kind === "bot") ||
+                message.reference?.author.kind === "bot" ||
                 isMachineChange(message.parts) ||
                 message.parts.some((part) => part.kind === "secret-filled")
               );

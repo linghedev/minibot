@@ -24,10 +24,12 @@ function latest(samples: ContextSample[] | null | undefined) {
 export function presentRun(
   row: Pick<RunRow, "id" | "status" | "startedAt" | "endedAt"> & {
     samples?: ContextSample[] | null;
+    origin?: RunRow["origin"];
   },
 ): Run {
   return {
     id: row.id,
+    ...(row.origin?.kind === "delegated" && { independent: true }),
     ...latest(row.samples),
     status: row.status,
     startedAt: row.startedAt.getTime(),
@@ -46,6 +48,7 @@ export function presentLiveRun(
     startedAt: Date;
     endedAt?: Date | undefined;
     job: {
+      independent?: boolean;
       inputStates?: Map<string, "pending" | "accepted" | "applied">;
       samples?: ContextSample[];
       status: Exclude<RunStatus, "lost">;
@@ -56,6 +59,7 @@ export function presentLiveRun(
 ): Run {
   return {
     id: run.id,
+    ...(run.job.independent && { independent: true }),
     ...latest(run.job.samples),
     ...(run.job.inputStates?.size && {
       inputs: [...run.job.inputStates].map(([messageId, state]) => ({ messageId, state })),

@@ -21,17 +21,17 @@ export type JobContextSources = {
 
 /**
  * 取一次任务里由各条功能提供的字段。几个查询并行执行。
- * @param input `bot` 是被唤醒的 Bot（`memory` 是 server 上存的 Bot 记忆全文）；`triggerId` 是触发这次任务的那条消息
+ * @param input `bot` 是被唤醒的 Bot。独立协作不沿用成员的附件授权，省略触发消息编号
  * @throws 数据库出错时抛出，调用方按「server 出错了，未执行」处理
  */
 export async function jobContext(
   sources: JobContextSources,
-  input: { bot: { id: string; memory: string }; triggerId: string },
+  input: { bot: { id: string; memory: string }; triggerId: string | undefined },
 ): Promise<JobContext> {
   const [skills, mcpTools, attachments] = await Promise.all([
     sources.skills.jobSkills(input.bot.id),
     sources.connections.jobTools(input.bot.id),
-    sources.attachments.forJob(input.triggerId),
+    input.triggerId ? sources.attachments.forJob(input.triggerId) : [],
   ]);
   return { botMemory: input.bot.memory, skills, mcpTools, attachments };
 }

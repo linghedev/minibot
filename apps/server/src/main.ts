@@ -151,6 +151,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     hostRunner?.kill();
     // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出；连接（MCP）断开时告诉服务结束会话。
     void Promise.all([
+      runs.closeGroups(),
       settleCredentials(models),
       connections.close(),
       app.devices.shutdown(),

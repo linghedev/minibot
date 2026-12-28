@@ -19,6 +19,15 @@
  */
 import type { Connect } from "#features/im/adapter.ts";
 import { createImHooks, createImRoutes } from "#features/im/im.routes.ts";
+import { createUsageService, type UsageService } from "#features/usage/usage.service.ts";
+import { createUsageRoutes } from "#features/usage/usage.routes.ts";
+import { createShortText, type ShortText } from "#core/llm/short-text.ts";
+import {
+  createBriefingService,
+  type BriefingService,
+} from "#features/briefing/briefing.service.ts";
+import { createBriefingRoutes } from "#features/briefing/briefing.routes.ts";
+import { createSourcesService, type SourcesService } from "#features/sources/sources.service.ts";
 import { createImService, type ImService } from "#features/im/im.service.ts";
 import { routing } from "#features/im/delivery.service.ts";
 import { Hono } from "hono";
@@ -110,6 +119,8 @@ import { callHandlers } from "./tools.ts";
 
 /** `assemble` 的输入：`main.ts` 从环境变量和数据库里读出来，测试换成固定的值。 */
 export type AppConfig = {
+  /** 群聊的短文本判断，默认使用 Server 已接入的模型。 */
+  selectText?: ShortText;
   imConnect?: Connect;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
@@ -136,6 +147,9 @@ export type AppConfig = {
  * 每个功能的 routes 只拿到自己的 service。
  */
 type Modules = {
+  usage: UsageService;
+  sources: SourcesService;
+  briefing: BriefingService;
   im: ImService;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
@@ -233,6 +247,8 @@ export function assemble(config: AppConfig): App {
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({
+      briefing,
+      sources,
       runs,
       routines,
       skills,
@@ -249,7 +265,19 @@ export function assemble(config: AppConfig): App {
   const live = createLiveRuns(hub);
   const messages = createMessagesService({ db, events, live, attachments });
   const reads = createReadsService({ db, events, settled: live.settled });
+  const defaultTimezone = async () => (await readSettings(db)).defaultTimezone;
+  const usage = createUsageService({
+    db,
+    models,
+    defaultTimezone,
+    ...(config.clock && { now: () => new Date(config.clock!.now()) }),
+  });
+  const sources = createSourcesService({ db });
   const runs = createRunsService({
+    selection: {
+      complete: config.selectText ?? createShortText(models),
+      recordSelection: usage.recordSelection,
+    },
     routing,
     db,
     hub,
@@ -292,8 +320,8 @@ export function assemble(config: AppConfig): App {
     pool,
     settled: runs.settled,
   });
-  const defaultTimezone = async () => (await readSettings(db)).defaultTimezone;
   const scheduler = createScheduler({
+    checkWatch: sources.prepareWatch,
     db,
     events,
     document: docs.routine,
@@ -313,6 +341,8 @@ export function assemble(config: AppConfig): App {
     fallbackUrl: config.fallbackUrl,
   });
   const chats = createChatsService({
+    preserveUsage: usage.preserve,
+    checkHandoffs: runs.checkHandoffs,
     db,
     hub,
     events,
@@ -322,6 +352,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const bots = createBotsService({
+    preserveUsage: usage.preserve,
     db,
     hub,
     events,
@@ -361,7 +392,21 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     exclusive: runs.exclusive,
   });
+  const briefing = createBriefingService({
+    db,
+    hub,
+    live,
+    connections,
+    defaultTimezone,
+    now: scheduler.now,
+    reachedReminders: usage.reached,
+    outstandingDrafts: () => im.outstandingDrafts(),
+    outstandingRoutines: () => routines.outstanding(),
+  });
   const deps: Modules = {
+    usage,
+    briefing,
+    sources,
     im,
     db,
     hub,
@@ -472,6 +517,8 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
+    createUsageRoutes(deps.usage),
+    createBriefingRoutes(deps.briefing),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),

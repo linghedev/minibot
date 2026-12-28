@@ -18,6 +18,7 @@ const row: MessageRow = {
   parts: [{ kind: "notice", text: "还没有安排机器" }],
   runId: null,
   reference: null,
+  mentions: null,
   source: null,
   createdAt: at,
 };

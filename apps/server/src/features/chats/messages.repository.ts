@@ -68,11 +68,22 @@ export function kindIs(kind: Part["kind"]): SQL {
 /**
  * 往 `messages` 表插一行。
  * @param db 数据库，或者调用方开的事务：在事务里时，这一行和调用方的别的改动一起提交或回滚
+ * @param after 同一事务里刚刚写入的协作请求。两行共用事务开始时间会导致翻页时按随机编号颠倒顺序
  * @returns 插好的整行，带着数据库填的 id 和 `created_at`
  * @throws 对话已经不在了（比如刚好被删）时 `AppError("not-found", "没有这个对话")`；数据库的别的错误原样抛出
  */
-export async function insertMessage(db: Executor, values: NewMessage): Promise<MessageRow> {
-  const [row] = await db.insert(messages).values(values).returning().catch(rejected);
+export async function insertMessage(
+  db: Executor,
+  values: NewMessage,
+  after?: string,
+): Promise<MessageRow> {
+  const ordered = after
+    ? {
+        ...values,
+        createdAt: sql`greatest(clock_timestamp(),(select created_at from ${messages} where id=${after}) + interval '1 microsecond')`,
+      }
+    : values;
+  const [row] = await db.insert(messages).values(ordered).returning().catch(rejected);
   // `insert … returning` 插一行就返回一行。
   return row!;
 }

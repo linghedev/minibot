@@ -3,7 +3,7 @@
  * 那之后的新消息、上次没读到内容的回复，以及消息里提到的成员叫什么。
  * 一段上下文是「Bot + 会话 id + 机器」（D1），为什么这样算见 `history.service.ts`。消息的先后用 `messages.repository.ts` 的 `position` 比较。
  */
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { channels, chatMembers, imInputs, messages, runs, users } from "#core/db/schema/index.ts";
 import { kindIs, type MessageWithRun, position } from "./messages.repository.ts";
@@ -30,7 +30,7 @@ const byBot = (where: BotInChat) =>
  */
 export async function lastReplyIn(db: Executor, where: BotInChat, context: Context) {
   const [row] = await db
-    .select({ id: messages.id, runId: runs.id })
+    .select({ id: messages.id, runId: runs.id, reference: messages.reference })
     .from(messages)
     .innerJoin(runs, eq(runs.id, messages.runId))
     .where(
@@ -74,7 +74,7 @@ export async function hasMovedAway(
 }
 
 /**
- * 替这个 Bot 发的最近一条提示（没有任务、第一段是 `notice` 的消息）。
+ * 替这个 Bot 发的最近一条未执行提示。引用同事的协作提示不改变日常会话的阅读位置。
  * @param before 只看触发消息之前的提示，避免把正在重试的提示当成上次发言
  * @param after 只找排在这条消息之后的；不写就是全部
  */
@@ -83,15 +83,16 @@ export async function lastNotice(
   where: BotInChat,
   before: string,
   after: string | undefined,
-): Promise<{ id: string } | undefined> {
+) {
   const [row] = await db
-    .select({ id: messages.id })
+    .select({ id: messages.id, reference: messages.reference })
     .from(messages)
     .where(
       and(
         byBot(where),
         isNull(messages.runId),
         kindIs("notice"),
+        sql`${messages.reference}->'author'->>'kind' is distinct from 'bot'`,
         position("<", before),
         after === undefined ? undefined : position(">", after),
       ),
@@ -108,7 +109,7 @@ export async function lastNotice(
 export async function messagesBetween(
   db: Executor,
   chatId: string,
-  range: { before: string; after: string | undefined; limit: number },
+  range: { before: string; after: string | undefined; limit: number; except?: string | undefined },
 ): Promise<MessageWithRun[]> {
   return db
     .select({ message: messages, run: runs })
@@ -119,6 +120,7 @@ export async function messagesBetween(
         eq(messages.channelId, chatId),
         position("<", range.before),
         range.after === undefined ? undefined : position(">", range.after),
+        range.except ? ne(messages.id, range.except) : undefined,
       ),
     )
     .orderBy(...newestFirst)
@@ -126,13 +128,14 @@ export async function messagesBetween(
 }
 
 /**
- * 排在 `before` 那条之前、但那条消息建好时还没做完的回复（任务还没结束，或者结束得比它晚），从晚到早最多 `limit` 条。
+ * 找上次已读的消息里、到回复建立时仍没做完的任务。阅读位置之后的回复由 messagesBetween 负责。
  */
 export async function repliesUnfinishedAt(
   db: Executor,
   chatId: string,
   before: string,
   limit: number,
+  readThrough = before,
 ): Promise<MessageWithRun[]> {
   return db
     .select({ message: messages, run: runs })
@@ -141,7 +144,7 @@ export async function repliesUnfinishedAt(
     .where(
       and(
         eq(messages.channelId, chatId),
-        position("<", before),
+        position("<", readThrough),
         sql`(${runs.endedAt} is null or ${runs.endedAt} > (select c.created_at from ${messages} c where c.id = ${before}))`,
       ),
     )

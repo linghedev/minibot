@@ -8,37 +8,32 @@
  * - 它们共用的执行中的任务和写库队列：`live-runs.ts`（由 `app.ts` 建好交进来，取消息和已读也用它）。
  * 只管经 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
  */
-import { isDeviceTool, type SessionSearchArgs } from "@minibot/protocol";
-import type { Message, Part, SendMessageBody, TaskDeviceTarget } from "@minibot/protocol/api";
+import type { SessionSearchArgs } from "@minibot/protocol";
+import type { Message, SendMessageBody, TaskDeviceTarget } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
-import { type CallSource, type Hub, interruptedPart } from "#core/hub/hub.ts";
+import type { CallSource, Hub } from "#core/hub/hub.ts";
 import type { Models } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
-import { interruptedOperations } from "#features/devices/operations.repository.ts";
-import { createDispatcher, type JobContextOf } from "./dispatch.service.ts";
+import { createDispatcher } from "./dispatch.service.ts";
+import type { JobContextOf } from "./launch.service.ts";
+import type { GroupSelection } from "./group-delivery.service.ts";
 import { createRunFinish } from "./finish.service.ts";
 import { historyAccess } from "./history.repository.ts";
 import { createHistory } from "./history.service.ts";
 import type { LiveRuns } from "./live-runs.ts";
-import { presentPart } from "./messages.presenter.ts";
-import {
-  findReplyOfRun,
-  repliesOfRuns,
-  updateMessageParts,
-  searchMessageRows,
-} from "./messages.repository.ts";
+import { createRunRecovery } from "./recovery.service.ts";
+import { findReplyOfRun, searchMessageRows } from "./messages.repository.ts";
 import type { MessagesService } from "./messages.service.ts";
 import type { ReadsService } from "./reads.service.ts";
 import { presentRun } from "./runs.presenter.ts";
-import { cancelRun, failRunning, findRun } from "./runs.repository.ts";
+import { cancelRun, findRun } from "./runs.repository.ts";
 import { createRunStreaming } from "./streaming.service.ts";
-
-const RESTART_ERROR = "server 重启，任务中断";
 
 /** 消息和任务这一层要用的东西。 */
 export type RunsServiceDeps = {
+  selection: GroupSelection;
   routing: typeof import("#features/im/delivery.service.ts").routing;
   db: Db;
   /** runner 的连接：下发、插话、停止任务，回复的变化从它的回调来。 */
@@ -73,10 +68,14 @@ export type RunsService = ReturnType<typeof createRunsService>;
  */
 export function createRunsService(deps: RunsServiceDeps) {
   const { db, hub, events, live, attachments, reads } = deps;
-  const finish = createRunFinish({ db, live, routing: deps.routing });
+  const finish = createRunFinish({ db, live, events, routing: deps.routing });
   const streaming = createRunStreaming({ db, hub, events, live, finish: finish.save });
   const history = createHistory({ db, live, attachments });
+  const recovery = createRunRecovery(db, deps.routing);
   const dispatcher = createDispatcher({
+    requiresReview: recovery.requiresReview,
+    selection: deps.selection,
+    onEnded: finish.onEnded,
     routing: deps.routing,
     db,
     hub,
@@ -99,6 +98,12 @@ export function createRunsService(deps: RunsServiceDeps) {
     dispatch: dispatcher.dispatch,
     /** 只给这次任务有权联系的同事分派，等待对方独立的回复落库。 */
     delegate: dispatcher.delegate,
+    /** 把公开请求留在当前群里，只等对方开始，不等待结果。 */
+    messageBot: dispatcher.messageBot,
+    /** 群设置锁内撤销已失效的回报。 */
+    checkHandoffs: dispatcher.checkHandoffs,
+    /** 退出时取消接话模型调用，等已发出的群消息记下中断原因。 */
+    closeGroups: dispatcher.closeGroups,
 
     /** 在原回复上重试，不产生新消息或已读事件。 */
     retry: dispatcher.retry,
@@ -173,6 +178,7 @@ export function createRunsService(deps: RunsServiceDeps) {
         text: body.text,
         replyTo: body.replyTo,
         clientMessageId: body.clientMessageId,
+        mentions: body.mentions,
         deviceTargets: body.deviceTargets,
         attachments: ids,
       });
@@ -215,35 +221,10 @@ export function createRunsService(deps: RunsServiceDeps) {
      * @returns 收拾了几个任务
      */
     async recover(): Promise<number> {
-      const interrupted = await failRunning(db, [...live.ids()], RESTART_ERROR);
-      if (interrupted.length === 0) return 0;
-      for (const reply of await repliesOfRuns(db, interrupted)) {
-        const parts: Part[] = reply.parts.map((source) => {
-          const part = presentPart(source);
-          return part.kind === "tool" && part.state === "running" ? interruptedPart(part) : part;
-        });
-        // 设备已有持久回执而共享回复尚未定时存盘时，也必须显示结果并阻止无提示重试。
-        if (reply.runId) {
-          for (const item of await interruptedOperations(db, reply.runId)) {
-            const index = parts.findIndex(
-              (p) => p.kind === "tool" && isDeviceTool(p.tool) && p.id === item.toolCallId,
-            );
-            const part: Part = {
-              kind: "tool",
-              tool: item.action === "computer" ? "computer" : "device",
-              target: "",
-              id: item.toolCallId,
-              state: item.status === "succeeded" ? "ok" : "error",
-              device: { id: item.id, status: item.status },
-            };
-            if (index < 0) parts.push(part);
-            else parts[index] = part;
-          }
-        }
-        parts.push({ kind: "notice", text: `任务失败：${RESTART_ERROR}` });
-        await updateMessageParts(db, reply.id, parts);
-      }
-      return interrupted.length;
+      const count = await recovery.recover([...live.ids()]);
+      await dispatcher.recoverGroups();
+      await dispatcher.recoverHandoffs();
+      return count;
     },
 
     /** 见 `finish.service.ts` 的 `onEnded`：登记任务结束、结果写完库之后调用的监听函数。 */

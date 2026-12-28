@@ -2,11 +2,11 @@
 // 模型是 pi 的 faux 模型，不需要网络和凭证。覆盖：工具调用的开始和结束、文字、用量、同一个对话里的下一条消息接着上下文。
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   type AssistantMessage,
@@ -16,7 +16,7 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import type { Bot, Machine, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
+import type { Bot, Chat, Machine, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
@@ -24,8 +24,6 @@ import { FakeSocket, TEST_HOST_KEY } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
-
-const home = mkdtempSync(join(tmpdir(), "minibot-chat-e2e-"));
 
 const textOf = (m: PiMessage) =>
   typeof m.content === "string"
@@ -54,33 +52,37 @@ async function until(check: () => boolean | Promise<boolean>, ms = 15_000) {
 }
 
 describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
-  const t = useTestDatabase();
+  let home: string;
   let runner: ChildProcess | undefined;
   let closeServer: (() => void) | undefined;
-
-  after(() => {
-    runner?.kill();
-    closeServer?.();
+  let deps: TestDeps;
+  let web: ReturnType<typeof testClient>;
+  const events: ServerEvent[] = [];
+  const browser = new FakeSocket();
+  const faux = fauxProvider({
+    provider: "faux",
+    models: [{ id: "e2e", contextWindow: 100_000 }],
   });
 
-  test("建账号 → 发消息 → 收到流式事件 → 落库 → 同一个对话再发一条接着上下文", async () => {
+  after(async () => {
+    browser.close();
+    runner?.kill();
+    if (deps) {
+      await until(() => deps.hub.machines().length === 0);
+      await deps.runs.closeGroups();
+      await deps.runs.settled();
+      await deps.persist.settled();
+    }
+    closeServer?.();
+    if (home) rmSync(home, { force: true, recursive: true });
+  });
+  const t = useTestDatabase();
+
+  before(async () => {
+    home = mkdtempSync(join(tmpdir(), "minibot-chat-e2e-"));
     const models = await createModels(join(home, "pi"));
-    const faux = fauxProvider({
-      provider: "faux",
-      models: [{ id: "e2e", contextWindow: 100_000 }],
-    });
     models.registerNativeProvider(faux.provider);
-    // 每次请求模型时的系统提示词，按先后。
-    const systemPrompts: string[] = [];
-    faux.setResponses(
-      Array.from({ length: 20 }, () => (context) => {
-        // runner 的 pi 把系统提示词规范化成了 `messages` 里的第一条 `system` 消息。
-        const system = context.messages.find((m) => (m.role as string) === "system");
-        systemPrompts.push(system ? textOf(system as PiMessage) : "");
-        return respond(context.messages);
-      }),
-    );
-    const deps: TestDeps = await testDeps(t.db, { models });
+    deps = await testDeps(t.db, { models });
 
     // 装配好的 HTTP 应用里已经有 `/api/stream`：runner 进程经它请求模型。
     const app = deps.http;
@@ -102,7 +104,7 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     await until(() => deps.hub.machines().length === 1);
     await deps.persist.settled();
 
-    const web = testClient(app);
+    web = testClient(app);
     const setup = await web.post("/api/setup", {
       name: "老板",
       email: "boss@example.com",
@@ -110,17 +112,26 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     });
     assert.equal(setup.status, 200);
     assert.equal((await web.patch("/api/settings", { defaultModel: "faux/e2e" })).status, 200);
-    const [bot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
 
     // 网页的 `/ws` 连接：收下全部事件。
-    const events: ServerEvent[] = [];
-    const browser = new FakeSocket();
     browser.send = (text) => void events.push(JSON.parse(text));
-    deps.events.attach(browser.asWebSocket(), {
-      sessionId: "s",
-      member: { id: "u", name: "老板", email: "boss@example.com" },
-    });
+    deps.events.attach(
+      browser.asWebSocket(),
+      (await deps.authenticate(setup.setCookie[0]!.split(";")[0]!))!,
+    );
+  });
 
+  test("建账号 → 发消息 → 收到流式事件 → 落库 → 同一个对话再发一条接着上下文", async () => {
+    events.length = 0;
+    const [bot] = (await web.get<Bot[]>("/api/bots")).body as [Bot];
+    const systemPrompts: string[] = [];
+    faux.setResponses(
+      Array.from({ length: 20 }, () => (context) => {
+        const system = context.messages.find((m) => m.role === "system");
+        systemPrompts.push(system ? textOf(system) : "");
+        return respond(context.messages);
+      }),
+    );
     const sent = await web.post<Message>(`/api/chats/${bot.chatId}/messages`, {
       text: "这台机器现在什么情况",
     });
@@ -181,10 +192,125 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(next.at(-1)!.parts, [
       { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },
     ]);
+  });
 
-    // 在临时库删掉之前结束 runner，让它断开的记录写完。
-    runner.kill();
-    await until(() => deps.hub.machines().length === 0);
-    await deps.persist.settled();
+  test("自动接话 → 公开联系同事 → 同事回复 → 发起者汇总一次 → 沿用群上下文追问", async () => {
+    const create = async (name: string, prompt: string) => {
+      const response = await web.post<Bot>("/api/bots", { name, prompt });
+      assert.equal(response.status, 200);
+      return response.body;
+    };
+    const editor = await create("编辑", "写上新文案");
+    const sales = await create("销售", "查今年的库存");
+    const group = await web.post<Chat>("/api/chats", {
+      name: "发布群",
+      memberBotIds: [editor.id, sales.id],
+      autoReply: true,
+    });
+    assert.equal(group.status, 200);
+    const path = "/api/chats/" + group.body.id + "/messages";
+    const history = async () => (await web.get<MessagePage>(path)).body.messages;
+    const calls: { text: string; tools: string[] }[] = [];
+    const task = "请核对上新库存";
+    const answer = "本周有二十箱。";
+    const report = "本周上新，限量二十箱。";
+    faux.setResponses(
+      Array.from({ length: 12 }, () => (context) => {
+        const { messages } = context;
+        const last = messages.at(-1)!;
+        const text = textOf(last);
+        const tools = messages.flatMap((m) =>
+          m.role === "system" ? (m.toolsAdded?.map((tool) => tool.name) ?? []) : [],
+        );
+        calls.push({ text, tools });
+        if (text.startsWith('{"candidates":')) {
+          const choices = JSON.parse(text).candidates as { name: string; number: number }[];
+          return fauxAssistantMessage(
+            fauxText(JSON.stringify([choices.find((c) => c.name === "编辑")?.number])),
+          );
+        }
+        if (last.role === "toolResult") return fauxAssistantMessage(fauxText("已经请销售核对。"));
+        if (text.includes("只保留数量")) return fauxAssistantMessage(fauxText("二十箱。"));
+        if (text.includes("缩短一半")) return fauxAssistantMessage(fauxText("新品限量二十箱。"));
+        if (text.includes("跟进一次")) return fauxAssistantMessage(fauxText(report));
+        if (text.includes("来自 编辑 的公开请求")) return fauxAssistantMessage(fauxText(answer));
+        return fauxAssistantMessage(
+          fauxToolCall("message_bot", { bot: "销售", text: task, reportBack: true }),
+          { stopReason: "toolUse" },
+        );
+      }),
+    );
+    events.length = 0;
+    const sent = await web.post<Message>(path, {
+      text: "写上新文案，库存请找同事确认，最后告诉我",
+    });
+    assert.equal(sent.status, 200);
+    const ended = () =>
+      events.filter((e) => e.type === "run" && e.run.endedAt !== undefined).length;
+    await until(
+      () => ended() >= 3 || events.some((e) => e.type === "part" && e.part.kind === "notice"),
+    );
+    await deps.runs.settled();
+    const saved = await history();
+    assert.equal(saved.length, 5, JSON.stringify(saved.map((m) => m.parts)));
+    assert.deepEqual(
+      saved.map((m) => m.id),
+      events.flatMap((e) => (e.type === "message" ? [e.message.id] : [])),
+    );
+    assert.deepEqual(
+      saved.slice(1).map((m) => m.author.id),
+      [editor.id, editor.id, sales.id, editor.id],
+    );
+    const [, first, request, result, summary] = saved;
+    assert.equal(first?.run?.status, "succeeded");
+    assert.ok(
+      first?.parts.some((p) => p.kind === "tool" && p.tool === "message_bot" && p.state === "ok"),
+    );
+    assert.equal(request?.reference?.id, sent.body.id);
+    assert.deepEqual(request?.parts, [{ kind: "text", text: "@销售 " + task }]);
+    assert.equal(result?.reference?.id, request?.id);
+    assert.equal(summary?.reference?.id, result?.id);
+    assert.deepEqual(result?.parts, [{ kind: "text", text: answer }]);
+    assert.deepEqual(summary?.parts, [{ kind: "text", text: report }]);
+    assert.equal(calls.length, 5);
+    assert.equal(calls[0]!.tools.length, 0);
+    assert.ok(calls[1]!.tools.includes("message_bot"));
+    for (const msg of [result, summary]) assert.equal(msg?.run?.independent, true);
+    const independent = calls.filter(
+      (c) => c.text.includes("来自 编辑 的公开请求") || c.text.includes("跟进一次"),
+    );
+    assert.equal(independent.length, 2);
+    for (const call of independent) {
+      assert.match(call.text, /写上新文案/);
+      for (const name of [
+        "delegate_task",
+        "message_bot",
+        "im",
+        "device",
+        "computer",
+        "routine",
+        "session_search",
+        "team_brief",
+      ])
+        assert.ok(!call.tools.includes(name), name);
+    }
+    assert.ok(independent.some((c) => c.text.includes(answer)));
+    // 最后一条是编辑的独立汇总，引用的是销售。原成员的短追问仍应直接交给编辑的普通群会话。
+    assert.equal((await web.post(path, { text: "缩短一半" })).status, 200);
+    await until(() => ended() >= 4);
+    await deps.runs.settled();
+    assert.equal(calls.length, 6);
+    const shorter = (await history()).at(-1)!;
+    assert.equal(shorter.author.id, editor.id);
+    assert.equal(shorter.run?.independent, undefined);
+    assert.match(calls.at(-1)!.text, /本周上新，限量二十箱/);
+    assert.deepEqual(shorter.parts, [{ kind: "text", text: "新品限量二十箱。" }]);
+    assert.equal((await web.post(path, { text: "只保留数量", replyTo: summary!.id })).status, 200);
+    await until(() => ended() >= 5);
+    await deps.runs.settled();
+    assert.equal(calls.length, 7);
+    assert.match(calls.at(-1)!.text, /本周上新，限量二十箱/);
+    assert.deepEqual((await history()).at(-1)!.parts, [{ kind: "text", text: "二十箱。" }]);
+    assert.deepEqual(deps.hub.running(), []);
   });
 });

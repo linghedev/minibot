@@ -48,6 +48,7 @@ async function eligibleMachineName(tx: Executor, machineId: string): Promise<str
 
 /** Bot 这一层要用的东西。后三项是别的功能的动作（对话的 `runs`、连接的 `connections`），由 `app.ts` 交进来。 */
 export type BotsServiceDeps = {
+  preserveUsage: (tx: Executor, target: { botId: string }) => Promise<void>;
   db: Db;
   /** 机器是否在线、Bot 是否在执行、停掉 Bot 的任务。 */
   hub: Hub;
@@ -213,10 +214,17 @@ export function createBotsService(deps: BotsServiceDeps) {
      * @throws 没有这个 Bot 时 `not-found`
      */
     async remove(id: string): Promise<void> {
-      if (!(await botExists(db, id))) throw new AppError("not-found", "没有这个 Bot");
-      hub.stopBot(id);
-      await deps.settled();
-      await deleteBot(db, id);
+      // 任务提交后才登记到 hub。和派发共用队列，避免漏停正在交接的任务。
+      await deps.exclusive(async () => {
+        if (!(await botExists(db, id))) throw new AppError("not-found", "没有这个 Bot");
+        hub.stopBot(id);
+        // 只等回复落库。任务结束的监听函数可能排入新的派发，不能在这里等它们。
+        await deps.settled();
+        await db.transaction(async (tx) => {
+          await deps.preserveUsage(tx, { botId: id });
+          await deleteBot(tx, id);
+        });
+      });
       await deps.onRemoved?.(id);
       await deps.pruneConnections();
       events.publish({ type: "changed", resource: "bots" });

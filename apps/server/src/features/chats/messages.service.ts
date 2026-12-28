@@ -7,6 +7,7 @@
  */
 import {
   messageReference,
+  type GroupMention,
   type MessageReference,
   type TaskDeviceTarget,
   type Author,
@@ -64,6 +65,9 @@ export type StoreInput = {
   chatId: string;
   author: Exclude<Author, { kind: "bot" }>;
   text: string;
+  mentions?: GroupMention[] | undefined;
+  /** 消息及附件写入后、提交前，同一事务里记录后续要处理的工作。 */
+  onStored?: ((tx: Executor, id: string) => Promise<void>) | undefined;
   replyTo?: string | undefined;
   clientMessageId?: string | undefined;
   deviceTargets?: TaskDeviceTarget[] | undefined;
@@ -158,10 +162,12 @@ export function createMessagesService(deps: {
           }),
           fireId: input.fireId,
           reference,
+          mentions: input.mentions?.length ? input.mentions : undefined,
           parts: [{ kind: "text", text: input.text }],
         });
         await attachments.attach(tx, inserted.id, input.attachments);
         await input.external?.stored(tx, inserted.id);
+        await input.onStored?.(tx, inserted.id);
         return inserted;
       });
       const attached =

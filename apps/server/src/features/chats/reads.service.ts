@@ -32,7 +32,7 @@ export function createReadsService(deps: { db: Db; events: Events; settled: () =
 
   // 标成读到 `messageId` 那条，发 `read` 事件。还从没读过（没有 `readAt`）时不发：`read` 事件的 `readAt` 必须有值。
   async function mark(memberId: string, chatId: string, messageId: string): Promise<ReadState> {
-    await upsertRead(db, memberId, chatId, messageId);
+    await upsertRead(db, [memberId], chatId, messageId);
     const state = (await states(memberId, chatId)).get(chatId) ?? { unread: false };
     if (state.readAt !== undefined)
       events.publishToMember(memberId, {

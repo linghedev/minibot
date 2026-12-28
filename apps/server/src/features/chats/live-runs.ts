@@ -32,6 +32,10 @@ export type LiveRun = {
   origin?: RunOrigin;
   /** 由触发消息确定的名单。派发时还要再检查群聊最新设置。 */
   teammates?: Job["teammates"];
+  /** 仅在群聊里由成员直接唤醒时开放异步联系，插话混用身份后撤销。 */
+  groupCollaboration?: boolean;
+  /** 最初唤醒这个 Bot 的消息，插话不会改写这项。 */
+  triggerId?: string;
   endedAt?: Date;
   flush?: NodeJS.Timeout | undefined;
 };

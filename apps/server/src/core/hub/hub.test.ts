@@ -434,6 +434,71 @@ test("同一个 callId 重发时不再执行，回的是第一次的结果", asy
   );
 });
 
+test("读取中的资料只查一次，撤权后重连重发需要再核对接入，也不能换参数", async () => {
+  let reads = 0;
+  let active = true;
+  const hub = createHub(joinKeyOnly("k"), {
+    calls: {
+      source_read: async () => {
+        reads++;
+        if (!active) throw new Error("接入已断开");
+        return "飞书文档正文";
+      },
+    },
+  });
+  const first = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const call = {
+    type: "call",
+    jobId,
+    callId: "c1",
+    tool: "source_read",
+    args: { source: { kind: "feishu_doc", documentId: "doc1" } },
+  };
+  first.receive(call);
+  first.receive(call);
+  await settled();
+  assert.equal(reads, 1);
+  assert.equal(first.sent.at(-1)?.content, "飞书文档正文");
+  const second = connect(hub, { running: [jobId] });
+  active = false;
+  second.receive(call);
+  await settled();
+  assert.equal(reads, 2);
+  assert.equal(second.sent.at(-1)?.error, "接入已断开");
+  second.receive({ ...call, args: { source: { kind: "feishu_doc", documentId: "doc2" } } });
+  await settled();
+  assert.match(second.sent.at(-1)?.error, /调用编号已用于其他内容/);
+  assert.equal(reads, 2);
+  assert.doesNotMatch(JSON.stringify(second.sent), /飞书文档正文/);
+});
+
+test("重连改了同一调用的参数不能拿到旧回执，也不能执行第二次", async () => {
+  let count = 0;
+  const hub = createHub(joinKeyOnly("k"), {
+    calls: {
+      routine: async () => {
+        count++;
+        return "已创建";
+      },
+    },
+  });
+  const first = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const original = routineCall(jobId);
+  first.receive(original);
+  await settled();
+  const second = connect(hub, { running: [jobId] });
+  second.receive({ ...original, args: { ...original.args, instruction: "修改之后的指令" } });
+  await settled();
+  assert.equal(second.sent.at(-1)?.ok, false);
+  assert.match(second.sent.at(-1)?.error, /调用编号已用于其他内容/);
+  second.receive(original);
+  await settled();
+  assert.equal(second.sent.at(-1)?.content, "已创建");
+  assert.equal(count, 1);
+});
+
 test("没有处理函数、处理函数抛错时回失败的 result", async () => {
   const bare = createHub(joinKeyOnly("k"));
   const ws = connect(bare);

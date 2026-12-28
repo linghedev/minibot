@@ -7,6 +7,7 @@
  */
 import type { RunStatus } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
+import type { Events } from "#core/ws/events.ts";
 import type { LiveRun, LiveRuns } from "./live-runs.ts";
 import { updateMessageParts } from "./messages.repository.ts";
 import { finishRun, type RunEnding } from "./runs.repository.ts";
@@ -28,6 +29,7 @@ export type EndedRun = {
 export function createRunFinish(deps: {
   db: Db;
   live: LiveRuns;
+  events: Events;
   routing: typeof import("#features/im/delivery.service.ts").routing;
 }) {
   const { db, live } = deps;
@@ -58,18 +60,37 @@ export function createRunFinish(deps: {
         });
       } catch (error) {
         console.error(`保存任务 ${run.id} 的回复失败，只保存它的状态：`, error);
+        // 定时存下的片段不代表同事的最终结果。重启后也不能凭成功状态取走这些片段。
+        if (
+          (run.groupCollaboration || run.origin?.kind === "delegated") &&
+          (job.status === "succeeded" || job.status === "partial")
+        ) {
+          ending.status = "failed";
+          ending.error = "未能保存完整的协作回复";
+        }
         await finishRun(db, run.id, ending);
+        if (ending.status === "failed" && job.status !== "failed") {
+          // 页面收到的首个结束事件早于最终写入。这里用实际保存的状态纠正它。
+          job.status = "failed";
+          deps.events.publish({
+            type: "run",
+            chatId: run.chatId,
+            messageId: run.messageId,
+            botId: run.botId,
+            run: live.run(run),
+          });
+        }
       } finally {
         live.remove(run.id);
       }
-      if (job.status === "running") return;
+      if (!ending.status || ending.status === "running") return;
       const done: EndedRun = {
         id: run.id,
         chatId: run.chatId,
         botId: run.botId,
         messageId: run.messageId,
         ...(run.fireId !== null && { fireId: run.fireId }),
-        status: job.status,
+        status: ending.status,
       };
       for (const listener of listeners)
         try {

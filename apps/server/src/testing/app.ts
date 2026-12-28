@@ -31,6 +31,7 @@ export type TestDeps = App;
 export async function testDeps(
   db: Db,
   over: {
+    selectText?: import("#core/llm/short-text.ts").ShortText;
     imConnect?: import("#features/im/adapter.ts").Connect;
     models?: Models;
     joinKey?: JoinKeyService;
@@ -40,6 +41,7 @@ export async function testDeps(
 ): Promise<TestDeps> {
   await loadSettings(db);
   const app = assemble({
+    ...(over.selectText && { selectText: over.selectText }),
     db,
     models: over.models ?? (await testModels()),
     joinKey: over.joinKey ?? createJoinKeyService({ db, stored: TEST_JOIN_KEY }),

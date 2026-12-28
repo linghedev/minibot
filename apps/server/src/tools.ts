@@ -9,6 +9,9 @@
  */
 import type { DeviceOperations } from "#features/devices/operations.service.ts";
 import type { RunsService } from "#features/chats/runs.service.ts";
+import type { BriefingService } from "#features/briefing/briefing.service.ts";
+import type { SourcesService } from "#features/sources/sources.service.ts";
+import { sourceReadTool } from "#features/sources/source-read.tool.ts";
 import type { CallHandlers } from "#core/hub/hub.ts";
 import type { DocsService } from "#features/docs/docs.service.ts";
 import { docTool } from "#features/docs/docs.tool.ts";
@@ -26,6 +29,8 @@ import type { TeamMemoryService } from "#features/team-memory/team-memory.servic
 
 /** 处理函数用到的各功能的 service。 */
 export type CallDeps = {
+  briefing: BriefingService;
+  sources: SourcesService;
   runs: RunsService;
   devices: DeviceOperations;
   im: ImService;
@@ -44,6 +49,9 @@ export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
     device: (source, args) => deps().devices.call(source, args),
     delegate_task: (source, args) => deps().runs.delegate(source, args),
+    message_bot: (source, args) => deps().runs.messageBot(source, args),
+    team_brief: (source) => deps().briefing.read(source),
+    source_read: (source, args) => sourceReadTool(deps().sources)(source, args),
     im: (source, args) => imTool(deps().im)(source, args),
     doc: (source, args) => docTool(deps().docs)(source, args),
     routine: (source, args) => routineTool(deps().routines)(source, args),

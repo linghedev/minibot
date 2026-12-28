@@ -48,7 +48,7 @@ export type WakeBot = Pick<
   | "thinking"
   | "memory"
   | "memoryRevision"
->;
+> & { workspaceAuthorized: boolean | null };
 
 /** 唤醒 Bot 时要用的几项设置。 */
 export type WakeSettings = {
@@ -118,13 +118,15 @@ export async function listWakeBots(db: Executor): Promise<WakeBot[]> {
       name: bots.name,
       machineId: bots.machineId,
       workspaceAssignment: bots.workspaceAssignment,
+      workspaceAuthorized: machines.workspace,
       prompt: bots.prompt,
       model: bots.model,
       thinking: bots.thinking,
       memory: bots.memory,
       memoryRevision: bots.memoryRevision,
     })
-    .from(bots);
+    .from(bots)
+    .leftJoin(machines, eq(machines.id, bots.machineId));
 }
 
 /** 任务被不同主体插话后，余下步骤不能再沿用原来的个人或例行任务权限。 */

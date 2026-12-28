@@ -80,6 +80,8 @@ export type JobState = {
   machineId: string;
   botId: string;
   sessionId: string;
+  /** 独立协作不使用对话的日常会话，也不能继续安排其他任务。 */
+  independent?: boolean;
   status: "running" | JobStatus;
   error?: string | undefined;
   parts: Part[];
@@ -179,6 +181,7 @@ export type CallReply = {
   routine?: { id: string; name: string };
   skill?: SkillChange;
   draft?: NonNullable<Extract<Part, { kind: "tool" }>["draft"]>;
+  imDraft?: NonNullable<Extract<Part, { kind: "tool" }>["imDraft"]>;
   /** `mcp` 工具成功改动了一条连接（D5）：填进那次工具调用的 `connection` 字段。 */
   connection?: Extract<Part, { kind: "tool" }>["connection"];
   /** `mcp` 工具改动连接之后这个 Bot 能用的全部连接工具（D5）：换掉这次任务的清单，并随 `result` 发给 runner。 */
@@ -234,6 +237,8 @@ type Outcome =
   | { ok: false; error: string };
 
 const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
+
+type RecordedCall = { digest: string; result?: Promise<Outcome> };
 
 // Pi 扩展不能用同名别名绕过内置工具的记录规则。
 const isToolName = (job: JobState, name: string): name is ToolName =>
@@ -314,7 +319,8 @@ function toolTarget(tool: ToolName, args: unknown): string {
       .filter(Boolean)
       .join(" ");
   if (tool === "doc") return storable(joined("op", "docId").slice(0, TOOL_ARGS_MAX));
-  if (tool === "delegate_task") return storable(joined("bot").slice(0, TOOL_ARGS_MAX));
+  if (tool === "delegate_task" || tool === "message_bot")
+    return storable(joined("bot").slice(0, TOOL_ARGS_MAX));
   if (tool === "skill" && a.action === "reference") return storable(joined("action", "path"));
   // 联网工具只展示查询对象，不保存代理设置等额外参数。
   if (tool === "web_search" || tool === "fetch_content") {
@@ -367,7 +373,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   // 回执在传输中丢失时，重发的 done 仍要确认，已处理的记忆只收一次。
   const receivedDone = new Map<string, number>();
   // 执行中的任务已经收到的调用：任务 id → `callId` → 结果。任务结束时整个删掉。
-  const calls = new Map<string, Map<string, Promise<Outcome>>>();
+  const calls = new Map<string, Map<string, RecordedCall>>();
   // 设备由业务层按持久化的操作号去重。重连时必须重新检查身份，不在通用缓存中保留个人数据。
   const deviceCalls = new Map<
     string,
@@ -384,6 +390,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
   // `skill` 工具调用认出的技能（工具调用 id → 技能），和 `skill` 调用成功后报上来、还没对上工具调用的改动（D4）。
   // 和 `routine` 一样是先有 `result` 后有 `tool_end`：`install` 按文件夹名、`remove` 和 `move` 按名称对上。任务结束时整个删掉。
   const drafts = new WeakMap<JobState, Map<string, NonNullable<CallReply["draft"]>>>();
+  const imDrafts = new WeakMap<JobState, Map<string, NonNullable<CallReply["imDraft"]>>>();
   const skillRefs = new Map<string, Map<string, SkillRef>>();
   const skillChanges = new Map<string, SkillChange[]>();
   // `mcp` 工具调用的参数（工具调用 id → `mcpKey`），和 `call` 成功改动了连接后的结果（`mcpKey` → `connection` 字段）。对法同上。
@@ -548,6 +555,11 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       const draft =
         started.tool === "skill" && event.ok ? drafts.get(job)?.get(event.id) : undefined;
       drafts.get(job)?.delete(event.id);
+      const imDraft =
+        started.tool === "im" && started.target === "draft" && event.ok
+          ? imDrafts.get(job)?.get(event.id)
+          : undefined;
+      imDrafts.get(job)?.delete(event.id);
       const skill = event.ok
         ? takeSkillChange(job.id, skillRefs.get(job.id)?.get(event.id))
         : undefined;
@@ -572,6 +584,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
         }),
         ...(event.ok && ref && name && { routine: { action: ref.action, name: storable(name) } }),
         ...(draft && { draft }),
+        ...(imDraft && { imDraft }),
         ...(skill && { skill: { ...skill, name: storable(skill.name) } }),
         ...(event.ok && connection && { connection }),
       };
@@ -724,6 +737,16 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     else if (dispatches.get(job.id)?.stopping)
       outcome = { ok: false, error: "任务正在停止，不能再调用工具" };
     else if (!handle) outcome = { ok: false, error: `server 还不支持 ${msg.tool} 工具` };
+    else if (
+      job.independent &&
+      (msg.tool === "routine" ||
+        msg.tool === "message_bot" ||
+        msg.tool === "delegate_task" ||
+        msg.tool === "team_brief" ||
+        msg.tool === "im" ||
+        msg.tool === "device")
+    )
+      outcome = { ok: false, error: "协作任务只能处理本次交接" };
     else if (msg.tool === "im" && !dispatches.get(job.id)?.message.im)
       outcome = { ok: false, error: "当前任务没有聊天软件发送权限" };
     else if (msg.tool === "device") {
@@ -793,9 +816,27 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     } else if (deviceCalls.get(job.id)?.has(msg.callId))
       outcome = { ok: false, error: "调用编号已用于设备操作" };
     else {
-      const seen = calls.get(job.id) ?? new Map<string, Promise<Outcome>>();
+      const seen = calls.get(job.id) ?? new Map<string, RecordedCall>();
       calls.set(job.id, seen);
-      outcome = seen.get(msg.callId);
+      // 重连只应重发原包。相同编号换过目标或正文时不能直接交回上一次的成功回执。
+      const digest = createHash("sha256")
+        .update(JSON.stringify([msg.tool, msg.args]))
+        .digest("hex");
+      const prior = seen.get(msg.callId);
+      if (prior && prior.digest !== digest)
+        outcome = { ok: false, error: "调用编号已用于其他内容" };
+      else outcome = prior?.result;
+      if (!outcome && msg.tool === "im" && msg.args.action === "draft") {
+        const { toolCallId } = msg.args;
+        const part = job.parts.find((p) => p.kind === "tool" && p.id === toolCallId);
+        if (
+          part?.kind !== "tool" ||
+          part.tool !== "im" ||
+          part.target !== "draft" ||
+          part.state !== "running"
+        )
+          outcome = { ok: false, error: "找不到正在起草的聊天软件工具步骤" };
+      }
       if (!outcome) {
         const { id: jobId, botId, sessionId } = job;
         // 放在 async 函数里调用，处理函数同步抛出的错误也变成失败的结果，不会让进程退出。
@@ -819,6 +860,11 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
               const pending = drafts.get(job) ?? new Map();
               pending.set(msg.args.toolCallId, reply.draft);
               drafts.set(job, pending);
+            }
+            if (reply.imDraft && msg.tool === "im" && msg.args.action === "draft") {
+              const pending = imDrafts.get(job) ?? new Map();
+              pending.set(msg.args.toolCallId, reply.imDraft);
+              imDrafts.set(job, pending);
             }
             if (reply.skill && jobs.has(jobId)) {
               const changes = skillChanges.get(jobId) ?? [];
@@ -852,7 +898,17 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
             error: error instanceof Error ? error.message : String(error),
           }),
         );
-        seen.set(msg.callId, outcome);
+        const entry: RecordedCall = { digest, result: outcome };
+        seen.set(msg.callId, entry);
+        // 读取期间合并重发，完成后只留参数摘要。断线期间成员可能离群，业务接入也可能被撤回。
+        if (
+          msg.tool === "source_read" ||
+          msg.tool === "team_brief" ||
+          msg.tool === "session_search"
+        ) {
+          outcome = await outcome;
+          delete entry.result;
+        }
       }
     }
     // 回在收到这条 `call` 的连接上。等结果的时候 runner 换了连接也不要紧：它会在新连接上重发，那一条再回一次。
@@ -1005,6 +1061,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
         machineId,
         botId: input.bot.id,
         sessionId: input.sessionId,
+        ...(input.independent && { independent: true }),
         status: "running",
         parts: [],
         partial: false,
