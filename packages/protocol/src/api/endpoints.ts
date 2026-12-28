@@ -49,7 +49,15 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
-import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
+import type {
+  Routine,
+  TriggerResult,
+  UpdateRoutineBody,
+  CreateHook,
+  HookFilter,
+  HookEvent,
+  HookResult,
+} from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
   DraftDecision,
@@ -181,6 +189,11 @@ export type Api = ExtensionApi &
     "DELETE /api/routines/:id": { response: Ok };
     /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
     "POST /api/routines/:id/trigger": { response: TriggerResult };
+    "GET /api/triggers": { response: Routine[] };
+    "POST /api/triggers": { body: CreateHook; response: Routine };
+    "PATCH /api/triggers/:id": { body: { filter: HookFilter }; response: Routine };
+    "GET /api/triggers/:id/events": { response: HookEvent[] };
+    "POST /api/trigger-events/:id/replay": { response: HookResult };
 
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };

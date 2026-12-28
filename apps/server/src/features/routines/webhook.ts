@@ -3,19 +3,30 @@
  * 请求带来的内容是外部系统给的数据，不可信：附在指令后面，写明那是数据、不是指令，正文原样放进代码块。
  */
 
+import type { HookRequest, HookFilter } from "@minibot/protocol/api";
 /**
  * webhook 请求正文的上限（字节）。只为 server 自己不被撑坏，不为给模型省 token：不超过的原样交给 Bot。
  * 超过时请求被拒绝（413），不截断。
  */
 export const WEBHOOK_BODY_MAX = 256 * 1024;
 
-/** 一次 webhook 请求带来的内容，`query` 按出现的先后，同名的参数各占一项。 */
-export type HookRequest = {
-  method: string;
-  query: [string, string][];
-  contentType?: string;
-  body: string;
-};
+/** GET 匹配查询参数，POST 只读 JSON 自有字段。正文保留原文供重放。 */
+export function matchesHook(request: HookRequest, filter: HookFilter): boolean {
+  if (!filter) return true;
+  if (request.method === "GET")
+    return request.query.some(([k, v]) => k === filter.field && v === filter.value);
+  let current: unknown;
+  try {
+    current = JSON.parse(request.body);
+  } catch {
+    return false;
+  }
+  for (const key of filter.field.split(".")) {
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, key)) return false;
+    current = (current as Record<string, unknown>)[key];
+  }
+  return (current === null || typeof current !== "object") && String(current) === filter.value;
+}
 
 /**
  * webhook 触发时发进对话的文字：指令在前，请求带来的内容附在后面，用分隔线和代码块隔开并写明那是数据，不是指令。

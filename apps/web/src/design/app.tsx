@@ -47,6 +47,7 @@ import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
+import { TriggersView } from "#views/triggers.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
@@ -630,6 +631,61 @@ function DesignReset() {
   );
 }
 
+function DesignTriggers() {
+  const s = useDesign();
+  const [rows, setRows] = useState(s.routines);
+  const [active, select] = useState("r-signup");
+  return (
+    <TriggersView
+      bots={s.bots}
+      chats={s.chats}
+      routines={rows}
+      active={active}
+      select={select}
+      history={
+        active === "r-signup"
+          ? [
+              {
+                id: "signup",
+                createdAt: rows.find((r) => r.id === active)?.lastAt ?? 0,
+                request: { method: "POST", query: [], body: '{"registered":42,"capacity":50}' },
+                status: "succeeded",
+                reply: "已报名 42 人，还剩 8 个名额。",
+                replayOf: null,
+              },
+            ]
+          : []
+      }
+      save={async (body) => {
+        const row =
+          "botId" in body
+            ? {
+                id: crypto.randomUUID(),
+                name: body.name,
+                instruction: body.instruction,
+                botId: body.botId,
+                chatId: s.bots.find((b) => b.id === body.botId)!.chatId,
+                enabled: true,
+                count: 0,
+                webhook: undefined,
+              }
+            : rows.find((r) => r.id === ("id" in body ? body.id : body.routineId))!;
+        const updated = {
+          ...row,
+          filter: body.filter,
+          webhook: row.webhook ?? "https://example.org/hook/" + row.id,
+        };
+        setRows([updated, ...rows.filter((r) => r.id !== row.id)]);
+        return updated;
+      }}
+      replay={async () => {
+        actions.triggerRoutine(active);
+        return { fireId: crypto.randomUUID() };
+      }}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -648,6 +704,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="triggers" element={page(<DesignTriggers />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />

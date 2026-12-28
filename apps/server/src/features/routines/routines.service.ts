@@ -11,15 +11,26 @@
  */
 import { randomBytes } from "node:crypto";
 import type { RoutineArgs, RoutineSchedule } from "@minibot/protocol";
-import type { Routine } from "@minibot/protocol/api";
+import type {
+  Routine,
+  CreateHook,
+  HookRequest,
+  HookFilter,
+  HookResult,
+} from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { CallSource } from "#core/hub/hub.ts";
 import type { Events } from "#core/ws/events.ts";
 import { parseTimezone } from "#features/settings/timezone.ts";
-import { presentRoutine } from "./routines.presenter.ts";
+import { presentHookEvent, presentRoutine } from "./routines.presenter.ts";
 import {
   botExists,
+  botChannel,
+  finishHook,
+  recordHook,
+  recentHooks,
+  replaySource,
   deleteRoutine,
   findBotRoutine,
   findChat,
@@ -36,7 +47,7 @@ import {
 } from "./routines.repository.ts";
 import { checkCron, cronText, parseAt } from "./schedule.ts";
 import type { Scheduler } from "./scheduler.service.ts";
-import type { HookRequest } from "./webhook.ts";
+import { matchesHook } from "./webhook.ts";
 
 const NAME_MAX = 60;
 const INSTRUCTION_MAX = 20_000;
@@ -171,6 +182,37 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
     return row;
   }
 
+  async function receive(
+    target: RoutineRow,
+    request: HookRequest,
+    replayOf?: string,
+  ): Promise<HookResult> {
+    const matched = matchesHook(request, target.hookFilter);
+    const eventId = await recordHook(db, {
+      routineId: target.id,
+      request,
+      replayOf: replayOf ?? null,
+      status: !target.enabled ? "failed" : matched ? "running" : "filtered",
+    });
+    if (!target.enabled) throw new AppError("conflict", "这条例行任务已经停用，这次调用没有触发");
+    if (!matched) return { filtered: true };
+    try {
+      const fireId = await scheduler.fire(target.id, "webhook", { ...request, eventId });
+      if (!fireId) throw new AppError("not-found", "没有这个 webhook");
+      return { fireId };
+    } catch (error) {
+      await finishHook(db, eventId, "failed", null);
+      throw error;
+    }
+  }
+
+  async function saveHook(row: RoutineRow | undefined, base: string) {
+    if (!row) throw new AppError("not-found", "没有这条例行任务");
+    deps.routineChanged?.(row.id);
+    changed(row.botId);
+    return presentRoutine(row, { base, timezone: await deps.defaultTimezone() });
+  }
+
   return {
     // ---- Bot 的 `routine` 工具 ----
 
@@ -246,6 +288,7 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
         edits.push("webhook-on");
       } else if (args.webhook === false && row.webhookToken) {
         changes.webhookToken = null;
+        changes.hookFilter = null;
         edits.push("webhook-off");
       }
       const next: RoutineRow = { ...row, ...changes };
@@ -372,17 +415,54 @@ export function createRoutinesService(deps: RoutinesServiceDeps) {
       await hookTarget(token);
     },
 
-    /**
-     * webhook 被调用（PRD R-4）。请求带来的内容附在指令后面交给 Bot（`webhookText`）。返回时 Bot 已经唤醒，还没做完。
-     * @returns 这次的触发标记
-     * @throws 没有这个随机串时 `not-found`；这条例行任务被停用了时 `conflict`，不触发
-     */
-    async hook(token: string, request: HookRequest): Promise<string> {
-      const target = await hookTarget(token);
-      if (!target.enabled) throw new AppError("conflict", "这条例行任务已经停用，这次调用没有触发");
-      const fireId = await scheduler.fire(target.id, "webhook", request);
-      if (!fireId) throw new AppError("not-found", "没有这个 webhook");
-      return fireId;
+    /** 已开通的入口和可选的定时任务共用一份列表。 */
+    async triggers(base: string) {
+      const timezone = await deps.defaultTimezone();
+      return (await listAllRoutines(db)).map((row) => presentRoutine(row, { base, timezone }));
+    },
+    /** 已有任务保留原定时和对话，直接选择 Bot 时新建只用 webhook 的任务。 */
+    async createHook(body: CreateHook, base: string) {
+      const config = { webhookToken: newToken(), hookFilter: body.filter };
+      if ("routineId" in body) {
+        const row = await findRoutine(db, body.routineId);
+        if (!row) throw new AppError("not-found", "没有这条例行任务");
+        if (row.webhookToken) throw new AppError("conflict", "这条例行任务已有 Webhook");
+        return saveHook(await updateRoutine(db, row.id, config), base);
+      }
+      const channelId = await botChannel(db, body.botId);
+      if (!channelId) throw new AppError("not-found", "没有这个 Bot");
+      const name = checkName(body.name);
+      await assertUniqueName(body.botId, name);
+      return saveHook(
+        await insertRoutine(db, {
+          ...config,
+          botId: body.botId,
+          channelId,
+          name,
+          instruction: body.instruction,
+        }),
+        base,
+      );
+    },
+    /** 改规则后重放和新请求都按新规则处理。 */
+    async filterHook(id: string, filter: HookFilter, base: string) {
+      if (!(await findRoutine(db, id))?.webhookToken)
+        throw new AppError("not-found", "没有这个 webhook");
+      return saveHook(await updateRoutine(db, id, { hookFilter: filter }), base);
+    },
+    /** 返回最近的请求，最新的在前。 */
+    async history(id: string) {
+      return (await recentHooks(db, id)).map(presentHookEvent);
+    },
+    /** 重放不会修改原记录，也不能指定另一个目标。 */
+    async replay(id: string) {
+      const source = await replaySource(db, id);
+      if (!source?.target.webhookToken) throw new AppError("not-found", "找不到原来的触发器");
+      return receive(source.target, source.request, id);
+    },
+    /** 过滤未命中时只写历史，命中后返回对话中的触发标记。 */
+    async hook(token: string, request: HookRequest) {
+      return receive(await hookTarget(token), request);
     },
 
     /**
