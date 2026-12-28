@@ -1,7 +1,7 @@
 /**
  * `/ws` 上的消息：server 推给网页的事件，和网页发给 server 的消息。一条 WebSocket 消息是一个 JSON。
  */
-import type { Message, Part, Run } from "./messages.ts";
+import type { Message, Part, Run, ReactionBody } from "./messages.ts";
 import type { LoginStep } from "./providers.ts";
 
 /**
@@ -42,6 +42,7 @@ export type ChangedResource =
 export type ServerEvent =
   | { type: "device.request"; id: string; status: import("./devices.ts").DeviceStatus }
   | { type: "doc.changed"; docId: string; seq: number; allVersions?: boolean }
+  | ({ type: "reaction"; chatId: string; messageId: string; memberId: string } & ReactionBody)
   | { type: "message"; message: Message }
   | { type: "part.delta"; chatId: string; messageId: string; index: number; text: string }
   | { type: "part"; chatId: string; messageId: string; index: number; part: Part }

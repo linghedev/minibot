@@ -11,6 +11,7 @@ import {
   messageText,
   findMentions,
   retryMode,
+  type ReactionBody,
   type RetryMessageBody,
 } from "@minibot/protocol/api";
 import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
@@ -18,6 +19,7 @@ import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "./fixtures.ts";
 import { withMachineFixtures } from "./machine-fixtures.ts";
 import { canMoveWorkspace, workspaceProblem, workspaceStatus } from "#lib/bots/workspace.ts";
+import { updateReactions } from "#lib/chats/messages.ts";
 import { ApiFailure } from "#lib/errors.ts";
 
 import type {
@@ -420,6 +422,14 @@ export const actions = {
     if (blocked) throw new ApiFailure(409, workspaceProblem(blocked) ?? "工作环境暂不可用");
     const request = post(chatId, { kind: "member", id: state.meId }, text, undefined, replyTo);
     for (const botId of recipients) wake(botId, chatId, text, undefined, undefined, request);
+  },
+  react(memberId: string, { id, body }: { id: string; body: ReactionBody }) {
+    set((s) => ({
+      reactions: new Map(s.reactions).set(
+        id,
+        updateReactions(s.reactions.get(id) ?? [], { ...body, memberId }),
+      ),
+    }));
   },
   async retry({ id, body }: { id: string; body: RetryMessageBody }) {
     await sleep(400);

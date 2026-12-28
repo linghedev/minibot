@@ -9,6 +9,7 @@
 import {
   type Message,
   type MessagePage,
+  reactionBodySchema,
   messagesQuerySchema,
   retryMessageBodySchema,
   searchMessagesQuerySchema,
@@ -36,6 +37,11 @@ export function createMessagesRoutes(messages: MessagesService, runs: RunsServic
       const body = await parseBody(c, sendMessageBodySchema);
       const memberId = currentMember(c).id;
       return c.json((await runs.send(c.req.param("id"), memberId, body)) satisfies Message);
+    })
+    .post("/messages/:id/reaction", async (c) => {
+      const body = await parseBody(c, reactionBodySchema);
+      await messages.react(c.req.param("id"), currentMember(c).id, body);
+      return c.json({ ok: true } satisfies Ok);
     })
     .post("/messages/:id/retry", async (c) => {
       const body = await parseBody(c, retryMessageBodySchema);

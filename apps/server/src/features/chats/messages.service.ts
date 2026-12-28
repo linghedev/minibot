@@ -11,6 +11,7 @@ import {
   type TaskDeviceTarget,
   type Author,
   type Message,
+  type ReactionBody,
   type MessagePage,
   type MessagesQuery,
   type Part,
@@ -26,6 +27,8 @@ import { chatExists } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage } from "./messages.presenter.ts";
 import {
+  setReaction,
+  pageReactions,
   insertMessage,
   latestMessages,
   type MessageRow,
@@ -97,6 +100,11 @@ export function createMessagesService(deps: {
   const { db, events, live, attachments } = deps;
 
   return {
+    /** 只广播实际变化，重复请求不产生事件。 */
+    async react(messageId: string, memberId: string, body: ReactionBody) {
+      const chatId = await db.transaction((tx) => setReaction(tx, messageId, memberId, body));
+      if (chatId) events.publish({ type: "reaction", chatId, messageId, memberId, ...body });
+    },
     /**
      * 替 Bot 发一条只有一段的消息：写进 `messages` 表，再发 `message` 事件。
      * @returns 存好的消息
@@ -194,7 +202,11 @@ export function createMessagesService(deps: {
       const limit = query.limit ?? PAGE_DEFAULT;
       const rows = await latestMessages(db, chatId, before, limit + 1);
       const shown = rows.slice(0, limit).toReversed();
-      const [attached, inputs] = await Promise.all([
+      const [reactions, attached, inputs] = await Promise.all([
+        pageReactions(
+          db,
+          shown.map(({ message }) => message.id),
+        ),
         attachments.of(
           shown
             .filter(({ message }) => message.authorKind === "member")
@@ -218,6 +230,8 @@ export function createMessagesService(deps: {
       return {
         messages: shown.map(({ message, run }) => {
           const result = live.message(message, run, attached.get(message.id));
+          const list = reactions.get(message.id);
+          if (list) result.reactions = list;
           if (result.run && !result.run.inputs) {
             const id = result.run.id;
             const records = inputs.flatMap((i) =>

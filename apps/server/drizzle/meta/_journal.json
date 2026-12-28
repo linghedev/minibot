@@ -169,6 +169,13 @@
       "when": 1798380233862,
       "tag": "0023_skill_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798405219647,
+      "tag": "0094_message_reactions",
+      "breakpoints": true
     }
   ]
 }

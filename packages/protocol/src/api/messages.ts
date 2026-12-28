@@ -214,6 +214,7 @@ export function messageReference(message: Message): MessageReference {
  * 这时从接口取到的 `parts` 是到当时为止的内容。
  */
 export type Message = {
+  reactions?: Reaction[];
   /** 外部输入的来源，由 server 从已验证的接入账号生成。 */
   source?: import("./im.ts").ImSource;
   id: string;
@@ -388,3 +389,18 @@ export function findMentions(
   }
   return found;
 }
+
+/** 指定目标状态，重复提交同一请求不会反转回应。 */
+export const reactionBodySchema = z.strictObject(
+  {
+    kind: z.enum(["seen", "agree", "done", "question"], { error: "请选择有效的回应" }),
+    active: z.boolean({ error: "请指定是否添加回应" }),
+  },
+  { error: "回应参数不正确" },
+);
+
+/** 成员身份只取自登录会话。 */
+export type ReactionBody = z.infer<typeof reactionBodySchema>;
+
+/** 一位成员的一种回应，名称从团队成员列表取。 */
+export type Reaction = { kind: ReactionBody["kind"]; memberId: string };

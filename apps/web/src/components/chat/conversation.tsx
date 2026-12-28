@@ -28,6 +28,7 @@ import type {
   Message,
   PiCatalog,
   Provider,
+  ReactionBody,
   RetryMessageBody,
   Skill,
 } from "@minibot/protocol/api";
@@ -45,6 +46,7 @@ export type ConversationDirectory = {
   im?: ImConversation;
   providers: readonly Provider[];
   defaultModel: string | undefined;
+  onReact: (request: { id: string; body: ReactionBody }) => Promise<unknown> | void;
   onRetry: (request: { id: string; body: RetryMessageBody }) => Promise<unknown> | void;
   /** / 选择器只需要成员技能清单和在线机器公布的资源，不读技能正文。 */
   skills?: readonly Skill[] | undefined;
