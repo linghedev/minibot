@@ -20,6 +20,13 @@ import type { ChatState, ReadingPosition } from "#lib/chats/session.ts";
 
 /** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
 export type OlderMessages = {
+  history?: {
+    open: (show: boolean) => void;
+    items: readonly import("#lib/chats/resources.ts").ChatResource[];
+    loading: boolean;
+    error: string | undefined;
+    retry: () => void;
+  };
   hasMore: boolean;
   loading: boolean;
   error?: string | undefined;

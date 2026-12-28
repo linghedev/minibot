@@ -9,6 +9,7 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
 import { WorkingDots } from "#components/status.tsx";
+import { ChatResources } from "#components/chat/chat-resources.tsx";
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
@@ -28,6 +29,7 @@ type GroupChat = Extract<Chat, { kind: "group" }>;
 type SaveGroupChat = (body: UpdateChatBody) => Promise<unknown> | void;
 
 function GroupChatHeader({
+  resources,
   chat,
   bots,
   members,
@@ -36,6 +38,7 @@ function GroupChatHeader({
   menu,
   onSave,
 }: {
+  resources: ReactNode;
   chat: GroupChat;
   bots: GroupChatBots;
   members: readonly MentionCandidate[];
@@ -72,6 +75,7 @@ function GroupChatHeader({
           </span>
         </div>
       </div>
+      {resources}
       <GroupChatSettingsDialog
         open={managing}
         onOpenChange={setManaging}
@@ -218,6 +222,17 @@ export function GroupChatView({
   return (
     <div className="flex h-full flex-col">
       <GroupChatHeader
+        resources={
+          !messageStatus && (
+            <ChatResources
+              key={chat.id}
+              chatId={chat.id}
+              messages={messages}
+              dir={dir}
+              history={older?.history}
+            />
+          )
+        }
         chat={chat}
         bots={bots}
         members={members}
