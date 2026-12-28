@@ -1,6 +1,7 @@
 /**
  * 重试直接指定原回复和任务，保留输入框的草稿。引用和重新生成由成员确认后作为新消息发送。
  */
+import { SaveButton } from "#components/save-button.tsx";
 import {
   messageReference,
   messageText,
@@ -207,6 +208,7 @@ export function MessageActions({
             self ? "left-0" : "right-0",
           )}
         >
+          <SaveButton target={{ kind: "message", id: message.id }} />
           <Button
             variant="ghost"
             size="icon-sm"

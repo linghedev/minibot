@@ -12,6 +12,7 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { SaveInput, SavedItem } from "./saved.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -75,8 +76,12 @@ type ExtensionApi = ImApi & DocApi;
  * `response` 是成功时的响应体。成功一律 200。路径里 `:xxx` 是对应资源的 id。
  * 除注明「不用登录」的以外都要登录。模型转发 `POST /api/stream` 给 runner 用，格式由 pi 决定，不在这里。
  */
-export type Api = ExtensionApi &
-  DeviceApi & {
+export type Api = ExtensionApi & {
+  "GET /api/saved": { response: SavedItem[] };
+  "POST /api/saved": { body: SaveInput; response: Ok };
+  "PATCH /api/saved/:id": { body: { done: boolean }; response: Ok };
+  "DELETE /api/saved/:id": { response: Ok };
+} & DeviceApi & {
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 

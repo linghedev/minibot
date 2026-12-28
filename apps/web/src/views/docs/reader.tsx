@@ -2,6 +2,7 @@
  * 文档阅读界面和宿主之间只交换已确认快照、增量和业务回执。
  * 在线更新沿用同一个视图，切换文档或历史版本时由页面按身份重新挂载。
  */
+import { SaveButton } from "#components/save-button.tsx";
 import {
   createDocRuntime,
   type Change,
@@ -14,7 +15,7 @@ import { DocView, type DocHighlight } from "@minibot/doc/react";
 import "@minibot/doc/style.css";
 import type { DocPage } from "@minibot/protocol/api";
 import { useLayoutEffect, useState, useRef, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { componentDriver } from "#lib/docs/driver.ts";
 import { useCloseDoc, useNextDocState } from "#lib/docs/history.ts";
 import { usePaths } from "#lib/paths.ts";
@@ -31,6 +32,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from "#components/ui/dialog.tsx";
 
 type ReaderProps = {
+  renderTaskAction?: ((dataset: string, row: string) => ReactNode) | undefined;
   snapshot: DocSnapshot;
   batch?: Change[] | undefined;
   receipts: Receipt[];
@@ -79,6 +81,7 @@ export function Reader({
   receipts,
   disabled,
   external,
+  renderTaskAction,
   highlight,
   onRequest,
   readTable,
@@ -96,6 +99,7 @@ export function Reader({
   return (
     <DocView
       view={host.view}
+      renderTaskAction={renderTaskAction}
       highlight={highlight}
       receipts={receipts}
       disabled={disabled}
@@ -208,9 +212,20 @@ export function DocumentView({
   const paths = usePaths();
   const nextState = useNextDocState();
   const { snapshot, info, publication: published } = page;
+  const [search] = useSearchParams();
+  const datasetId = search.get("dataset"),
+    rowId = search.get("row");
+  const container = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (datasetId && rowId)
+      container.current
+        ?.querySelector('.mdoc-repeat[data-kind="tasks"] [data-highlight="row"]')
+        ?.scrollIntoView({ block: "center" });
+  }, [datasetId, rowId]);
+
   const updated = new Date(published?.createdAt ?? info.updatedAt);
   return (
-    <div className="@container h-full overflow-y-auto">
+    <div ref={container} className="@container h-full overflow-y-auto">
       <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pb-24 @lg:px-10 @lg:pt-9">
         <header className="z-10 flex items-start justify-between gap-3 bg-background py-3 @max-lg:contents @lg:sticky @lg:top-0 @lg:-mb-3">
           <div className="min-w-0 space-y-2">
@@ -244,6 +259,7 @@ export function DocumentView({
             </div>
           </div>
           <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
+            <SaveButton target={{ kind: "doc", id: info.id, seq }} />
             {share}
             {history && (
               <HistoryMenu open={history.open} toggle={history.toggle}>
@@ -263,6 +279,10 @@ export function DocumentView({
         )}
         <Reader
           snapshot={snapshot}
+          highlight={datasetId && rowId ? { nodes: [], datasetId, rowId } : undefined}
+          renderTaskAction={(dataset, row) => (
+            <SaveButton target={{ kind: "task", id: info.id, seq, dataset, row }} />
+          )}
           batch={page.batch}
           receipts={page.receipts}
           disabled={page.disabled}
