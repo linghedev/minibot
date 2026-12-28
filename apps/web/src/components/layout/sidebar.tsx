@@ -131,6 +131,7 @@ export function Sidebar({
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.devices, label: "设备", icon: "machine" },
+    { to: paths.decisions, label: "决策记录", icon: "check" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];
   const settingsLabel = zh`${me.name}的设置`;

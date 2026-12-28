@@ -169,3 +169,10 @@ test("夹在文字、列表里的图片，带标题的、地址有空格的，�
     { kind: "list", ordered: false, items: [{ text: "![图](/api/files/f1)" }] },
   ]);
 });
+
+test("决策来源只识别站内消息与决策锚点", () => {
+  assert.deepEqual(parseInline("[原讨论](/chats/abc?message=123)"), [
+    { kind: "source", text: "原讨论", href: "/chats/abc?message=123" },
+  ]);
+  assert.equal(parseInline("[原讨论](//example.org)")[0]?.kind, "text");
+});

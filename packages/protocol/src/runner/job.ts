@@ -100,6 +100,7 @@ export const jobSchema = looseObject({
   computer: z.boolean().optional(),
   thinking: thinkingSchema.optional(),
   teamMemory: z.string(),
+  decisions: z.string().optional(),
   botMemory: z.string(),
   skills: z.array(jobSkillSchema),
   mcpTools: z.array(jobMcpToolSchema),
