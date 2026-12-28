@@ -388,3 +388,22 @@ export function findMentions(
   }
   return found;
 }
+
+/** 只接受未来的绝对时间，网页按本地时区输入。 */
+export const scheduleTimeSchema = z.object({
+  sendAt: z
+    .int({ error: "请选择发送日期和时间" })
+    .max(8640000000000000, "日期超出范围")
+    .refine((at) => at > Date.now(), "请选择未来的时间"),
+});
+
+/** 定时发送沿用普通消息的正文、引用和附件规则。 */
+export const scheduleMessageSchema = scheduleTimeSchema.extend({ body: sendMessageBodySchema });
+
+/** 个人列表只保留待发送和失败的消息。 */
+export type ScheduledMessage = z.infer<typeof scheduleMessageSchema> & {
+  id: string;
+  chatId: string;
+  target: string;
+  failure: string | null;
+};

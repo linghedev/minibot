@@ -91,6 +91,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "password_resets",
         "routines",
         "runs",
+        "scheduled_messages",
         "sessions",
         "settings",
         "skill_drafts",

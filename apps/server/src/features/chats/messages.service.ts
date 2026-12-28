@@ -55,6 +55,7 @@ export type BotNote = {
  * `attachments` 是附件的文件 id（D7），按显示的顺序，已经校验过。
  */
 export type StoreInput = {
+  consumeSchedule?: ((tx: Executor) => Promise<void>) | undefined;
   external?:
     | {
         source: NonNullable<Message["source"]>;
@@ -144,6 +145,7 @@ export function createMessagesService(deps: {
         if (!reference.text) throw new AppError("invalid", "这条消息没有可引用的内容");
       }
       const row = await db.transaction(async (tx) => {
+        await input.consumeSchedule?.(tx);
         const inserted = await insertMessage(tx, {
           channelId: input.chatId,
           authorKind: author.kind,

@@ -46,6 +46,7 @@ import type {
   MessageSearchPage,
   RetryMessageBody,
   SearchMessagesQuery,
+  ScheduledMessage,
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
@@ -165,6 +166,13 @@ export type Api = ExtensionApi &
      * Bot 正在这个对话里执行时，这条消息算插话，不会有新的回复（PRD C-4）。
      * 附件（D7）：超过 10 个、有不认识的 id、某个 id 已经用在别的消息里时 400，消息不存。发消息的人自己读到了这条（D3）。
      */
+    "GET /api/scheduled-messages": { response: ScheduledMessage[] };
+    "POST /api/chats/:id/scheduled-messages": {
+      body: Pick<ScheduledMessage, "sendAt" | "body">;
+      response: Ok;
+    };
+    "PATCH /api/scheduled-messages/:id": { body: Pick<ScheduledMessage, "sendAt">; response: Ok };
+    "DELETE /api/scheduled-messages/:id": { response: Ok };
     "POST /api/chats/:id/messages": { body: SendMessageBody; response: Message };
 
     /** 在原回复上重试。任务已更换、正在执行或需要核对操作结果时返回 409。 */

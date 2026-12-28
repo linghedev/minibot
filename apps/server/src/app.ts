@@ -43,6 +43,7 @@ import { createHostBotService, type HostBotService } from "#features/bots/host-b
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
+import { createScheduledService } from "#features/chats/scheduled.service.ts";
 import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
 import { createReadsRoutes } from "#features/chats/reads.routes.ts";
@@ -147,6 +148,7 @@ type Modules = {
   serverUrl: string | undefined;
   /** 消息和任务：派发并唤醒 Bot、插话、停止、重启后收拾、等被停掉的任务存完（chats）。 */
   runs: RunsService;
+  scheduled: ReturnType<typeof createScheduledService>;
   docs: DocsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
@@ -362,6 +364,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    scheduled: createScheduledService(db, runs, attachments),
     im,
     db,
     hub,
@@ -472,7 +475,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
-    createMessagesRoutes(deps.messages, deps.runs),
+    createMessagesRoutes(deps.messages, deps.runs, deps.scheduled),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
