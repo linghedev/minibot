@@ -113,6 +113,7 @@
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
 | 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 | 2026-12-27 | 协议 7 增加插话回执和部分完成状态。支持公开工具原文回读、按需查找连接工具、查看上下文用量、查历史消息和记忆，以及在对话里确认或撤销技能草案。见 C-3、C-4、L-7 至 L-9、K-4、S-10、X-6 和 6.1 至 6.5 节。 |
+| 2026-12-28 | 团队日历原型支持周月视图、负责人筛选和共享事项，网页用 croner 展开例行任务计划。 |
 
 ## 产品原则
 
@@ -449,7 +450,7 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 | 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 7 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `@minibot/doc` | 独立 ESM 包，在其他应用使用时运行 `pnpm --filter @minibot/doc pack:local` 生成本地安装包 | Zod、marked、fflate、@noble/hashes，阅读器按需使用 React 19 |
-| `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
+| `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、croner、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `desktop` | macOS 单团队客户端，加载已选 HTTPS 站点，支持独立配对本机设备。`pnpm dev:desktop` 运行开发版，`pnpm build:desktop` 独立生成 .app 和 DMG | Electron、Zod、`@minibot/protocol`、`@minibot/runner` 的设备入口及组件清单、esbuild、@electron/packager、@electron/fuses |
 | `runner` | 工作环境用 Pi Durable 处理模型循环与恢复，按 Bot 和会话管理压缩与日志。设备模式独立启动，不加载 Pi。可用 Node 或 Bun 独立文件 | `@earendil-works/pi-durable`、`chord`、`pi-agent-core`、`pi-ai`、`pi-coding-agent`、`typebox`。版本见 `pnpm-workspace.yaml` |
 | Runner 可选组件 | `minibot runner components` 管理，在工作环境或指定设备分别安装，基础发布包不带这些引擎 | 直接使用开源 `browser-use` 和本机 Chromium。Office 编辑采用 `python-docx`、`openpyxl`、`python-pptx`，转换、渲染及重算用 `@deepseek-ai/libreoffice-kit` |
@@ -499,6 +500,7 @@ apps/
         files/            文件存储（成果和附件共用）、成果（D2）、附件（D7）
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
+        calendar/         团队日历待办和内容排期的查询、新建与完成状态
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用

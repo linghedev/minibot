@@ -49,6 +49,7 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { CalendarBody, CalendarRecord } from "./calendar.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
@@ -68,7 +69,12 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = ImApi & DocApi;
+type ExtensionApi = ImApi &
+  DocApi & {
+    "GET /api/calendar": { response: CalendarRecord[] };
+    "POST /api/calendar": { body: CalendarBody; response: CalendarRecord };
+    "PATCH /api/calendar/:id": { body: Pick<CalendarRecord, "done">; response: CalendarRecord };
+  };
 
 /**
  * v1 的全部 HTTP 接口：键是「方法 路径」，`body` 是请求体（没有这个字段就是不带请求体），`query` 是查询参数，
