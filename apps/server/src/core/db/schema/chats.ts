@@ -154,6 +154,7 @@ export const messages = pgTable(
     runId: text("run_id")
       .unique()
       .references(() => runs.id, { onDelete: "set null" }),
+    pinnedAt: time("pinned_at"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -166,6 +167,9 @@ export const messages = pgTable(
     uniqueIndex("messages_sender_request_idx")
       .on(t.authorId, t.clientMessageId)
       .where(sql`${t.clientMessageId} is not null`),
+    index("messages_pinned_idx")
+      .on(t.channelId, t.pinnedAt, t.id)
+      .where(sql`${t.pinnedAt} is not null`),
     index("messages_channel_time_idx").on(t.channelId, t.createdAt, t.id),
     index("messages_fire_idx")
       .on(t.fireId)

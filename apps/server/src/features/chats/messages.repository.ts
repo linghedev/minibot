@@ -7,7 +7,20 @@
  * 取出来再比会把同一毫秒里的消息排错。
  */
 import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
-import { and, desc, eq, inArray, isNull, gte, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  gte,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
 import { imInputs, messages, runs } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
@@ -234,4 +247,23 @@ export async function repliesOfRuns(
     .select({ id: messages.id, runId: messages.runId, parts: messages.parts })
     .from(messages)
     .where(inArray(messages.runId, [...runIds]));
+}
+
+/** 置顶列表独立于消息分页，最近置顶的排在前面。 */
+export function pinnedMessages(db: Executor, chatId: string) {
+  return db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.channelId, chatId), isNotNull(messages.pinnedAt)))
+    .orderBy(desc(messages.pinnedAt), desc(messages.id));
+}
+
+/** 只更新指定对话里的原消息，重复置顶保留第一次的时间。 */
+export async function setMessagePin(db: Executor, chatId: string, id: string, pinned: boolean) {
+  const [row] = await db
+    .update(messages)
+    .set({ pinnedAt: pinned ? sql`coalesce(${messages.pinnedAt}, now())` : null })
+    .where(and(eq(messages.channelId, chatId), eq(messages.id, id)))
+    .returning({ id: messages.id });
+  return !!row;
 }

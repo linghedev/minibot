@@ -108,6 +108,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
 };
 
 function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly unknown[] {
+  if (event.resource === "pins") return chatQueries.pins(event.chatId).queryKey;
   return event.resource === "routines"
     ? routineQueries.list(event.botId).queryKey
     : CHANGED_KEYS[event.resource];

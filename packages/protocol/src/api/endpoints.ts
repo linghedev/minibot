@@ -42,6 +42,8 @@ import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
   Message,
   MessagePage,
+  MessageReference,
+  SetPinBody,
   MessagesQuery,
   MessageSearchPage,
   RetryMessageBody,
@@ -159,6 +161,8 @@ export type Api = ExtensionApi &
     /** 全团队或单个对话中的消息正文搜索。 */
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */
+    "GET /api/chats/:id/pins": { response: MessageReference[] };
+    "POST /api/chats/:id/pins": { body: SetPinBody; response: Ok };
     "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
     /**
      * 发一条消息，返回存下来的这条消息。被唤醒的 Bot 的回复随后从 `/ws` 来；

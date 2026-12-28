@@ -388,3 +388,12 @@ export function findMentions(
   }
   return found;
 }
+
+/** 明确指定目标状态，重复提交同一请求不会反转置顶。 */
+export const setPinBodySchema = z.strictObject({
+  messageId: messageKey("消息编号"),
+  pinned: z.boolean(),
+});
+
+/** 对话成员共享的消息置顶操作。 */
+export type SetPinBody = z.infer<typeof setPinBodySchema>;
