@@ -42,6 +42,8 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import type { CalendarRecord } from "@minibot/protocol/api";
+import { CalendarView } from "#views/calendar.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -365,6 +367,27 @@ function DesignSkills({
   );
 }
 
+function DesignCalendar() {
+  const s = useDesign();
+  const [records, setRecords] = useState<CalendarRecord[]>([]);
+  return (
+    <CalendarView
+      members={s.members}
+      bots={s.bots}
+      records={records}
+      routines={s.routines}
+      onSave={async (input) => {
+        const item =
+          "id" in input
+            ? { ...records.find((r) => r.id === input.id)!, done: input.done }
+            : { ...input, id: crypto.randomUUID(), done: false };
+        setRecords((old) => [...old.filter((r) => r.id !== item.id), item]);
+        return item;
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +672,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="calendar" element={page(<DesignCalendar />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

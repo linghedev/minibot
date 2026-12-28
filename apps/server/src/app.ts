@@ -80,6 +80,8 @@ import {
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createCalendarRoutes } from "#features/calendar/calendar.routes.ts";
+import { createCalendarService } from "#features/calendar/calendar.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -464,6 +466,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
 
   const routes = [
     createSessionRoutes(account),
+    createCalendarRoutes(createCalendarService(deps.db)),
     createDocsRoutes(deps.docs),
     createInvitesRoutes(account),
     createMembersRoutes(account),
