@@ -2,6 +2,7 @@
  * 资料库里的在线文档。交付者是历史署名，维护者是今后处理请求的 Bot。
  * 导入、交接和回收站操作只出现在团队管理入口，阅读器里没有这些按钮。
  */
+import { SaveButton } from "#components/save-button.tsx";
 import type { ApiBody, Bot, DocSummary, WriteScope } from "@minibot/protocol/api";
 import { useRef, useState } from "react";
 import { Permissions } from "./permissions.tsx";
@@ -293,6 +294,7 @@ export function DocRow({
           {formatTime(doc.trashedAt ?? doc.deliveredAt ?? doc.updatedAt, now)}
         </span>
         <span className="ml-auto flex items-center justify-end @sm:w-14">
+          {doc.trashedAt === null && <SaveButton target={{ kind: "doc", id: doc.id }} />}
           {onManage && <Management doc={doc} bots={bots} onManage={onManage} onAccess={onAccess} />}
           {doc.trashedAt === null && (
             <Button asChild size="icon-sm" variant="ghost">

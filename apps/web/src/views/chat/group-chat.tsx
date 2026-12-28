@@ -9,6 +9,7 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
 import { WorkingDots } from "#components/status.tsx";
+import { PinnedMessages } from "#components/chat/message-actions.tsx";
 import { ChatResources } from "#components/chat/chat-resources.tsx";
 import { ChatPane, type OlderMessages, type UnreadPosition } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
@@ -264,6 +265,7 @@ export function GroupChatView({
       />
       {messageStatus ?? (
         <ChatPane
+          header={<PinnedMessages dir={dir} chatId={chat.id} />}
           state={state}
           older={older}
           unread={unread}

@@ -158,6 +158,7 @@ type Wake = {
 
 /** 发给一位 Bot 的任务。成员派发和同事分派共用落库、推送、选取技能与机器的流程。 */
 export type Launch = {
+  workflow?: true;
   chatId: string;
   reference: MessageReference;
   placeId?: string;
@@ -396,6 +397,7 @@ export function createDispatcher(deps: {
     // 后续增量下标、执行中快照和最终入库都从同一份工作记录起算。
     job.parts.push(...parts);
     live.add({
+      ...(task.workflow && { workflow: true }),
       id,
       messageId: message.id,
       chatId: task.chatId,
@@ -549,6 +551,7 @@ export function createDispatcher(deps: {
       {
         chatId: chat.id,
         direct: chat.botId === bot.id,
+        ...(input.workflowBotId && { workflow: true }),
         reference: messageReference(wake.message),
         ...(input.external && { placeId: input.external.source.placeId }),
         origin: externalGroup

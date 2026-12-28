@@ -12,6 +12,9 @@ import type {
   MessageReceipt,
   ReviseMessageBody,
   OpenBranch,
+  ForwardMessageBody,
+  ReactionBody,
+  SetPinBody,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -40,6 +43,7 @@ export function useReportSeen(chatId: string) {
   });
 }
 import { reviseMessage } from "./messages.ts";
+import { withReaction, updateMessage } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
@@ -117,6 +121,11 @@ export const chatQueries = {
     queryOptions({
       queryKey: ["chats", "branches", id] as const,
       queryFn: () => api("GET /api/chats/:id/branches", { params: { id } }),
+    }),
+  pins: (id: string) =>
+    queryOptions({
+      queryKey: ["pins", id] as const,
+      queryFn: () => api("GET /api/chats/:id/pins", { params: { id } }),
     }),
   allMessages: () => ["messages"] as const,
   /**
@@ -383,4 +392,71 @@ export function useBranchActions(parentId: string) {
       ),
   });
   return { open: open.mutateAsync, resolve: resolve.mutateAsync, conclude: conclude.mutateAsync };
+}
+
+/** 已打开过的目标直接补入消息，重复的实时事件按消息编号合并。 */
+export function useForwardMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ForwardMessageBody }) =>
+      api("POST /api/messages/:id/forward", { params: { id }, body }),
+    onSuccess(messages) {
+      for (const message of messages)
+        client.setQueryData(
+          chatQueries.messages(message.chatId).queryKey,
+          (data) => data && insertMessage(data, message),
+        );
+      void client.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+    },
+  });
+}
+
+/** 断线期间仍能通过 HTTP 设置自己的回应，重连时随消息同步其他成员的变化。 */
+export function useReactToMessage(chatId: string, memberId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReactionBody }) =>
+      api("POST /api/messages/:id/reaction", { params: { id }, body }),
+    onSuccess: (_, { id, body }) =>
+      client.setQueryData(
+        chatQueries.messages(chatId).queryKey,
+        (data) => data && updateMessage(data, id, (m) => withReaction(m, { ...body, memberId })),
+      ),
+  });
+}
+
+/** 按服务端时间在下一条到期时刷新，定期同步其他设备的改期和取消。 */
+export function reminderQuery(memberId: string) {
+  return queryOptions({
+    queryKey: ["reminders", memberId] as const,
+    queryFn: () => api("GET /api/reminders"),
+    gcTime: 0,
+    staleTime: 0,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const next = data?.items.find((item) => item.dueAt > data.now);
+      return next && data ? Math.min(60000, Math.max(100, next.dueAt - data.now)) : 60000;
+    },
+  });
+}
+
+/** 改期和确认后立即同步当前成员的提示和列表。 */
+export function useChangeReminder(memberId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, dueAt }: { id: string; dueAt?: number }) =>
+      dueAt === undefined
+        ? api("DELETE /api/reminders/:id", { params: { id } })
+        : api("PUT /api/reminders/:id", { params: { id }, body: { dueAt } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: reminderQuery(memberId).queryKey }),
+  });
+}
+
+/** 即使实时连接暂时断开，操作成功后也刷新本地的置顶列表。 */
+export function useSetPin(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SetPinBody) => api("POST /api/chats/:id/pins", { params: { id }, body }),
+    onSuccess: () => client.invalidateQueries({ queryKey: chatQueries.pins(id).queryKey }),
+  });
 }

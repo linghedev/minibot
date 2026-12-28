@@ -155,7 +155,8 @@ export function createWorkflows(db: Db, chats: ChatsService, runs: RunsService, 
       if (queues.get(id) === work) queues.delete(id);
     });
   }
-  runs.onEnded(({ chatId }) => {
+  runs.onEnded(({ chatId, workflow }) => {
+    if (!workflow) return;
     void enqueue(chatId).catch((error) => console.error("流水线推进失败", error));
   });
   async function board(chatId?: string) {

@@ -1,4 +1,5 @@
 /** 路由表：全站有哪些页面、地址是什么，只在这一个文件里定义（页面结构见 PRD 4.8 节）。 */
+import { SavedView } from "#views/saved.tsx";
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { Loading, NotFound } from "#components/layout/layout.tsx";
@@ -32,6 +33,9 @@ import { MeetingsPage } from "#pages/meetings.tsx";
 import { InboxPage } from "#pages/inbox.tsx";
 import { TimeLogsPage } from "#pages/time-logs.tsx";
 import { WeeklyPage } from "#pages/weekly.tsx";
+import { ChatTaskTodosPage } from "#pages/chatTaskTodos.tsx";
+import { TaskBoardPage } from "#pages/taskBoard.tsx";
+import { TodosPage } from "#pages/todos.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
@@ -112,6 +116,10 @@ export const router = createBrowserRouter([
       { path: "meetings/:id?", element: <MeetingsPage /> },
       { path: "time-logs", element: <TimeLogsPage /> },
       { path: "weekly/:reportId?", element: <WeeklyPage /> },
+      { path: "saved", element: <SavedView /> },
+      { path: "chat-todos", element: <ChatTaskTodosPage /> },
+      { path: "todo-board", element: <TaskBoardPage /> },
+      { path: "todos", element: <TodosPage /> },
       { path: "library", element: <LibraryPage /> },
       { path: "bugs", element: <BugsPage /> },
       { path: "releases/:releaseId?", element: <ReleasesPage /> },

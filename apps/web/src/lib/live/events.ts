@@ -34,6 +34,7 @@ import { retroQueries } from "#lib/retros/queries.ts";
 import { standupQueries } from "#lib/standups/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { sprintQueries } from "#lib/sprints/queries.ts";
+import { kanbanTodoQueries } from "#lib/kanbanTodos/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { blockerQueries } from "#lib/blockers/queries.ts";
@@ -52,6 +53,7 @@ import { nudgeQueries } from "#lib/nudges/queries.ts";
 import { agendaQueries } from "#lib/agendas/queries.ts";
 import { timeLogQueries } from "#lib/time-logs/queries.ts";
 import { cannedRepliesQuery } from "#lib/canned-replies/queries.ts";
+import { todoQueries } from "#lib/todos/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
@@ -61,6 +63,7 @@ import {
   type MessagePages,
   type PartsChange,
   replacePart,
+  withReaction,
   updateMessage,
 } from "#lib/chats/messages.ts";
 
@@ -85,6 +88,7 @@ export type EventCache = {
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "message.updated",
+  "reaction",
   "message",
   "message.revised",
   "device.request",
@@ -121,6 +125,7 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 // `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   oncall: oncallQueries.list().queryKey,
+  kanbanTodos: kanbanTodoQueries.list().queryKey,
   devices: deviceQueries.all(),
   sprints: sprintQueries.list().queryKey,
   retros: retroQueries.list().queryKey,
@@ -148,6 +153,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   agendas: agendaQueries.list().queryKey,
   "time-logs": timeLogQueries.list().queryKey,
   "canned-replies": cannedRepliesQuery.queryKey,
+  todos: todoQueries.list().queryKey,
   memory: teamMemoryQueries.memory().queryKey,
   bugs: bugQueries.list().queryKey,
   providers: settingsQueries.providers().queryKey,
@@ -158,6 +164,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
 };
 
 function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly unknown[] {
+  if (event.resource === "pins") return chatQueries.pins(event.chatId).queryKey;
   return event.resource === "routines"
     ? routineQueries.list(event.botId).queryKey
     : CHANGED_KEYS[event.resource];
@@ -170,6 +177,7 @@ export function chatOfEvent(event: ServerEvent): string | undefined {
     case "message.updated":
     case "message":
       return event.message.chatId;
+    case "reaction":
     case "part.delta":
     case "part":
     case "run":
@@ -276,6 +284,12 @@ export function applyEvent(
   replay = false,
 ): void {
   switch (event.type) {
+    case "reaction":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.chatId).queryKey,
+        (data) => data && updateMessage(data, event.messageId, (m) => withReaction(m, event)),
+      );
+      return;
     case "device.request": {
       if (!memberId) return;
       const queryKey = deviceQueries.requests(memberId).queryKey;
@@ -343,6 +357,10 @@ export function applyEvent(
         cache.invalidateQueries({ queryKey: standupQueries.all() });
       if (memberId && (event.resource === "members" || event.resource === "bots"))
         cache.invalidateQueries({ queryKey: nudgeQueries.list(memberId).queryKey });
+      if (event.resource === "todos")
+        cache.invalidateQueries({ queryKey: kanbanTodoQueries.list().queryKey });
+      if (event.resource === "members" || event.resource === "kanbanTodos")
+        cache.invalidateQueries({ queryKey: todoQueries.list().queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&

@@ -3,7 +3,8 @@
  * 宽屏收起后只显示 Bot 头像，窄屏抽屉和宽屏共用同一份搜索结果与显示偏好。
  */
 import { useOpenReplies } from "#components/canned-replies.tsx";
-import { type ReactNode, useRef, useState } from "react";
+import { ReminderContext } from "#components/chat/reminders.tsx";
+import { useContext, type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import {
   filterConversations,
@@ -155,6 +156,7 @@ export function Sidebar({
     requestAnimationFrame(() => searchButton.current?.focus());
   }
   const paths = usePaths();
+  const remind = useContext(ReminderContext);
   const { collapsed, onToggle } = useSidebarMode();
   const createMenu = (
     <DropdownMenu>
@@ -186,6 +188,8 @@ export function Sidebar({
     ...(inboxCount === undefined
       ? []
       : [{ to: paths.inbox, label: "待我处理", icon: "bell" as const }]),
+    { to: paths.chatTaskTodos, label: "消息待办", icon: "check" },
+    { to: paths.todos, label: "团队待办", icon: "check" },
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.knowledge, label: "知识库", icon: "memory" },
     { to: paths.calendar, label: "日历", icon: "clock" },
@@ -207,6 +211,8 @@ export function Sidebar({
     { to: paths.meetings, label: "会议记录", icon: "board" },
     { to: paths.timeLogs, label: "工时", icon: "clock" },
     { to: paths.weekly, label: "周报", icon: "board" },
+    { to: paths.saved, label: "稍后处理", icon: "clock" },
+    { to: paths.taskBoard, label: "待办看板", icon: "board" },
     { to: paths.library, label: "资料库", icon: "file" },
     { to: paths.bugs, label: "缺陷", icon: "board" },
     { to: paths.releases, label: "发布说明", icon: "edit" },
@@ -698,6 +704,20 @@ export function Sidebar({
               <Icon name="board" />
             </Round>
             {!collapsed && "常用回复"}
+          </button>
+        )}
+        {remind && (
+          <button
+            type="button"
+            title="我的提醒"
+            aria-label="我的提醒"
+            className={collapsed ? iconRow + " h-10" : row + " h-10 text-body-sm"}
+            onClick={() => remind()}
+          >
+            <Round>
+              <Icon name="bell" />
+            </Round>
+            {!collapsed && "我的提醒"}
           </button>
         )}
         {footer.map((link) => (

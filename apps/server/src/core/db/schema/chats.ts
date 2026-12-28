@@ -11,6 +11,7 @@ import type {
   Part,
   TaskDeviceTarget,
 } from "@minibot/protocol/api";
+import type { ReactionBody } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -170,6 +171,7 @@ export const messages = pgTable(
     runId: text("run_id")
       .unique()
       .references(() => runs.id, { onDelete: "set null" }),
+    pinnedAt: time("pinned_at"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -182,6 +184,9 @@ export const messages = pgTable(
     uniqueIndex("messages_sender_request_idx")
       .on(t.authorId, t.clientMessageId)
       .where(sql`${t.clientMessageId} is not null`),
+    index("messages_pinned_idx")
+      .on(t.channelId, t.pinnedAt, t.id)
+      .where(sql`${t.pinnedAt} is not null`),
     index("messages_channel_time_idx").on(t.channelId, t.createdAt, t.id),
     index("messages_fire_idx")
       .on(t.fireId)
@@ -313,5 +318,38 @@ export const scheduledMessages = pgTable(
       .on(t.sendAt)
       .where(sql`${t.failure} is null`),
     index("scheduled_member_idx").on(t.memberId),
+  ],
+);
+
+/** 回应按消息、成员和种类去重，删除消息或成员时一起删除。 */
+export const messageReactions = pgTable(
+  "message_reactions",
+  {
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ReactionBody["kind"]>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.memberId, t.kind] })],
+);
+
+/** 同一成员对一条消息只保留一个提醒，到期后留到本人确认或原消息删除。 */
+export const messageReminders = pgTable(
+  "message_reminders",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    dueAt: time("due_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.messageId] }),
+    index("message_reminders_message_idx").on(t.messageId),
   ],
 );

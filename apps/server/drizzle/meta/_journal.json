@@ -491,6 +491,55 @@
       "when": 1798380233908,
       "tag": "0069_thread_branches",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798380233909,
+      "tag": "0070_message_reactions",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798380233910,
+      "tag": "0071_personal_message_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798380233911,
+      "tag": "0072_chat_message_pins",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798380233912,
+      "tag": "0073_personal_saved_for_later",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798380233913,
+      "tag": "0074_chat_todos",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798380233914,
+      "tag": "0075_team_todo_board",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798380233915,
+      "tag": "0076_team_todo_subtasks",
+      "breakpoints": true
     }
   ]
 }

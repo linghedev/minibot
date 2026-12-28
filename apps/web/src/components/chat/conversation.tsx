@@ -18,6 +18,8 @@ import {
 import { Popover, PopoverTrigger, PopoverContent } from "#components/ui/popover.tsx";
 import { ChatCovered } from "./chat-pane.tsx";
 import { useContext, useEffect, useRef, memo, type ReactNode, useMemo } from "react";
+import { StartChatTaskTodos, ChatTaskTodoDrafts } from "./todo-drafts.tsx";
+import { useState } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
 import { MessageAttachments } from "./attachments.tsx";
@@ -37,9 +39,12 @@ import type {
   Bot,
   Member,
   Message,
+  MessageReference,
+  SetPinBody,
   PiCatalog,
   Provider,
   ReviseMessageBody,
+  ReactionBody,
   RetryMessageBody,
   Skill,
 } from "@minibot/protocol/api";
@@ -54,17 +59,29 @@ export type ConversationDirectory = {
   comparison?: import("./comparison.tsx").ComparisonControls;
   receipts?: ReadonlyMap<string, MessageReceipt> | undefined;
   reportSeen?: (ids: string[]) => void;
+  forwarding?: import("./forward-dialog.tsx").Forwarding;
+  createChatTaskTodos?: (
+    items: import("@minibot/protocol/api").ChatTaskTodoDraft[],
+  ) => Promise<unknown>;
   meId: string;
   onBlock?: (body: CreateBlocker) => Promise<unknown>;
   scheduled?: import("./scheduled.tsx").ScheduleControls;
   branches?: (message: Message) => ReactNode;
   inBranch?: boolean;
+  pins?: {
+    items: MessageReference[] | undefined;
+    ids: ReadonlySet<string>;
+    set: (body: SetPinBody) => Promise<unknown>;
+    error: string | undefined;
+    retry: () => void;
+  };
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
   im?: ImConversation;
   providers: readonly Provider[];
   defaultModel: string | undefined;
   onRevise?: (request: { id: string; body: ReviseMessageBody }) => Promise<unknown>;
+  onReact: (request: { id: string; body: ReactionBody }) => Promise<unknown> | void;
   onRetry: (request: { id: string; body: RetryMessageBody }) => Promise<unknown> | void;
   /** / 选择器只需要成员技能清单和在线机器公布的资源，不读技能正文。 */
   skills?: readonly Skill[] | undefined;
@@ -154,6 +171,10 @@ const MessageBody = memo(function MessageBody({
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
   const out: ReactNode[] = [];
+  const context = { self, mentions, dir, message, group, onFillSecret };
+  const hasNote = message.reference?.forward?.hasNote;
+  // 说明属于转发人，放在来源上方，避免和原作者的文字混在一起。
+  if (hasNote && message.parts[0]) out.push(renderPart(message.parts[0], 0, context));
   if (message.reference) {
     if (message.author.kind === "member")
       out.push(
@@ -179,19 +200,11 @@ const MessageBody = memo(function MessageBody({
     (steps.length > 0 || run?.status === "succeeded" || !!run?.inputs?.length || !!run?.context);
   if (showWork) out.push(<WorkLog key="work" messageId={message.id} run={run} steps={steps} />);
   for (const { part, index } of body) {
+    if (hasNote && index === 0) continue;
     // 失败和未派发的原因只在状态行显示一次。
     if (issue && index === message.parts.length - 1 && part.kind === "notice") continue;
     if (message.attachments?.length && part.kind === "text" && !part.text) continue;
-    out.push(
-      renderPart(part, index, {
-        self,
-        mentions,
-        dir,
-        message,
-        group,
-        onFillSecret,
-      }),
-    );
+    out.push(renderPart(part, index, context));
   }
   let result: ReactNode;
   if (issue) {
@@ -347,92 +360,104 @@ export function Conversation({
       ]),
     [dir.bots, dir.members],
   );
+  const [initial, start] = useState<Message>();
   const messagesById = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   return (
-    <DelegationMessages value={messagesById}>
-      <div ref={log} role="log" aria-label="消息" className="flex flex-col gap-4">
-        {arrange(messages, dir, now, firstUnread).map((item) => {
-          if (item.kind === "unread")
-            return (
-              <div key={item.key} className="flex items-center gap-3 text-label-sm text-brand">
-                <span className="h-px flex-1 bg-brand/30" />
-                以下是未读消息
-                <span className="h-px flex-1 bg-brand/30" />
-              </div>
-            );
-          if (item.kind === "event")
-            return (
-              <EventLine key={item.key} icon={item.icon}>
-                {item.text}
-              </EventLine>
-            );
-          const a = item.author;
-          const self = a.kind === "member" && a.id === dir.meId;
-          const body = item.messages.map((m) => (
-            <MessageBody
-              key={m.id}
-              message={m}
-              group={variant === "group"}
-              groupBotIds={groupBotIds}
-              self={self}
-              mentions={mentions}
-              dir={dir}
-              onFillSecret={onFillSecret}
-            />
-          ));
-          if (self)
-            return (
-              <div key={item.key} className="flex flex-col items-end gap-1">
-                {item.messages[0]!.source && (
-                  <div className="flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-label-sm text-muted-foreground">
-                    我 <ImOrigin message={item.messages[0]!} im={dir.im} />{" "}
-                    {formatTime(item.messages[0]!.createdAt, now)}
-                  </div>
-                )}
-                {body}
-              </div>
-            );
-          const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
-          const bot = botId ? dir.bots.get(botId) : undefined;
-          const member = a.kind === "member" ? people.get(a.id) : undefined;
-          if (variant === "bot" && bot?.chatId === item.messages[0]!.chatId)
-            return (
-              <div key={item.key} className="flex flex-col items-start gap-1">
-                {body}
-              </div>
-            );
-          return (
-            <div key={item.key} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-2">
-              {botId ? (
-                <BotAvatar
-                  id={botId}
-                  size={28}
-                  mood={dir.offline.has(botId) ? "offline" : "idle"}
-                />
-              ) : (
-                <MemberAvatar member={member} />
-              )}
-              <div className="flex min-w-0 flex-col items-start gap-1">
-                <div className="flex min-h-7 flex-wrap items-center gap-2 px-1 text-label-sm text-muted-foreground">
-                  {botId ? (bot?.name ?? "已删除的 Bot") : (member?.name ?? "已离开的成员")}
-                  <ImOrigin message={item.messages[0]!} im={dir.im} />
-                  {member && (
-                    <span
-                      title={availabilityText(member)}
-                      className={member.availability ? "text-attention" : undefined}
-                    >
-                      {availabilityLabels[member.availability?.status ?? "available"]}
-                    </span>
-                  )}
-                  {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
+    <StartChatTaskTodos value={dir.createChatTaskTodos ? start : null}>
+      <DelegationMessages value={messagesById}>
+        <div ref={log} role="log" aria-label="消息" className="flex flex-col gap-4">
+          {arrange(messages, dir, now, firstUnread).map((item) => {
+            if (item.kind === "unread")
+              return (
+                <div key={item.key} className="flex items-center gap-3 text-label-sm text-brand">
+                  <span className="h-px flex-1 bg-brand/30" />
+                  以下是未读消息
+                  <span className="h-px flex-1 bg-brand/30" />
                 </div>
-                {body}
+              );
+            if (item.kind === "event")
+              return (
+                <EventLine key={item.key} icon={item.icon}>
+                  {item.text}
+                </EventLine>
+              );
+            const a = item.author;
+            const self = a.kind === "member" && a.id === dir.meId;
+            const body = item.messages.map((m) => (
+              <MessageBody
+                key={m.id}
+                message={m}
+                group={variant === "group"}
+                groupBotIds={groupBotIds}
+                self={self}
+                mentions={mentions}
+                dir={dir}
+                onFillSecret={onFillSecret}
+              />
+            ));
+            if (self)
+              return (
+                <div key={item.key} className="flex flex-col items-end gap-1">
+                  {item.messages[0]!.source && (
+                    <div className="flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-label-sm text-muted-foreground">
+                      我 <ImOrigin message={item.messages[0]!} im={dir.im} />{" "}
+                      {formatTime(item.messages[0]!.createdAt, now)}
+                    </div>
+                  )}
+                  {body}
+                </div>
+              );
+            const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
+            const bot = botId ? dir.bots.get(botId) : undefined;
+            const member = a.kind === "member" ? people.get(a.id) : undefined;
+            if (variant === "bot" && bot?.chatId === item.messages[0]!.chatId)
+              return (
+                <div key={item.key} className="flex flex-col items-start gap-1">
+                  {body}
+                </div>
+              );
+            return (
+              <div key={item.key} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-2">
+                {botId ? (
+                  <BotAvatar
+                    id={botId}
+                    size={28}
+                    mood={dir.offline.has(botId) ? "offline" : "idle"}
+                  />
+                ) : (
+                  <MemberAvatar member={member} />
+                )}
+                <div className="flex min-w-0 flex-col items-start gap-1">
+                  <div className="flex min-h-7 flex-wrap items-center gap-2 px-1 text-label-sm text-muted-foreground">
+                    {botId ? (bot?.name ?? "已删除的 Bot") : (member?.name ?? "已离开的成员")}
+                    <ImOrigin message={item.messages[0]!} im={dir.im} />
+                    {member && (
+                      <span
+                        title={availabilityText(member)}
+                        className={member.availability ? "text-attention" : undefined}
+                      >
+                        {availabilityLabels[member.availability?.status ?? "available"]}
+                      </span>
+                    )}
+                    {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
+                  </div>
+                  {body}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-    </DelegationMessages>
+            );
+          })}
+        </div>
+      </DelegationMessages>
+      {initial && dir.createChatTaskTodos && (
+        <ChatTaskTodoDrafts
+          initial={initial}
+          messages={messages}
+          members={[...dir.members.values()]}
+          save={dir.createChatTaskTodos}
+          close={() => start(undefined)}
+        />
+      )}
+    </StartChatTaskTodos>
   );
 }
 

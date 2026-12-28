@@ -1169,3 +1169,58 @@ describe("分支讨论", { skip: skipWithoutDatabase }, () => {
     assert.equal((await web.get(`/api/chats/${a.id}/messages`)).status, 404);
   });
 });
+
+describe("消息回应", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("两人并发回应、重发和取消只改变各自的回应", async () => {
+    const deps = await testDeps(t.db);
+    const a = testClient(deps.http),
+      b = testClient(deps.http);
+    await a.post("/api/setup", boss);
+    const invite = await a.post<{ token: string }>("/api/invites");
+    await b.post("/api/invites/" + invite.body.token + "/accept", {
+      ...boss,
+      name: "小周",
+      email: "zhou@example.org",
+    });
+    const group = (await a.post<Chat>("/api/chats", { name: "交接" })).body;
+    const url = "/api/chats/" + group.id + "/messages";
+    const m = (await a.post<Message>(url, { text: "请确认" })).body;
+    const path = "/api/messages/" + m.id + "/reaction";
+    const seen = { kind: "seen", active: true };
+    const before = (await b.get<Chat[]>("/api/chats")).body;
+    const events: ServerEvent[] = [];
+    const socket = new FakeSocket();
+    deps.events.attach(socket.asWebSocket(), { sessionId: "a", member: { ...boss, id: "a" } });
+    socket.send = (text) => void events.push(JSON.parse(text));
+    assert.equal((await testClient(deps.http).post(path, seen)).status, 401);
+    assert.equal((await a.post(path, { ...seen, kind: "unknown" })).status, 400);
+    assert.equal((await a.post(path, { ...seen, memberId: "other" })).status, 400);
+    assert.equal((await a.post("/api/messages/missing/reaction", seen)).status, 404);
+    for (const response of await Promise.all([
+      a.post(path, seen),
+      b.post(path, seen),
+      a.post(path, seen),
+    ]))
+      assert.equal(response.status, 200);
+    const read = async () => (await b.get<MessagePage>(url)).body.messages;
+    const rows = await read();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.reactions?.length, 2);
+    assert.equal(new Set(rows[0]?.reactions?.map((r) => r.memberId)).size, 2);
+    await a.post(path, { kind: "done", active: true });
+    await a.post(path, { ...seen, active: false });
+    await a.post(path, { ...seen, active: false });
+    assert.deepEqual((await read())[0]?.reactions?.map((r) => r.kind).toSorted(), ["done", "seen"]);
+    assert.deepEqual(
+      events.map((e) => e.type === "reaction" && [e.messageId, e.kind, e.active]),
+      [
+        [m.id, "seen", true],
+        [m.id, "seen", true],
+        [m.id, "done", true],
+        [m.id, "seen", false],
+      ],
+    );
+    assert.deepEqual((await b.get<Chat[]>("/api/chats")).body, before);
+  });
+});

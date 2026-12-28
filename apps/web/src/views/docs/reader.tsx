@@ -2,6 +2,7 @@
  * 文档阅读界面和宿主之间只交换已确认快照、增量和业务回执。
  * 在线更新沿用同一个视图，切换文档或历史版本时由页面按身份重新挂载。
  */
+import { SaveButton } from "#components/save-button.tsx";
 import {
   createDocRuntime,
   type Change,
@@ -17,7 +18,7 @@ import "@minibot/doc/style.css";
 import type { DocPage } from "@minibot/protocol/api";
 import { useLayoutEffect, useState, useRef, type ReactNode } from "react";
 import { useComments, type Review } from "./comments.tsx";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { componentDriver } from "#lib/docs/driver.ts";
 import { useCloseDoc, useNextDocState } from "#lib/docs/history.ts";
 import { usePaths } from "#lib/paths.ts";
@@ -35,6 +36,7 @@ import { Dialog, DialogContent, DialogTitle } from "#components/ui/dialog.tsx";
 
 type ReaderProps = {
   wrapMarkdown?: DocViewProps["wrapMarkdown"];
+  renderTaskAction?: ((dataset: string, row: string) => ReactNode) | undefined;
   snapshot: DocSnapshot;
   batch?: Change[] | undefined;
   receipts: Receipt[];
@@ -84,6 +86,7 @@ export function Reader({
   receipts,
   disabled,
   external,
+  renderTaskAction,
   highlight,
   onRequest,
   readTable,
@@ -102,6 +105,7 @@ export function Reader({
     <DocView
       wrapMarkdown={wrapMarkdown}
       view={host.view}
+      renderTaskAction={renderTaskAction}
       highlight={highlight}
       receipts={receipts}
       disabled={disabled}
@@ -220,11 +224,23 @@ export function DocumentView({
   const { snapshot, info, publication: published } = page;
   const tools = useCanvasView(snapshot, canvas);
   const comments = useComments(review, page);
+  const [search] = useSearchParams();
+  const datasetId = search.get("dataset"),
+    rowId = search.get("row");
+  const container = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (datasetId && rowId)
+      container.current
+        ?.querySelector('.mdoc-repeat[data-kind="tasks"] [data-highlight="row"]')
+        ?.scrollIntoView({ block: "center" });
+  }, [datasetId, rowId]);
+
   const updated = new Date(published?.createdAt ?? info.updatedAt);
   return (
     <div className="relative flex h-full">
       <div
         data-search-source
+        ref={container}
         data-doc-scroll
         className="@container h-full min-w-0 flex-1 overflow-y-auto"
       >
@@ -265,6 +281,7 @@ export function DocumentView({
             </div>
             <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
               {tools.trigger}
+              <SaveButton target={{ kind: "doc", id: info.id, seq }} />
               {comments.toggle}
               {share}
               {history && (
@@ -287,6 +304,10 @@ export function DocumentView({
           <div className="relative" ref={comments.root}>
             <Reader
               wrapMarkdown={tools.wrap}
+              highlight={datasetId && rowId ? { nodes: [], datasetId, rowId } : undefined}
+              renderTaskAction={(dataset, row) => (
+                <SaveButton target={{ kind: "task", id: info.id, seq, dataset, row }} />
+              )}
               snapshot={snapshot}
               batch={page.batch}
               receipts={page.receipts}

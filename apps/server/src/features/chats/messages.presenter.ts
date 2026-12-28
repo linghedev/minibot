@@ -71,6 +71,7 @@ export function retryParts(reply: MessageRow): Part[] {
 
 /** 把一行消息转成接口里的 `Message`。`Date` 在这里转成毫秒。 */
 export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Message {
+  const attachments = row.reference?.forward?.files ?? extra.attachments;
   return {
     id: row.id,
     chatId: row.channelId,
@@ -83,9 +84,7 @@ export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Messa
     parts: (extra.parts ?? row.parts).map(presentPart),
     ...(row.revision && { revision: row.revision }),
     ...(row.reference && { reference: row.reference }),
-    ...(!row.recalled &&
-      extra.attachments &&
-      extra.attachments.length > 0 && { attachments: extra.attachments }),
+    ...(!row.recalled && attachments?.length && { attachments }),
     ...(extra.run && { run: extra.run }),
   };
 }

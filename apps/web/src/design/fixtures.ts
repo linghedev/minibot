@@ -10,6 +10,7 @@ import type {
   Machine,
   Member,
   Message,
+  Reaction,
   Part,
   Provider,
   Routine,
@@ -30,6 +31,7 @@ export type DesignState = {
   bots: Bot[];
   chats: Chat[];
   messages: Message[];
+  reactions: Map<string, Reaction[]>;
   routines: Routine[];
   providers: Provider[];
   defaultModel: string | undefined;
@@ -801,6 +803,7 @@ export function seed(): DesignState {
     machines,
     bots,
     chats,
+    reactions: new Map(),
     messages: messages.toSorted((a, b) => a.createdAt - b.createdAt),
     routines,
     providers,

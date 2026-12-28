@@ -126,3 +126,27 @@ export const resolveBranchSchema = z.object({ resolved: z.boolean() });
 export type OpenBranch = z.infer<typeof openBranchSchema>;
 /** 修改分支状态的请求。 */
 export type ResolveBranch = z.infer<typeof resolveBranchSchema>;
+
+/** 毫秒时间戳。成员身份只从登录会话读取。 */
+export const reminderBodySchema = z.object({
+  dueAt: z
+    .number("请选择提醒时间")
+    .int()
+    .max(253402300799999, "提醒时间超出范围")
+    .refine((value) => value > Date.now(), "请选择未来的时间"),
+});
+
+/** 设置和改期使用相同的请求体。 */
+export type ReminderBody = z.infer<typeof reminderBodySchema>;
+
+/** 用服务端返回的当前时间判断是否到期，避免设备时钟偏差。 */
+export type ReminderList = {
+  now: number;
+  items: {
+    messageId: string;
+    chatId: string;
+    botId: string | null;
+    preview: string;
+    dueAt: number;
+  }[];
+};

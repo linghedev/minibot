@@ -4,6 +4,12 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import { MarksContext } from "#components/save-button.tsx";
+import type { SavedItem } from "@minibot/protocol/api";
+import { SavedView } from "#views/saved.tsx";
+import { ChatTaskTodosView } from "#views/chatTaskTodos.tsx";
+import type { TeamTodo } from "@minibot/protocol/api";
+import { TodosView } from "#views/todos.tsx";
 import { ChatExportDialog, ExportPreview } from "#components/chat/chat-export.tsx";
 import type { Sprint } from "@minibot/protocol/api";
 import { SprintsView } from "#views/sprints.tsx";
@@ -31,6 +37,7 @@ import { NudgesView } from "#views/nudges.tsx";
 import { type Nudge } from "@minibot/protocol/api";
 import { WeeklyView, ReportView } from "#views/weekly.tsx";
 import { type WeeklyReport } from "@minibot/protocol/api";
+import { type Message } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { changeAgenda, type Agenda } from "@minibot/protocol/api";
 import { AgendasView } from "#views/agendas.tsx";
@@ -120,7 +127,8 @@ import {
   useDesignDeviceVariant,
   useDesignTaskDevices,
 } from "./devices.tsx";
-import type { Bot, ChatImpact, FileRef, Owner, Skill } from "@minibot/protocol/api";
+import { TaskBoardView } from "#views/taskBoard.tsx";
+import type { KanbanTodo, Bot, ChatImpact, FileRef, Owner, Skill } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "#views/auth/onboarding.tsx";
 import { ResetPasswordView } from "#views/auth/reset-password.tsx";
 import { SettingsView } from "#views/settings/settings.tsx";
@@ -209,6 +217,8 @@ function useDir(): ConversationDirectory {
     () => ({
       meId,
       devices,
+      onReact: actions.react.bind(null, meId),
+      createChatTaskTodos: actions.createChatTaskTodos,
       onRetry: actions.retry,
       refreshWorkspace: actions.refreshWorkspace,
       providers: s.providers,
@@ -316,6 +326,7 @@ function DesignShell({ children }: { children: ReactNode }) {
   const sidebarState = useDesignSidebar();
   const viewer = useDesignDeviceVariant() === "viewer";
   const me = s.members.find((m) => m.id === (viewer ? "li" : s.meId))!;
+  const [marks, setMarks] = useState<SavedItem[]>([]);
   const sidebar = (
     <Sidebar
       bots={s.bots}
@@ -340,36 +351,76 @@ function DesignShell({ children }: { children: ReactNode }) {
         remove={async (id) => setReplies((list) => list.filter((r) => r.id !== id))}
       >
         <FileTextProvider value={renderDesignFileText}>
-          <Shell sidebar={sidebar}>
-            <ChatSession
-              memberId={`design.${me.id}`}
-              key={me.id}
-              chats={s.chats}
-              bots={s.bots}
-              upload={designUpload}
-              onNewBot={() => setNewBot(true)}
-            >
-              <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
-            </ChatSession>
-            <NewBotDialog
-              open={newBot}
-              onOpenChange={setNewBot}
-              providers={s.providers}
-              defaultModel={s.defaultModel}
-              takenNames={new Set(s.bots.map((b) => b.name))}
-              onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
-            />
-            <NewChatDialog
-              open={newChat}
-              onOpenChange={setNewChat}
-              bots={{ data: s.bots }}
-              onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
-            />
-          </Shell>
+          <ChatSession
+            memberId={`design.${me.id}`}
+            key={me.id}
+            chats={s.chats}
+            bots={s.bots}
+            upload={designUpload}
+            onNewBot={() => setNewBot(true)}
+          >
+            <Shell sidebar={sidebar}>
+              <MarksContext.Provider
+                value={{
+                  items: marks,
+                  member: me.id,
+                  loading: false,
+                  retry: () => undefined,
+                  save: async (input) => {
+                    const key = JSON.stringify(input.target);
+                    setMarks((old) => [
+                      {
+                        ...input,
+                        ownerId: me.id,
+                        owner: me.name,
+                        id: key,
+                        source: "设计稿",
+                        title: input.target.id,
+                        done: false,
+                        createdAt: Date.now(),
+                      },
+                      ...old.filter((i) => i.id !== key),
+                    ]);
+                  },
+                  change: async (id, done) =>
+                    setMarks((old) =>
+                      done === undefined
+                        ? old.filter((i) => i.id !== id)
+                        : old.map((i) => (i.id === id ? { ...i, done } : i)),
+                    ),
+                }}
+              >
+                <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
+              </MarksContext.Provider>
+
+              <NewBotDialog
+                open={newBot}
+                onOpenChange={setNewBot}
+                providers={s.providers}
+                defaultModel={s.defaultModel}
+                takenNames={new Set(s.bots.map((b) => b.name))}
+                onCreate={(draft) => navigate(to.bot(actions.createBot(draft)))}
+              />
+              <NewChatDialog
+                open={newChat}
+                onOpenChange={setNewChat}
+                bots={{ data: s.bots }}
+                onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
+              />
+            </Shell>
+          </ChatSession>
         </FileTextProvider>
       </ReplyProvider>
     </BotLooksProvider>
   );
+}
+
+// 设备和成果示例由页面临时生成，回应按消息编号单独保存。
+function designReactions(messages: Message[], s: ReturnType<typeof useDesign>) {
+  return messages.map((m) => {
+    const reactions = s.reactions.get(m.id);
+    return reactions ? { ...m, reactions } : m;
+  });
 }
 
 function DesignBot({ tab }: { tab: BotTab }) {
@@ -418,7 +469,7 @@ function DesignBot({ tab }: { tab: BotTab }) {
             bot={bot}
             candidates={candidates}
             running={messages.some((m) => m.run?.status === "running")}
-            messages={messages}
+            messages={designReactions(messages, s)}
             dir={{ ...dir, im: history.im }}
             now={now}
             onSend={(text, _files, replyTo) => actions.send(bot.chatId, text, replyTo)}
@@ -521,7 +572,7 @@ function DesignChat() {
       key={chat.id}
       chat={chat}
       bots={{ data: s.bots }}
-      messages={messages}
+      messages={designReactions(messages, s)}
       dir={dir}
       now={now}
       candidates={candidates}
@@ -1009,6 +1060,128 @@ function DesignTimeLogs() {
   );
 }
 
+function DesignTaskBoard() {
+  const s = useDesign();
+  const [kanbanTodos, set] = useState<KanbanTodo[]>(() => [
+    {
+      id: "release",
+      title: "确认发布范围",
+      description: "和维护者核对本周合入的改动",
+      status: "open",
+      project: "版本发布",
+      due: "2026-12-01",
+      owner: { kind: "member", id: s.meId },
+      sourceId: s.chats[0]?.id ?? null,
+      resultBotId: null,
+      messageId: null,
+    },
+    {
+      id: "notes",
+      title: "整理更新日志",
+      description: "补上升级步骤",
+      status: "doing",
+      project: "版本发布",
+      due: null,
+      owner: { kind: "bot", id: s.bots[0]!.id },
+      sourceId: null,
+      resultBotId: null,
+      messageId: null,
+    },
+    {
+      id: "guide",
+      title: "同步安装指南",
+      description: "",
+      status: "done",
+      project: "文档",
+      due: null,
+      owner: null,
+      sourceId: null,
+      resultBotId: null,
+      messageId: null,
+    },
+  ]);
+  function update(id: string, fields: Partial<KanbanTodo>) {
+    set((list) => list.map((t) => (t.id === id ? { ...t, ...fields } : t)));
+  }
+  return (
+    <TaskBoardView
+      kanbanTodos={kanbanTodos}
+      bots={s.bots}
+      members={s.members}
+      chats={s.chats}
+      timezone={s.timezone}
+      save={async ({ id, body }) => {
+        if (id) update(id, body);
+        else
+          set((list) => [
+            { ...body, id: crypto.randomUUID(), messageId: null, resultBotId: null },
+            ...list,
+          ]);
+      }}
+      move={async ({ id, status }) => update(id, { status })}
+      send={async ({ id, botId }) =>
+        update(id, { owner: { kind: "bot", id: botId }, status: "doing" })
+      }
+    />
+  );
+}
+
+function DesignTodos() {
+  const { members } = useDesign();
+  const [todos, setTodos] = useState<TeamTodo[]>([
+    {
+      id: "release",
+      title: "发布新版本",
+      subtasks: [
+        { id: "notes", title: "整理更新说明", assigneeId: members[0]!.id, done: true },
+        { id: "verify", title: "验证安装步骤", assigneeId: members[1]?.id ?? null, done: false },
+      ],
+    },
+  ]);
+  return (
+    <TodosView
+      todos={todos}
+      members={members}
+      actions={{
+        async create(title) {
+          const id = crypto.randomUUID();
+          setTodos((old) => [{ id, title, subtasks: [] }, ...old]);
+          return { id };
+        },
+        async add(id, body) {
+          const task = { id: crypto.randomUUID(), ...body, done: false };
+          setTodos((old) =>
+            old.map((t) => (t.id === id ? { ...t, subtasks: [...t.subtasks, task] } : t)),
+          );
+        },
+        async edit(id, patch) {
+          setTodos((old) =>
+            old.map((t) => ({
+              ...t,
+              subtasks: t.subtasks.map((task) =>
+                task.id === id
+                  ? {
+                      ...task,
+                      title: patch.title ?? task.title,
+                      done: patch.done ?? task.done,
+                      assigneeId:
+                        patch.assigneeId === undefined ? task.assigneeId : patch.assigneeId,
+                    }
+                  : task,
+              ),
+            })),
+          );
+        },
+        async remove(id) {
+          setTodos((old) =>
+            old.map((t) => ({ ...t, subtasks: t.subtasks.filter((task) => task.id !== id) })),
+          );
+        },
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignSkillLibrary() {
   const { bots } = useDesign();
@@ -1068,6 +1241,18 @@ function DesignBlockers() {
           ),
         )
       }
+    />
+  );
+}
+
+function DesignChatTaskTodos() {
+  const s = useDesign();
+  return (
+    <ChatTaskTodosView
+      items={s.chatTaskTodos}
+      members={s.members}
+      bots={s.bots}
+      change={actions.changeChatTaskTodo}
     />
   );
 }
@@ -1689,6 +1874,10 @@ export default function DesignApp() {
           <Route path="roles" element={page(<DesignRoles />)} />
           <Route path="team-skills" element={page(<DesignSkillLibrary />)} />
           <Route path="approvals" element={page(<DesignApprovals />)} />
+          <Route path="saved" element={page(<SavedView />)} />
+          <Route path="chat-todos" element={page(<DesignChatTaskTodos />)} />
+          <Route path="todo-board" element={page(<DesignTaskBoard />)} />
+          <Route path="todos" element={page(<DesignTodos />)} />
           <Route
             path="decisions"
             element={page(<DecisionList records={[]} onReplace={async () => {}} />)}

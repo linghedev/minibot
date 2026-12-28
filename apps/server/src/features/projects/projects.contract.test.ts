@@ -76,10 +76,25 @@ describe("项目空间", { skip: skipWithoutDatabase }, () => {
     const { docId } = await doc({ op: "create", document: quotation });
     assert.ok(!(await detail()).available.some((item) => item.id === docId));
     await doc({ op: "deliver", docId });
+    assert.ok(!(await detail()).available.some((item) => item.id === docId));
+    const drafts = (await a.get<import("@minibot/protocol/api").DraftInbox>("/api/drafts")).body;
+    const review = drafts.items.find((item) => item.docId === docId);
+    assert.ok(review);
+    assert.equal(
+      (
+        await a.post("/api/drafts/" + review.id, {
+          action: "approve",
+          version: 1,
+          text: "项目报价",
+        })
+      ).status,
+      200,
+    );
     await doc({ op: "export", docId, format: "md", fileName: "report.md", toolCallId: "plain" });
     const available = (await detail()).available;
     for (const kind of ["doc", "file"] as const) {
       const item = available.find((i) => i.kind === kind)!;
+      assert.ok(item);
       assert.equal((await b.patch(path, { action: "add", kind, id: item.id })).status, 200);
       assert.ok((await detail()).items.some((i) => i.id === item.id));
       assert.equal(

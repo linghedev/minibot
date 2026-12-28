@@ -17,6 +17,7 @@ import type { TeamRole, RoleHandoff, RoleBody, HandoffBody } from "./roles.ts";
 import type { Project, NewProject, ProjectChange, ProjectDetail } from "./projects.ts";
 import type { Handoff, HandoffSummary, PublishHandoff } from "./handoffs.ts";
 import type { CreateIncident, Incident, IncidentAction } from "./incidents.ts";
+import type { SaveInput, SavedItem } from "./saved.ts";
 import type {
   AccountBody,
   Availability,
@@ -46,6 +47,8 @@ import type {
   MarkReadBody,
   ReceiptBody,
   MessageReceipt,
+  ReminderList,
+  ReminderBody,
   ReadState,
   UnreadSummary,
   UpdateChatBody,
@@ -68,12 +71,16 @@ import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
   Message,
   MessagePage,
+  MessageReference,
+  SetPinBody,
   MessagesQuery,
   InboxItem,
   InboxUpdate,
   MessageSearchPage,
   ReviseMessageBody,
   EditMessageBody,
+  ForwardMessageBody,
+  ReactionBody,
   RetryMessageBody,
   SearchMessagesQuery,
   ScheduledMessage,
@@ -82,6 +89,7 @@ import type {
   ComparisonBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { KanbanTodo, KanbanTodoBody } from "./kanbanTodos.ts";
 import type { TimeLog, TimeLogBody } from "./time-logs.ts";
 import type { OncallChange, OncallRoster } from "./oncall.ts";
 import type { Sprint, SprintInput, SprintItemInput, SprintStatusChange } from "./sprints.ts";
@@ -124,6 +132,7 @@ import type { Nudge, CreateNudgeBody } from "./nudges.ts";
 import type { Agenda, AgendaChange, CreateAgenda } from "./agendas.ts";
 import type { CreateMeeting, Meeting, MeetingSummary, ReviewMeeting } from "./meetings.ts";
 import type { CannedReply, CannedReplyBody } from "./canned-replies.ts";
+import type { TeamTodo, SubtaskBody, SubtaskPatch } from "./todos.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -132,7 +141,8 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = ReleaseApi &
+type ExtensionApi = import("./chatTaskTodos.ts").ChatTaskTodoApi &
+  ReleaseApi &
   BlueprintApi &
   import("./drafts.ts").DraftApi &
   IntakeApi & {
@@ -167,6 +177,10 @@ export type Api = ExtensionApi &
     "POST /api/sprints": { body: SprintInput; response: { id: string } };
     "POST /api/sprint-items": { body: SprintItemInput; response: Ok };
     "PATCH /api/sprint-items": { body: SprintStatusChange; response: Ok };
+    "GET /api/saved": { response: SavedItem[] };
+    "POST /api/saved": { body: SaveInput; response: Ok };
+    "PATCH /api/saved/:id": { body: { done: boolean }; response: Ok };
+    "DELETE /api/saved/:id": { response: Ok };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 
@@ -190,6 +204,18 @@ export type Api = ExtensionApi &
     "POST /api/nudges": { body: CreateNudgeBody; response: Ok };
     "POST /api/nudges/:id/handle": { response: Ok };
     "DELETE /api/nudges/:id": { response: Ok };
+    /** 团队看板按建立时间倒序。 */
+    "GET /api/kanban-todos": { response: KanbanTodo[] };
+    "POST /api/kanban-todos": { body: KanbanTodoBody; response: KanbanTodo };
+    "PATCH /api/kanban-todos/:id": { body: Pick<KanbanTodoBody, "status">; response: KanbanTodo };
+    "PUT /api/kanban-todos/:id": { body: KanbanTodoBody; response: KanbanTodo };
+    "POST /api/kanban-todos/:id/dispatch": { body: { botId: string }; response: KanbanTodo };
+    /** 团队共用，写入后广播 changed: todos。 */
+    "GET /api/todos": { response: TeamTodo[] };
+    "POST /api/todos": { body: Pick<TeamTodo, "title">; response: { id: string } };
+    "POST /api/todos/:id/subtasks": { body: SubtaskBody; response: { id: string } };
+    "PATCH /api/subtasks/:id": { body: SubtaskPatch; response: Ok };
+    "DELETE /api/subtasks/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/blockers": { response: Blocker[] };
     "POST /api/blockers": { body: CreateBlocker; response: Ok };
@@ -265,6 +291,12 @@ export type Api = ExtensionApi &
     "PATCH /api/branches/:id": { body: ResolveBranch; response: Ok };
     "POST /api/branches/:id/conclusion": { body: MarkReadBody; response: Message };
     "GET /api/chats": { response: Chat[] };
+    /** 当前成员的提醒，包括已到期但还没确认的消息。 */
+    "GET /api/reminders": { response: ReminderList };
+    /** 设置或更改本人对这条消息的提醒。 */
+    "PUT /api/reminders/:id": { body: ReminderBody; response: Ok };
+    /** 取消或确认本人对这条消息的提醒。 */
+    "DELETE /api/reminders/:id": { response: Ok };
     /**
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
@@ -297,6 +329,8 @@ export type Api = ExtensionApi &
     "POST /api/inbox/:id": { body: InboxUpdate; response: Ok };
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */
+    "GET /api/chats/:id/pins": { response: MessageReference[] };
+    "POST /api/chats/:id/pins": { body: SetPinBody; response: Ok };
     "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
     "GET /api/chats/:id/comparison": { response: Comparison | null };
     "POST /api/chats/:id/comparison": { body: ComparisonBody; response: Comparison };
@@ -317,6 +351,8 @@ export type Api = ExtensionApi &
     /** 在原回复上重试。任务已更换、正在执行或需要核对操作结果时返回 409。 */
     "PATCH /api/messages/:id": { body: ReviseMessageBody | EditMessageBody; response: Message };
     "DELETE /api/messages/:id": { response: Message };
+    "POST /api/messages/:id/forward": { body: ForwardMessageBody; response: Message[] };
+    "POST /api/messages/:id/reaction": { body: ReactionBody; response: Ok };
     "POST /api/messages/:id/retry": { body: RetryMessageBody; response: Ok };
 
     /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */

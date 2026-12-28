@@ -59,6 +59,8 @@ import { createTagsService } from "#features/tags/tags.service.ts";
 import { createTagsRoutes } from "#features/tags/tags.routes.ts";
 import { createWorkflows } from "#features/chats/workflows.service.ts";
 import { createWorkflowRoutes } from "#features/chats/workflows.routes.ts";
+import { createChatTaskTodosRoutes } from "#features/chatTaskTodos/chatTaskTodos.routes.ts";
+import { createChatTaskTodosService } from "#features/chatTaskTodos/chatTaskTodos.service.ts";
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
@@ -69,6 +71,8 @@ import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
 import { createPollsRoutes } from "#features/chats/polls.routes.ts";
 import { createPollsService } from "#features/chats/polls.service.ts";
+import { createReminderRoutes } from "#features/chats/reminders.routes.ts";
+import { createReminderService } from "#features/chats/reminders.service.ts";
 import { createReadsRoutes } from "#features/chats/reads.routes.ts";
 import { createReadsService, type ReadsService } from "#features/chats/reads.service.ts";
 import { createRunsService, type RunsService } from "#features/chats/runs.service.ts";
@@ -95,6 +99,8 @@ import { createReleaseService } from "#features/releases/releases.service.ts";
 import { createWeeklyService, type WeeklyService } from "#features/weekly/weekly.service.ts";
 import { createWeeklyRoutes } from "#features/weekly/weekly.routes.ts";
 import { createSearchRoutes } from "#features/search/search.routes.ts";
+import { createSavedRoutes } from "#features/saved/saved.routes.ts";
+import { createSavedService } from "#features/saved/saved.service.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createArtifactsRoutes } from "#features/files/artifacts.routes.ts";
 import { createArtifactsService } from "#features/files/artifacts.service.ts";
@@ -125,6 +131,8 @@ import { createSprintsService } from "#features/sprints/sprints.service.ts";
 import { createSprintsRoutes } from "#features/sprints/sprints.routes.ts";
 import { createTimeLogRoutes } from "#features/time-logs/time-logs.routes.ts";
 import { createTimeLogService } from "#features/time-logs/time-logs.service.ts";
+import { createKanbanTodosRoutes } from "#features/kanbanTodos/kanbanTodos.routes.ts";
+import { createKanbanTodosService } from "#features/kanbanTodos/kanbanTodos.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -190,6 +198,8 @@ import { createMeetingsRoutes } from "#features/meetings/meetings.routes.ts";
 import { createMeetingsService } from "#features/meetings/meetings.service.ts";
 import { createCannedReplyRoutes } from "#features/canned-replies/canned-replies.routes.ts";
 import { createCannedReplyService } from "#features/canned-replies/canned-replies.service.ts";
+import { createTodosService } from "#features/todos/todos.service.ts";
+import { createTodosRoutes } from "#features/todos/todos.routes.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -256,6 +266,7 @@ type Modules = {
   /** 对话的列出、新建群聊、删除（chats）。 */
   chats: ChatsService;
   workflows: ReturnType<typeof createWorkflows>;
+  chatTaskTodos: ReturnType<typeof createChatTaskTodosService>;
   /** 未读和标记已读（chats）。 */
   reads: ReadsService;
   /** 成果和附件的文件存储（files）：存、取、删、定期清理。 */
@@ -304,6 +315,7 @@ type Modules = {
   nudges: NudgesService;
   agendas: ReturnType<typeof createAgendaService>;
   cannedReplies: ReturnType<typeof createCannedReplyService>;
+  todos: ReturnType<typeof createTodosService>;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
   knowledge: KnowledgeService;
@@ -526,6 +538,7 @@ export function assemble(config: AppConfig): App {
     timeLogs: createTimeLogService(db, events),
     weekly: createWeeklyService(db),
     scheduled: createScheduledService(db, runs, attachments),
+    chatTaskTodos: createChatTaskTodosService(db, runs),
     im,
     db,
     hub,
@@ -566,6 +579,7 @@ export function assemble(config: AppConfig): App {
     requests: createRequestsService(db, events),
     nudges: createNudgesService({ db, events }),
     agendas: createAgendaService({ db, events, account }),
+    todos: createTodosService({ db, events }),
     teamMemory,
     knowledge,
     bookmarks: createBookmarksService({ db, events }),
@@ -657,6 +671,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createReleaseRoutes(createReleaseService(deps.db)),
     createWeeklyRoutes(deps.weekly),
     createSearchRoutes(deps.db, deps.files),
+    createSavedRoutes(createSavedService(deps.db, deps.docs)),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createRolesRoutes(createRolesService(deps.db, deps.events)),
@@ -669,6 +684,15 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createProjectsRoutes(deps.projects),
     createBlueprintRoutes(deps.blueprints),
     createChatsRoutes(deps.chats),
+    createChatTaskTodosRoutes(deps.chatTaskTodos),
+    createKanbanTodosRoutes(
+      createKanbanTodosService({
+        db: deps.db,
+        events: deps.events,
+        dispatch: deps.runs.dispatch,
+        markSent: deps.reads.markSent,
+      }),
+    ),
     createTeamSkillsRoutes(createTeamSkillsService(deps.db, deps.runs, deps.reads)),
     createTagsRoutes(deps.tags),
     createWorkflowRoutes(deps.workflows),
@@ -683,6 +707,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createNudgesRoutes(deps.nudges),
     createAgendaRoutes(deps.agendas),
     createCannedReplyRoutes(deps.cannedReplies),
+    createTodosRoutes(deps.todos),
     createTeamMemoryRoutes(deps.teamMemory),
     createKnowledgeRoutes(deps.knowledge),
     createGlossaryRoutes(deps.glossary),
@@ -703,6 +728,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createReadsRoutes(deps.reads),
     createPollsRoutes(createPollsService(deps.db, deps.messages)),
     createBlockersRoutes(deps.blockers),
+    createReminderRoutes(createReminderService(deps.db)),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),

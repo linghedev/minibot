@@ -6,7 +6,14 @@
  * 其余消息还是原来的对象，页面据此只重画变了的那条（`components/chat/conversation.tsx` 里的 `memo`）。
  */
 import { messageReference } from "@minibot/protocol/api";
-import type { Message, MessagePage, Part, ServerEvent } from "@minibot/protocol/api";
+import type {
+  Reaction,
+  ReactionBody,
+  Message,
+  MessagePage,
+  Part,
+  ServerEvent,
+} from "@minibot/protocol/api";
 
 /** 一个对话的消息缓存，和 TanStack Query 的 `InfiniteData<MessagePage, string | undefined>` 一致。 */
 export type MessagePages = {
@@ -154,4 +161,25 @@ export function reviseMessage(data: MessagePages, message: Message): MessagePage
       }),
     })),
   };
+}
+
+/** HTTP 响应、实时事件和翻页后的重放都可以重复应用同一个目标状态。 */
+export function updateReactions(
+  list: Reaction[],
+  { kind, active, memberId }: ReactionBody & { memberId: string },
+): Reaction[] {
+  const index = list.findIndex((r) => r.memberId === memberId && r.kind === kind);
+  const present = index >= 0;
+  if (present === active) return list;
+  return active ? [...list, { kind, memberId }] : list.toSpliced(index, 1);
+}
+
+/** 没有变化时沿用原消息，避免重复渲染。 */
+export function withReaction(
+  message: Message,
+  change: ReactionBody & { memberId: string },
+): Message {
+  const list = message.reactions ?? [];
+  const reactions = updateReactions(list, change);
+  return reactions === list ? message : { ...message, reactions };
 }

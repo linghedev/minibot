@@ -377,6 +377,12 @@
 .mdoc .mdoc-repeat[data-kind="tasks"] .mdoc-item {
   padding: 12px;
 }
+.mdoc .mdoc-row-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
 .mdoc .mdoc-task {
   display: grid;
   grid-template-columns: 16px 1fr minmax(40px, 15%) 74px;

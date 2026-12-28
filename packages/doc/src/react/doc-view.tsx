@@ -43,6 +43,7 @@ export type DocHighlight = {
 export type DocViewProps = {
   wrapMarkdown?: ((id: string, content: ReactNode) => ReactNode) | undefined;
   view: ReadingView;
+  renderTaskAction?: ((dataset: string, row: string) => ReactNode) | undefined;
   highlight?: DocHighlight | undefined;
   theme?: "light" | "dark" | undefined;
   driver?: ComponentDriver | undefined;
@@ -306,7 +307,8 @@ class Boundary extends Component<
 type NodeProps = { id: string; row?: Values | undefined };
 
 function Render({ id, row }: NodeProps) {
-  const { wrapMarkdown, view, disabled, readTable, highlight, reveal } = useContext(HostContext)!;
+  const { view, disabled, readTable, highlight, reveal, wrapMarkdown, renderTaskAction } =
+    useContext(HostContext)!;
   const node = view.nodes[id];
   if (!node) return null;
   const { type, slots } = node;
@@ -443,6 +445,11 @@ function Render({ id, row }: NodeProps) {
           props={p}
           rows={items(view, p, row)}
           render={render}
+          action={
+            p.variant === "tasks" && p.rows && renderTaskAction
+              ? (key) => renderTaskAction(p.rows!, key)
+              : undefined
+          }
           focusRow={focusRow}
         />
       );
@@ -476,6 +483,7 @@ export function DocView({
   highlight,
   driver,
   readTable,
+  renderTaskAction,
   disabled = empty,
   receipts = noResults,
 }: DocViewProps) {
@@ -491,8 +499,18 @@ export function DocView({
         if (parent) reveal.add(parent);
       }
     }
-    return { wrapMarkdown, view, theme, driver, disabled, readTable, highlight, reveal };
-  }, [wrapMarkdown, view, theme, driver, disabled, readTable, highlight]);
+    return {
+      view,
+      theme,
+      driver,
+      disabled,
+      readTable,
+      highlight,
+      reveal,
+      wrapMarkdown,
+      renderTaskAction,
+    };
+  }, [view, theme, driver, disabled, readTable, highlight, wrapMarkdown, renderTaskAction]);
   return (
     <HostContext.Provider value={host}>
       <Receipts.Provider value={receipts}>

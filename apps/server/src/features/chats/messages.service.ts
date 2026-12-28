@@ -7,15 +7,19 @@
  */
 import {
   type InboxUpdate,
+  forwardContent,
+  type ForwardMessageBody,
   messageReference,
   messageText,
   type Branch,
   type OpenBranch,
   type MessageReference,
   type ReviseMessageBody,
+  type SetPinBody,
   type TaskDeviceTarget,
   type Author,
   type Message,
+  type ReactionBody,
   type MessagePage,
   type MessagesQuery,
   type Part,
@@ -35,12 +39,17 @@ import {
   findChat,
   listChats,
 } from "./chats.repository.ts";
+import { forwardChats } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage, presentSearchHit } from "./messages.presenter.ts";
 import {
   quoteSource,
   reviseMemberMessage,
   refreshReferences,
+  setReaction,
+  pageReactions,
+  pinnedMessages,
+  setMessagePin,
   insertMessage,
   latestMessages,
   type MessageRow,
@@ -175,6 +184,11 @@ export function createMessagesService(deps: {
       events.publish({ type: "message", message });
       return message;
     },
+    /** 只广播实际变化，重复请求不产生事件。 */
+    async react(messageId: string, memberId: string, body: ReactionBody) {
+      const chatId = await db.transaction((tx) => setReaction(tx, messageId, memberId, body));
+      if (chatId) events.publish({ type: "reaction", chatId, messageId, memberId, ...body });
+    },
     /**
      * 替 Bot 发一条只有一段的消息：写进 `messages` 表，再发 `message` 事件。
      * @returns 存好的消息
@@ -280,6 +294,68 @@ export function createMessagesService(deps: {
       return message;
     },
 
+    /** 整批提交后才广播。转发只分享内容，不派发任务或沿用外部消息的回执。 */
+    async forward(id: string, memberId: string, body: ForwardMessageBody): Promise<Message[]> {
+      const attached = await attachments.of([id]);
+      const sent = await db.transaction(async (tx) => {
+        const [row] = await messagesByIds(tx, [id]);
+        if (!row) throw new AppError("not-found", "原消息已不存在");
+        const original = live.message(row.message, row.run, attached.get(id));
+        const { parts, attachments: files } = forwardContent(original);
+        if (
+          original.run?.status === "running" ||
+          original.run?.status === "lost" ||
+          (!parts.length && !files.length)
+        )
+          throw new AppError("invalid", "这条消息暂时无法转发");
+        const chats = await forwardChats(tx, [original.chatId, ...body.chatIds]);
+        const sourceChat = chats.find((chat) => chat.id === original.chatId);
+        if (!sourceChat || chats.length !== body.chatIds.length + 1)
+          throw new AppError("invalid", "目标对话不存在、没有转发权限或是当前对话，请重新选择");
+        const reference: MessageReference = {
+          id,
+          author: original.author,
+          text: sourceChat.name,
+          forward: { chatId: sourceChat.id, botId: sourceChat.botId, files, hasNote: !!body.note },
+        };
+        if (body.note) parts.unshift({ kind: "text", text: body.note });
+        const result: Message[] = [];
+        for (const channelId of body.chatIds) {
+          result.push(
+            presentMessage(
+              await insertMessage(tx, {
+                channelId,
+                authorKind: "member",
+                authorId: memberId,
+                reference,
+                parts,
+              }),
+            ),
+          );
+        }
+        return result;
+      });
+      for (const message of sent) events.publish({ type: "message", message });
+      return sent;
+    },
+
+    /** 只返回引用摘要，不把任务步骤带入置顶列表。 */
+    async pins(chatId: string): Promise<MessageReference[]> {
+      if (!(await chatExists(db, chatId))) throw new AppError("not-found", "没有这个对话");
+      const rows = await pinnedMessages(db, chatId);
+      const files = await attachments.of(rows.map((row) => row.id));
+      return rows.map((row) =>
+        messageReference(presentMessage(row, { attachments: files.get(row.id) })),
+      );
+    },
+
+    /** 写入成功后通知在线成员刷新当前对话的置顶列表。 */
+    async setPin(chatId: string, { messageId, pinned }: SetPinBody) {
+      if (!(await setMessagePin(db, chatId, messageId, pinned)))
+        throw new AppError("not-found", "对话里没有这条消息");
+      events.publish({ type: "changed", resource: "pins", chatId });
+    },
+
     /** 全部成员共享对话。命中结果每页 20 条，只给出正文片段。 */
     async search(query: SearchMessagesQuery): Promise<MessageSearchPage> {
       const limit = 20;
@@ -303,7 +379,11 @@ export function createMessagesService(deps: {
       const limit = query.limit ?? PAGE_DEFAULT;
       const rows = await latestMessages(db, chatId, before, limit + 1);
       const shown = rows.slice(0, limit).toReversed();
-      const [attached, inputs] = await Promise.all([
+      const [reactions, attached, inputs] = await Promise.all([
+        pageReactions(
+          db,
+          shown.map(({ message }) => message.id),
+        ),
         attachments.of(
           shown
             .filter(({ message }) => message.authorKind === "member")
@@ -327,6 +407,8 @@ export function createMessagesService(deps: {
       return {
         messages: shown.map(({ message, run }) => {
           const result = live.message(message, run, attached.get(message.id));
+          const list = reactions.get(message.id);
+          if (list) result.reactions = list;
           if (result.run && !result.run.inputs) {
             const id = result.run.id;
             const records = inputs.flatMap((i) =>

@@ -15,8 +15,11 @@ import {
   markReadBodySchema,
   type MessagePage,
   editMessageBodySchema,
+  forwardMessageBodySchema,
+  reactionBodySchema,
   messagesQuerySchema,
   reviseMessageBodySchema,
+  setPinBodySchema,
   retryMessageBodySchema,
   searchMessagesQuerySchema,
   type Ok,
@@ -101,6 +104,11 @@ export function createMessagesRoutes(
     .get("/chats/search", async (c) =>
       c.json(await messages.search(parseQuery(c, searchMessagesQuerySchema))),
     )
+    .get("/chats/:id/pins", async (c) => c.json(await messages.pins(c.req.param("id"))))
+    .post("/chats/:id/pins", async (c) => {
+      await messages.setPin(c.req.param("id"), await parseBody(c, setPinBodySchema));
+      return c.json({ ok: true } satisfies Ok);
+    })
     .get("/chats/:id/messages", async (c) => {
       const query = parseQuery(c, messagesQuerySchema);
       return c.json((await messages.page(c.req.param("id"), query)) satisfies MessagePage);
@@ -123,6 +131,15 @@ export function createMessagesRoutes(
     .delete("/messages/:id", async (c) =>
       c.json(await runs.revise(c.req.param("id"), currentMember(c).id)),
     )
+    .post("/messages/:id/forward", async (c) => {
+      const body = await parseBody(c, forwardMessageBodySchema);
+      return c.json(await messages.forward(c.req.param("id"), currentMember(c).id, body));
+    })
+    .post("/messages/:id/reaction", async (c) => {
+      const body = await parseBody(c, reactionBodySchema);
+      await messages.react(c.req.param("id"), currentMember(c).id, body);
+      return c.json({ ok: true } satisfies Ok);
+    })
     .post("/messages/:id/retry", async (c) => {
       const body = await parseBody(c, retryMessageBodySchema);
       await runs.retry(c.req.param("id"), currentMember(c).id, body);

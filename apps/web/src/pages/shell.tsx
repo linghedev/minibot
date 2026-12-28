@@ -12,6 +12,9 @@ import { useSearchHighlight } from "#components/search-highlight.tsx";
 import { SearchView } from "#views/search.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { cannedRepliesQuery, useReplyActions } from "#lib/canned-replies/queries.ts";
+import { ReminderContext, ReminderDialog } from "#components/chat/reminders.tsx";
+import { reminderQuery, useChangeReminder } from "#lib/chats/queries.ts";
+import { SavedProvider } from "./saved.tsx";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member, Message } from "@minibot/protocol/api";
 import { termQuery } from "#lib/glossary/queries.ts";
@@ -139,6 +142,13 @@ export function AppShell({ me }: { me: Member }) {
   const announcements = useQuery(announcementQueries.list());
   const approvals = useQuery(approvalQueries.list(me.id));
   const inbox = useQuery(chatQueries.inbox(me.id));
+  const reminders = useQuery(reminderQuery(me.id));
+  const changeReminder = useChangeReminder(me.id);
+  const [dialog, setDialog] = useState<{ messageId: string; preview: string } | null | undefined>(
+    undefined,
+  );
+  const list = reminders.data;
+  const due = list ? list.items.filter((item) => item.dueAt <= list.now) : [];
   const side = useSidebar(me.id);
   useNotifications(me, side.prefs, currentBot?.name);
   useSearchHighlight();
@@ -212,25 +222,36 @@ export function AppShell({ me }: { me: Member }) {
     />
   );
   return (
-    <BotLooksProvider value={looks}>
-      <ReplyProvider
-        key={me.id}
-        items={replies.data}
-        error={replies.isError ? errorText(replies.error) : undefined}
-        retry={() => void replies.refetch()}
-        {...actions}
-      >
-        <FileTextProvider value={renderServerFile}>
-          <Shell
-            sidebar={sidebar}
-            notice={
-              live === "reconnecting" ? (
-                "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
-              ) : (
-                <NudgeNotice memberId={me.id} />
-              )
-            }
-          >
+    <ReminderContext value={(target) => setDialog(target ?? null)}>
+      {dialog !== undefined && (
+        <ReminderDialog
+          initial={dialog}
+          data={reminders.data}
+          error={reminders.isError ? errorText(reminders.error) : undefined}
+          retry={() => void reminders.refetch()}
+          change={async (id, dueAt) => {
+            await changeReminder.mutateAsync(dueAt === undefined ? { id } : { id, dueAt });
+          }}
+          jump={(item) => {
+            setDialog(undefined);
+            void navigate(
+              item.botId
+                ? paths.botMessage(item.botId, item.messageId)
+                : paths.chatMessage(item.chatId, item.messageId),
+            );
+          }}
+          close={() => setDialog(undefined)}
+        />
+      )}
+      <BotLooksProvider value={looks}>
+        <ReplyProvider
+          key={me.id}
+          items={replies.data}
+          error={replies.isError ? errorText(replies.error) : undefined}
+          retry={() => void replies.refetch()}
+          {...actions}
+        >
+          <FileTextProvider value={renderServerFile}>
             <ChatSession
               memberId={me.id}
               watchRevisions={watchRevisions}
@@ -240,47 +261,78 @@ export function AppShell({ me }: { me: Member }) {
               upload={uploadFile}
               onNewBot={() => setNewBot(true)}
             >
-              <DeviceApprovalsShell memberId={me.id}>
-                <ChatBookmarks>
-                  <ChatTerms value={terms.data ?? []}>
-                    <RoleDirectory value={roles.data ?? []}>
-                      <SnippetSaveProvider value={saveSnippet.mutateAsync}>
-                        <Outlet />
-                      </SnippetSaveProvider>
-                    </RoleDirectory>
-                  </ChatTerms>
-                </ChatBookmarks>
-              </DeviceApprovalsShell>
+              <Shell
+                sidebar={sidebar}
+                notice={
+                  <>
+                    {" "}
+                    {(due.length > 0 || live === "reconnecting") && (
+                      <>
+                        {live === "reconnecting" && (
+                          <span className="block">
+                            和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。
+                          </span>
+                        )}
+                        {due.length > 0 && (
+                          <button
+                            type="button"
+                            className="max-w-full truncate font-medium hover:underline"
+                            onClick={() => setDialog(null)}
+                          >
+                            有 {due.length} 条提醒到期 · {due[0]?.preview} · 查看提醒
+                          </button>
+                        )}
+                      </>
+                    )}{" "}
+                    {live !== "reconnecting" && <NudgeNotice memberId={me.id} />}
+                  </>
+                }
+              >
+                <DeviceApprovalsShell memberId={me.id}>
+                  <ChatBookmarks>
+                    <ChatTerms value={terms.data ?? []}>
+                      <RoleDirectory value={roles.data ?? []}>
+                        <SnippetSaveProvider value={saveSnippet.mutateAsync}>
+                          <SavedProvider member={me.id}>
+                            <Outlet />
+                          </SavedProvider>
+                        </SnippetSaveProvider>
+                      </RoleDirectory>
+                    </ChatTerms>
+                  </ChatBookmarks>
+                </DeviceApprovalsShell>
+
+                {newProject && (
+                  <NewProjectDialog
+                    close={() => setNewProject(false)}
+                    create={async (body) => {
+                      const p = await createProject.mutateAsync(body);
+                      await navigate(paths.project(p.id));
+                    }}
+                  />
+                )}
+                <NewBot open={newBot} onOpenChange={setNewBot} />
+                <NewChatDialog
+                  open={newChat}
+                  onOpenChange={setNewChat}
+                  bots={
+                    bots.data
+                      ? { data: bots.data }
+                      : {
+                          error: bots.isError ? errorText(bots.error) : undefined,
+                          onRetry: () => void bots.refetch(),
+                        }
+                  }
+                  onCreate={async (body) => {
+                    const chat = await createChat.mutateAsync(body);
+                    await navigate(paths.chat(chat.id));
+                  }}
+                />
+              </Shell>
             </ChatSession>
-            {newProject && (
-              <NewProjectDialog
-                close={() => setNewProject(false)}
-                create={async (body) => {
-                  const p = await createProject.mutateAsync(body);
-                  await navigate(paths.project(p.id));
-                }}
-              />
-            )}
-            <NewBot open={newBot} onOpenChange={setNewBot} />
-            <NewChatDialog
-              open={newChat}
-              onOpenChange={setNewChat}
-              bots={
-                bots.data
-                  ? { data: bots.data }
-                  : {
-                      error: bots.isError ? errorText(bots.error) : undefined,
-                      onRetry: () => void bots.refetch(),
-                    }
-              }
-              onCreate={async (body) => {
-                const chat = await createChat.mutateAsync(body);
-                await navigate(paths.chat(chat.id));
-              }}
-            />
-          </Shell>
-        </FileTextProvider>
-      </ReplyProvider>
-    </BotLooksProvider>
+          </FileTextProvider>
+        </ReplyProvider>
+      </BotLooksProvider>
+    </ReminderContext>
   );
 }

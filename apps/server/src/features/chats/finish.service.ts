@@ -15,6 +15,7 @@ import { finishRun, type RunEnding } from "./runs.repository.ts";
 
 /** 一次已经结束并且写完库的任务，`onEnded` 的监听函数收到它。 */
 export type EndedRun = {
+  workflow?: true;
   id: string;
   chatId: string;
   botId: string;
@@ -79,6 +80,7 @@ export function createRunFinish(deps: {
       }
       if (job.status === "running") return;
       const done: EndedRun = {
+        ...(run.workflow && { workflow: true }),
         id: run.id,
         chatId: run.chatId,
         botId: run.botId,

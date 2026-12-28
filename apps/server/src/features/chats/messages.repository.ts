@@ -7,10 +7,25 @@
  * 取出来再比会把同一毫秒里的消息排错。
  */
 import type { MessageReference, Part, SearchMessagesQuery } from "@minibot/protocol/api";
-import { and, desc, eq, inArray, isNull, gte, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import type { ReactionBody, Reaction } from "@minibot/protocol/api";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  gte,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
 import { messageAttachments, imInputs, messages, runs } from "#core/db/schema/index.ts";
 import { channels } from "#core/db/schema/index.ts";
+import { messageReactions } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 import type { RunRow } from "./runs.repository.ts";
 
@@ -324,4 +339,72 @@ export async function insertChosenAnswer(
     })
     .returning();
   return row!;
+}
+
+/** 锁住目标消息直到事务结束，避免检查和写入之间消息被删除。 */
+export async function setReaction(
+  db: Executor,
+  messageId: string,
+  memberId: string,
+  { kind, active }: ReactionBody,
+) {
+  const [target] = await db
+    .select({ chatId: messages.channelId })
+    .from(messages)
+    .where(eq(messages.id, messageId))
+    .for("key share");
+  if (!target) throw new AppError("not-found", "没有这条消息");
+  const rows = active
+    ? await db
+        .insert(messageReactions)
+        .values({ messageId, memberId, kind })
+        .onConflictDoNothing()
+        .returning()
+    : await db
+        .delete(messageReactions)
+        .where(
+          and(
+            eq(messageReactions.messageId, messageId),
+            eq(messageReactions.memberId, memberId),
+            eq(messageReactions.kind, kind),
+          ),
+        )
+        .returning();
+  return rows.length ? target.chatId : undefined;
+}
+
+/** 一页只查一次，没回应的消息省略该字段。 */
+export async function pageReactions(db: Executor, ids: string[]) {
+  const result = new Map<string, Reaction[]>();
+  if (!ids.length) return result;
+  const rows = await db
+    .select()
+    .from(messageReactions)
+    .where(inArray(messageReactions.messageId, ids))
+    .orderBy(messageReactions.memberId);
+  for (const { messageId, ...reaction } of rows) {
+    const list = result.get(messageId) ?? [];
+    list.push(reaction);
+    result.set(messageId, list);
+  }
+  return result;
+}
+
+/** 置顶列表独立于消息分页，最近置顶的排在前面。 */
+export function pinnedMessages(db: Executor, chatId: string) {
+  return db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.channelId, chatId), isNotNull(messages.pinnedAt)))
+    .orderBy(desc(messages.pinnedAt), desc(messages.id));
+}
+
+/** 只更新指定对话里的原消息，重复置顶保留第一次的时间。 */
+export async function setMessagePin(db: Executor, chatId: string, id: string, pinned: boolean) {
+  const [row] = await db
+    .update(messages)
+    .set({ pinnedAt: pinned ? sql`coalesce(${messages.pinnedAt}, now())` : null })
+    .where(and(eq(messages.channelId, chatId), eq(messages.id, id)))
+    .returning({ id: messages.id });
+  return !!row;
 }

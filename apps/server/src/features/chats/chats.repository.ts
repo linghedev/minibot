@@ -264,3 +264,17 @@ export async function resolveBranch(db: Executor, id: string, resolved: boolean)
     .returning({ id: channels.id });
   return row;
 }
+
+/** 团队成员共享全部内部对话。只在 channels 中匹配，外部接入位置没有转发权限。 */
+export function forwardChats(tx: Executor, ids: string[]) {
+  return tx
+    .select({
+      id: channels.id,
+      botId: channels.botId,
+      name: sql<string>`coalesce(${channels.name}, ${bots.name})`,
+    })
+    .from(channels)
+    .leftJoin(bots, eq(channels.botId, bots.id))
+    .where(inArray(channels.id, ids))
+    .for("key share", { of: channels });
+}

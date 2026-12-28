@@ -2,7 +2,9 @@
  * 重试直接指定原回复和任务，保留输入框的草稿。引用和重新生成由成员确认后作为新消息发送。
  */
 import { useOpenReplies } from "#components/canned-replies.tsx";
+import { SaveButton } from "#components/save-button.tsx";
 import {
+  forwardContent,
   messageReference,
   messageText,
   type Message,
@@ -14,6 +16,8 @@ import { useContext, useState } from "react";
 import { extractTeamSkill } from "./team-skill.logic.ts";
 import { BlockerDialog } from "#components/blocker-dialog.tsx";
 import { useNavigate } from "react-router";
+import { ReminderContext } from "./reminders.tsx";
+import { StartChatTaskTodos } from "./todo-drafts.tsx";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -38,7 +42,81 @@ import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 import { workspaceStatus } from "#lib/bots/workspace.ts";
 import type { ConversationDirectory } from "./conversation.tsx";
+import { ForwardDialog } from "./forward-dialog.tsx";
+import { ReactionPicker, ReactionCounts } from "./reactions.tsx";
 import { useChatState } from "./session.tsx";
+
+/** 顶部保留最近置顶的摘要，列表里的链接沿用消息区的翻页定位。 */
+export function PinnedMessages({
+  dir,
+  chatId,
+  botId,
+}: {
+  dir: ConversationDirectory;
+  chatId: string;
+  botId?: string;
+}) {
+  const paths = usePaths();
+  const pins = dir.pins;
+  const items = pins?.items;
+  if (pins?.error)
+    return (
+      <div
+        role="alert"
+        className="flex items-center justify-center gap-2 text-label-md text-destructive"
+      >
+        {pins.error}
+        <Button size="sm" variant="ghost" onClick={pins.retry}>
+          重试
+        </Button>
+      </div>
+    );
+  if (!items?.length) return null;
+  return (
+    <div className="shrink-0 border-b px-4 py-1">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="mx-auto flex w-full max-w-content items-center gap-3 rounded-md px-2 py-2 text-body-sm hover:bg-accent"
+          >
+            <span className="shrink-0 font-medium text-brand">置顶 · {items.length}</span>
+            <span className="min-w-0 flex-1 truncate text-left">
+              {items[0]!.text || "查看原消息"}
+            </span>
+            <Icon name="chevron-down" className="shrink-0 text-muted-foreground" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          aria-label="置顶消息"
+          className="w-(--radix-dropdown-menu-trigger-width)"
+        >
+          {items.map((item) => (
+            <DropdownMenuItem key={item.id} asChild>
+              <Link
+                to={botId ? paths.botMessage(botId, item.id) : paths.chatMessage(chatId, item.id)}
+              >
+                <span className="max-w-28 shrink-0 truncate text-muted-foreground">
+                  {authorName(item, dir)}
+                </span>
+                <span className="flex-1 truncate">{item.text || "查看原消息"}</span>
+                <Icon name="chevron-right" />
+              </Link>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function authorName({ author }: MessageReference, dir: ConversationDirectory) {
+  return author.kind === "member"
+    ? (dir.members.get(author.id)?.name ?? "已离开的成员")
+    : author.kind === "routine"
+      ? author.name
+      : (dir.bots.get(author.id)?.name ?? "已删除的 Bot");
+}
 
 /** 引用只显示原作者和原文摘要，点击时由消息区负责翻页和定位。 */
 export function QuotedMessage({
@@ -53,13 +131,7 @@ export function QuotedMessage({
   chatId: string;
 }) {
   const paths = usePaths();
-  const author = reference.author;
-  const name =
-    author.kind === "member"
-      ? (dir.members.get(author.id)?.name ?? "已离开的成员")
-      : author.kind === "routine"
-        ? author.name
-        : (dir.bots.get(author.id)?.name ?? "已删除的 Bot");
+  const name = authorName(reference, dir);
   if (dir.inBranch)
     return (
       <button
@@ -72,16 +144,29 @@ export function QuotedMessage({
         {name} · {reference.text}
       </button>
     );
-  const bot = !group && [...dir.bots.values()].find((item) => item.chatId === chatId);
+  const origin = reference.forward;
+  const botId = origin
+    ? origin.botId
+    : group
+      ? null
+      : [...dir.bots.values()].find((item) => item.chatId === chatId)?.id;
   return (
     <Link
-      to={bot ? paths.botMessage(bot.id, reference.id) : paths.chatMessage(chatId, reference.id)}
+      to={
+        botId
+          ? paths.botMessage(botId, reference.id)
+          : paths.chatMessage(origin?.chatId ?? chatId, reference.id)
+      }
       className="flex max-w-full items-center gap-2 rounded-sm border-l-2 border-muted-foreground px-2 py-1 text-label-md text-muted-foreground hover:bg-accent"
       title="查看原消息"
     >
+      {origin && <span className="shrink-0">转发自</span>}
       <span className="max-w-28 shrink-0 truncate font-medium">{name}</span>
       {reference.revision === "edited" && <span className="shrink-0">已编辑</span>}
-      <span className="truncate">{reference.text}</span>
+      <span className="truncate">
+        {origin && "· "}
+        {reference.text}
+      </span>
       <Icon name="chevron-right" className="shrink-0" />
     </Link>
   );
@@ -169,12 +254,18 @@ export function MessageActions({
 }) {
   const paths = usePaths();
   const navigate = useNavigate();
+  const remind = useContext(ReminderContext);
   const { draft } = useChatState(message.chatId);
   const bookmark = useContext(BookmarkFromChat);
   const [blocking, setBlocking] = useState(false);
   const [recorded, setRecorded] = useState(false);
   const replies = useOpenReplies();
   const [mode, setMode] = useState<"edit" | "recall">();
+  const [forwarding, setForwarding] = useState(false);
+  const pins = dir.pins;
+  const pinned = pins?.ids.has(message.id);
+  const pin = useAction(() => pins?.set({ messageId: message.id, pinned: !pinned }));
+  const startChatTaskTodos = useContext(StartChatTaskTodos);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -198,7 +289,12 @@ export function MessageActions({
     message.run?.status === "running" ||
     message.run?.status === "lost"
   )
-    return null;
+    return (
+      <>
+        <ReactionCounts message={message} dir={dir} />
+        <ReactionPicker message={message} dir={dir} />
+      </>
+    );
   const links = open && bookmark ? messageLinks(text) : [];
   const original =
     author.kind === "bot" && message.reference?.revision !== "recalled"
@@ -259,6 +355,25 @@ export function MessageActions({
           close={() => setMode(undefined)}
         />
       )}
+      {forwarding && dir.forwarding && (
+        <ForwardDialog
+          message={message}
+          dir={dir}
+          forwarding={dir.forwarding}
+          close={() => setForwarding(false)}
+        />
+      )}
+      <ReactionCounts message={message} dir={dir} />
+      {pin.error && (
+        <span role="alert" className="text-label-sm text-destructive">
+          {pin.error}
+        </span>
+      )}
+      {pin.pending && (
+        <span role="status" className="text-label-sm text-muted-foreground">
+          {pinned ? "正在取消置顶" : "正在置顶"}
+        </span>
+      )}
       {busy && (
         <span role="status" className="text-label-sm text-attention">
           这条对话正在发送消息，请稍后再试。
@@ -275,6 +390,8 @@ export function MessageActions({
             self ? "left-0" : "right-0",
           )}
         >
+          <ReactionPicker message={message} dir={dir} />
+          <SaveButton target={{ kind: "message", id: message.id }} />
           <Button
             variant="ghost"
             size="icon-sm"
@@ -336,6 +453,29 @@ export function MessageActions({
                   <DropdownMenuItem onSelect={() => setMode("edit")}>编辑消息</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setMode("recall")}>撤回消息</DropdownMenuItem>
                 </>
+              )}
+              {dir.forwarding && messageText(forwardContent(message)) && (
+                <DropdownMenuItem onSelect={() => setForwarding(true)}>转发</DropdownMenuItem>
+              )}
+              {remind && (
+                <DropdownMenuItem
+                  onSelect={() => remind({ messageId: message.id, preview: text.slice(0, 120) })}
+                >
+                  稍后提醒
+                </DropdownMenuItem>
+              )}
+              {pins && (
+                <DropdownMenuItem
+                  disabled={!pins.items || pin.pending || !!pins.error}
+                  onSelect={() => void pin.run()}
+                >
+                  {pinned ? "取消置顶" : "置顶"}
+                </DropdownMenuItem>
+              )}
+              {startChatTaskTodos && (
+                <DropdownMenuItem onSelect={() => startChatTaskTodos(message)}>
+                  生成待办
+                </DropdownMenuItem>
               )}
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}

@@ -105,6 +105,26 @@ export function paths(base: string) {
     timeLogs: `${base}/time-logs`,
     weekly: `${base}/weekly`,
     report: (id: string) => `${base}/weekly/${encodeURIComponent(id)}`,
+    saved: base + "/saved",
+    task: ({
+      id,
+      seq,
+      dataset,
+      row,
+    }: {
+      id: string;
+      seq?: number | undefined;
+      dataset: string;
+      row: string;
+    }) =>
+      base +
+      "/docs/" +
+      encodeURIComponent(id) +
+      "?" +
+      new URLSearchParams({ ...(seq && { seq: String(seq) }), dataset, row }),
+    chatTaskTodos: `${base}/chat-todos`,
+    taskBoard: `${base}/todo-board`,
+    todos: `${base}/todos`,
     library: `${base}/library`,
     bugs: `${base}/bugs`,
     releases: `${base}/releases`,

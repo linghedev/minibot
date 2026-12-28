@@ -217,9 +217,9 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     await web.post(`/api/chats/${bot.chatId}/messages`, { text: "发布窗口是什么时候？" });
     await until(runEnded);
     await deps.runs.settled();
-    const result = (
-      await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)
-    ).body.messages.at(-1)!;
+    const beforeComparison = (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body
+      .messages;
+    const result = beforeComparison.at(-1)!;
     assert.deepEqual(result.parts[0], { kind: "text", text: "周三下午发布。" });
     assert.match(JSON.stringify(result.parts[1]), /流程.md.*发布窗口为周三下午/);
     assert.ok(
@@ -251,7 +251,7 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     );
     assert.deepEqual(
       (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages,
-      next,
+      beforeComparison,
     );
 
     // 在临时库删掉之前结束 runner，让它断开的记录写完。

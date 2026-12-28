@@ -2,7 +2,7 @@
  * `/ws` 上的消息：server 推给网页的事件，和网页发给 server 的消息。一条 WebSocket 消息是一个 JSON。
  */
 import type { ReadState } from "./chats.ts";
-import type { Message, Part, Run } from "./messages.ts";
+import type { Message, Part, Run, ReactionBody } from "./messages.ts";
 import type { LoginStep } from "./providers.ts";
 
 /**
@@ -13,6 +13,7 @@ import type { LoginStep } from "./providers.ts";
 export type ChangedResource =
   | "oncall"
   | "time-logs"
+  | "kanbanTodos"
   | "devices"
   | "sprints"
   | "retros"
@@ -27,6 +28,7 @@ export type ChangedResource =
   | "standups"
   | "nudges"
   | "members"
+  | "todos"
   | "settings"
   | "knowledge"
   | "bookmarks"
@@ -67,6 +69,7 @@ export type ChangedResource =
 export type ServerEvent =
   | { type: "device.request"; id: string; status: import("./devices.ts").DeviceStatus }
   | { type: "doc.changed"; docId: string; seq: number; allVersions?: boolean }
+  | ({ type: "reaction"; chatId: string; messageId: string; memberId: string } & ReactionBody)
   | { type: "message"; message: Message }
   | { type: "message.revised"; message: Message }
   | { type: "message.updated"; message: Message }
@@ -83,6 +86,7 @@ export type ServerEvent =
     }
   | { type: "machine"; machineId: string; online: boolean; lastSeenAt: number }
   | { type: "changed"; resource: ChangedResource }
+  | { type: "changed"; resource: "pins"; chatId: string }
   | { type: "changed"; resource: "routines"; botId: string }
   /** 通知团队重新取人数。事件不含读者身份，名单只在作者查询时返回。 */
   | { type: "receipts"; chatId: string }

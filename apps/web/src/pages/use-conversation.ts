@@ -5,6 +5,7 @@
  */
 import { useCreateBlocker } from "#lib/blockers/queries.ts";
 import type { TaskDeviceTarget } from "@minibot/protocol/api";
+import { useCreateChatTaskTodos } from "#lib/chatTaskTodos/queries.ts";
 import { saveAnswer } from "#lib/docs/queries.ts";
 import { useQueryClient, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
@@ -20,6 +21,9 @@ import { useComparison, chatQueries, useRetryMessage, useSendMessage } from "#li
 import { useReportSeen } from "#lib/chats/queries.ts";
 import { useScheduledMessages } from "#lib/chats/queries.ts";
 import { useReviseMessage } from "#lib/chats/queries.ts";
+import { useForwardMessage } from "#lib/chats/queries.ts";
+import { useReactToMessage } from "#lib/chats/queries.ts";
+import { useSetPin } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -66,9 +70,15 @@ export function useConversation(chatId: string) {
     select: deviceChoices,
   });
   const scheduled = useScheduledMessages(chatId, meId);
+  const chats = useQuery(chatQueries.list());
+  const { mutateAsync: onForward } = useForwardMessage();
+  const { mutateAsync: createChatTaskTodos } = useCreateChatTaskTodos();
   const send = useSendMessage(chatId);
   const { mutateAsync: onBlock } = useCreateBlocker();
   const { mutateAsync: onRevise } = useReviseMessage();
+  const { mutateAsync: onReact } = useReactToMessage(chatId, meId);
+  const { data: pins, error: pinError, refetch: reloadPins } = useQuery(chatQueries.pins(chatId));
+  const { mutateAsync: setPin } = useSetPin(chatId);
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
@@ -144,6 +154,14 @@ export function useConversation(chatId: string) {
       receipts: receipts.data,
       reportSeen,
       scheduled,
+      pins: {
+        items: pins,
+        ids: new Set(pins?.map((pin) => pin.id)),
+        set: setPin,
+        error: pinError ? errorText(pinError) : undefined,
+        retry: () => void reloadPins(),
+      },
+      createChatTaskTodos,
       drafts: {
         id: draftId,
         open: setSelected,
@@ -161,6 +179,13 @@ export function useConversation(chatId: string) {
         : { data: undefined, error: "连接恢复后才能选择设备。" },
       onBlock,
       onRevise,
+      forwarding: {
+        chats: chats.data,
+        error: chats.error ? errorText(chats.error) : undefined,
+        retry: chats.refetch,
+        send: onForward,
+      },
+      onReact,
       onRetry,
       refreshWorkspace,
       providers: providers.data ?? [],
@@ -190,10 +215,19 @@ export function useConversation(chatId: string) {
     receipts.data,
     reportSeen,
     scheduled,
+    pins,
+    setPin,
+    pinError,
+    reloadPins,
+    createChatTaskTodos,
     draftId,
     draft,
     draftError,
     refetchDraft,
+    chats.data,
+    chats.error,
+    chats.refetch,
+    onForward,
     decideDraft,
     connected,
     devices.data,
@@ -201,6 +235,7 @@ export function useConversation(chatId: string) {
     refetchDevices,
     onBlock,
     onRevise,
+    onReact,
     onRetry,
     refreshWorkspace,
     bots.data,

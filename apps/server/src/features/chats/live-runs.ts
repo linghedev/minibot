@@ -21,6 +21,7 @@ import type { RunRow } from "./runs.repository.ts";
  * `flush` 是下一次把写完的段落存库的定时器。
  */
 export type LiveRun = {
+  workflow?: true;
   id: string;
   messageId: string;
   chatId: string;

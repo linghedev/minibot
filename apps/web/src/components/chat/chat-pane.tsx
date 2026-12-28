@@ -83,6 +83,7 @@ function restore(el: HTMLElement, saved: ReadingPosition | undefined) {
  */
 export function ChatPane({
   children,
+  header,
   state,
   footer,
   older,
@@ -91,6 +92,7 @@ export function ChatPane({
   ownId,
 }: {
   children: ReactNode;
+  header?: ReactNode;
   state: ChatState;
   footer: ReactNode;
   older?: OlderMessages | undefined;
@@ -189,6 +191,7 @@ export function ChatPane({
   return (
     // `data-drop-zone`：输入框把拖到这里的文件当附件，提示也盖在这一层上（composer.tsx）。
     <div data-drop-zone className="relative flex min-h-0 flex-1 flex-col">
+      {header}
       <div
         ref={scroller}
         onScroll={onScroll}
