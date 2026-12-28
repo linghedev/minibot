@@ -100,6 +100,11 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createDecisionsRoutes } from "#features/decisions/decisions.routes.ts";
+import {
+  createDecisionsService,
+  type DecisionsService,
+} from "#features/decisions/decisions.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -186,6 +191,7 @@ type Modules = {
   connections: ConnectionsService;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
+  decisions: DecisionsService;
 };
 
 /**
@@ -213,6 +219,7 @@ export function assemble(config: AppConfig): App {
   const events = createEvents();
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
+  const decisions = createDecisionsService(db);
   const teamMemory = createTeamMemoryService({ db, events });
   const machineAuth = createMachineAuthService({
     db,
@@ -263,7 +270,7 @@ export function assemble(config: AppConfig): App {
     invalidateComputer: devices.invalidateComputer,
     computerAvailable: devices.identity.computerAvailable,
     checkDevices: devices.identity.checkDevices,
-    jobContext: (input) => jobContext({ skills, connections, attachments }, input),
+    jobContext: (input) => jobContext({ decisions, skills, connections, attachments }, input),
   });
   const im: ImService = createImService({
     db,
@@ -362,6 +369,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    decisions,
     im,
     db,
     hub,
@@ -474,6 +482,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
+    createDecisionsRoutes(deps.decisions),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
     createRoutinesRoutes(deps.routines, deps.serverUrl),

@@ -60,6 +60,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
+import type { Decision, DecisionInput, DecisionDraft } from "./decisions.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -184,6 +185,10 @@ export type Api = ExtensionApi &
 
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };
+    "GET /api/decisions": { response: Decision[] };
+    "GET /api/decisions/draft/:id": { response: DecisionDraft };
+    "POST /api/decisions": { body: DecisionInput; response: Ok };
+    "POST /api/decisions/:id/replace": { body: { replacedBy: string }; response: Ok };
 
     /**
      * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。

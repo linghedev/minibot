@@ -25,6 +25,7 @@ export type Inline =
   | { kind: "text"; text: string }
   | { kind: "bold"; text: string }
   | { kind: "code"; text: string }
+  | { kind: "source"; text: string; href: string }
   | { kind: "mention"; name: string };
 
 const HEADING = /^(#{1,6})\s+/;
@@ -151,7 +152,7 @@ export function parseBlocks(source: string): Block[] {
 // @ 前面是字母或数字时不算提及，避免把邮箱地址当成提及。
 // 加粗里可以有单个的 `*`（例如 cron 表达式 `* * * * *`）；`**` 紧挨着空白的不算开头或结尾。
 const INLINE =
-  /`([^`]+)`|\*\*(?!\s)(.+?)(?<!\s)\*\*|(?<![\w.%+-])@([^\s@，。、,:：；;!?！？()（）「」"'`]+)/g;
+  /`([^`]+)`|\*\*(?!\s)(.+?)(?<!\s)\*\*|(?<![\w.%+-])@([^\s@，。、,:：；;!?！？()（）「」"'`]+)|\[([^\]\n]+)\]\((\/(?:(?:chats|bots)\/[\w-]+\?message=[\w-]+|decisions#[\w-]+))\)/g;
 
 /** 拆出一行里的加粗、行内代码和 @提及，其余是普通文字。 */
 export function parseInline(text: string): Inline[] {
@@ -161,6 +162,7 @@ export function parseInline(text: string): Inline[] {
     if (m.index > last) out.push({ kind: "text", text: text.slice(last, m.index) });
     if (m[1] !== undefined) out.push({ kind: "code", text: m[1] });
     else if (m[2] !== undefined) out.push({ kind: "bold", text: m[2] });
+    else if (m[4] !== undefined) out.push({ kind: "source", text: m[4], href: m[5]! });
     else out.push({ kind: "mention", name: m[3]! });
     last = m.index + m[0].length;
   }
