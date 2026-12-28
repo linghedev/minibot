@@ -9,6 +9,7 @@
 import {
   type Message,
   type MessagePage,
+  forwardMessageBodySchema,
   messagesQuerySchema,
   retryMessageBodySchema,
   searchMessagesQuerySchema,
@@ -36,6 +37,10 @@ export function createMessagesRoutes(messages: MessagesService, runs: RunsServic
       const body = await parseBody(c, sendMessageBodySchema);
       const memberId = currentMember(c).id;
       return c.json((await runs.send(c.req.param("id"), memberId, body)) satisfies Message);
+    })
+    .post("/messages/:id/forward", async (c) => {
+      const body = await parseBody(c, forwardMessageBodySchema);
+      return c.json(await messages.forward(c.req.param("id"), currentMember(c).id, body));
     })
     .post("/messages/:id/retry", async (c) => {
       const body = await parseBody(c, retryMessageBodySchema);

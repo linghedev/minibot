@@ -39,6 +39,7 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
+  forwarding?: import("./forward-dialog.tsx").Forwarding;
   meId: string;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
@@ -127,6 +128,10 @@ const MessageBody = memo(function MessageBody({
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
   const out: ReactNode[] = [];
+  const context = { self, mentions, dir, message, group, onFillSecret };
+  const hasNote = message.reference?.forward?.hasNote;
+  // 说明属于转发人，放在来源上方，避免和原作者的文字混在一起。
+  if (hasNote && message.parts[0]) out.push(renderPart(message.parts[0], 0, context));
   if (message.reference) {
     if (message.author.kind === "member")
       out.push(
@@ -152,19 +157,11 @@ const MessageBody = memo(function MessageBody({
     (steps.length > 0 || run?.status === "succeeded" || !!run?.inputs?.length || !!run?.context);
   if (showWork) out.push(<WorkLog key="work" messageId={message.id} run={run} steps={steps} />);
   for (const { part, index } of body) {
+    if (hasNote && index === 0) continue;
     // 失败和未派发的原因只在状态行显示一次。
     if (issue && index === message.parts.length - 1 && part.kind === "notice") continue;
     if (message.attachments?.length && part.kind === "text" && !part.text) continue;
-    out.push(
-      renderPart(part, index, {
-        self,
-        mentions,
-        dir,
-        message,
-        group,
-        onFillSecret,
-      }),
-    );
+    out.push(renderPart(part, index, context));
   }
   let result: ReactNode;
   if (issue) {

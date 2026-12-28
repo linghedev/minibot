@@ -179,6 +179,8 @@ export type MessageReference = {
   author: Author;
   text: string;
   hasAttachments?: true;
+  /** 转发保留来源名称和文件链接。正文放在新消息的段落里，原对话删除后仍可读。 */
+  forward?: { chatId: string; botId: string | null; files: FileRef[]; hasNote: boolean };
 };
 
 /** 复制、引用和摘要允许使用的内容，不收集工作记录、凭证卡片或机器事件。 */
@@ -233,6 +235,37 @@ export type Message = {
 
 const messageKey = (label: string) =>
   textField(label, { max: 100 }).refine((id) => !id.includes("\0"), label + "包含无效字符");
+
+/** 转发只接收内部对话编号。原文、作者和文件都从原消息读取。 */
+export const forwardMessageBodySchema = z.strictObject({
+  chatIds: z
+    .array(messageKey("对话编号"))
+    .min(1, "请选择转发目标")
+    .max(50, "一次最多转发到 50 个对话")
+    .refine((ids) => new Set(ids).size === ids.length, "转发目标不能重复"),
+  note: z
+    .string()
+    .trim()
+    .max(500, "说明不能超过 500 个字符")
+    .refine((value) => !value.includes("\0"), "说明包含无效字符"),
+});
+
+/** 一个请求里的目标一起发送或一起失败。 */
+export type ForwardMessageBody = z.infer<typeof forwardMessageBodySchema>;
+
+/** 预览和落库取同一份可分享内容，排除工具记录、凭证和任务状态。 */
+export function forwardContent(message: Message) {
+  const parts: Part[] = [];
+  const files = new Map(message.attachments?.map((file) => [file.id, file]));
+  for (const part of message.parts) {
+    if ((part.kind === "text" && part.text.trim()) || part.kind === "doc") parts.push(part);
+    if (part.kind === "deliverable" && !part.removed) {
+      files.set(part.file.id, part.file);
+      if (part.note) parts.push({ kind: "text", text: part.note });
+    }
+  }
+  return { parts, attachments: [...files.values()] };
+}
 
 /** 重试只指定原回复和看到的任务。没有派发过的提示用 null，临时模型只对这次重试生效。 */
 export const retryMessageBodySchema = z.strictObject({

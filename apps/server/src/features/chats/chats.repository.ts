@@ -191,3 +191,17 @@ export async function routinesInChat(db: Executor, chatId: string): Promise<Rout
 export async function deleteChat(db: Executor, id: string): Promise<void> {
   await db.delete(channels).where(eq(channels.id, id));
 }
+
+/** 团队成员共享全部内部对话。只在 channels 中匹配，外部接入位置没有转发权限。 */
+export function forwardChats(tx: Executor, ids: string[]) {
+  return tx
+    .select({
+      id: channels.id,
+      botId: channels.botId,
+      name: sql<string>`coalesce(${channels.name}, ${bots.name})`,
+    })
+    .from(channels)
+    .leftJoin(bots, eq(channels.botId, bots.id))
+    .where(inArray(channels.id, ids))
+    .for("key share", { of: channels });
+}

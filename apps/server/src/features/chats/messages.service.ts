@@ -6,6 +6,8 @@
  * 写库在 `messages.repository.ts`，转成接口类型在 `messages.presenter.ts`，附件经 `features/files/` 的附件这一层。
  */
 import {
+  forwardContent,
+  type ForwardMessageBody,
   messageReference,
   type MessageReference,
   type TaskDeviceTarget,
@@ -22,7 +24,7 @@ import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import { pageInputs } from "./history.repository.ts";
-import { chatExists } from "./chats.repository.ts";
+import { chatExists, forwardChats } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage } from "./messages.presenter.ts";
 import {
@@ -169,6 +171,51 @@ export function createMessagesService(deps: {
       const message = presentMessage(row, { attachments: attached });
       events.publish({ type: "message", message });
       return { row, message };
+    },
+
+    /** 整批提交后才广播。转发只分享内容，不派发任务或沿用外部消息的回执。 */
+    async forward(id: string, memberId: string, body: ForwardMessageBody): Promise<Message[]> {
+      const attached = await attachments.of([id]);
+      const sent = await db.transaction(async (tx) => {
+        const [row] = await messagesByIds(tx, [id]);
+        if (!row) throw new AppError("not-found", "原消息已不存在");
+        const original = live.message(row.message, row.run, attached.get(id));
+        const { parts, attachments: files } = forwardContent(original);
+        if (
+          original.run?.status === "running" ||
+          original.run?.status === "lost" ||
+          (!parts.length && !files.length)
+        )
+          throw new AppError("invalid", "这条消息暂时无法转发");
+        const chats = await forwardChats(tx, [original.chatId, ...body.chatIds]);
+        const source = chats.find((chat) => chat.id === original.chatId);
+        if (!source || chats.length !== body.chatIds.length + 1)
+          throw new AppError("invalid", "目标对话不存在、没有转发权限或是当前对话，请重新选择");
+        const reference: MessageReference = {
+          id,
+          author: original.author,
+          text: source.name,
+          forward: { chatId: source.id, botId: source.botId, files, hasNote: !!body.note },
+        };
+        if (body.note) parts.unshift({ kind: "text", text: body.note });
+        const result: Message[] = [];
+        for (const channelId of body.chatIds) {
+          result.push(
+            presentMessage(
+              await insertMessage(tx, {
+                channelId,
+                authorKind: "member",
+                authorId: memberId,
+                reference,
+                parts,
+              }),
+            ),
+          );
+        }
+        return result;
+      });
+      for (const message of sent) events.publish({ type: "message", message });
+      return sent;
     },
 
     /** 全部成员共享对话。命中结果每页 20 条，只给出正文片段。 */
