@@ -9,7 +9,7 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
 import { WorkingDots } from "#components/status.tsx";
-import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
+import { ChatPane, type OlderMessages, type UnreadPosition } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
 import {
@@ -165,6 +165,7 @@ export function GroupChatView({
   messages,
   messageStatus,
   older,
+  unread,
   dir,
   now,
   candidates,
@@ -179,6 +180,7 @@ export function GroupChatView({
   messages: readonly Message[];
   messageStatus?: ReactNode;
   older?: OlderMessages;
+  unread?: UnreadPosition;
   dir: ConversationDirectory;
   now: number;
   candidates: readonly MentionCandidate[];
@@ -230,6 +232,7 @@ export function GroupChatView({
         <ChatPane
           state={state}
           older={older}
+          unread={unread}
           firstId={messages[0]?.id}
           ownId={lastOwnId(messages, dir.meId)}
           footer={
@@ -273,6 +276,7 @@ export function GroupChatView({
         >
           {messages.length ? (
             <Conversation
+              firstUnread={unread && "firstId" in unread ? unread.firstId : undefined}
               messages={messages}
               variant="group"
               groupBotIds={memberIds}

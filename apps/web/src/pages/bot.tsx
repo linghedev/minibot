@@ -50,6 +50,7 @@ function BotConversation({ bot }: { bot: Bot }) {
         running={c.messages.some((m) => isRunning(m, bot.id))}
         messages={c.messages}
         older={c.older}
+        unread={c.unread}
         dir={dir}
         now={now}
         onSend={c.onSend}

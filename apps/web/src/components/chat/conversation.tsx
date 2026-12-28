@@ -62,6 +62,7 @@ export type ConversationDirectory = {
 };
 
 type Item =
+  | { kind: "unread"; key: string }
   | { kind: "event"; key: string; icon?: "clock"; text: string }
   | { kind: "group"; key: string; author: Author; messages: Message[] };
 
@@ -69,7 +70,12 @@ const MINUTE = 60_000;
 const authorKey = (a: Author) =>
   a.kind === "member" ? `member:${a.id}` : `bot:${a.kind === "bot" ? a.id : a.botId}`;
 
-function arrange(messages: readonly Message[], dir: ConversationDirectory, now: number) {
+function arrange(
+  messages: readonly Message[],
+  dir: ConversationDirectory,
+  now: number,
+  firstUnread?: string,
+) {
   const items: Item[] = [];
   let prev: Message | undefined;
   for (const m of messages) {
@@ -93,6 +99,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
     ) {
       items.push({ kind: "event", key: `e-${m.id}`, text: formatTime(m.createdAt, now) });
     }
+    if (m.id === firstUnread) items.push({ kind: "unread", key: "unread" });
     const last = items.at(-1);
     if (
       last?.kind === "group" &&
@@ -220,6 +227,7 @@ export function lastOwnId(messages: readonly Message[], meId: string): string | 
  * @param onFillSecret 在凭证卡片里填了值、点了「保存」；任何成员都可以填。返回 Promise 时，失败的原因写在卡片里
  */
 export function Conversation({
+  firstUnread,
   messages,
   variant,
   groupBotIds,
@@ -228,6 +236,7 @@ export function Conversation({
   onFillSecret,
 }: {
   messages: readonly Message[];
+  firstUnread?: string | undefined;
   variant: "bot" | "group";
   groupBotIds?: ReadonlySet<string> | undefined;
   dir: ConversationDirectory;
@@ -246,7 +255,15 @@ export function Conversation({
   return (
     <DelegationMessages value={messagesById}>
       <div role="log" aria-label="消息" className="flex flex-col gap-4">
-        {arrange(messages, dir, now).map((item) => {
+        {arrange(messages, dir, now, firstUnread).map((item) => {
+          if (item.kind === "unread")
+            return (
+              <div key={item.key} className="flex items-center gap-3 text-label-sm text-brand">
+                <span className="h-px flex-1 bg-brand/30" />
+                以下是未读消息
+                <span className="h-px flex-1 bg-brand/30" />
+              </div>
+            );
           if (item.kind === "event")
             return (
               <EventLine key={item.key} icon={item.icon}>

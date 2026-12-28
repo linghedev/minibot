@@ -22,6 +22,15 @@ import { insertMessage, olderCursor } from "./messages.ts";
 export const chatQueries = {
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
   list: () => queryOptions({ queryKey: ["chats"] as const, queryFn: () => api("GET /api/chats") }),
+  /** 消息或已读位置改变后重新统计，翻到更早的页不影响总数。 */
+  unread: (chatId: string, readAt: number | undefined, mark: string | undefined) =>
+    queryOptions({
+      queryKey: ["unread", chatId, readAt, mark] as const,
+      queryFn: () => api("GET /api/chats/:id/unread", { params: { id: chatId } }),
+      enabled: !!mark,
+      gcTime: 0,
+      staleTime: 0,
+    }),
   /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */
   search: (q: string, chatId?: string) =>
     infiniteQueryOptions({

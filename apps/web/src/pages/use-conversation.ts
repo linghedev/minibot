@@ -178,7 +178,7 @@ export function useConversation(chatId: string) {
     [bots.data, machines.data],
   );
 
-  useMarkReadWhenSeen(chatId, messages);
+  const unread = useMarkReadWhenSeen(chatId, messages);
   const older: OlderMessages = {
     hasMore: query.hasNextPage,
     loading: query.isFetchingNextPage,
@@ -195,6 +195,7 @@ export function useConversation(chatId: string) {
     },
     messages,
     older,
+    unread,
     dir,
     candidates,
     onSend,

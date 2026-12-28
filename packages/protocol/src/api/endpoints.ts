@@ -32,6 +32,7 @@ import type {
   CreateChatBody,
   MarkReadBody,
   ReadState,
+  UnreadSummary,
   UpdateChatBody,
 } from "./chats.ts";
 import type { Connection, FillSecretBody } from "./connections.ts";
@@ -144,6 +145,7 @@ export type Api = ExtensionApi &
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
      */
+    "GET /api/chats/:id/unread": { response: UnreadSummary };
     "POST /api/chats/:id/read": { body: MarkReadBody; response: ReadState };
     /** 建一个群聊。 */
     "POST /api/chats": { body: CreateChatBody; response: Chat };

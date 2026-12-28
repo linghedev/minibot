@@ -6,6 +6,7 @@
  * - 其余消息：`created_at`。
  * `read_at` 存的是这样算出来的时间，全程在 SQL 里比较，不经过 JS 的 `Date`（库里的时间精确到微秒，转成毫秒会丢精度）。
  */
+import type { UnreadSummary } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { channels, chatReads, messages, runs } from "#core/db/schema/index.ts";
@@ -51,6 +52,27 @@ export async function readStateRows(
     readAt: row.read_at === null ? null : new Date(row.read_at),
     unread: row.unread,
   }));
+}
+
+/** 只为打开的对话统计全部未读。回复结束时间决定是否未读，消息创建时间决定跳到哪里。 */
+export async function unreadSummary(
+  db: Executor,
+  memberId: string,
+  chatId: string,
+): Promise<UnreadSummary> {
+  const [row] = await db.execute<{ id: string; total: number }>(sql`
+    select m.id, (count(*) over ())::int as total
+    from ${messages} m
+    left join ${chatReads} r on r.channel_id = m.channel_id and r.user_id = ${memberId}
+    left join ${runs} t on t.id = m.run_id
+    where m.channel_id = ${chatId}
+      and not (m.author_kind = 'member' and m.author_id = ${memberId})
+      and (t.id is null or t.status <> 'running')
+      and (r.read_at is null or m.created_at > r.read_at or t.ended_at > r.read_at)
+    order by m.created_at, m.id
+    limit 1
+  `);
+  return row ? { firstId: row.id, count: row.total } : { count: 0 };
 }
 
 /**
