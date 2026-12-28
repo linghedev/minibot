@@ -113,6 +113,7 @@
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
 | 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 | 2026-12-27 | 协议 7 增加插话回执和部分完成状态。支持公开工具原文回读、按需查找连接工具、查看上下文用量、查历史消息和记忆，以及在对话里确认或撤销技能草案。见 C-3、C-4、L-7 至 L-9、K-4、S-10、X-6 和 6.1 至 6.5 节。 |
+| 2026-12-28 | 侧栏新增团队共享的里程碑。按状态和负责人筛选，按团队时区标出逾期和下一个到期日，不生成待办。 |
 
 ## 产品原则
 
@@ -500,6 +501,7 @@ apps/
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        milestones/      团队里程碑，按目标日期排序，写入后广播变更
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用
       cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
@@ -567,6 +569,7 @@ apps/
       components/layout/settings-nav.tsx  设置页内的分组导航、搜索和内容区
       components/bots/    新建、工作环境状态和群聊成员、负责人设置
       components/devices/ 两个审批入口共用的请求卡片和状态
+      views/milestones.tsx  团队里程碑列表、筛选和编辑
       views/devices/      设备接入、管理、授权和记录
       components/models/  提供方选择、接入弹窗、默认模型和 Bot 模型选择
       components/layout/moved-pages.tsx  旧看板和 Bot 成果地址的跳转
