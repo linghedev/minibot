@@ -210,7 +210,7 @@ export function DocumentView({
   const { snapshot, info, publication: published } = page;
   const updated = new Date(published?.createdAt ?? info.updatedAt);
   return (
-    <div className="@container h-full overflow-y-auto">
+    <div data-search-source className="@container h-full overflow-y-auto">
       <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pb-24 @lg:px-10 @lg:pt-9">
         <header className="z-10 flex items-start justify-between gap-3 bg-background py-3 @max-lg:contents @lg:sticky @lg:top-0 @lg:-mb-3">
           <div className="min-w-0 space-y-2">

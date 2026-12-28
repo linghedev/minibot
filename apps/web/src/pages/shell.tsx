@@ -3,6 +3,9 @@
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数、Bot 页的标题和图标、浏览器通知（D3）也由它挂着。
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
+import { useSearchHighlight } from "#components/search-highlight.tsx";
+import { SearchView } from "#views/search.tsx";
+import { Button } from "#components/ui/button.tsx";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -106,7 +109,9 @@ export function AppShell({ me }: { me: Member }) {
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
   const side = useSidebar(me.id);
-  const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
+  useSearchHighlight();
+  const global = useQuery(chatQueries.global(side.scope ? "" : side.q));
+  const hits = useInfiniteQuery(chatQueries.search(side.scope ? side.q : "", side.scope));
   const createChat = useCreateChat();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
@@ -120,6 +125,29 @@ export function AppShell({ me }: { me: Member }) {
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}
+      globalResults={
+        global.data ? (
+          <SearchView
+            key={side.q}
+            q={side.q}
+            now={now}
+            data={global.data}
+            close={side.clear}
+            replace={side.setText}
+          />
+        ) : global.isError ? (
+          <div role="alert">
+            {errorText(global.error)}
+            <Button size="sm" variant="outline" onClick={() => void global.refetch()}>
+              重试
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="p-2 text-body-sm text-muted-foreground">
+            正在搜索
+          </p>
+        )
+      }
       search={{
         items: hits.data?.pages.flatMap((page) => page.items) ?? [],
         loading: !side.q || hits.isFetching,

@@ -20,6 +20,15 @@ import { insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
+  /** 全局结果含文件片段，离开搜索后立即释放。 */
+  global: (q: string) =>
+    queryOptions({
+      queryKey: ["globalSearch", q],
+      queryFn: () => api("GET /api/search", { query: { q } }),
+      enabled: Boolean(q),
+      gcTime: 0,
+      staleTime: 0,
+    }),
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
   list: () => queryOptions({ queryKey: ["chats"] as const, queryFn: () => api("GET /api/chats") }),
   /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */

@@ -13,7 +13,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, type ReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -118,6 +118,17 @@ export function createFilesService(deps: { db: Db; dir?: string | undefined }) {
   }
 
   return {
+    /** 只读网页允许预览的文字。查询后被删除的成果按没有正文处理。 */
+    async previewText(row: FileRow) {
+      const { preview } = fileRef(row);
+      if (preview !== "text" && preview !== "markdown" && preview !== "html") return "";
+      try {
+        return await readFile(pathOf(row.id), "utf8");
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return "";
+        throw error;
+      }
+    },
     /**
      * 存一份内容并登记元数据。
      * @returns 表里新插入的那一行

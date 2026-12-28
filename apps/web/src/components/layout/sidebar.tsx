@@ -73,6 +73,7 @@ export function Sidebar({
   chats,
   side,
   search,
+  globalResults,
   me,
   now,
   error,
@@ -84,6 +85,7 @@ export function Sidebar({
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
   search: SidebarSearch;
+  globalResults?: ReactNode;
   me: Member;
   now: number;
   error?: string | undefined;
@@ -257,8 +259,8 @@ export function Sidebar({
               ref={input}
               autoFocus
               type="search"
-              aria-label="搜索对话和消息"
-              placeholder={scope ? "搜索此对话的消息" : "搜索对话和消息"}
+              aria-label="全局搜索"
+              placeholder={scope ? "搜索此对话的消息" : "全局搜索"}
               maxLength={100}
               value={side.text}
               onKeyDown={(event) => {
@@ -296,8 +298,8 @@ export function Sidebar({
             ref={searchButton}
             variant="outline"
             size="icon"
-            aria-label="搜索对话和消息"
-            title="搜索对话和消息"
+            aria-label="全局搜索"
+            title="全局搜索"
             onClick={() => side.openSearch()}
           >
             <Icon name="search" />
@@ -335,74 +337,76 @@ export function Sidebar({
                 {matches.map(renderRow)}
               </>
             )}
-            {needle && (
-              <>
-                <div className="pt-2">
-                  <Hint>消息</Hint>
-                </div>
-                {search.items.map((hit) => {
-                  const item = byId.get(hit.chatId);
-                  if (!item) return null;
-                  const at = hit.text.toLowerCase().indexOf(needle);
-                  return (
-                    <Link
-                      key={hit.id}
-                      to={
-                        item.bot
-                          ? paths.botMessage(item.bot.id, hit.id)
-                          : paths.chatMessage(hit.chatId, hit.id)
-                      }
-                      className="block rounded-lg px-2.5 py-2 hover:bg-accent"
-                      onClick={() => visit(item)}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-label-md font-medium">
-                          {item.name}
-                        </span>
-                        <span className="text-label-sm text-muted-foreground">
-                          {formatTime(hit.createdAt, now)}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 line-clamp-2 text-body-sm wrap-anywhere text-muted-foreground">
-                        {at < 0 ? (
-                          hit.text
-                        ) : (
-                          <>
-                            {hit.text.slice(0, at)}
-                            <mark className="bg-transparent font-medium text-brand">
-                              {hit.text.slice(at, at + needle.length)}
-                            </mark>
-                            {hit.text.slice(at + needle.length)}
-                          </>
-                        )}
-                      </span>
-                    </Link>
-                  );
-                })}
-                <div role="status" className="py-2">
-                  {search.loading ? (
-                    <Hint>正在搜索</Hint>
-                  ) : search.error ? (
-                    <>
-                      <Hint>{search.error}</Hint>
-                      <Button variant="outline" size="sm" onClick={search.load}>
-                        重试
-                      </Button>
-                    </>
-                  ) : search.more ? (
-                    <Button variant="ghost" size="sm" onClick={search.load}>
-                      更多结果
-                    </Button>
-                  ) : (
-                    !search.items.length && (
-                      <Hint>
-                        {matches.length || scope ? "没有匹配的消息" : "没有匹配的对话或消息"}
-                      </Hint>
-                    )
-                  )}
-                </div>
-              </>
-            )}
+            {!scope && globalResults
+              ? globalResults
+              : needle && (
+                  <>
+                    <div className="pt-2">
+                      <Hint>消息</Hint>
+                    </div>
+                    {search.items.map((hit) => {
+                      const item = byId.get(hit.chatId);
+                      if (!item) return null;
+                      const at = hit.text.toLowerCase().indexOf(needle);
+                      return (
+                        <Link
+                          key={hit.id}
+                          to={
+                            item.bot
+                              ? paths.botMessage(item.bot.id, hit.id)
+                              : paths.chatMessage(hit.chatId, hit.id)
+                          }
+                          className="block rounded-lg px-2.5 py-2 hover:bg-accent"
+                          onClick={() => visit(item)}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate text-label-md font-medium">
+                              {item.name}
+                            </span>
+                            <span className="text-label-sm text-muted-foreground">
+                              {formatTime(hit.createdAt, now)}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 text-body-sm wrap-anywhere text-muted-foreground">
+                            {at < 0 ? (
+                              hit.text
+                            ) : (
+                              <>
+                                {hit.text.slice(0, at)}
+                                <mark className="bg-transparent font-medium text-brand">
+                                  {hit.text.slice(at, at + needle.length)}
+                                </mark>
+                                {hit.text.slice(at + needle.length)}
+                              </>
+                            )}
+                          </span>
+                        </Link>
+                      );
+                    })}
+                    <div role="status" className="py-2">
+                      {search.loading ? (
+                        <Hint>正在搜索</Hint>
+                      ) : search.error ? (
+                        <>
+                          <Hint>{search.error}</Hint>
+                          <Button variant="outline" size="sm" onClick={search.load}>
+                            重试
+                          </Button>
+                        </>
+                      ) : search.more ? (
+                        <Button variant="ghost" size="sm" onClick={search.load}>
+                          更多结果
+                        </Button>
+                      ) : (
+                        !search.items.length && (
+                          <Hint>
+                            {matches.length || scope ? "没有匹配的消息" : "没有匹配的对话或消息"}
+                          </Hint>
+                        )
+                      )}
+                    </div>
+                  </>
+                )}
           </>
         ) : (
           <>
