@@ -17,6 +17,7 @@ import { jobMcpToolSchema } from "./job.ts";
 import { mcpArgsSchema, mcpToolArgsSchema } from "./mcp.ts";
 import { routineArgsSchema } from "./routine.ts";
 import { skillArgsSchema } from "./skill.ts";
+import { tableArgsSchema } from "#common/tables.ts";
 import { teamMemoryArgsSchema } from "./team-memory.ts";
 
 /** 超过这个长度的 MCP 结果存原文，给模型发送可回读的摘录。 */
@@ -80,6 +81,7 @@ export const callSchema = z.discriminatedUnion("tool", [
   callOf("mcp_discover", z.strictObject({})),
   callOf("read_result", readResultSchema),
   callOf("session_search", sessionSearchSchema),
+  callOf("shared_table", tableArgsSchema),
   callOf("team_memory", teamMemoryArgsSchema),
 ]);
 
