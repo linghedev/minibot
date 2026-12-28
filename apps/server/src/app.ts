@@ -64,6 +64,8 @@ import {
   type DeliverablesService,
 } from "#features/files/deliverables.service.ts";
 import { createDocsService, type DocsService } from "#features/docs/docs.service.ts";
+import { createWeeklyService, type WeeklyService } from "#features/weekly/weekly.service.ts";
+import { createWeeklyRoutes } from "#features/weekly/weekly.routes.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createFilesRoutes } from "#features/files/files.routes.ts";
 import { createFilesService, type FilesService } from "#features/files/files.service.ts";
@@ -147,6 +149,7 @@ type Modules = {
   serverUrl: string | undefined;
   /** 消息和任务：派发并唤醒 Bot、插话、停止、重启后收拾、等被停掉的任务存完（chats）。 */
   runs: RunsService;
+  weekly: WeeklyService;
   docs: DocsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
@@ -362,6 +365,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    weekly: createWeeklyService(db),
     im,
     db,
     hub,
@@ -465,6 +469,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
   const routes = [
     createSessionRoutes(account),
     createDocsRoutes(deps.docs),
+    createWeeklyRoutes(deps.weekly),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createPasswordRoutes(account),

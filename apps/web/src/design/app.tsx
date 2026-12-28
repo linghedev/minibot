@@ -4,7 +4,9 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { WeeklyView, ReportView } from "#views/weekly.tsx";
+import { randomId } from "#lib/id.ts";
+import { defaultWebSettings, type WeeklyReport } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -630,6 +632,34 @@ function DesignReset() {
   );
 }
 
+function DesignWeekly() {
+  const navigate = useNavigate();
+  const { reportId } = useParams();
+  const [reports, setReports] = useState<WeeklyReport[]>([]);
+  const report = reports.find((r) => r.id === reportId);
+  if (report) return <ReportView report={report} />;
+  return (
+    <WeeklyView
+      timezone="Asia/Shanghai"
+      history={reports}
+      generate={async (start) => ({
+        start,
+        items: [
+          { section: "本周完成", text: "已发布安装指南" },
+          { section: "本周决策", text: "决定每周三合并翻译" },
+          { section: "进行中与逾期", text: "移动端验收进行中" },
+          { section: "下周跟进", text: "收集首次安装的反馈" },
+        ],
+      })}
+      save={async (draft) => {
+        const saved = { ...draft, id: randomId(), author: "小林", createdAt: Date.now() };
+        setReports([saved, ...reports]);
+        await navigate(to.report(saved.id));
+      }}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -649,6 +679,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="weekly/:reportId?" element={page(<DesignWeekly />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
