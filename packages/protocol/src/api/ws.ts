@@ -57,6 +57,8 @@ export type ServerEvent =
   | { type: "machine"; machineId: string; online: boolean; lastSeenAt: number }
   | { type: "changed"; resource: ChangedResource }
   | { type: "changed"; resource: "routines"; botId: string }
+  /** 通知团队重新取人数。事件不含读者身份，名单只在作者查询时返回。 */
+  | { type: "receipts"; chatId: string }
   | { type: "read"; chatId: string; readAt: number; unread: boolean }
   | { type: "login"; loginId: string; providerId: string; step: LoginStep };
 
