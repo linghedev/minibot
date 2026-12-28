@@ -89,6 +89,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "message_attachments",
         "messages",
         "password_resets",
+        "release_checks",
         "routines",
         "runs",
         "sessions",
