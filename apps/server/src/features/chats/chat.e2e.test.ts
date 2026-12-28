@@ -16,7 +16,14 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import type { Bot, Machine, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
+import type {
+  Bot,
+  Comparison,
+  Machine,
+  Message,
+  MessagePage,
+  ServerEvent,
+} from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
@@ -35,6 +42,7 @@ const textOf = (m: PiMessage) =>
 // 第一条消息先跑一条命令再回答；之后的消息回答「这段上下文里收到过几条消息、上一条说的是什么」，用来确认会话接上了。
 function respond(messages: PiMessage[]): AssistantMessage {
   const asks = messages.filter((m) => m.role === "user").map(textOf);
+  if (asks.at(-1)?.includes("并排试答")) return fauxAssistantMessage(fauxText("独立回答"));
   const last = messages.at(-1)!;
   if (asks.length === 1 && last.role === "user")
     return fauxAssistantMessage(fauxToolCall("bash", { command: "echo disk-ok" }), {
@@ -181,6 +189,32 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(next.at(-1)!.parts, [
       { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },
     ]);
+
+    const other = await web.post<Bot>("/api/bots", {
+      name: "同事",
+      machineId: machine.id,
+      prompt: "",
+    });
+    assert.equal(other.status, 200);
+    const comparison = "/api/chats/" + bot.chatId + "/comparison";
+    const started = await web.post<Comparison>(comparison, {
+      action: "start",
+      question: "并排试答",
+      botIds: [bot.id, other.body.id],
+    });
+    assert.equal(started.status, 200);
+    const read = async () => (await web.get<Comparison>(comparison)).body.answers;
+    await until(async () => (await read()).every((a) => a.status !== "running"));
+    const answers = await read();
+    assert.deepEqual(
+      answers.map((a) => a.text),
+      ["独立回答", "独立回答"],
+      JSON.stringify(answers),
+    );
+    assert.deepEqual(
+      (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages,
+      next,
+    );
 
     // 在临时库删掉之前结束 runner，让它断开的记录写完。
     runner.kill();

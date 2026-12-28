@@ -7,6 +7,7 @@
  * - 停止任务任何成员都可以；任务已经结束也返回成功，只有这个任务不存在（或已经随 Bot 删掉）才是 404。
  */
 import {
+  comparisonBodySchema,
   type Message,
   type MessagePage,
   messagesQuerySchema,
@@ -25,6 +26,18 @@ import type { RunsService } from "./runs.service.ts";
 /** 消息搜索、分页、发送、重试和停止任务。 */
 export function createMessagesRoutes(messages: MessagesService, runs: RunsService) {
   return new Hono<ApiEnv>()
+    .get("/chats/:id/comparison", (c) =>
+      c.json(runs.comparisons.get(c.req.param("id"), currentMember(c).id)),
+    )
+    .post("/chats/:id/comparison", async (c) =>
+      c.json(
+        await runs.comparisons.change(
+          c.req.param("id"),
+          currentMember(c).id,
+          await parseBody(c, comparisonBodySchema),
+        ),
+      ),
+    )
     .get("/chats/search", async (c) =>
       c.json(await messages.search(parseQuery(c, searchMessagesQuerySchema))),
     )

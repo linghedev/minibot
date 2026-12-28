@@ -205,6 +205,7 @@ export type RunOptions = {
   thinking?: Thinking;
   systemPrompt: string;
   session: Session;
+  answerOnly?: boolean;
   tools: ToolDef[];
   prompt: string;
   /** 和 `prompt` 一起交给模型的图片（D7：图片附件，所选的模型支持图片输入时才有）。 */
@@ -363,7 +364,7 @@ function jobExtension(o: RunOptions, policies: ReturnType<typeof toolPolicies>):
       jobId: o.jobId,
       save: (entry) => o.session.appendExtension(entry),
     });
-    for (const tool of web) register(tool);
+    if (!o.answerOnly) for (const tool of web) register(tool);
     // 把 minibot 的完整提示放在历史前面，避免 pi 将它作为一条增量系统消息插到历史之后。
     pi.on("before_agent_start", (event) => {
       const skills = formatSkillsForPrompt(
@@ -1260,7 +1261,7 @@ export function startAgent(o: RunOptions): AgentRun {
         registry.install(
           defineExtension({
             name: "minibot",
-            tools: durableTools(o, current, policies, privateOutput),
+            tools: o.answerOnly ? [] : durableTools(o, current, policies, privateOutput),
             hooks: [
               hook(GenerationTask, {
                 // 一个工具回合完整落盘后再切换连接，下一次请求会在声明中看到变化。
