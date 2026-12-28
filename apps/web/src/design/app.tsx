@@ -4,7 +4,9 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { MilestonesView } from "#views/milestones.tsx";
+import { teamDay } from "#views/milestones.logic.ts";
+import { type Milestone, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -648,6 +650,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="milestones" element={page(<DesignMilestones />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
@@ -674,5 +677,42 @@ export default function DesignApp() {
         <Route path="*" element={page(<NotFound what="页面" />)} />
       </Routes>
     </PathBaseProvider>
+  );
+}
+
+function DesignMilestones() {
+  const s = useDesign();
+  const [items, setItems] = useState<Milestone[]>(() => [
+    {
+      id: "review",
+      name: "文档评审",
+      targetDate: teamDay(Date.now() - 86400000, s.timezone),
+      ownerId: s.meId,
+      status: "pending",
+      description: "",
+    },
+    {
+      id: "release",
+      name: "发布候选版本",
+      targetDate: teamDay(Date.now() + 86400000, s.timezone),
+      ownerId: s.meId,
+      status: "active",
+      description: "确认安装说明和升级步骤。",
+    },
+  ]);
+  return (
+    <MilestonesView
+      items={items}
+      members={s.members}
+      timezone={s.timezone}
+      onSave={async (body, id = crypto.randomUUID()) => {
+        setItems((old) =>
+          [...old.filter((m) => m.id !== id), { ...body, id }].toSorted((a, b) =>
+            a.targetDate.localeCompare(b.targetDate),
+          ),
+        );
+      }}
+      onRemove={async (id) => setItems((old) => old.filter((m) => m.id !== id))}
+    />
   );
 }
