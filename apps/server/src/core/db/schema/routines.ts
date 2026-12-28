@@ -1,8 +1,9 @@
 /**
  * 例行任务的表。随所属的 Bot 删除，也随它发消息的对话删除。
  */
+import type { HookFilter, HookRequest, HookEvent } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgTable, text } from "drizzle-orm/pg-core";
+import { jsonb, boolean, check, index, integer, pgTable, text } from "drizzle-orm/pg-core";
 import { bots } from "./bots.ts";
 import { channels } from "./chats.ts";
 import { createdAt, id, time } from "./columns.ts";
@@ -26,6 +27,7 @@ export const routines = pgTable(
     cronText: text("cron_text"),
     onceAt: time("once_at"),
     timezone: text("timezone"),
+    hookFilter: jsonb("hook_filter").$type<HookFilter>(),
     webhookToken: text("webhook_token").unique(),
     channelId: text("channel_id")
       .notNull()
@@ -47,4 +49,21 @@ export const routines = pgTable(
     ),
     index("routines_bot_idx").on(t.botId),
   ],
+);
+
+/** 每次入站请求独立保存，命中时主键也是对话里的触发标记。 */
+export const hookEvents = pgTable(
+  "hook_events",
+  {
+    id: id(),
+    routineId: text("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    request: jsonb("request").$type<HookRequest>().notNull(),
+    status: text("status").$type<HookEvent["status"]>().notNull(),
+    replayOf: text("replay_of"),
+    reply: text("reply"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("hook_events_recent").on(t.routineId, t.createdAt)],
 );

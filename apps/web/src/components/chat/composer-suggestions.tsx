@@ -1,6 +1,8 @@
-/** 输入框的 Bot 和技能选单共用候选焦点，提及选单另按光标的位置浮在对话上。 */
+/** 输入框的成员、Bot 和技能选单共用候选焦点，提及选单另按光标的位置浮在对话上。 */
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
+import type { Member } from "@minibot/protocol/api";
+import { availabilityText, availabilityLabels } from "#lib/account/availability.ts";
+import { MemberAvatar, BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { cn } from "#lib/utils.ts";
 import { ComposerMentionPopup } from "./composer-mention-popup.tsx";
@@ -12,6 +14,7 @@ export type MentionCandidate = { name: string; botId: string; detail: string; on
 /** 技能、Bot 和群聊全选共用选单的键盘焦点。 */
 export type Suggestion =
   | ({ kind: "bot" } & MentionCandidate)
+  | ({ kind: "member" } & Member)
   | { kind: "all"; names: readonly string[] }
   | ({ kind: "skill" } & ReturnType<typeof skillChoices>[number]);
 
@@ -55,7 +58,7 @@ export function ComposerSuggestions({
       ref={list}
       id={listId}
       role="listbox"
-      aria-label={mention ? "可以 @ 的 Bot" : "可用技能"}
+      aria-label={mention ? "可以 @ 的成员和 Bot" : "可用技能"}
       className={cn(
         "overflow-y-auto overscroll-contain border bg-popover p-1 text-popover-foreground shadow-popover",
         mention
@@ -69,12 +72,24 @@ export function ComposerSuggestions({
         return (
           <li
             key={
-              c.kind === "bot" ? `bot-${c.botId}` : c.kind === "skill" ? `skill-${c.name}` : "all"
+              c.kind === "member"
+                ? c.id
+                : c.kind === "bot"
+                  ? `bot-${c.botId}`
+                  : c.kind === "skill"
+                    ? `skill-${c.name}`
+                    : "all"
             }
             id={`${listId}-${i}`}
             role="option"
             aria-selected={i === current}
-            title={c.kind === "bot" ? [c.name, detail].filter(Boolean).join(" · ") : undefined}
+            title={
+              c.kind === "member"
+                ? availabilityText(c)
+                : c.kind === "bot"
+                  ? [c.name, detail].filter(Boolean).join(" · ")
+                  : undefined
+            }
             // 鼠标按下时保留光标，等点击才选中，触屏滚动列表时不误选。
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(c)}
@@ -98,6 +113,19 @@ export function ComposerSuggestions({
                 <span className="min-w-0 flex-1 truncate text-label-lg">{c.name}</span>
                 <span className="shrink-0 text-label-md text-muted-foreground">
                   Bot{detail && <span className="sr-only">，{detail}</span>}
+                </span>
+              </>
+            ) : c.kind === "member" ? (
+              <>
+                <MemberAvatar member={c} size={24} />
+                <span className="min-w-0 flex-1 truncate text-label-lg">{c.name}</span>
+                <span
+                  className={cn(
+                    "text-label-md",
+                    c.availability ? "text-attention" : "text-muted-foreground",
+                  )}
+                >
+                  {availabilityLabels[c.availability?.status ?? "available"]}
                 </span>
               </>
             ) : c.kind === "all" ? (
@@ -140,7 +168,7 @@ export function ComposerSuggestions({
           role="status"
           className="rounded-2xl border bg-popover px-4 py-2.5 text-label-md text-muted-foreground shadow-popover"
         >
-          没有匹配的 Bot
+          没有匹配的成员或 Bot
         </p>
       )}
     </ComposerMentionPopup>

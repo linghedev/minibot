@@ -11,6 +11,8 @@ import { AnnouncementsView } from "#views/announcements.tsx";
 import { type Announcement } from "@minibot/protocol/api";
 import { SkillLibraryView } from "#views/team-skills.tsx";
 import { teamSkillExamples } from "@minibot/protocol/api";
+import { BlueprintsView } from "#views/blueprints.tsx";
+import { blueprintSchema } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -22,7 +24,7 @@ import type { ConversationDirectory } from "#components/chat/conversation.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import { NewBotDialog, NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
-import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
+import { botLook, BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { useDesignSidebar } from "./sidebar.ts";
@@ -33,6 +35,7 @@ import { DesignIm, useDesignImHistory } from "./im.tsx";
 import { designUpload } from "./attachments.tsx";
 import { designDeliverables, designDeliverMessage, designFileText } from "./deliverables.ts";
 import { DESIGN_CONNECTIONS, designFillSecret } from "./connections.tsx";
+import { DesignDrafts } from "./drafts.tsx";
 import { DesignDoc, designDocs } from "./docs.tsx";
 import { Gallery } from "./gallery.tsx";
 import { DesignReads } from "./reads.tsx";
@@ -60,6 +63,8 @@ import type { TeamApproval } from "@minibot/protocol/api";
 import { DecisionList } from "#views/decisions.tsx";
 import { ArtifactsView } from "#views/artifacts.tsx";
 import { DesignTables } from "./tables.tsx";
+import type { BoardTask } from "@minibot/protocol/api";
+import { BoardView } from "#views/board.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -67,6 +72,7 @@ import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
 import { GoalsView } from "#views/goals.tsx";
 import type { Goal } from "@minibot/protocol/api";
+import { TriggersView } from "#views/triggers.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
@@ -548,6 +554,37 @@ function DesignArtifacts() {
     />
   );
 }
+function DesignBoard() {
+  const { bots } = useDesign();
+  const [tasks, setTasks] = useState<BoardTask[]>([]);
+  return (
+    <BoardView
+      bots={bots}
+      tasks={tasks}
+      saved={[]}
+      start={async ({ goal, definition }) => {
+        const id = crypto.randomUUID();
+        const task: BoardTask = {
+          id,
+          chatId: id,
+          title: definition.name,
+          goal,
+          direct: false,
+          createdAt: Date.now(),
+          status: "running",
+          nodes: definition.steps.map((step) => ({
+            ...step,
+            status: step.dependsOn.length ? "queued" : "running",
+            outputs: [],
+          })),
+        };
+        setTasks([task, ...tasks]);
+        return id;
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignSkillLibrary() {
   const { bots } = useDesign();
@@ -746,6 +783,7 @@ function DesignSettings({ section }: { section: SettingsSection }) {
       onLogout={() => navigate(to.login)}
       onChangePassword={actions.changePassword}
       onReset={actions.createReset}
+      onAvailability={actions.updateAvailability}
       onRemove={actions.removeMember}
     />
   );
@@ -957,6 +995,119 @@ function DesignApprovals() {
   );
 }
 
+function DesignBlueprints() {
+  const s = useDesign();
+  const navigate = useNavigate();
+  const template = blueprintSchema.parse({
+    version: 1,
+    kind: "team",
+    name: "团队日常助理组",
+    description: "整理会议决定、待办和日程冲突。",
+    lead: "日程管家",
+    bots: [
+      { name: "日程管家", prompt: "协调团队优先级和日程。" },
+      { name: "会议记录员", prompt: "整理已确认的决定和行动项。" },
+    ],
+  });
+  return (
+    <BlueprintsView
+      bots={s.bots}
+      chats={s.chats}
+      catalog={[template]}
+      onPreview={async (blueprint) => ({ blueprint, warnings: [], schedules: {} })}
+      onExport={async (kind, id) => {
+        const group = s.chats.find((c) => c.id === id);
+        const members = s.bots.filter((b) =>
+          group?.kind === "group" ? (group.memberBotIds?.includes(b.id) ?? true) : b.id === id,
+        );
+        return blueprintSchema.parse({
+          version: 1,
+          kind,
+          name: group?.kind === "group" ? group.name : members[0]?.name,
+          bots: members,
+          lead:
+            group?.kind === "group"
+              ? members.find((b) => b.id === group.leadBotId)?.name
+              : undefined,
+        });
+      }}
+      onCreate={async (b, context) => {
+        const ids = b.bots.map((r) =>
+          actions.createBot({
+            name: r.name,
+            model: r.model,
+            avatar: r.avatar ?? botLook(r.name),
+            prompt: r.prompt + "\n" + context,
+          }),
+        );
+        if (b.kind === "team") {
+          const id = await actions.createChat({
+            name: b.name,
+            memberBotIds: ids,
+            leadBotId: ids[b.bots.findIndex((r) => r.name === b.lead)],
+          });
+          await navigate(to.chat(id));
+        } else await navigate(to.bot(ids[0]!));
+      }}
+    />
+  );
+}
+
+function DesignTriggers() {
+  const s = useDesign();
+  const [rows, setRows] = useState(s.routines);
+  const [active, select] = useState("r-signup");
+  return (
+    <TriggersView
+      bots={s.bots}
+      chats={s.chats}
+      routines={rows}
+      active={active}
+      select={select}
+      history={
+        active === "r-signup"
+          ? [
+              {
+                id: "signup",
+                createdAt: rows.find((r) => r.id === active)?.lastAt ?? 0,
+                request: { method: "POST", query: [], body: '{"registered":42,"capacity":50}' },
+                status: "succeeded",
+                reply: "已报名 42 人，还剩 8 个名额。",
+                replayOf: null,
+              },
+            ]
+          : []
+      }
+      save={async (body) => {
+        const row =
+          "botId" in body
+            ? {
+                id: crypto.randomUUID(),
+                name: body.name,
+                instruction: body.instruction,
+                botId: body.botId,
+                chatId: s.bots.find((b) => b.id === body.botId)!.chatId,
+                enabled: true,
+                count: 0,
+                webhook: undefined,
+              }
+            : rows.find((r) => r.id === ("id" in body ? body.id : body.routineId))!;
+        const updated = {
+          ...row,
+          filter: body.filter,
+          webhook: row.webhook ?? "https://example.org/hook/" + row.id,
+        };
+        setRows([updated, ...rows.filter((r) => r.id !== row.id)]);
+        return updated;
+      }}
+      replay={async () => {
+        actions.triggerRoutine(active);
+        return { fireId: crypto.randomUUID() };
+      }}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -977,6 +1128,8 @@ export default function DesignApp() {
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="announcements" element={page(<DesignAnnouncements />)} />
         <Route path="goals" element={page(<DesignGoals />)} />
+        <Route path="blueprints" element={page(<DesignBlueprints />)} />
+        <Route path="triggers" element={page(<DesignTriggers />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="knowledge" element={page(<DesignKnowledge />)} />
         <Route path="calendar" element={page(<DesignCalendar />)} />
@@ -991,6 +1144,8 @@ export default function DesignApp() {
         />
         <Route path="artifacts" element={page(<DesignArtifacts />)} />
         <Route path="tables" element={page(<DesignTables />)} />
+        <Route path="board" element={page(<DesignBoard />)} />
+        <Route path="drafts" element={page(<DesignDrafts />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

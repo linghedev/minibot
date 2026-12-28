@@ -3,6 +3,7 @@
  * 缺页时回到当前快照。分享页用单独的访问者身份、缓存和错误处理。
  */
 import {
+  compileDoc,
   replayChanges,
   windowable,
   type Change,
@@ -264,4 +265,21 @@ export async function importDoc(client: QueryClient, file: File) {
   });
   await client.invalidateQueries({ queryKey: fileQueries.allDeliverables() });
   return response;
+}
+
+/** 直接填入 Markdown 节点，避免把回答里的示例标签编译成文档组件。 */
+export async function saveAnswer(
+  client: QueryClient,
+  question: string,
+  name: string,
+  text: string,
+) {
+  const snapshot = compileDoc({
+    title: question.replace(/\s+/g, " ").slice(0, 60),
+    source: '<Markdown id="answer" text="正文"/>',
+  });
+  snapshot.nodes.answer!.props.text = question + "\n\n**" + name + "**\n\n" + text;
+  const result = await api("POST /api/docs/import", { body: { snapshot } });
+  await client.invalidateQueries({ queryKey: fileQueries.allDeliverables() });
+  return result.id;
 }

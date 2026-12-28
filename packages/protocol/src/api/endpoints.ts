@@ -18,6 +18,7 @@ import type { Project, NewProject, ProjectChange, ProjectDetail } from "./projec
 import type { Handoff, HandoffSummary, PublishHandoff } from "./handoffs.ts";
 import type {
   AccountBody,
+  Availability,
   ChangePasswordBody,
   Invite,
   InviteStatus,
@@ -30,6 +31,7 @@ import type {
   SignedIn,
 } from "./account.ts";
 import type { CreateApproval, DecideApproval, TeamApproval } from "./approvals.ts";
+import type { BlueprintApi } from "./blueprints.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
@@ -59,10 +61,20 @@ import type {
   RetryMessageBody,
   SearchMessagesQuery,
   SendMessageBody,
+  Comparison,
+  ComparisonBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
 import type { CalendarBody, CalendarRecord } from "./calendar.ts";
-import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
+import type {
+  Routine,
+  TriggerResult,
+  UpdateRoutineBody,
+  CreateHook,
+  HookFilter,
+  HookEvent,
+  HookResult,
+} from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
   DraftDecision,
@@ -73,6 +85,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { KnowledgeApi } from "./knowledge.ts";
+import type { IntakeApi } from "./intake.ts";
 import type { ImApi } from "./im.ts";
 import type { Bookmark, BookmarkBody, CreateBookmarkBody } from "./bookmarks.ts";
 import type { Term, TermInput } from "./glossary.ts";
@@ -89,10 +102,12 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = {
-  "GET /api/tags": { response: import("./tags.ts").TagLibrary };
-  "POST /api/tags": { body: import("./tags.ts").TagChange; response: Ok };
-} & KnowledgeApi & {
+type ExtensionApi = BlueprintApi &
+  import("./drafts.ts").DraftApi &
+  IntakeApi & {
+    "GET /api/tags": { response: import("./tags.ts").TagLibrary };
+    "POST /api/tags": { body: import("./tags.ts").TagChange; response: Ok };
+  } & KnowledgeApi & {
     "GET /api/calendar": { response: CalendarRecord[] };
     "POST /api/calendar": { body: CalendarBody; response: CalendarRecord };
     "PATCH /api/calendar/:id": { body: Pick<CalendarRecord, "done">; response: CalendarRecord };
@@ -105,6 +120,7 @@ type ExtensionApi = {
  * 除注明「不用登录」的以外都要登录。模型转发 `POST /api/stream` 给 runner 用，格式由 pi 决定，不在这里。
  */
 export type Api = ExtensionApi &
+  import("./workflows.ts").WorkflowApi &
   DeviceApi & {
     "GET /api/team-skills": { response: TeamSkill[] };
     "POST /api/team-skills": { body: TeamSkillBody; response: { id: string } };
@@ -135,6 +151,7 @@ export type Api = ExtensionApi &
     "DELETE /api/role-handoffs/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
+    "PUT /api/members/me/availability": { body: Availability; response: Ok };
     /** 生成一条邀请。 */
     "POST /api/invites": { response: Invite };
     /** 不用登录。邀请页打开时调它；邀请不存在、用过、过期都是 200 加 `valid: false`。 */
@@ -215,6 +232,8 @@ export type Api = ExtensionApi &
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */
     "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
+    "GET /api/chats/:id/comparison": { response: Comparison | null };
+    "POST /api/chats/:id/comparison": { body: ComparisonBody; response: Comparison };
     /**
      * 发一条消息，返回存下来的这条消息。被唤醒的 Bot 的回复随后从 `/ws` 来；
      * Bot 正在这个对话里执行时，这条消息算插话，不会有新的回复（PRD C-4）。
@@ -236,6 +255,11 @@ export type Api = ExtensionApi &
     "DELETE /api/routines/:id": { response: Ok };
     /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
     "POST /api/routines/:id/trigger": { response: TriggerResult };
+    "GET /api/triggers": { response: Routine[] };
+    "POST /api/triggers": { body: CreateHook; response: Routine };
+    "PATCH /api/triggers/:id": { body: { filter: HookFilter }; response: Routine };
+    "GET /api/triggers/:id/events": { response: HookEvent[] };
+    "POST /api/trigger-events/:id/replay": { response: HookResult };
 
     "GET /api/bookmarks": { response: Bookmark[] };
     "POST /api/bookmarks": { body: CreateBookmarkBody; response: { id: string } };

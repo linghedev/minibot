@@ -1,9 +1,9 @@
 /**
  * 例行任务的取法和改法（PRD R-7）：一个 Bot 名下的列表、启用停用、删除、立即触发。
- * 例行任务只能由 Bot 新建和修改，所以这里没有新建和编辑；Bot 改了之后 server 发 `changed: routines`，
+ * 事件触发页可以开通链接和修改过滤规则。Bot 改了之后 server 发 `changed: routines`，
  * `lib/live/events.ts` 作废这个 Bot 的列表，页面重新取。
  */
-import type { Routine } from "@minibot/protocol/api";
+import type { Routine, CreateHook, HookFilter } from "@minibot/protocol/api";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
 
@@ -56,5 +56,49 @@ export function useTriggerRoutine() {
       api("POST /api/routines/:id/trigger", { params: { id: routine.id } }),
     onSuccess: (_, routine) =>
       void client.invalidateQueries({ queryKey: routineQueries.list(routine.botId).queryKey }),
+  });
+}
+
+/** 被过滤的请求不产生聊天事件，展开历史期间定时刷新。 */
+export const triggerQueries = {
+  list: () =>
+    queryOptions({
+      queryKey: ["triggers"],
+      queryFn: () => api("GET /api/triggers"),
+      refetchInterval: 15000,
+    }),
+  history: (id: string) =>
+    queryOptions({
+      queryKey: ["trigger-events", id],
+      queryFn: () => api("GET /api/triggers/:id/events", { params: { id } }),
+      enabled: Boolean(id),
+      refetchInterval: 3000,
+    }),
+};
+
+/** 新建和改规则同时影响事件页与 Bot 的例行任务页。 */
+export function useSaveTrigger() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateHook | { id: string; filter: HookFilter }) =>
+      "id" in body
+        ? api("PATCH /api/triggers/:id", { params: { id: body.id }, body: { filter: body.filter } })
+        : api("POST /api/triggers", { body }),
+    onSuccess: async (row) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: triggerQueries.list().queryKey }),
+        client.invalidateQueries({ queryKey: routineQueries.list(row.botId).queryKey }),
+      ]);
+    },
+  });
+}
+
+/** 重放会新增历史记录。 */
+export function useReplayTrigger(routineId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api("POST /api/trigger-events/:id/replay", { params: { id } }),
+    onSettled: () =>
+      client.invalidateQueries({ queryKey: triggerQueries.history(routineId).queryKey }),
   });
 }

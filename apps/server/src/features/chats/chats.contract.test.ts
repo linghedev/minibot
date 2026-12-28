@@ -229,33 +229,40 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(typesOf(seen()), ["run", "changed:machines", "changed:bots"]);
     const started = seen()[0];
     assert.ok(started?.type === "run");
-    assert.deepEqual(started.retry, { previousRunId: job.jobId, parts: [] });
+    const retryStep = { kind: "retry", mode: "manual", reason: notice.text };
+    assert.deepEqual(started.retry, { previousRunId: job.jobId, parts: [retryStep] });
     assert.equal(started.messageId, reply.id);
     const after = (await web.get<MessagePage>(`/api/chats/${hostBot.chatId}/messages`)).body;
     assert.deepEqual(
       after.messages.map((m) => m.id),
       before.messages.map((m) => m.id),
     );
-    assert.deepEqual(after.messages.at(-1), { ...reply, run: started.run, parts: [] });
+    assert.deepEqual(after.messages.at(-1), { ...reply, run: started.run, parts: [retryStep] });
     assert.equal((await web.post(path, { runId: again.jobId })).status, 409);
     // 没有原因时只写「任务失败。」。
     host.receive({ type: "done", jobId: again.jobId, seq: 1, status: "failed" });
     await until(async () => (await latest(hostBot.chatId)).run?.status === "failed");
     assert.deepEqual((await latest(hostBot.chatId)).parts, [
+      retryStep,
       { kind: "notice", text: "任务失败。" },
     ]);
   });
 
-  test("自动重试只更新等待时间，首次输出后清除倒计时，原任务继续执行", async () => {
+  test("自动重试保留步骤，首次输出后清除倒计时，原任务继续执行", async () => {
     await web.post(`/api/chats/${hostBot.chatId}/messages`, { text: "查看本周计划" });
     const reply = await latest(hostBot.chatId);
     const jobId = reply.run!.id;
     page.sent.length = 0;
     const retryAt = Date.now() + 2000;
     host.receive({ type: "event", jobId, seq: 1, event: { kind: "text", text: "", retryAt } });
-    assert.deepEqual(await latest(hostBot.chatId), { ...reply, run: { ...reply.run, retryAt } });
+    const marker = { kind: "retry", mode: "auto", retryAt };
+    assert.deepEqual(await latest(hostBot.chatId), {
+      ...reply,
+      parts: [marker],
+      run: { ...reply.run, retryAt },
+    });
     host.receive({ type: "event", jobId, seq: 2, event: { kind: "text", text: "已经恢复" } });
-    assert.deepEqual(typesOf(seen()), ["run", "run", "part"]);
+    assert.deepEqual(typesOf(seen()), ["run", "part", "run", "part"]);
     assert.deepEqual(
       seen().flatMap((e) => (e.type === "run" ? [e.run.retryAt] : [])),
       [retryAt, undefined],
@@ -265,7 +272,7 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     const done = await latest(hostBot.chatId);
     assert.equal(done.run?.id, jobId);
     assert.equal(done.run?.retryAt, undefined);
-    assert.deepEqual(done.parts, [{ kind: "text", text: "已经恢复" }]);
+    assert.deepEqual(done.parts, [marker, { kind: "text", text: "已经恢复" }]);
   });
 
   test("重试读取原文和引用，保留只读步骤，写入失败不能直接重放", async () => {
@@ -301,7 +308,11 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     const again = host.sent.filter((m) => m.type === "job").at(-1);
     assert.match(again.prompt, /引用的消息：\n> 只查看本周/);
     assert.match(again.prompt, /末尾的要求$/);
-    assert.equal((await latest(group.id)).parts.length, 1);
+    assert.deepEqual((await latest(group.id)).parts[1], {
+      kind: "retry",
+      mode: "manual",
+      reason: "任务失败：timeout",
+    });
     host.receive({
       type: "event",
       jobId: again.jobId,
@@ -319,7 +330,7 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     const failed = await latest(group.id);
     assert.deepEqual(
       failed.parts.map((p) => (p.kind === "tool" ? [p.tool, p.output] : p.kind)),
-      [["read", "内容"], ["write", "写入中断"], "notice"],
+      [["read", "内容"], "retry", ["write", "写入中断"], "notice"],
     );
     expect(await web.post(retry, { runId: again.jobId }), 409, { error: "请先核对已执行的操作" });
     assert.deepEqual(await latest(group.id), failed);

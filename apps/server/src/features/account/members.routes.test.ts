@@ -13,7 +13,7 @@ import type {
 } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { hashToken } from "./passwords.ts";
-import { sessions } from "#core/db/schema/index.ts";
+import { users, sessions } from "#core/db/schema/index.ts";
 import { FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
@@ -110,5 +110,41 @@ describe("移除成员的接口", { skip: skipWithoutDatabase }, () => {
     );
     // 账号已经没了，原来的密码登不上。
     assert.equal((await testClient(api).post("/api/login", wang)).status, 401);
+  });
+});
+
+describe("成员联系状态", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("只允许设置自己，过期后隐藏说明，手动恢复会清除状态", async () => {
+    const deps = await testDeps(t.db);
+    const user = testClient(deps.http);
+    const path = "/api/members/me/availability";
+    assert.equal((await user.put(path, { status: "busy" })).status, 401);
+    await user.post("/api/setup", boss);
+    const invite = (await user.post<Invite>("/api/invites")).body;
+    const other = testClient(deps.http);
+    await other.post("/api/invites/" + invite.token + "/accept", wang);
+    const read = async () =>
+      (await other.get<Member[]>("/api/members")).body.find((m) => m.email === boss.email)
+        ?.availability;
+    for (const body of [
+      { status: "busy", until: Date.now() - 1 },
+      { status: "leave", note: "长".repeat(101) },
+      { status: "busy", memberId: "other" },
+      { status: "unknown" },
+    ])
+      assert.equal((await user.put(path, body)).status, 400);
+    const busy = { status: "busy", note: "开会", until: Date.now() + 60000 };
+    assert.equal((await user.put(path, busy)).status, 200);
+    assert.deepEqual(await read(), busy);
+    await user.put(path, { status: "available" });
+    assert.equal(await read(), undefined);
+    await user.put(path, { status: "leave", note: "休假" });
+    assert.equal((await read())?.status, "leave");
+    await t.db
+      .update(users)
+      .set({ availability: { status: "leave", note: "休假", until: Date.now() - 1 } })
+      .where(eq(users.email, boss.email));
+    assert.equal(await read(), undefined);
   });
 });

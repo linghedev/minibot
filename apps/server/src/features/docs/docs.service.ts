@@ -6,7 +6,7 @@ import { loadSnapshot, portableDoc, progressPatch, type DocSnapshot } from "@min
 import { markdownDoc, packDoc } from "@minibot/doc/archive";
 import type { DocArgs } from "@minibot/protocol";
 import type { Api, ApiBody, Member, Part, WriteScope } from "@minibot/protocol/api";
-import type { Db } from "#core/db/client.ts";
+import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { Hub } from "#core/hub/hub.ts";
@@ -29,6 +29,7 @@ import { active, canWrite, canManageData, digest, validate } from "./validation.
 
 const conflict = () => new AppError("conflict", "权限或绑定已经变更，请重新打开后核对");
 type Manage = ApiBody<"POST /api/docs/:id/manage">;
+type Approve = (tx: Executor, seq: number, card?: Part) => Promise<void>;
 type Delivery = Extract<DocArgs, { op: "deliver" | "publish" }>;
 
 /** 服务层只依赖已经认证的身份，不接受模型或访问者提供其他操作者。 */
@@ -141,7 +142,7 @@ export function createDocsService({
     return { ok: true } as const;
   }
 
-  async function deliver(author: Author, args: Delivery, jobId?: string) {
+  async function deliver(author: Author, args: Delivery, jobId?: string, approve?: Approve) {
     const part = await db.transaction(async (tx) => {
       const doc = await docRepo.get(tx, args.docId, true);
       active(doc);
@@ -152,13 +153,15 @@ export function createDocsService({
       if (args.op === "publish")
         await docRepo.publish(tx, await docRepo.snapshot(tx, doc), author, summary);
       await docRepo.update(tx, doc.id, { deliveredAt: new Date(), ...author });
-      return {
+      const card = {
         kind: "doc",
         docId: doc.id,
         title: doc.manifest.title,
         summary,
         ...(args.op === "publish" && { seq: doc.seq }),
       } satisfies Part;
+      await approve?.(tx, doc.seq, card);
+      return card;
     });
     const posted = jobId ? hub.appendPart(jobId, part) !== undefined : false;
     libraryChanged();
@@ -217,7 +220,12 @@ export function createDocsService({
     };
   }
 
-  async function execute(botId: string, args: DocArgs, jobId?: string): Promise<unknown> {
+  async function execute(
+    botId: string,
+    args: DocArgs,
+    jobId?: string,
+    approve?: Approve,
+  ): Promise<unknown> {
     const author = await docRepo.author(db, botId);
     if (!author) throw new AppError("not-found", "当前 Bot 已不存在");
     switch (args.op) {
@@ -241,16 +249,17 @@ export function createDocsService({
           author,
           { op: "patch", docId: args.docId, ...validate(() => progressPatch(args)) },
           jobId,
+          approve,
         );
       case "patch":
       case "promote":
       case "bind":
       case "undo":
       case "restoreVersion":
-        return changes.write(author, args, jobId);
+        return changes.write(author, args, jobId, approve);
       case "deliver":
       case "publish":
-        return deliver(author, args, jobId);
+        return deliver(author, args, jobId, approve);
       case "export":
         return exportFile(botId, args, jobId);
       case "maintainer":

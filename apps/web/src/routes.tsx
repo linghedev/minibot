@@ -17,14 +17,19 @@ import { ArtifactsPage } from "#pages/artifacts.tsx";
 import { ProjectPage, ProjectsPage } from "#pages/projects.tsx";
 import { HandoffsPage } from "#pages/handoffs.tsx";
 import { TablesPage } from "#pages/tables.tsx";
+import { BoardPage } from "#pages/board.tsx";
+import { DraftsPage } from "#pages/drafts.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
 import { ChatPage } from "#pages/chat.tsx";
 import { Gate } from "#pages/auth/gate.tsx";
+import { FormsPage, FillPage, ResultsPage } from "#pages/intake.tsx";
 import { HomePage } from "#pages/home.tsx";
 import { InvitePage } from "#pages/auth/invite.tsx";
 import { GoalsPage } from "#pages/goals.tsx";
+import { BlueprintsPage } from "#pages/blueprints.tsx";
+import { TriggersPage } from "#pages/triggers.tsx";
 import { DevicesPage } from "#pages/devices.tsx";
 import { ResetPage } from "#pages/auth/reset.tsx";
 import { SettingsPage } from "#pages/settings.tsx";
@@ -53,6 +58,8 @@ export const router = createBrowserRouter([
       { path: "chats/:chatId", element: <ChatPage /> },
       { path: "announcements", element: <AnnouncementsPage /> },
       { path: "goals", element: <GoalsPage /> },
+      { path: "blueprints", element: <BlueprintsPage /> },
+      { path: "triggers", element: <TriggersPage /> },
       { path: "devices", element: <DevicesPage /> },
       { path: "knowledge", element: <KnowledgePage /> },
       { path: "calendar", element: <CalendarPage /> },
@@ -67,6 +74,10 @@ export const router = createBrowserRouter([
       { path: "projects/:id", element: <ProjectPage /> },
       { path: "library/handoffs/:id?", element: <HandoffsPage /> },
       { path: "tables", element: <TablesPage /> },
+      { path: "board", element: <BoardPage /> },
+      { path: "drafts", element: <DraftsPage /> },
+      { path: "forms", element: <FormsPage /> },
+      { path: "forms/:id", element: <ResultsPage /> },
       { path: "library", element: <LibraryPage /> },
       {
         path: "docs/:docId",
@@ -89,6 +100,7 @@ export const router = createBrowserRouter([
     HydrateFallback: Loading,
     lazy: async () => ({ Component: (await import("#pages/doc.tsx")).SharedDocPage }),
   },
+  { path: "fill/:id", element: <FillPage /> },
   { path: "setup", element: <SetupPage /> },
   { path: "invite/:token", element: <InvitePage /> },
   { path: "reset/:token", element: <ResetPage /> },

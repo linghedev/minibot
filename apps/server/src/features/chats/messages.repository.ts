@@ -235,3 +235,23 @@ export async function repliesOfRuns(
     .from(messages)
     .where(inArray(messages.runId, [...runIds]));
 }
+
+/** 同一事务的默认时间相同，回答用实际写入时间，保证问题在回答之前。 */
+export async function insertChosenAnswer(
+  db: Executor,
+  channelId: string,
+  authorId: string,
+  text: string,
+) {
+  const [row] = await db
+    .insert(messages)
+    .values({
+      channelId,
+      authorKind: "bot",
+      authorId,
+      parts: [{ kind: "text", text }],
+      createdAt: sql`clock_timestamp()`,
+    })
+    .returning();
+  return row!;
+}

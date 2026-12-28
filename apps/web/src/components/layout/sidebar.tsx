@@ -142,6 +142,9 @@ export function Sidebar({
     { to: paths.announcements, label: "公告", icon: "bell" },
     { to: paths.roles, label: "分工", icon: "board" },
     { to: paths.approvals, label: "审批", icon: "check" },
+    { to: paths.board, label: "编排看板", icon: "board" },
+    { to: paths.blueprints, label: "模板中心", icon: "board" },
+    { to: paths.triggers, label: "事件触发", icon: "link" },
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.knowledge, label: "知识库", icon: "memory" },
     { to: paths.calendar, label: "日历", icon: "clock" },
@@ -152,6 +155,8 @@ export function Sidebar({
     { to: paths.decisions, label: "决策记录", icon: "check" },
     { to: paths.artifacts, label: "产物库", icon: "board" },
     { to: paths.tables, label: "数据表", icon: "board" },
+    { to: paths.drafts, label: "待确认", icon: "check" },
+    { to: paths.forms, label: "收集表单", icon: "board" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];
   const settingsLabel = zh`${me.name}的设置`;

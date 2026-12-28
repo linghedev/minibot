@@ -288,6 +288,41 @@
       "when": 1798380233879,
       "tag": "0040_team_content_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798380233880,
+      "tag": "0041_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798380233881,
+      "tag": "0042_hook_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798380233882,
+      "tag": "0043_outbound_draft_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798380233883,
+      "tag": "0044_intake_forms",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798380233884,
+      "tag": "0045_member_availability",
+      "breakpoints": true
     }
   ]
 }

@@ -169,7 +169,12 @@ export function seed(): DesignState {
 
   const members: Member[] = [
     { ...DESIGN_MEMBER },
-    { id: "li", name: "小李", email: "li@example.com" },
+    {
+      id: "li",
+      name: "小李",
+      email: "li@example.com",
+      availability: { status: "busy", note: "项目评审", until: now + HOUR },
+    },
     { id: "zhao", name: "老赵", email: "zhao@example.com" },
   ];
   const pi = {
@@ -469,6 +474,12 @@ export function seed(): DesignState {
     target: finance.name,
     state: "running",
   });
+  const signupRequest = said(
+    "c-bot-host-35",
+    "wang",
+    yesterday(17, 42),
+    "帮我查一下读书会还剩几个名额，再写段群通知。下周六下午两点，我们一起读《乡土中国》。",
+  );
   const messages: Message[] = [
     // 默认 Bot 直接用成员提供的材料整理纪要。
     said(
@@ -483,19 +494,34 @@ export function seed(): DesignState {
       ),
     ]),
 
-    said(
-      "c-bot-host-35",
-      "wang",
-      yesterday(17, 42),
-      "帮我查一下读书会还剩几个名额，再写段群通知。下周六下午两点，我们一起读《乡土中国》。",
-    ),
-    replied("c-bot-host-35", "bot-host-35", yesterday(17, 42) + 1000, 13, [
-      tool("signup", "read", "读书会报名表.csv", "场地限额 50 人，已确认报名 42 人。"),
-      text("报名表里有 42 人，最多能坐 50 人，还剩 **8 个名额**。可以这样发到群里。"),
-      text(
-        "下周六 **14:00**，我们一起读《乡土中国》。这次从「差序格局」聊起，欢迎带一个身边的例子来分享，没读完也可以来。\n\n还剩 8 个名额，想参加的同事请在周五中午前填好报名表。",
-      ),
-    ]),
+    signupRequest,
+    {
+      ...replied("c-bot-host-35", "bot-host-35", yesterday(17, 42) + 1000, 13, [
+        {
+          kind: "tool",
+          tool: "skill",
+          target: "use 活动通知",
+          id: "notice-skill",
+          state: "ok",
+          output: "先核对报名人数，再写明活动时间和剩余名额。",
+        },
+        {
+          kind: "tool",
+          tool: "read",
+          target: "读书会报名表.csv",
+          id: "signup-first",
+          state: "error",
+          output: "报名表同步中，暂时无法读取。",
+        },
+        { kind: "retry", mode: "auto", retryAt: yesterday(17, 42) + 6000 },
+        tool("signup", "read", "读书会报名表.csv", "场地限额 50 人，已确认报名 42 人。"),
+        text("报名表里有 42 人，最多能坐 50 人，还剩 **8 个名额**。可以这样发到群里。"),
+        text(
+          "下周六 **14:00**，我们一起读《乡土中国》。这次从「差序格局」聊起，欢迎带一个身边的例子来分享，没读完也可以来。\n\n还剩 8 个名额，想参加的同事请在周五中午前填好报名表。",
+        ),
+      ]),
+      reference: messageReference(signupRequest),
+    },
 
     followUp,
     {

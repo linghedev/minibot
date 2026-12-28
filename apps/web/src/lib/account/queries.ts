@@ -3,7 +3,13 @@
  * 改密码、重置链接（找回密码）、移除成员。
  * 登录状态放在缓存的 `accountQueries.session()` 下，全站从这里读「现在是谁」。
  */
-import type { AccountBody, ChangePasswordBody, LoginBody, SignedIn } from "@minibot/protocol/api";
+import type {
+  Availability,
+  AccountBody,
+  ChangePasswordBody,
+  LoginBody,
+  SignedIn,
+} from "@minibot/protocol/api";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
 import { announceSessionChange } from "./session-notice.ts";
@@ -130,5 +136,14 @@ export function useRemoveMember() {
       client.setQueryData(accountQueries.members().queryKey, (members) =>
         members?.filter((m) => m.id !== memberId),
       ),
+  });
+}
+
+/** 保存后主动刷新本地成员列表，其他客户端由站内事件刷新。 */
+export function useUpdateAvailability() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Availability) => api("PUT /api/members/me/availability", { body }),
+    onSuccess: () => client.invalidateQueries({ queryKey: accountQueries.members().queryKey }),
   });
 }

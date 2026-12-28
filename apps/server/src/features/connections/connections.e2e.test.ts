@@ -18,7 +18,7 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import type { Bot, Connection, MessagePage } from "@minibot/protocol/api";
+import type { BoardTask, Bot, Connection, MessagePage } from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
@@ -165,7 +165,13 @@ describe("连接的端到端流程", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(said, { kind: "text", text: "完成：同一次任务" });
 
     await send("接上远程的服务", 4);
-    const card = (await messages())[3]!.parts.find((p) => p.kind === "secret");
+    const pendingReply = (await messages())[3]!;
+    const boardStatus = async () =>
+      (await web.get<BoardTask[]>("/api/board")).body.find(
+        (task) => task.id === pendingReply.run?.id,
+      )?.status;
+    assert.equal(await boardStatus(), "waiting");
+    const card = pendingReply.parts.find((p) => p.kind === "secret");
     assert.equal(card?.kind === "secret" && card.state, "waiting");
     assert.equal(
       card?.kind === "secret" && card.hint,
@@ -179,6 +185,7 @@ describe("连接的端到端流程", { skip: skipWithoutDatabase }, () => {
     await until(async () => (await messages()).some((m) => m.parts[0]?.kind === "secret-filled"));
     const filled = (await messages())[3]!.parts.find((p) => p.kind === "secret");
     assert.equal(filled?.kind === "secret" && filled.state, "filled");
+    assert.equal(await boardStatus(), "succeeded");
 
     await send("用远程的服务", 7);
     const last = (await messages()).at(-1)!;

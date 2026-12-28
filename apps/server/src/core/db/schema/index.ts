@@ -39,3 +39,5 @@ export * from "./projects.ts";
 export * from "./handoffs.ts";
 export * from "./tables.ts";
 export * from "./tags.ts";
+export * from "./drafts.ts";
+export * from "./intake.ts";

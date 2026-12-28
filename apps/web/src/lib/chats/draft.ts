@@ -25,7 +25,7 @@ type Snapshot = {
   attempt?: { id: string; payload: string } | undefined;
   reference?: MessageReference | undefined;
   action?: string | undefined;
-  review?: boolean | undefined;
+  review?: boolean | string | undefined;
   autoMention?: string | undefined;
   deviceTargets?: TaskDeviceTarget[] | undefined;
 };
@@ -123,7 +123,12 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       update({ reference, value, autoMention });
     },
     // 预填内容由成员确认后发送，不能混入旧草稿的文字、附件或群聊提及。
-    prepare(action: string, value: string, reference?: MessageReference, review = false) {
+    prepare(
+      action: string,
+      value: string,
+      reference?: MessageReference,
+      review: boolean | string = false,
+    ) {
       if (state.pending) return false;
       if (
         state.value ||

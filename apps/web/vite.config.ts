@@ -40,6 +40,11 @@ export default defineConfig(({ mode }) => ({
   ],
   build: mode === "design" ? { outDir: "../../dist/design", emptyOutDir: true } : {},
   server: {
-    proxy: { "/api": server, "/im-hook": server, "/ws": { target: server, ws: true } },
+    proxy: {
+      "/hook/": server,
+      "/api": server,
+      "/im-hook": server,
+      "/ws": { target: server, ws: true },
+    },
   },
 }));

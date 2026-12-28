@@ -28,6 +28,7 @@ import type { TeamMemoryService } from "#features/team-memory/team-memory.servic
 
 /** 处理函数用到的各功能的 service。 */
 export type CallDeps = {
+  drafts: import("#features/im/drafts.service.ts").DraftsService;
   runs: RunsService;
   devices: DeviceOperations;
   im: ImService;
@@ -47,8 +48,23 @@ export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
     device: (source, args) => deps().devices.call(source, args),
     delegate_task: (source, args) => deps().runs.delegate(source, args),
-    im: (source, args) => imTool(deps().im)(source, args),
-    doc: (source, args) => docTool(deps().docs)(source, args),
+    im: async (source, args) => {
+      if (source.sessionId.startsWith("rewrite-")) return "重写时请直接回复正文";
+      return imTool(deps().im)(source, args);
+    },
+    doc: async (source, args) => {
+      if (source.sessionId.startsWith("rewrite-")) return "重写时请直接回复正文";
+      if (
+        await deps().drafts.reviewDoc(
+          source.botId,
+          source.jobId,
+          source.callId ?? crypto.randomUUID(),
+          args,
+        )
+      )
+        return JSON.stringify({ pending: true, message: "已进入待确认，尚未发布，请勿重复提交。" });
+      return docTool(deps().docs)(source, args);
+    },
     routine: (source, args) => routineTool(deps().routines)(source, args),
     skill: (source, args) => skillTool(deps().skills)(source, args),
     mcp: (source, args) => mcpTool(deps().connections)(source, args),

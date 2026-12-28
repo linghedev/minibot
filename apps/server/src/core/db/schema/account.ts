@@ -3,6 +3,7 @@
  */
 import type { RoleRecord } from "@minibot/protocol/api";
 import { jsonb, index, pgTable, text } from "drizzle-orm/pg-core";
+import type { Member } from "@minibot/protocol/api";
 import { createdAt, id, time } from "./columns.ts";
 
 /** 成员。`email` 存的是去掉首尾空白并转成小写后的值，所以唯一约束不区分大小写。 */
@@ -11,6 +12,7 @@ export const users = pgTable("users", {
   role: jsonb("team_role").$type<RoleRecord>(),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
+  availability: jsonb("availability").$type<NonNullable<Member["availability"]>>(),
   passwordHash: text("password_hash").notNull(),
   createdAt: createdAt(),
 });

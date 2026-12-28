@@ -17,6 +17,8 @@
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
  *   每个功能的 routes 只收自己的 service。
  */
+import { createDraftRoutes } from "#features/im/drafts.routes.ts";
+import { createDraftsService, type DraftsService } from "#features/im/drafts.service.ts";
 import type { Connect } from "#features/im/adapter.ts";
 import { createImHooks, createImRoutes } from "#features/im/im.routes.ts";
 import { createImService, type ImService } from "#features/im/im.service.ts";
@@ -41,6 +43,8 @@ import { createApprovalsService } from "#features/approvals/approvals.service.ts
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
+import { createBlueprintRoutes } from "#features/blueprints/blueprints.routes.ts";
+import { createBlueprintService } from "#features/blueprints/blueprints.service.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
@@ -48,6 +52,8 @@ import { createProjectsRoutes } from "#features/projects/projects.routes.ts";
 import { createProjectsService } from "#features/projects/projects.service.ts";
 import { createTagsService } from "#features/tags/tags.service.ts";
 import { createTagsRoutes } from "#features/tags/tags.routes.ts";
+import { createWorkflows } from "#features/chats/workflows.service.ts";
+import { createWorkflowRoutes } from "#features/chats/workflows.routes.ts";
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
@@ -98,6 +104,8 @@ import {
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
 import { createCalendarRoutes } from "#features/calendar/calendar.routes.ts";
 import { createCalendarService } from "#features/calendar/calendar.service.ts";
+import { createIntakeRoutes } from "#features/intake/intake.routes.ts";
+import { createIntakeService } from "#features/intake/intake.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -178,6 +186,7 @@ export type AppConfig = {
  */
 type Modules = {
   handoffs: ReturnType<typeof createHandoffsService>;
+  drafts: DraftsService;
   im: ImService;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
@@ -198,6 +207,7 @@ type Modules = {
   projects: ReturnType<typeof createProjectsService>;
   /** 对话的列出、新建群聊、删除（chats）。 */
   chats: ChatsService;
+  workflows: ReturnType<typeof createWorkflows>;
   /** 未读和标记已读（chats）。 */
   reads: ReadsService;
   /** 成果和附件的文件存储（files）：存、取、删、定期清理。 */
@@ -209,6 +219,7 @@ type Modules = {
   artifacts: ReturnType<typeof createArtifactsService>;
   /** Bot 的增删改查（bots）。 */
   bots: BotsService;
+  blueprints: ReturnType<typeof createBlueprintService>;
   /** 首次初始化时建主机 Bot（bots）。 */
   hostBot: HostBotService;
   /** 登录会话、成员、邀请、密码（account）。 */
@@ -293,6 +304,7 @@ export function assemble(config: AppConfig): App {
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({
+      drafts,
       runs,
       routines,
       skills,
@@ -429,10 +441,13 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     exclusive: runs.exclusive,
   });
+  const drafts = createDraftsService(db, runs, docs, messages);
   const deps: Modules = {
     approvals: createApprovalsService(db, events),
     decisions,
     handoffs: createHandoffsService(db),
+    workflows: createWorkflows(db, chats, runs, live),
+    drafts,
     im,
     db,
     hub,
@@ -451,6 +466,7 @@ export function assemble(config: AppConfig): App {
     deliverables,
     artifacts: createArtifactsService(db, events, live.all),
     bots,
+    blueprints: createBlueprintService({ db, bots, events, models, scheduler, defaultTimezone }),
     hostBot,
     account,
     settings,
@@ -494,6 +510,8 @@ export function assemble(config: AppConfig): App {
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
   ["GET", /^\/api\/health$/],
+  ["GET", /^\/api\/fill\/[\w-]+$/],
+  ["POST", /^\/api\/fill\/[\w-]+$/],
   ["POST", /^\/api\/shared\/[\w-]+(?:\/request)?$/],
   // 模型转发给 runner 用，它自己用任务令牌鉴权（`core/llm/llm.ts`）。
   ["POST", /^\/api\/stream$/],
@@ -546,6 +564,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createCalendarRoutes(createCalendarService(deps.db)),
     createDocsRoutes(deps.docs),
     createHandoffsRoutes(deps.handoffs),
+    createIntakeRoutes(createIntakeService(deps.db)),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createRolesRoutes(createRolesService(deps.db, deps.events)),
@@ -555,9 +574,11 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createProjectsRoutes(deps.projects),
+    createBlueprintRoutes(deps.blueprints),
     createChatsRoutes(deps.chats),
     createTeamSkillsRoutes(createTeamSkillsService(deps.db, deps.runs, deps.reads)),
     createTagsRoutes(deps.tags),
+    createWorkflowRoutes(deps.workflows),
     createMessagesRoutes(deps.messages, deps.runs),
     createBookmarksRoutes(deps.bookmarks),
     createAnnouncementRoutes(createAnnouncementService(deps)),
@@ -578,6 +599,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),
+    createDraftRoutes(deps.drafts),
     createUploadsRoutes(deps.attachments, deps.hub),
   ];
   for (const route of routes) api.route("/api", route);

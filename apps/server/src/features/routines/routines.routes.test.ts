@@ -146,6 +146,25 @@ describe("例行任务的接口", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual([missing.status, missing.body], [404, { error: "没有这条例行任务" }]);
   });
 
+  test("开通链接保留原定时和对话，重复开通不会更换链接", async () => {
+    const config = { routineId: cronId, filter: { field: "action", value: "opened" } };
+    const before = deps.routines.scheduled().get(cronId);
+    const { body } = await web.post<Routine>("/api/triggers", config);
+    assert.equal(body.chatId, bot.chatId);
+    assert.equal(body.schedule?.kind, "cron");
+    assert.equal(deps.routines.scheduled().get(cronId), before);
+    const url = new URL(body.webhook!);
+    assert.equal(url.origin, "https://bot.example.com");
+    assert.equal((await web.post("/api/triggers", config)).status, 409);
+    const listed = (await web.get<Routine[]>("/api/triggers")).body.find((r) => r.id === cronId);
+    assert.equal(listed?.webhook, body.webhook);
+    assert.deepEqual(listed?.filter, config.filter);
+    assert.deepEqual((await web.get(url.pathname + "?action=closed")).body, { filtered: true });
+    const path = "/api/triggers/" + cronId;
+    assert.equal((await web.patch(path, { filter: { field: "a..b", value: "x" } })).status, 400);
+    assert.equal((await web.patch<Routine>(path, { filter: null })).body.filter, undefined);
+  });
+
   test("删除：发 changed，再删 404", async () => {
     events.length = 0;
     const res = await web.delete(`/api/routines/${hookId}`);
