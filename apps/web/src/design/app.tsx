@@ -58,7 +58,8 @@ import {
   useDesignDeviceVariant,
   useDesignTaskDevices,
 } from "./devices.tsx";
-import type { Bot, ChatImpact, FileRef, Owner, Skill } from "@minibot/protocol/api";
+import { BoardView } from "#views/board.tsx";
+import type { Todo, Bot, ChatImpact, FileRef, Owner, Skill } from "@minibot/protocol/api";
 import { EntryCard, LoginView, SetupView } from "#views/auth/onboarding.tsx";
 import { ResetPasswordView } from "#views/auth/reset-password.tsx";
 import { SettingsView } from "#views/settings/settings.tsx";
@@ -365,6 +366,72 @@ function DesignSkills({
   );
 }
 
+function DesignBoard() {
+  const s = useDesign();
+  const [todos, set] = useState<Todo[]>(() => [
+    {
+      id: "release",
+      title: "确认发布范围",
+      description: "和维护者核对本周合入的改动",
+      status: "open",
+      project: "版本发布",
+      due: "2026-12-01",
+      owner: { kind: "member", id: s.meId },
+      sourceId: s.chats[0]?.id ?? null,
+      resultBotId: null,
+      messageId: null,
+    },
+    {
+      id: "notes",
+      title: "整理更新日志",
+      description: "补上升级步骤",
+      status: "doing",
+      project: "版本发布",
+      due: null,
+      owner: { kind: "bot", id: s.bots[0]!.id },
+      sourceId: null,
+      resultBotId: null,
+      messageId: null,
+    },
+    {
+      id: "guide",
+      title: "同步安装指南",
+      description: "",
+      status: "done",
+      project: "文档",
+      due: null,
+      owner: null,
+      sourceId: null,
+      resultBotId: null,
+      messageId: null,
+    },
+  ]);
+  function update(id: string, fields: Partial<Todo>) {
+    set((list) => list.map((t) => (t.id === id ? { ...t, ...fields } : t)));
+  }
+  return (
+    <BoardView
+      todos={todos}
+      bots={s.bots}
+      members={s.members}
+      chats={s.chats}
+      timezone={s.timezone}
+      save={async ({ id, body }) => {
+        if (id) update(id, body);
+        else
+          set((list) => [
+            { ...body, id: crypto.randomUUID(), messageId: null, resultBotId: null },
+            ...list,
+          ]);
+      }}
+      move={async ({ id, status }) => update(id, { status })}
+      send={async ({ id, botId }) =>
+        update(id, { owner: { kind: "bot", id: botId }, status: "doing" })
+      }
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +716,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="board" element={page(<DesignBoard />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

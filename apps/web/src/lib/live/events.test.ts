@@ -13,6 +13,7 @@ import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+import { todoQueries } from "#lib/todos/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
@@ -103,6 +104,7 @@ test("machine：机器列表还没取过时不凭空造出数据", () => {
 test("changed：每种资源作废各自的缓存，例行任务只作废那个 Bot 的", () => {
   const c = fakeCache();
   const events: ServerEvent[] = [
+    { type: "changed", resource: "todos" },
     { type: "changed", resource: "machines" },
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
@@ -114,6 +116,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
   ];
   for (const event of events) applyEvent(c.cache, event);
   assert.deepEqual(c.invalidated, [
+    k(todoQueries.list().queryKey),
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),

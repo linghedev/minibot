@@ -49,6 +49,7 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { Todo, TodoBody } from "./todos.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
@@ -88,6 +89,12 @@ export type Api = ExtensionApi &
     "POST /api/login": { body: LoginBody; response: SignedIn };
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
+    /** 团队看板按建立时间倒序。 */
+    "GET /api/todos": { response: Todo[] };
+    "POST /api/todos": { body: TodoBody; response: Todo };
+    "PATCH /api/todos/:id": { body: Pick<TodoBody, "status">; response: Todo };
+    "PUT /api/todos/:id": { body: TodoBody; response: Todo };
+    "POST /api/todos/:id/dispatch": { body: { botId: string }; response: Todo };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */

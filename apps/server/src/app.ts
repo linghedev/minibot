@@ -80,6 +80,8 @@ import {
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createTodosRoutes } from "#features/todos/todos.routes.ts";
+import { createTodosService } from "#features/todos/todos.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -472,6 +474,14 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
+    createTodosRoutes(
+      createTodosService({
+        db: deps.db,
+        events: deps.events,
+        dispatch: deps.runs.dispatch,
+        markSent: deps.reads.markSent,
+      }),
+    ),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
