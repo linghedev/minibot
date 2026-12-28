@@ -3,6 +3,9 @@
  * 公开接口不接受 docId，实际文档、访问者与动作范围由服务层解析。
  */
 import {
+  canvasSchema,
+  presenceSchema,
+  suggestSchema,
   docReadSchema,
   historyQuerySchema,
   revisionQuerySchema,
@@ -26,6 +29,25 @@ import type { DocsService } from "./docs.service.ts";
 /** 路由挂在 /api 下，分享读取也使用 POST，避免在 URL 里暴露凭据。 */
 export function createDocsRoutes(docs: DocsService) {
   return new Hono<ApiEnv>()
+    .post("/docs/:id/canvas", async (c) =>
+      c.json(
+        await docs.canvas(c.req.param("id"), currentMember(c), await parseBody(c, canvasSchema)),
+      ),
+    )
+    .post("/docs/:id/presence", async (c) =>
+      c.json(
+        await docs.presence(
+          c.req.param("id"),
+          currentMember(c),
+          await parseBody(c, presenceSchema),
+        ),
+      ),
+    )
+    .post("/docs/:id/suggest", async (c) =>
+      c.json(
+        await docs.suggest(c.req.param("id"), currentMember(c), await parseBody(c, suggestSchema)),
+      ),
+    )
     .get("/docs", async (c) => c.json(await docs.list(parseQuery(c, docsQuerySchema))))
     .post(
       "/docs/import",

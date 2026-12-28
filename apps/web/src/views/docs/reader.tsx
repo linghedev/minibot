@@ -10,7 +10,9 @@ import {
   type Receipt,
   type TableReader,
 } from "@minibot/doc";
-import { DocView, type DocHighlight } from "@minibot/doc/react";
+import type { useCanvas } from "#lib/docs/canvas.ts";
+import { useCanvasView } from "./canvas.tsx";
+import { DocView, type DocViewProps, type DocHighlight } from "@minibot/doc/react";
 import "@minibot/doc/style.css";
 import type { DocPage } from "@minibot/protocol/api";
 import { useLayoutEffect, useState, useRef, type ReactNode } from "react";
@@ -31,6 +33,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from "#components/ui/dialog.tsx";
 
 type ReaderProps = {
+  wrapMarkdown?: DocViewProps["wrapMarkdown"];
   snapshot: DocSnapshot;
   batch?: Change[] | undefined;
   receipts: Receipt[];
@@ -74,6 +77,7 @@ function makeHost(snapshot: DocSnapshot, handler: ReaderProps["onRequest"]) {
 }
 /** 同步已有视图；重复通知不重置当前选项和未提交字段。 */
 export function Reader({
+  wrapMarkdown,
   snapshot,
   batch,
   receipts,
@@ -95,6 +99,7 @@ export function Reader({
   }, [snapshot, batch, host, onRequest]);
   return (
     <DocView
+      wrapMarkdown={wrapMarkdown}
       view={host.view}
       highlight={highlight}
       receipts={receipts}
@@ -189,6 +194,7 @@ export function DocPlaceholder({ children }: { children: ReactNode }) {
 
 /** 打开历史时保留当前阅读器，以便返回时恢复原筛选、草稿和阅读位置。 */
 export function DocumentView({
+  canvas,
   page,
   seq,
   share,
@@ -197,6 +203,7 @@ export function DocumentView({
   onRequest,
   readTable,
 }: {
+  canvas?: ReturnType<typeof useCanvas> | undefined;
   page: DocPage & { batch?: Change[] };
   seq?: number | undefined;
   share?: ReactNode;
@@ -208,6 +215,7 @@ export function DocumentView({
   const paths = usePaths();
   const nextState = useNextDocState();
   const { snapshot, info, publication: published } = page;
+  const tools = useCanvasView(snapshot, canvas);
   const updated = new Date(published?.createdAt ?? info.updatedAt);
   return (
     <div className="@container h-full overflow-y-auto">
@@ -235,7 +243,7 @@ export function DocumentView({
                     to={paths.doc(info.id)}
                     state={nextState}
                   >
-                    查看在线文档
+                    打开在线共创画布
                   </Link>
                 </>
               ) : (
@@ -244,6 +252,7 @@ export function DocumentView({
             </div>
           </div>
           <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
+            {tools.trigger}
             {share}
             {history && (
               <HistoryMenu open={history.open} toggle={history.toggle}>
@@ -261,7 +270,9 @@ export function DocumentView({
         {snapshot.summary && (
           <p className="text-body-md text-muted-foreground">{snapshot.summary}</p>
         )}
+        {tools.toolbar}
         <Reader
+          wrapMarkdown={tools.wrap}
           snapshot={snapshot}
           batch={page.batch}
           receipts={page.receipts}

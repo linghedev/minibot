@@ -17,6 +17,27 @@ import {
 import type { Receipt } from "@minibot/doc";
 import { docAccessSchema } from "#runner/doc.ts";
 
+/** 同一个标签页切换编辑位置时复用会话标识。 */
+export const presenceSchema = z.strictObject({
+  session: keySchema,
+  nodeId: keySchema.nullable(),
+  paragraph: z.int().positive().optional(),
+});
+/** 仅把选区和成员提供的参考资料交给 Bot。 */
+export const suggestSchema = z.strictObject({
+  botId: keySchema,
+  selection: textSchema.min(1).max(16000),
+  task: z.enum(["改写", "补数据", "缩短"]),
+  reference: textSchema.max(8000),
+});
+/** 新增正文按文档版本定位，已有正文只比较节点版本。 */
+export const canvasSchema = z.strictObject({
+  nodeId: keySchema.nullable(),
+  version: z.int().positive(),
+  text: textSchema.min(1).max(100000),
+  idempotencyKey: keySchema,
+});
+
 const num = z.coerce.number().int().positive();
 const keys = z.array(keySchema).max(2000);
 const visitor = textSchema.regex(/^[\w-]{32,96}$/);
@@ -195,6 +216,12 @@ export type SharedPage = {
 
 /** 阅读器接口统一在 Api 中登记，Bot 的写作入口不暴露给匿名请求。 */
 export type DocApi = {
+  "POST /api/docs/:id/presence": {
+    body: z.infer<typeof presenceSchema>;
+    response: { name: string; nodeId: string; paragraph?: number | undefined }[];
+  };
+  "POST /api/docs/:id/suggest": { body: z.infer<typeof suggestSchema>; response: { text: string } };
+  "POST /api/docs/:id/canvas": { body: z.infer<typeof canvasSchema>; response: { seq: number } };
   "GET /api/docs": { query: z.infer<typeof docsQuerySchema>; response: DocSummary[] };
   "POST /api/docs/import": { body: z.infer<typeof importDocSchema>; response: { id: string } };
   "GET /api/docs/:id": { query: z.infer<typeof docReadSchema>; response: DocPage };
