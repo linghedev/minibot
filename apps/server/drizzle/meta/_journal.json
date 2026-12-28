@@ -169,6 +169,13 @@
       "when": 1798380233862,
       "tag": "0023_skill_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1798404231212,
+      "tag": "0093_team_release_notes",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,9 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { randomId } from "#lib/id.ts";
+import { ReleasesView } from "#views/releases.tsx";
+import { defaultWebSettings, type Release } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -365,6 +367,46 @@ function DesignSkills({
   );
 }
 
+function DesignReleases() {
+  const now = useNow(false);
+  const location = useLocation();
+  const source = { kind: "文档" as const, id: "launch", label: "知识库上线进度" };
+  const sample: Release = {
+    id: "4a22bb1e-c4f0-45aa-beaf-2c313962c7a7",
+    version: 1,
+    title: "知识库开放试用",
+    author: "小满",
+    createdAt: now,
+    items: [
+      {
+        id: "aca91d94-c243-4bae-94ad-18d969fd4f42",
+        section: "新增",
+        text: "支持从扫描件中检索内容",
+        source,
+      },
+    ],
+  };
+  const [history, setHistory] = useState([sample]);
+  return (
+    <ReleasesView
+      key={location.key}
+      history={history}
+      sources={[source]}
+      generate={async () => ({ items: sample.items, truncated: false })}
+      publish={async (body) => {
+        const saved = {
+          ...body,
+          id: body.base?.id ?? randomId(),
+          version: (body.base?.version ?? 0) + 1,
+          author: "小满",
+          createdAt: Date.now(),
+        };
+        setHistory([saved, ...history]);
+        return saved;
+      }}
+    />
+  );
+}
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +691,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="releases/:releaseId?" element={page(<DesignReleases />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
