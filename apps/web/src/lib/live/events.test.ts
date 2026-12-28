@@ -13,12 +13,14 @@ import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
+import { fileQueries } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { knowledgeQueries } from "#lib/knowledge/queries.ts";
 import { bookmarkQueries } from "#lib/bookmarks/queries.ts";
 import { goalQueries } from "#lib/goals/queries.ts";
+import { tableQueries } from "#lib/tables/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -111,11 +113,13 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
     { type: "changed", resource: "members" },
+    { type: "changed", resource: "approvals" },
     { type: "changed", resource: "settings" },
     { type: "changed", resource: "knowledge" },
     { type: "changed", resource: "bookmarks" },
     { type: "changed", resource: "announcements" },
     { type: "changed", resource: "goals" },
+    { type: "changed", resource: "tables" },
     { type: "changed", resource: "memory" },
     { type: "changed", resource: "providers" },
     { type: "changed", resource: "routines", botId: "b1" },
@@ -128,16 +132,19 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(["roles"]),
     k(chatQueries.list().queryKey),
     k(bookmarkQueries.list().queryKey),
+    k(["approvals"]),
     k(accountQueries.members().queryKey),
     k(announcementQueries.list().queryKey),
     k(goalQueries.list().queryKey),
     k(["roles"]),
-    k(["handoffs"]),
+    k(["roleHandoffs"]),
+    k(["approvals"]),
     k(settingsQueries.settings().queryKey),
     k(knowledgeQueries.list().queryKey),
     k(bookmarkQueries.list().queryKey),
     k(announcementQueries.list().queryKey),
     k(goalQueries.list().queryKey),
+    k(tableQueries.list().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),
@@ -400,14 +407,28 @@ test("parseEvent：认识的事件原样返回，其余的都忽略", () => {
   assert.equal(parseEvent(new ArrayBuffer(2)), undefined);
 });
 
-test("文档通知只让被修改的阅读位置补拉，组件停用可以通知所有已打开的文档", () => {
+test("新附件消息会刷新团队产物库", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, {
+    type: "message",
+    message: {
+      ...said("m1", 1),
+      attachments: [{ id: "file", name: "报名.csv", mime: "text/csv", size: 10 }],
+    },
+  });
+  assert.ok(c.invalidated.includes(k(fileQueries.artifacts().queryKey)));
+});
+test("文档通知刷新目录和被修改的阅读位置，组件停用可以通知所有已打开的文档", () => {
   const c = fakeCache();
   applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5 });
   applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5, allVersions: true });
   applyEvent(c.cache, { type: "doc.changed", docId: "*", seq: 0 });
   assert.deepEqual(c.invalidated, [
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read", "weekly", "live"]),
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read", "weekly"]),
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read"]),
   ]);
 });
@@ -434,4 +455,10 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   const c = fakeCache();
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
+});
+
+test("其他成员修改标签后刷新团队索引", () => {
+  const { cache, invalidated } = fakeCache();
+  applyEvent(cache, { type: "changed", resource: "tags" });
+  assert.deepEqual(invalidated, [k(["tags"])]);
 });

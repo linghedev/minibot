@@ -123,13 +123,15 @@ export type Dispatched = { message: Message; woken: Woken[] };
 /** 开始任务时由各功能提供的字段（`app.ts` 交进来的 `job-context.ts`）。 */
 export type JobContextOf = (input: {
   bot: { id: string; memory: string };
+  chatId: string;
   triggerId: string;
   query: string;
   text: string;
 }) => Promise<
-  Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments"> & {
+  Pick<Job, "decisions" | "botMemory" | "skills" | "mcpTools" | "attachments"> & {
     sources: { name: string; position: number; content: string }[];
     terms: string;
+    background: string;
   }
 >;
 
@@ -290,10 +292,11 @@ export function createDispatcher(deps: {
   ) {
     const id = randomUUID();
     const fireId = task.fireId ?? null;
-    const { sources, terms, ...context } = await jobContext({
+    const { sources, terms, background, ...context } = await jobContext({
       bot,
       triggerId: task.reference.id,
       query: task.memberText ?? task.reference.text,
+      chatId: task.chatId,
       text: task.memberText ?? prompt,
     });
     if (sources.length) {
@@ -371,7 +374,7 @@ export function createDispatcher(deps: {
           ...(initialTools.length && { initialMcpTools: initialTools }),
           ...(task.teammates?.length && { teammates: task.teammates }),
           ...(task.skillCommand && { skillCommand: task.skillCommand }),
-          prompt: prompt + terms,
+          prompt: background + prompt + terms,
         },
         id,
       );

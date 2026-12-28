@@ -21,6 +21,7 @@ import type {
   ServerEvent,
 } from "@minibot/protocol/api";
 import { announcementQueries } from "#lib/announcements/queries.ts";
+import { approvalQueries } from "#lib/approvals/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { roleQueries } from "#lib/roles/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
@@ -35,6 +36,8 @@ import { skillQueries } from "#lib/skills/queries.ts";
 import { knowledgeQueries } from "#lib/knowledge/queries.ts";
 import { bookmarkQueries } from "#lib/bookmarks/queries.ts";
 import { goalQueries } from "#lib/goals/queries.ts";
+import { tableQueries } from "#lib/tables/queries.ts";
+import { tagLibrary } from "#lib/tags/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
@@ -102,15 +105,19 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   devices: deviceQueries.all(),
   machines: machineQueries.list().queryKey,
   roles: roleQueries.list().queryKey,
-  handoffs: roleQueries.pending().queryKey,
+  roleHandoffs: roleQueries.pending().queryKey,
   bots: botQueries.list().queryKey,
+  projects: ["projects"],
   chats: chatQueries.list().queryKey,
+  approvals: approvalQueries.all(),
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,
   knowledge: knowledgeQueries.list().queryKey,
   bookmarks: bookmarkQueries.list().queryKey,
   announcements: announcementQueries.list().queryKey,
   goals: goalQueries.list().queryKey,
+  tables: tableQueries.list().queryKey,
+  tags: tagLibrary.queryKey,
   memory: teamMemoryQueries.memory().queryKey,
   providers: settingsQueries.providers().queryKey,
   deliverables: fileQueries.allDeliverables(),
@@ -237,6 +244,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       return;
     }
     case "doc.changed":
+      cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
       cache.invalidateQueries({
         queryKey: docKey(event),
       });
@@ -268,6 +276,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: roleQueries.list().queryKey });
       if (event.resource === "members")
         cache.invalidateQueries({ queryKey: roleQueries.pending().queryKey });
+      // 对话删除后，审批记录保留，原消息链接随之失效。
+      if (event.resource === "chats") cache.invalidateQueries({ queryKey: approvalQueries.all() });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
@@ -298,6 +308,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       }
       return;
     case "message":
+      if (event.message.attachments?.length)
+        cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
       onMessage(cache, event.message);
       return;
     case "part.delta":

@@ -1,7 +1,7 @@
 /** 团队分工。搜索结果沿用目录卡片，方便直接核对职责和排除项。待办独立于搜索结果。 */
 import {
   type ApiBody,
-  type Handoff,
+  type RoleHandoff,
   type TeamRole,
   roleSchema,
   handoffSchema,
@@ -35,9 +35,9 @@ import { zh } from "#lib/text/spacing.ts";
 
 type Props = {
   entries: TeamRole[];
-  pending: Handoff[];
+  pending: RoleHandoff[];
   save: (entry: TeamRole, body: ApiBody<"PUT /api/roles/:kind/:id">) => Promise<void>;
-  assign: (body: ApiBody<"POST /api/handoffs">) => Promise<void>;
+  assign: (body: ApiBody<"POST /api/role-handoffs">) => Promise<void>;
   finish: (id: string) => Promise<void>;
 };
 const fields = [

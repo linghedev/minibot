@@ -11,6 +11,12 @@ import { GlossaryPage } from "#pages/glossary.tsx";
 import { AnnouncementsPage } from "#pages/announcements.tsx";
 import { RolesPage } from "#pages/roles.tsx";
 import { TeamSkillsPage } from "#pages/team-skills.tsx";
+import { ApprovalsPage } from "#pages/approvals.tsx";
+import { DecisionsPage } from "#pages/decisions.tsx";
+import { ArtifactsPage } from "#pages/artifacts.tsx";
+import { ProjectPage, ProjectsPage } from "#pages/projects.tsx";
+import { HandoffsPage } from "#pages/handoffs.tsx";
+import { TablesPage } from "#pages/tables.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
@@ -54,6 +60,13 @@ export const router = createBrowserRouter([
       { path: "glossary", element: <GlossaryPage /> },
       { path: "roles", element: <RolesPage /> },
       { path: "team-skills", element: <TeamSkillsPage /> },
+      { path: "approvals", element: <ApprovalsPage /> },
+      { path: "decisions", element: <DecisionsPage /> },
+      { path: "artifacts", element: <ArtifactsPage /> },
+      { path: "projects", element: <ProjectsPage /> },
+      { path: "projects/:id", element: <ProjectPage /> },
+      { path: "library/handoffs/:id?", element: <HandoffsPage /> },
+      { path: "tables", element: <TablesPage /> },
       { path: "library", element: <LibraryPage /> },
       {
         path: "docs/:docId",

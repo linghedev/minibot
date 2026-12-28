@@ -2,6 +2,7 @@
  * 对话的表：对话、群聊成员名单、任务、消息、每个成员读到哪里（D3）。对话删除时里面的消息和任务一起删。
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
+import { projects } from "./projects.ts";
 import type { ContextSample } from "@minibot/protocol";
 import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
@@ -28,6 +29,7 @@ import { machines } from "./machines.ts";
 export const channels = pgTable(
   "channels",
   {
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     id: id(),
     botId: text("bot_id")
       .unique()

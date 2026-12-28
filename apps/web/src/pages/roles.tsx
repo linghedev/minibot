@@ -31,11 +31,11 @@ export function RolesPage() {
         await client.invalidateQueries(roleQueries.list());
       }}
       assign={async (body) => {
-        await api("POST /api/handoffs", { body });
+        await api("POST /api/role-handoffs", { body });
         await refresh();
       }}
       finish={async (id) => {
-        await api("DELETE /api/handoffs/:id", { params: { id } });
+        await api("DELETE /api/role-handoffs/:id", { params: { id } });
         await refresh();
       }}
     />

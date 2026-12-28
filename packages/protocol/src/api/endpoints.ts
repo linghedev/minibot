@@ -13,7 +13,9 @@
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
 import type { Poll, CreatePoll, PollAction } from "./polls.ts";
-import type { TeamRole, Handoff, RoleBody, HandoffBody } from "./roles.ts";
+import type { TeamRole, RoleHandoff, RoleBody, HandoffBody } from "./roles.ts";
+import type { Project, NewProject, ProjectChange, ProjectDetail } from "./projects.ts";
+import type { Handoff, HandoffSummary, PublishHandoff } from "./handoffs.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -27,6 +29,7 @@ import type {
   SessionState,
   SignedIn,
 } from "./account.ts";
+import type { CreateApproval, DecideApproval, TeamApproval } from "./approvals.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
@@ -39,7 +42,14 @@ import type {
 import type { Connection, FillSecretBody } from "./connections.ts";
 import type { DeviceApi } from "./devices.ts";
 import type { DocApi } from "./docs.ts";
-import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
+import type {
+  Artifact,
+  ArtifactProject,
+  Deliverable,
+  DeliverablesQuery,
+  FileRef,
+  FileUsage,
+} from "./files.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
   Message,
@@ -69,6 +79,8 @@ import type { Term, TermInput } from "./glossary.ts";
 import type { Announcement, AnnouncementDraft } from "./announcements.ts";
 import type { Goal, GoalBody } from "./goals.ts";
 import type { TeamSkill, TeamSkillBody, RunTeamSkillBody } from "./team-skills.ts";
+import type { Decision, DecisionInput, DecisionDraft } from "./decisions.ts";
+import type { SharedTable, TableChange, TableRecord } from "#common/tables.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -77,11 +89,14 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = KnowledgeApi & {
-  "GET /api/calendar": { response: CalendarRecord[] };
-  "POST /api/calendar": { body: CalendarBody; response: CalendarRecord };
-  "PATCH /api/calendar/:id": { body: Pick<CalendarRecord, "done">; response: CalendarRecord };
-} & ImApi &
+type ExtensionApi = {
+  "GET /api/tags": { response: import("./tags.ts").TagLibrary };
+  "POST /api/tags": { body: import("./tags.ts").TagChange; response: Ok };
+} & KnowledgeApi & {
+    "GET /api/calendar": { response: CalendarRecord[] };
+    "POST /api/calendar": { body: CalendarBody; response: CalendarRecord };
+    "PATCH /api/calendar/:id": { body: Pick<CalendarRecord, "done">; response: CalendarRecord };
+  } & ImApi &
   DocApi;
 
 /**
@@ -95,6 +110,12 @@ export type Api = ExtensionApi &
     "POST /api/team-skills": { body: TeamSkillBody; response: { id: string } };
     "PUT /api/team-skills/:id": { body: TeamSkillBody; response: { id: string } };
     "POST /api/team-skills/:id/run": { body: RunTeamSkillBody; response: { messageId: string } };
+    /** 只列出当前成员发起或负责处理的审批。 */
+    "GET /api/approvals": { response: TeamApproval[] };
+    /** 发起后由指定成员决定。 */
+    "POST /api/approvals": { body: CreateApproval; response: Ok };
+    /** 只接受待审批事项。 */
+    "POST /api/approvals/:id/decision": { body: DecideApproval; response: Ok };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 
@@ -109,9 +130,9 @@ export type Api = ExtensionApi &
     /** 分工目录包含未填写的成员和 Bot。 */
     "GET /api/roles": { response: TeamRole[] };
     "PUT /api/roles/:kind/:id": { body: RoleBody; response: Ok };
-    "GET /api/handoffs": { response: Handoff[] };
-    "POST /api/handoffs": { body: HandoffBody; response: Ok };
-    "DELETE /api/handoffs/:id": { response: Ok };
+    "GET /api/role-handoffs": { response: RoleHandoff[] };
+    "POST /api/role-handoffs": { body: HandoffBody; response: Ok };
+    "DELETE /api/role-handoffs/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */
@@ -163,6 +184,10 @@ export type Api = ExtensionApi &
     "DELETE /api/bots/:id": { response: Ok };
 
     /** 对话列表：每个 Bot 自己的对话和全部群聊，带当前成员的未读状态（D3）。 */
+    "GET /api/projects": { response: Project[] };
+    "POST /api/projects": { body: NewProject; response: Project };
+    "GET /api/projects/:id": { response: ProjectDetail };
+    "PATCH /api/projects/:id": { body: ProjectChange; response: Ok };
     "GET /api/chats": { response: Chat[] };
     /**
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
@@ -229,9 +254,24 @@ export type Api = ExtensionApi &
     "POST /api/goals": { body: GoalBody; response: Goal };
     "PATCH /api/goals/:id": { body: GoalBody & { version: number }; response: Goal };
     "DELETE /api/goals/:id": { response: Ok };
+    /** 全团队共享表和记录。 */
+    "GET /api/tables": { response: SharedTable[] };
+    /** 仅返回本次写入的行，建表和添加列时为空数组。 */
+    "POST /api/tables": { body: TableChange; response: TableRecord[] };
+
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };
+    "GET /api/decisions": { response: Decision[] };
+    "GET /api/decisions/draft/:id": { response: DecisionDraft };
+    "POST /api/decisions": { body: DecisionInput; response: Ok };
+    "POST /api/decisions/:id/replace": { body: { replacedBy: string }; response: Ok };
 
+    "GET /api/artifacts": { response: Artifact[] };
+    "PUT /api/artifacts/project": { body: ArtifactProject; response: Ok };
+    /** 交接包详情按新到旧返回最近两版。 */
+    "GET /api/handoffs": { response: HandoffSummary[] };
+    "GET /api/handoffs/:id": { response: Handoff[] };
+    "POST /api/handoffs": { body: PublishHandoff; response: Handoff };
     /**
      * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。
      * `before` 不是现有成果的 id 时 400。

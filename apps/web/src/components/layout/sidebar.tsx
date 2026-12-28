@@ -28,7 +28,7 @@ import {
 import { Input } from "#components/ui/input.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { zh } from "#lib/text/spacing.ts";
-import type { Bot, Chat, Member } from "@minibot/protocol/api";
+import type { Bot, Chat, Member, Project } from "@minibot/protocol/api";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
 import { cn } from "#lib/utils.ts";
@@ -80,8 +80,12 @@ export function Sidebar({
   onRetry,
   onNewBot,
   onNewChat,
+  pendingApproval = false,
+  projects,
+  onNewProject,
 }: {
   unreadAnnouncements?: number;
+  pendingApproval?: boolean;
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
@@ -92,6 +96,8 @@ export function Sidebar({
   onRetry?: () => void;
   onNewBot: () => void;
   onNewChat: () => void;
+  projects?: Project[] | undefined;
+  onNewProject?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -128,12 +134,14 @@ export function Sidebar({
       <DropdownMenuContent align={collapsed ? "start" : "end"}>
         <DropdownMenuItem onSelect={onNewBot}>新建 Bot</DropdownMenuItem>
         <DropdownMenuItem onSelect={onNewChat}>新建群聊</DropdownMenuItem>
+        {onNewProject && <DropdownMenuItem onSelect={onNewProject}>新建项目</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
     { to: paths.announcements, label: "公告", icon: "bell" },
     { to: paths.roles, label: "分工", icon: "board" },
+    { to: paths.approvals, label: "审批", icon: "check" },
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.knowledge, label: "知识库", icon: "memory" },
     { to: paths.calendar, label: "日历", icon: "clock" },
@@ -141,6 +149,9 @@ export function Sidebar({
     { to: paths.glossary, label: "术语表", icon: "memory" },
     { to: paths.goals, label: "目标", icon: "target" },
     { to: paths.teamSkills, label: "技能库", icon: "skill" },
+    { to: paths.decisions, label: "决策记录", icon: "check" },
+    { to: paths.artifacts, label: "产物库", icon: "board" },
+    { to: paths.tables, label: "数据表", icon: "board" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];
   const settingsLabel = zh`${me.name}的设置`;
@@ -416,6 +427,58 @@ export function Sidebar({
           </>
         ) : (
           <>
+            {onNewProject && (
+              <section>
+                {collapsed ? (
+                  <NavLink to={paths.projects} className={iconRow + " h-10"} aria-label="项目">
+                    <Icon name="board" />
+                  </NavLink>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <Link
+                        className="px-2.5 text-label-md text-muted-foreground hover:text-foreground"
+                        to={paths.projects}
+                      >
+                        项目
+                      </Link>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="新建项目"
+                        title="新建项目"
+                        onClick={onNewProject}
+                      >
+                        <Icon name="plus" />
+                      </Button>
+                    </div>
+                    {projects
+                      ?.filter((p) => !p.archived)
+                      .map((p) => (
+                        <NavLink
+                          key={p.id}
+                          to={paths.project(p.id)}
+                          className={row + " h-9 text-body-sm"}
+                        >
+                          <span
+                            className="ml-1 size-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: `var(--bot-${p.color})` }}
+                          />
+                          <span className="truncate">{p.name}</span>
+                        </NavLink>
+                      ))}
+                    {projects?.some((p) => p.archived) && (
+                      <Link
+                        className={row + " h-8 text-label-md text-muted-foreground"}
+                        to={paths.projects}
+                      >
+                        查看已归档项目
+                      </Link>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
             {pinned.length > 0 && (
               <section>
                 {!collapsed && <Hint>置顶</Hint>}
@@ -474,6 +537,13 @@ export function Sidebar({
               >
                 {collapsed ? "•" : unreadAnnouncements}
               </span>
+            )}
+            {!collapsed && link.to === paths.approvals && pendingApproval && (
+              <span
+                className="size-2 rounded-full bg-brand"
+                aria-label="有待我审批的事项"
+                role="img"
+              />
             )}
           </NavLink>
         ))}

@@ -200,6 +200,7 @@ export function createJobs(options: JobsOptions) {
       machineName: job.machineName ?? machineName,
       bot: job.bot,
       teamMemory: job.teamMemory,
+      decisions: job.decisions,
       botMemory: memoryAtStart.text,
       contextWindow: job.model.contextWindow,
       skills: job.skills,

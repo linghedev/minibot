@@ -58,3 +58,30 @@ export type DeliverablesQuery = z.infer<typeof deliverablesQuerySchema>;
 
 /** `GET /api/files/usage` 的响应（PRD F-1）：server 上存着的全部文件（成果、附件、还没发出去的附件）一共几个、多少字节。 */
 export type FileUsage = { count: number; bytes: number };
+
+/** 版本地址使用文件编号或文档编号加提交序号，后续更新不改变链接。 */
+export type ArtifactVersion = {
+  id: string;
+  title: string;
+  createdAt: number;
+  botId: string | null;
+  botName: string | null;
+  initiator: string | null;
+  source: { chatId: string; messageId: string; name: string; botId: string | null } | null;
+  content: { kind: "file"; file: FileRef } | { kind: "doc"; docId: string; seq: number };
+};
+
+/** 一个项目归档项包含从新到旧的全部版本。 */
+export type Artifact = { key: string; project: string; versions: ArtifactVersion[] };
+
+/** 清空项目名会取消归档。 */
+export const artifactProjectSchema = z.object({
+  key: z.string().regex(/^[a-f0-9]{64}$/),
+  project: textField("项目名称", { min: 0, max: 60 }).refine(
+    (value) => !value.includes("\0"),
+    "项目名称包含无效字符",
+  ),
+});
+
+/** 项目归档请求。 */
+export type ArtifactProject = z.infer<typeof artifactProjectSchema>;

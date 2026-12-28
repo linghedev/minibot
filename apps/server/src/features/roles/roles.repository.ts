@@ -1,8 +1,8 @@
 /** 只取分工需要的公开字段。分工随成员和 Bot 存储，目录也包含从未填写的人。 */
-import type { TeamRole, RoleRecord, Handoff } from "@minibot/protocol/api";
+import type { TeamRole, RoleRecord, RoleHandoff } from "@minibot/protocol/api";
 import { desc, eq } from "drizzle-orm";
 import { byBytes, type Executor } from "#core/db/client.ts";
-import { users, bots, handoffs } from "#core/db/schema/index.ts";
+import { users, bots, roleHandoffs } from "#core/db/schema/index.ts";
 
 /** 成员在前，同类按名称排序。 */
 export async function directory(db: Executor): Promise<TeamRole[]> {
@@ -23,19 +23,19 @@ export function saveRole(db: Executor, kind: TeamRole["kind"], id: string, role:
 export function pending(db: Executor) {
   return db
     .select({
-      id: handoffs.id,
-      memberId: handoffs.memberId,
-      task: handoffs.task,
-      sender: handoffs.sender,
+      id: roleHandoffs.id,
+      memberId: roleHandoffs.memberId,
+      task: roleHandoffs.task,
+      sender: roleHandoffs.sender,
     })
-    .from(handoffs)
-    .orderBy(desc(handoffs.createdAt));
+    .from(roleHandoffs)
+    .orderBy(desc(roleHandoffs.createdAt));
 }
 /** 由外键检查收件人仍在团队中。 */
-export function assign(db: Executor, input: Omit<Handoff, "id">) {
-  return db.insert(handoffs).values(input);
+export function assign(db: Executor, input: Omit<RoleHandoff, "id">) {
+  return db.insert(roleHandoffs).values(input);
 }
 /** 重复完成同一条待办没有副作用。 */
 export function finish(db: Executor, id: string) {
-  return db.delete(handoffs).where(eq(handoffs.id, id));
+  return db.delete(roleHandoffs).where(eq(roleHandoffs.id, id));
 }

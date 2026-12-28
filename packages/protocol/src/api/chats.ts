@@ -45,6 +45,7 @@ const botId = (error: string) =>
  * 群成员为空或省略时允许全团队的 Bot；负责人为空或省略时没有默认负责人。
  */
 export const createChatBodySchema = z.object({
+  projectId: z.string().uuid("请选择项目").optional(),
   name: textField("名称", { max: 40 }),
   memberBotIds: z
     .array(botId(memberBotIdError), { error: "群成员要填写 Bot id 列表" })
@@ -57,7 +58,7 @@ export const createChatBodySchema = z.object({
 export type CreateChatBody = z.infer<typeof createChatBodySchema>;
 
 /** `PATCH /api/chats/:id` 的请求体：只改传入的字段。成员传空列表时开放给全团队，负责人传 `null` 时清除。 */
-export const updateChatBodySchema = createChatBodySchema.partial();
+export const updateChatBodySchema = createChatBodySchema.omit({ projectId: true }).partial();
 
 /** `PATCH /api/chats/:id` 的请求体，见 `updateChatBodySchema`。 */
 export type UpdateChatBody = z.infer<typeof updateChatBodySchema>;

@@ -61,7 +61,7 @@ export const passwordResets = pgTable(
 );
 
 /** 只保存未完成的待办，接收人离开时一起清理。 */
-export const handoffs = pgTable("team_handoffs", {
+export const roleHandoffs = pgTable("team_handoffs", {
   id: id(),
   memberId: text("member_id")
     .notNull()

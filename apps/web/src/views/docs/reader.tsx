@@ -10,10 +10,13 @@ import {
   type Receipt,
   type TableReader,
 } from "@minibot/doc";
-import { DocView, type DocHighlight } from "@minibot/doc/react";
+import type { useCanvas } from "#lib/docs/canvas.ts";
+import { useCanvasView } from "./canvas.tsx";
+import { DocView, type DocViewProps, type DocHighlight } from "@minibot/doc/react";
 import "@minibot/doc/style.css";
 import type { DocPage } from "@minibot/protocol/api";
 import { useLayoutEffect, useState, useRef, type ReactNode } from "react";
+import { useComments, type Review } from "./comments.tsx";
 import { Link } from "react-router";
 import { componentDriver } from "#lib/docs/driver.ts";
 import { useCloseDoc, useNextDocState } from "#lib/docs/history.ts";
@@ -31,6 +34,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from "#components/ui/dialog.tsx";
 
 type ReaderProps = {
+  wrapMarkdown?: DocViewProps["wrapMarkdown"];
   snapshot: DocSnapshot;
   batch?: Change[] | undefined;
   receipts: Receipt[];
@@ -74,6 +78,7 @@ function makeHost(snapshot: DocSnapshot, handler: ReaderProps["onRequest"]) {
 }
 /** 同步已有视图；重复通知不重置当前选项和未提交字段。 */
 export function Reader({
+  wrapMarkdown,
   snapshot,
   batch,
   receipts,
@@ -95,6 +100,7 @@ export function Reader({
   }, [snapshot, batch, host, onRequest]);
   return (
     <DocView
+      wrapMarkdown={wrapMarkdown}
       view={host.view}
       highlight={highlight}
       receipts={receipts}
@@ -189,16 +195,20 @@ export function DocPlaceholder({ children }: { children: ReactNode }) {
 
 /** 打开历史时保留当前阅读器，以便返回时恢复原筛选、草稿和阅读位置。 */
 export function DocumentView({
+  canvas,
   page,
   seq,
+  review,
   share,
   history,
   error,
   onRequest,
   readTable,
 }: {
+  canvas?: ReturnType<typeof useCanvas> | undefined;
   page: DocPage & { batch?: Change[] };
   seq?: number | undefined;
+  review?: Review | undefined;
   share?: ReactNode;
   history?: { open: boolean; toggle: (next: boolean) => void; content: ReactNode };
   error?: string | undefined;
@@ -208,68 +218,83 @@ export function DocumentView({
   const paths = usePaths();
   const nextState = useNextDocState();
   const { snapshot, info, publication: published } = page;
+  const tools = useCanvasView(snapshot, canvas);
+  const comments = useComments(review, page);
   const updated = new Date(published?.createdAt ?? info.updatedAt);
   return (
-    <div className="@container h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pb-24 @lg:px-10 @lg:pt-9">
-        <header className="z-10 flex items-start justify-between gap-3 bg-background py-3 @max-lg:contents @lg:sticky @lg:top-0 @lg:-mb-3">
-          <div className="min-w-0 space-y-2">
-            <h1 className="text-headline-lg wrap-anywhere @lg:line-clamp-2" title={snapshot.title}>
-              {snapshot.title}
-            </h1>
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-label-md text-muted-foreground">
-              <span>{zh`${published?.botName ?? info.botName}交付`}</span>
-              <time dateTime={updated.toISOString()}>
-                {updated.toLocaleString("zh-CN", {
-                  month: "long",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </time>
-              {seq ? (
-                <>
-                  <span>留档版本 · 第 {seq} 版</span>
-                  <Link
-                    className="text-brand hover:underline"
-                    to={paths.doc(info.id)}
-                    state={nextState}
-                  >
-                    查看在线文档
-                  </Link>
-                </>
-              ) : (
-                !info.maintainer && <span>等待指定维护者</span>
-              )}
+    <div className="relative flex h-full">
+      <div data-doc-scroll className="@container h-full min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pb-24 @lg:px-10 @lg:pt-9">
+          <header className="z-10 flex items-start justify-between gap-3 bg-background py-3 @max-lg:contents @lg:sticky @lg:top-0 @lg:-mb-3">
+            <div className="min-w-0 space-y-2">
+              <h1
+                className="text-headline-lg wrap-anywhere @lg:line-clamp-2"
+                title={snapshot.title}
+              >
+                {snapshot.title}
+              </h1>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-label-md text-muted-foreground">
+                <span>{zh`${published?.botName ?? info.botName}交付`}</span>
+                <time dateTime={updated.toISOString()}>
+                  {updated.toLocaleString("zh-CN", {
+                    month: "long",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </time>
+                {seq ? (
+                  <>
+                    <span>留档版本 · 第 {seq} 版</span>
+                    <Link
+                      className="text-brand hover:underline"
+                      to={paths.doc(info.id)}
+                      state={nextState}
+                    >
+                      查看在线文档
+                    </Link>
+                  </>
+                ) : (
+                  !info.maintainer && <span>等待指定维护者</span>
+                )}
+              </div>
             </div>
+            <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
+              {tools.trigger}
+              {comments.toggle}
+              {share}
+              {history && (
+                <HistoryMenu open={history.open} toggle={history.toggle}>
+                  {history.content}
+                </HistoryMenu>
+              )}
+              <CloseDoc />
+            </div>
+          </header>
+          {error && (
+            <p role="alert" className="text-body-sm text-destructive">
+              {error}
+            </p>
+          )}
+          {snapshot.summary && (
+            <p className="text-body-md text-muted-foreground">{snapshot.summary}</p>
+          )}
+          {tools.toolbar}
+          <div className="relative" ref={comments.root}>
+            <Reader
+              wrapMarkdown={tools.wrap}
+              snapshot={snapshot}
+              batch={page.batch}
+              receipts={page.receipts}
+              disabled={page.disabled}
+              readTable={readTable}
+              onRequest={seq ? undefined : onRequest}
+            />
+            {comments.markers}
           </div>
-          <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
-            {share}
-            {history && (
-              <HistoryMenu open={history.open} toggle={history.toggle}>
-                {history.content}
-              </HistoryMenu>
-            )}
-            <CloseDoc />
-          </div>
-        </header>
-        {error && (
-          <p role="alert" className="text-body-sm text-destructive">
-            {error}
-          </p>
-        )}
-        {snapshot.summary && (
-          <p className="text-body-md text-muted-foreground">{snapshot.summary}</p>
-        )}
-        <Reader
-          snapshot={snapshot}
-          batch={page.batch}
-          receipts={page.receipts}
-          disabled={page.disabled}
-          readTable={readTable}
-          onRequest={seq ? undefined : onRequest}
-        />
+        </div>
       </div>
+      {comments.panel}
     </div>
   );
 }

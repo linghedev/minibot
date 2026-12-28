@@ -746,3 +746,43 @@
   stroke: var(--mdoc-brand);
   stroke-width: 3;
 }
+
+.mdoc .mdoc-grid-data {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mdoc .mdoc-grid-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--mdoc-muted);
+}
+.mdoc .mdoc-grid-controls :is(input, select) {
+  width: auto;
+  max-width: 100%;
+}
+.mdoc .mdoc-grid-controls select {
+  margin-inline-start: auto;
+}
+.mdoc .mdoc-grid-data figure {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow: auto;
+  background: var(--mdoc-wash);
+  padding: 16px;
+  border-radius: 10px;
+}
+.mdoc .mdoc-grid-data figure > div {
+  display: grid;
+  grid-template-columns: minmax(4em, 24%) 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+.mdoc .mdoc-grid-data figure i {
+  display: block;
+  height: 10px;
+  border-radius: 3px;
+}

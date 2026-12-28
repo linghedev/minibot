@@ -21,6 +21,8 @@ import { skillTool } from "#features/skills/skill.tool.ts";
 import type { SkillsService } from "#features/skills/skills.service.ts";
 import type { ImService } from "#features/im/im.service.ts";
 import { imTool } from "#features/im/im.tool.ts";
+import { tableTool } from "#features/tables/tables.tool.ts";
+import type { TablesService } from "#features/tables/tables.service.ts";
 import { teamMemoryTool } from "#features/team-memory/team-memory.tool.ts";
 import type { TeamMemoryService } from "#features/team-memory/team-memory.service.ts";
 
@@ -33,6 +35,7 @@ export type CallDeps = {
   routines: RoutinesService;
   skills: SkillsService;
   connections: ConnectionsService;
+  tables: TablesService;
   teamMemory: TeamMemoryService;
 };
 
@@ -53,6 +56,7 @@ export function callHandlers(deps: () => CallDeps): CallHandlers {
     read_result: (source, args) => deps().connections.readResult(source, args),
     mcp_discover: (source) => deps().connections.discover(source),
     mcp_tool: (source, args) => mcpToolTool(deps().connections)(source, args),
+    shared_table: (source, args) => tableTool(deps().tables, source, args),
     team_memory: (source, args) => teamMemoryTool(deps().teamMemory)(source, args),
   };
 }

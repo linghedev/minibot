@@ -5,5 +5,6 @@ import { api } from "#lib/api.ts";
 /** 目录和未完成待办分别刷新。 */
 export const roleQueries = {
   list: () => queryOptions({ queryKey: ["roles"], queryFn: () => api("GET /api/roles") }),
-  pending: () => queryOptions({ queryKey: ["handoffs"], queryFn: () => api("GET /api/handoffs") }),
+  pending: () =>
+    queryOptions({ queryKey: ["roleHandoffs"], queryFn: () => api("GET /api/role-handoffs") }),
 };

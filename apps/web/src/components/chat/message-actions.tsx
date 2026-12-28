@@ -245,6 +245,17 @@ export function MessageActions({
                   </span>
                 </DropdownMenuItem>
               ))}
+              <DropdownMenuItem asChild>
+                <Link
+                  to={paths.approvals}
+                  state={{ approvalSource: { id: message.id, text: ref.text } }}
+                >
+                  发起审批
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to={paths.decisionDraft(message.id)}>提取决策</Link>
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >

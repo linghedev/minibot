@@ -4,6 +4,8 @@
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
 import { ChatBookmarks } from "./bookmarks.tsx";
+import { projectQueries, useNewProject } from "#lib/projects/queries.ts";
+import { NewProjectDialog } from "#views/projects.tsx";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { termQuery } from "#lib/glossary/queries.ts";
@@ -24,6 +26,7 @@ import { errorText } from "#lib/errors.ts";
 import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
+import { approvalQueries } from "#lib/approvals/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
 import { fileQueries, uploadFile } from "#lib/files/queries.ts";
@@ -114,8 +117,12 @@ export function AppShell({ me }: { me: Member }) {
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
   const announcements = useQuery(announcementQueries.list());
+  const approvals = useQuery(approvalQueries.list(me.id));
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
+  const projects = useQuery(projectQueries.list());
+  const createProject = useNewProject();
+  const [newProject, setNewProject] = useState(false);
   const createChat = useCreateChat();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
@@ -127,6 +134,12 @@ export function AppShell({ me }: { me: Member }) {
   const sidebar = (
     <Sidebar
       unreadAnnouncements={announcements.data?.filter((p) => !p.read && !p.archived).length ?? 0}
+      pendingApproval={
+        approvals.data?.some((item) => item.approverId === me.id && item.status === "pending") ??
+        false
+      }
+      projects={projects.data}
+      onNewProject={() => setNewProject(true)}
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}
@@ -179,6 +192,15 @@ export function AppShell({ me }: { me: Member }) {
               </RoleDirectory>
             </DeviceApprovalsShell>
           </ChatSession>
+          {newProject && (
+            <NewProjectDialog
+              close={() => setNewProject(false)}
+              create={async (body) => {
+                const p = await createProject.mutateAsync(body);
+                await navigate(paths.project(p.id));
+              }}
+            />
+          )}
           <NewBot open={newBot} onOpenChange={setNewBot} />
           <NewChatDialog
             open={newChat}

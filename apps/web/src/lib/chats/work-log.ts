@@ -39,6 +39,13 @@ function isWorkStep(part: Part, parts: readonly Part[]): part is ToolPart {
   )
     return false;
   if (
+    part.tool === "shared_table" &&
+    part.state === "ok" &&
+    part.output &&
+    /^(add|update) /.test(part.target)
+  )
+    return false;
+  if (
     part.tool === "team_memory" &&
     part.state === "ok" &&
     (part.target === "append" || part.target === "replace")

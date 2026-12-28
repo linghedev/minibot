@@ -28,6 +28,12 @@ export function InlineText({
           <InlineText text={piece.text} mentions={mentions} onPrimary={onPrimary} />
         </strong>
       );
+    if (piece.kind === "source")
+      return (
+        <a key={i} href={piece.href} className="text-brand hover:underline">
+          {piece.text}
+        </a>
+      );
     if (piece.kind === "code")
       return (
         <code key={i} className="rounded-sm bg-current/5 px-1 py-0.5 font-mono text-mono-md">

@@ -18,12 +18,12 @@ export function createRolesRoutes(service: ReturnType<typeof createRolesService>
       );
       return c.json({ ok: true });
     })
-    .get("/handoffs", async (c) => c.json(await service.pending()))
-    .post("/handoffs", async (c) => {
+    .get("/role-handoffs", async (c) => c.json(await service.pending()))
+    .post("/role-handoffs", async (c) => {
       await service.assign(await parseBody(c, handoffSchema), currentMember(c).name);
       return c.json({ ok: true });
     })
-    .delete("/handoffs/:id", async (c) => {
+    .delete("/role-handoffs/:id", async (c) => {
       await service.finish(c.req.param("id"));
       return c.json({ ok: true });
     });

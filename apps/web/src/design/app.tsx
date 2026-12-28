@@ -54,7 +54,12 @@ import { CalendarView } from "#views/calendar.tsx";
 import { BookmarksView } from "#views/bookmarks.tsx";
 import type { Bookmark } from "@minibot/protocol/api";
 import { RolesView } from "#views/roles.tsx";
-import type { TeamRole, Handoff } from "@minibot/protocol/api";
+import type { TeamRole, RoleHandoff } from "@minibot/protocol/api";
+import { ApprovalsView } from "#views/approvals.tsx";
+import type { TeamApproval } from "@minibot/protocol/api";
+import { DecisionList } from "#views/decisions.tsx";
+import { ArtifactsView } from "#views/artifacts.tsx";
+import { DesignTables } from "./tables.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -491,7 +496,7 @@ function DesignRoles() {
           : null,
     })),
   ]);
-  const [pending, setPending] = useState<Handoff[]>([]);
+  const [pending, setPending] = useState<RoleHandoff[]>([]);
   return (
     <RolesView
       entries={entries}
@@ -511,6 +516,38 @@ function DesignRoles() {
   );
 }
 
+function DesignArtifacts() {
+  const s = useDesign();
+  const now = useNow(false);
+  const [projects, save] = useState<Record<string, string>>({});
+  return (
+    <ArtifactsView
+      items={designDeliverables(now).map((d) => ({
+        key: d.id.padStart(64, "0"),
+        project: projects[d.id.padStart(64, "0")] ?? "",
+        versions: [
+          {
+            id: d.file.id,
+            title: d.file.name,
+            createdAt: d.createdAt,
+            botId: d.botId,
+            botName: d.botName,
+            initiator: "小李",
+            source: null,
+            content: { kind: "file", file: d.file },
+          },
+        ],
+      }))}
+      bots={s.bots}
+      onSave={async (body) => save({ ...projects, [body.key]: body.project })}
+      onSend={async () => {
+        throw new Error("设计稿不发送消息");
+      }}
+      onDownload={async () => undefined}
+      renderBody={(v, show) => show({ text: designFileText(v.id) ?? "" })}
+    />
+  );
+}
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignSkillLibrary() {
   const { bots } = useDesign();
@@ -877,6 +914,49 @@ function DesignGoals() {
     />
   );
 }
+function DesignApprovals() {
+  const s = useDesign();
+  const [items, setItems] = useState<TeamApproval[]>(() => [
+    {
+      id: "sample",
+      title: "发布新版安装指南",
+      description: "已补充本地部署步骤，请确认后发布。",
+      requesterId: s.members.find((m) => m.id !== s.meId)!.id,
+      approverId: s.meId,
+      createdAt: Date.now(),
+      status: "pending",
+      opinion: "",
+    },
+  ]);
+  return (
+    <ApprovalsView
+      me={s.meId}
+      members={s.members}
+      items={items}
+      onCreate={async (body) =>
+        setItems((old) => [
+          {
+            id: crypto.randomUUID(),
+            title: body.title,
+            description: body.description,
+            requesterId: s.meId,
+            approverId: body.approverId,
+            status: "pending",
+            opinion: "",
+            createdAt: Date.now(),
+          },
+          ...old,
+        ])
+      }
+      onDecide={async (id, body) =>
+        setItems((old) =>
+          old.map((item) => (item.id === id ? { ...item, ...body, decidedAt: Date.now() } : item)),
+        )
+      }
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -904,6 +984,13 @@ export default function DesignApp() {
         <Route path="glossary" element={page(<DesignGlossary />)} />
         <Route path="roles" element={page(<DesignRoles />)} />
         <Route path="team-skills" element={page(<DesignSkillLibrary />)} />
+        <Route path="approvals" element={page(<DesignApprovals />)} />
+        <Route
+          path="decisions"
+          element={page(<DecisionList records={[]} onReplace={async () => {}} />)}
+        />
+        <Route path="artifacts" element={page(<DesignArtifacts />)} />
+        <Route path="tables" element={page(<DesignTables />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

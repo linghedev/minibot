@@ -110,6 +110,17 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
     const cards = placeDeliverables(message.parts).byCall.get(part.id);
     if (cards) return cards.map((card) => <DeliverableCard key={card.deliverableId} part={card} />);
     if (
+      part.tool === "shared_table" &&
+      part.state === "ok" &&
+      part.output &&
+      /^(add|update) /.test(part.target)
+    )
+      return (
+        <EventLine key={part.id} icon="board">
+          {part.output.split("\n")[0]}
+        </EventLine>
+      );
+    if (
       part.tool === "team_memory" &&
       part.state === "ok" &&
       (part.target === "append" || part.target === "replace")

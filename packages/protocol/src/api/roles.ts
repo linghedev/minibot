@@ -23,7 +23,7 @@ export const handoffSchema = z.object({
 /** 分派时只需接收人和待办正文。 */
 export type HandoffBody = z.infer<typeof handoffSchema>;
 /** 团队可见的未完成待办。 */
-export type Handoff = HandoffBody & { id: string; sender: string };
+export type RoleHandoff = HandoffBody & { id: string; sender: string };
 
 function clean(value: string) {
   return value

@@ -21,18 +21,18 @@ export function createRolesService(db: Db, events: Events) {
       if (!rows.length) throw new AppError("not-found", "成员或 Bot 已移除");
       events.publish({ type: "changed", resource: "roles" });
     },
-    async assign(body: Api["POST /api/handoffs"]["body"], sender: string) {
+    async assign(body: Api["POST /api/role-handoffs"]["body"], sender: string) {
       try {
         await assign(db, { ...body, sender });
       } catch (error) {
         if (pgErrorCode(error) === "23503") throw new AppError("not-found", "成员已移除");
         throw error;
       }
-      events.publish({ type: "changed", resource: "handoffs" });
+      events.publish({ type: "changed", resource: "roleHandoffs" });
     },
     async finish(id: string) {
       await finish(db, id);
-      events.publish({ type: "changed", resource: "handoffs" });
+      events.publish({ type: "changed", resource: "roleHandoffs" });
     },
   };
 }

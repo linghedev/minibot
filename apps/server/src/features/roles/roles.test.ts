@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { TeamRole, Handoff, Bot } from "@minibot/protocol/api";
+import type { TeamRole, RoleHandoff, Bot } from "@minibot/protocol/api";
 import { settings } from "#core/db/schema/index.ts";
 import { joinRunner } from "#testing/runner.ts";
 import { testClient } from "#testing/client.ts";
@@ -41,13 +41,13 @@ describe("分工与交接", { skip: skipWithoutDatabase }, () => {
     assert.equal(role.editor, "小林");
     assert.ok(role.updatedAt > 1);
     assert.equal(
-      (await web.post("/api/handoffs", { memberId: member.id, task: "竞品整理" })).status,
+      (await web.post("/api/role-handoffs", { memberId: member.id, task: "竞品整理" })).status,
       200,
     );
-    const tasks = async () => (await web.get<Handoff[]>("/api/handoffs")).body;
+    const tasks = async () => (await web.get<RoleHandoff[]>("/api/role-handoffs")).body;
     const task = (await tasks())[0]!;
     assert.equal(task.sender, "小林");
-    await web.delete("/api/handoffs/" + task.id);
+    await web.delete("/api/role-handoffs/" + task.id);
     assert.deepEqual(await tasks(), []);
     await t.db.update(settings).set({ defaultModel: "faux/m" });
     await web.post("/api/chats/" + bot.chatId + "/messages", { text: "版本发布这件事该找谁？" });

@@ -232,6 +232,62 @@
       "when": 1798380233871,
       "tag": "0032_team_skill_library",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798380233872,
+      "tag": "0033_team_approvals",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798380233873,
+      "tag": "0034_team_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798380233874,
+      "tag": "0035_team_artifact_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798380233875,
+      "tag": "0036_project_spaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798380233876,
+      "tag": "0037_onboarding_handoffs",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798380233877,
+      "tag": "0038_shared_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798380233878,
+      "tag": "0039_artifact_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798380233879,
+      "tag": "0040_team_content_tags",
+      "breakpoints": true
     }
   ]
 }
