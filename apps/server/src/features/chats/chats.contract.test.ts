@@ -121,8 +121,10 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
       const res = await web.post<Message>(path, { text: "查找会议记录 " + i + " 查找会议记录" });
       ids.push(res.body.id);
     }
-    const url = "/api/chats/search?q=" + encodeURIComponent("查找会议记录");
+    await web.post(`/api/chats/${hostBot.chatId}/messages`, { text: "查找会议记录，另一个对话" });
+    const url = `/api/chats/search?chatId=${group.id}&q=` + encodeURIComponent("查找会议记录");
     const first = (await web.get<MessageSearchPage>(url)).body;
+    assert.deepEqual(first.items[0]?.author, (await latest(group.id)).author);
     assert.equal(first.hasMore, true);
     assert.equal(first.items.length, 20);
     const second = (await web.get<MessageSearchPage>(url + "&before=" + first.items.at(-1)!.id))

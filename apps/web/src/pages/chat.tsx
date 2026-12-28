@@ -11,6 +11,7 @@ import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries, useDeleteChat, useUpdateChat } from "#lib/chats/queries.ts";
+import { ConversationSearch } from "./conversation-search.tsx";
 import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ChatMenu } from "#views/chat/chat-menu.tsx";
@@ -58,6 +59,7 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
   ) : undefined;
   return (
     <GroupChatView
+      search={<ConversationSearch chatId={chat.id} />}
       chat={chat}
       bots={
         bots.data

@@ -26,6 +26,7 @@ import {
 } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
+import { ConversationSearch } from "./conversation-search.tsx";
 import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot/chat.tsx";
@@ -211,7 +212,13 @@ export function BotPage({ tab }: { tab: BotTab }) {
   if (!bot) return <NotFound what=" Bot" />;
   const machine = machines.data?.find((m) => m.id === bot.machineId);
   return (
-    <BotFrame key={bot.id} bot={bot} active={tab} chat={<BotConversation bot={bot} />}>
+    <BotFrame
+      key={bot.id}
+      search={<ConversationSearch chatId={bot.chatId} botHeader />}
+      bot={bot}
+      active={tab}
+      chat={<BotConversation bot={bot} />}
+    >
       {tab === "details" && <DetailsTab bot={bot} machine={machine} />}
       {tab === "routines" && <RoutinesTab bot={bot} />}
       {tab === "library" && <LibraryPage bot={bot} />}

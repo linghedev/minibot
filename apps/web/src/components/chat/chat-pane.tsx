@@ -90,6 +90,8 @@ export function ChatPane({
   const focusId = params.get(MESSAGE_PARAM);
   const previous = useRef({ firstId, ownId });
   const restoring = useRef(true);
+  const clearHighlight = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => clearHighlight.current?.(), []);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -121,8 +123,15 @@ export function ChatPane({
     const message = document.getElementById(messageAnchor(focusId));
     // 靠近底部的消息滚不到视口顶部，用短暂的底色指明命中的是哪一条。
     if (message) {
+      clearHighlight.current?.();
       message.setAttribute("data-located", "");
-      setTimeout(() => message.removeAttribute("data-located"), 2200);
+      const clear = () => {
+        clearTimeout(timer);
+        message.removeAttribute("data-located");
+        clearHighlight.current = undefined;
+      };
+      const timer = setTimeout(clear, 2200);
+      clearHighlight.current = clear;
     }
     const rest = new URLSearchParams(params);
     rest.delete(MESSAGE_PARAM);
