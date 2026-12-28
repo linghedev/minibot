@@ -4,7 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { BugsView } from "#views/bugs.tsx";
+import { type Bug, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -365,6 +366,56 @@ function DesignSkills({
   );
 }
 
+function DesignBugs() {
+  const { members } = useDesign();
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const [bugs, setBugs] = useState<Bug[]>([
+    {
+      id: "sample",
+      title: "导出报表后日期少一天",
+      steps: "选择本周，导出 CSV 后核对最后一行。",
+      severity: "高",
+      status: "修复中",
+      revision: 1,
+      ownerId: members[0]?.id ?? null,
+      updatedAt: Date.parse("2026-12-28"),
+      source: null,
+    },
+  ]);
+  return (
+    <BugsView
+      members={members}
+      bugs={bugs}
+      draft={state}
+      onClear={() => void navigate(to.bugs, { replace: true })}
+      onSave={async (change) => {
+        const updatedAt = Date.now();
+        if ("id" in change)
+          setBugs((rows) =>
+            rows.map((b) =>
+              b.id === change.id
+                ? { ...b, ...change.body, revision: b.revision + 1, updatedAt }
+                : b,
+            ),
+          );
+        else
+          setBugs((rows) => [
+            {
+              ...change.body,
+              id: crypto.randomUUID(),
+              updatedAt,
+              status: "待处理",
+              revision: 1,
+              source: null,
+            },
+            ...rows,
+          ]);
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +700,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="bugs" element={page(<DesignBugs />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
