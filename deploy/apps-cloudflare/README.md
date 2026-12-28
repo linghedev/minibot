@@ -38,7 +38,7 @@
    | `MINIBOT_APPS_GATEWAY` | 例如 `https://minibot-apps-gateway.example.workers.dev` |
    | `MINIBOT_APPS_TOKEN`   | 第 3 步设置的 `MINIBOT_TOKEN`                           |
 
-5. 先创建一款测试应用，选择 Cloudflare，发布后写入数据，再刷新页面核对结果。应用对外域名由 Server 的 `MINIBOT_APPS_DOMAIN` 单独控制。网关地址仅供 Server 连接，直接用浏览器访问时应返回 404。反向代理需要允许 `/v1/apps` 的 WebSocket 升级，不支持重定向。
+5. 告诉 Bot「用 Cloudflare 托管一个测试用的任务清单，做好后发布给团队」。在应用设置里确认运行环境，打开正式版添加一条任务，再刷新核对结果。应用对外域名由 Server 的 `MINIBOT_APPS_DOMAIN` 单独控制。网关地址仅供 Server 连接，直接用浏览器访问时应返回 404。反向代理需要允许 `/v1/apps` 的 WebSocket 升级，不支持重定向。
 
 ## 运维与费用
 

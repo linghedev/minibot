@@ -68,7 +68,9 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 
 ## Build a web app with a bot
 
-Try asking a bot, “Make a team task list. Let us add tasks on the web and ask you to add or list tasks in chat. Show me a preview first.” The bot can write the frontend, backend, database migrations and tools it calls from chat. You can also start with the example under Apps (应用). Preview data stays separate when you publish.
+Ask a bot, “Build an event signup page for 20 people. Let me ask you who signed up in chat. Show me a preview first.” You can also send a request with a reference image from Apps (应用). The bot creates the app and writes the frontend, backend, database migrations and tools it can call from chat.
+
+Try the app in the same conversation. Use 点选修改 to select a button and ask the bot to rename it. Say “Publish it for the team” when ready, or request a live app from the start. You never need to pick a version. Preview entries stay out of the live app.
 
 On Linux and macOS the server starts a shared workerd process on demand. Each app gets its own local Turso database. Team members can open the link without installing anything. Use local hosting with trusted authors and back up `MINIBOT_HOME/apps/` alongside PostgreSQL.
 
