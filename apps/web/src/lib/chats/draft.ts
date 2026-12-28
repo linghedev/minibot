@@ -130,6 +130,23 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       if (value !== state.value) revision++;
       update({ reference, value, autoMention });
     },
+    // 摘录作为可编辑的引用段落加入草稿，里面的 @ 名称不能改变群聊收件人。
+    quoteWorkspace(reference: MessageReference, excerpt: string, group: boolean) {
+      if (state.pending) return false;
+      const text = excerpt.trim();
+      const value = state.value === state.autoMention ? "" : state.value;
+      const short =
+        text.length > 1000 ? text.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, "") + "…" : text;
+      const snippet = (group ? short.replace(/(?<![A-Za-z0-9._-])@/gu, "＠") : short).replace(
+        /^/gm,
+        "> ",
+      );
+      const next = text ? (value ? value + "\n" : "") + snippet + "\n" : value;
+      if (next !== state.value) revision++;
+      focus = true;
+      update({ app: undefined, reference, value: next, autoMention: undefined });
+      return true;
+    },
     // 预填内容由成员确认后发送，不能混入旧草稿的文字、附件或群聊提及。
     prepare(action: string, value: string, reference?: MessageReference, review = false) {
       if (state.pending) return false;

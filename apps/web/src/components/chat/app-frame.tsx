@@ -20,7 +20,7 @@ export type FrameProps = {
   app: HostedApp;
   version: number;
   preview: boolean;
-  onSelect: (selection: AppSelection) => boolean;
+  onSelect?: ((selection: AppSelection) => boolean) | undefined;
 };
 type Loaded = FrameProps & {
   html: string;
@@ -48,7 +48,7 @@ export function AppFrame({ app, version, preview, onSelect, html, request }: Loa
     async (channel: MessagePort, data: unknown, signal: AbortSignal) => {
       if (!data || typeof data !== "object" || signal.aborted) return;
       if ("type" in data) {
-        if (!picking) return;
+        if (!picking || !onSelect) return;
         if (data.type === "selected" && "selection" in data) {
           setPicking(false);
           const parsed = appSelectionSchema.safeParse(data.selection);
@@ -111,7 +111,7 @@ export function AppFrame({ app, version, preview, onSelect, html, request }: Loa
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-card px-3 py-2">
-        {app.canManage && (
+        {app.canManage && onSelect && (
           <Button
             size="sm"
             variant={picking ? "default" : "outline"}

@@ -1,6 +1,17 @@
 /** 应用设计稿。模拟一次预览、正式发布和版本回退，所有改动只在当前页面保留。 */
 import type { AppHosting, HostedApp } from "@minibot/protocol/api";
-import { useState } from "react";
+import {
+  createContext,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useContext,
+  useState,
+} from "react";
+import type { ChatApps } from "#components/chat/app-card.tsx";
+import type { FrameProps } from "#components/chat/app-frame.tsx";
+import { AppPinsProvider } from "#components/layout/app-pins.tsx";
+import { RunAppView } from "#views/apps/run.tsx";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { NotFound, Page } from "#components/layout/layout.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -13,6 +24,7 @@ function draft(slug: string, name: string, description: string, backend: string)
   const at = Date.now();
   return {
     id: slug,
+    botId: "bot-host-35",
     slug,
     name,
     description,
@@ -86,8 +98,96 @@ function Example({ name }: { name: string }) {
   );
 }
 
+const DesignCatalog = createContext<{
+  apps: HostedApp[];
+  setItems: Dispatch<SetStateAction<HostedApp[]>>;
+} | null>(null);
+
+/** 设计稿内切换路由时共用应用目录和置顶状态，刷新后恢复示例。 */
+export function DesignAppProvider({ children }: { children: ReactNode }) {
+  const paths = usePaths();
+  const [items, setItems] = useState(examples);
+  const [pins, pin] = useState<string[]>([]);
+  const apps = items.map((app) => {
+    const url = paths.apps + "?example=" + encodeURIComponent(app.name);
+    return {
+      ...app,
+      ...(app.activeVersion && { url }),
+      ...(app.previewVersion &&
+        app.canManage && { previewUrl: url + encodeURIComponent(" · 预览") }),
+    };
+  });
+
+  return (
+    <DesignCatalog value={{ apps, setItems }}>
+      <AppPinsProvider
+        value={{
+          items: pins.flatMap((id) =>
+            apps.filter((item) => item.id === id && item.enabled && !!item.activeVersion),
+          ),
+          retry: () => {},
+          change: async (id, pinned) =>
+            pin((old) => [...(pinned ? [id] : []), ...old.filter((item) => item !== id)]),
+        }}
+      >
+        {children}
+      </AppPinsProvider>
+    </DesignCatalog>
+  );
+}
+
+/** 与正式对话共用卡片和工作区，示例内容只改本地勾选状态。 */
+export function useDesignApps(): ChatApps {
+  const { apps } = useContext(DesignCatalog)!;
+  return {
+    Frame: DesignFrame,
+    items: new Map(apps.map((app) => [app.id, app])),
+    error: undefined,
+    retry: () => {},
+  };
+}
+
+function DesignFrame({ app, preview, onSelect }: FrameProps) {
+  const [done, setDone] = useState(false);
+  const [selecting, select] = useState(false);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-2 border-b px-4 py-2">
+        {onSelect && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-pressed={selecting}
+            onClick={() => select(!selecting)}
+          >
+            {selecting ? "取消点选" : "点选修改"}
+          </Button>
+        )}
+        <Button asChild variant="ghost" size="sm" className="ml-auto">
+          <a href={preview ? app.previewUrl : app.url} target="_blank" rel="noopener noreferrer">
+            单独打开
+          </a>
+        </Button>
+      </div>
+      <div className="mx-auto w-full max-w-content space-y-5 overflow-auto px-6 py-8">
+        <h2 className="text-headline-md">{app.name}</h2>
+        <p className="text-body-md text-muted-foreground">{app.description}</p>
+        <Button
+          onClick={() => {
+            if (!selecting) setDone(!done);
+            else if (onSelect?.({ label: "标记为完成", selector: "button:nth-of-type(1)" }))
+              select(false);
+          }}
+        >
+          {done ? "已完成" : "标记为完成"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** 独立地址模拟打开应用，不调用正式服务。 */
-export function DesignApps() {
+export function DesignApps({ run = false }: { run?: boolean }) {
   const { members, bots } = useDesign();
   const { appId } = useParams();
   const [params] = useSearchParams();
@@ -101,18 +201,9 @@ export function DesignApps() {
       { id: "cloudflare", name: "Cloudflare", available: true },
     ],
   });
-  const [items, setItems] = useState(examples);
+  const { apps, setItems } = useContext(DesignCatalog)!;
   const example = params.get("example");
   if (example) return <Example name={example} />;
-  const apps = items.map((app) => {
-    const url = paths.apps + "?example=" + encodeURIComponent(app.name);
-    return {
-      ...app,
-      ...(app.activeVersion && { url }),
-      ...(app.previewVersion &&
-        app.canManage && { previewUrl: url + encodeURIComponent(" · 预览") }),
-    };
-  });
   if (!appId)
     return (
       <AppsView
@@ -126,6 +217,7 @@ export function DesignApps() {
     );
   const app = apps.find((item) => item.id === appId);
   if (!app) return <NotFound what="应用" />;
+  if (run) return <RunAppView app={app} Frame={DesignFrame} />;
   const update = (patch: Partial<HostedApp>) =>
     setItems((prev) =>
       prev.map((item) =>
@@ -172,7 +264,7 @@ export function DesignApps() {
         })
       }
       onRemove={async () => {
-        setItems(items.filter((item) => item.id !== app.id));
+        setItems((prev) => prev.filter((item) => item.id !== app.id));
         await navigate(paths.apps, { replace: true });
       }}
     />

@@ -9,7 +9,7 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
 import { WorkingDots } from "#components/status.tsx";
-import { AppPanel } from "#components/chat/app-panel.tsx";
+import { ChatWorkspace } from "#components/chat/chat-workspace.tsx";
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
@@ -228,7 +228,7 @@ export function GroupChatView({
         onSave={onSave}
       />
       {messageStatus ?? (
-        <AppPanel group messages={messages} meId={dir.meId} catalog={dir.apps} draft={state.draft}>
+        <ChatWorkspace key={state.id} group messages={messages} dir={dir} draft={state.draft}>
           <ChatPane
             state={state}
             older={older}
@@ -286,7 +286,7 @@ export function GroupChatView({
               <EmptyGroupChat members={members} onMention={mention} />
             )}
           </ChatPane>
-        </AppPanel>
+        </ChatWorkspace>
       )}
     </div>
   );

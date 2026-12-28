@@ -7,7 +7,8 @@ import type { ReactNode } from "react";
 import type { ConversationDirectory } from "./conversation.tsx";
 import { ConversationDeviceOperation } from "#components/devices/requests.tsx";
 import { DelegationPart } from "./delegation.tsx";
-import { AppCard, AppReference } from "./app-panel.tsx";
+import { AppCard, AppReference } from "./app-card.tsx";
+import { useWorkspaceOpen } from "#components/workspace/entry.tsx";
 import { DocumentCard } from "./document-card.tsx";
 import { DeliverableCard } from "./deliverable-card.tsx";
 import { MessageImage } from "./message-image.tsx";
@@ -45,6 +46,21 @@ type PartView<K extends Part["kind"]> = (
   ctx: PartContext,
 ) => ReactNode;
 
+function OpenCode({ part, block }: { part: number; block: number }) {
+  const open = useWorkspaceOpen();
+  return (
+    open && (
+      <button
+        type="button"
+        className="mt-1 cursor-pointer text-label-sm underline-offset-2 hover:underline max-md:min-h-9"
+        onClick={() => open({ kind: "code", part, block })}
+      >
+        在工作区查看
+      </button>
+    )
+  );
+}
+
 // 一段文字按 Markdown 分块，每块一个气泡：代码块和表格可以撑满整行。
 // 单独一行、指向 server 上文件的图片不放进气泡，直接显示图片；别的地址的图片留在气泡里按原文显示。
 const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
@@ -70,6 +86,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
           wide={block.kind === "code" || block.kind === "table"}
         >
           <MarkdownBlock block={block} mentions={mentions} onPrimary={self} />
+          {block.kind === "code" && <OpenCode part={Number(key)} block={b} />}
         </Bubble>
       );
     }),

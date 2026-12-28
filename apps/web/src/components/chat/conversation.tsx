@@ -9,6 +9,7 @@
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
+import { WorkspaceSource } from "#components/workspace/entry.tsx";
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
@@ -40,7 +41,8 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
-  apps?: import("./app-panel.tsx").ChatApps;
+  apps?: import("./app-card.tsx").ChatApps;
+  Document?: import("react").ComponentType<{ id: string; seq: number | undefined }>;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
   im?: ImConversation;
@@ -194,7 +196,7 @@ const MessageBody = memo(function MessageBody({
         self ? "items-end" : "items-start",
       )}
     >
-      {out}
+      <WorkspaceSource value={message.id}>{out}</WorkspaceSource>
       {dir.im && <ImReceipts id={message.id} im={dir.im} />}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}

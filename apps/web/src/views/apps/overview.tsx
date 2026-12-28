@@ -4,6 +4,7 @@ import { type ComponentProps, useState } from "react";
 import { Link } from "react-router";
 import { AppPrompt } from "./prompt.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
+import { PinApp } from "#components/layout/app-pins.tsx";
 import { Page } from "#components/layout/layout.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -15,7 +16,8 @@ import { HostingActions } from "./hosting.tsx";
 
 /** 已有正式版的应用仍可能有新草稿，两个入口不能互相替代。 */
 export function AppLinks({ app }: { app: HostedApp }) {
-  const url = app.enabled && launchUrl(app.url, window.location.origin);
+  const paths = usePaths();
+  const url = app.enabled && app.activeVersion;
   const preview = app.canManage && launchUrl(app.previewUrl, window.location.origin);
   return (
     <>
@@ -27,11 +29,12 @@ export function AppLinks({ app }: { app: HostedApp }) {
         </Button>
       )}
       {url && (
-        <Button className="max-md:h-10" variant="outline" size="sm" asChild>
-          <a target="_blank" rel="noopener noreferrer" href={url}>
-            打开应用
-          </a>
-        </Button>
+        <>
+          <PinApp app={app} />
+          <Button className="max-md:h-10" variant="outline" size="sm" asChild>
+            <Link to={paths.runApp(app.id)}>打开应用</Link>
+          </Button>
+        </>
       )}
     </>
   );
@@ -103,7 +106,12 @@ export function AppsView({
               <li key={app.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
                 <div className="min-w-0 basis-full sm:flex-1">
                   <div className="flex items-center gap-2">
-                    <Link to={paths.app(app.id)} className="truncate text-title hover:underline">
+                    <Link
+                      to={
+                        app.enabled && app.activeVersion ? paths.runApp(app.id) : paths.app(app.id)
+                      }
+                      className="truncate text-title hover:underline"
+                    >
                       {app.name}
                     </Link>
                     <AppStatus app={app} />

@@ -12,7 +12,27 @@ import { ApiFailure, errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { launchUrl } from "#views/apps/apps.logic.ts";
 import { AppDetailsView } from "#views/apps/details.tsx";
+import { RunAppView } from "#views/apps/run.tsx";
+import { AppPreview } from "./app-preview.tsx";
 import { AppsView } from "#views/apps/overview.tsx";
+
+/** 置顶入口每次按当前成员重新核对可见性，失去权限时立即卸载应用。 */
+export function RunAppPage() {
+  const id = useParams().appId!;
+  const detail = useQuery(appQueries.detail(id));
+  if (detail.error instanceof ApiFailure && detail.error.status === 404)
+    return <NotFound what="应用" />;
+  if (detail.error)
+    return (
+      <LoadError
+        what="应用"
+        error={errorText(detail.error)}
+        onRetry={() => void detail.refetch()}
+      />
+    );
+  if (!detail.data) return <Loading />;
+  return <RunAppView app={detail.data} Frame={AppPreview} />;
+}
 
 function AppDetails({ id, settings }: { id: string; settings: AppHosting | undefined }) {
   const navigate = useNavigate();

@@ -20,6 +20,7 @@ import { useCloseDoc, useNextDocState } from "#lib/docs/history.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useTheme } from "#lib/theme.ts";
 import { zh } from "#lib/text/spacing.ts";
+import { cn } from "#lib/utils.ts";
 import { Button } from "#components/ui/button.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import {
@@ -176,12 +177,20 @@ function CloseDoc() {
 }
 
 /** 加载时或文档已被移除时，仍可从原入口退出。 */
-export function DocPlaceholder({ children }: { children: ReactNode }) {
+export function DocPlaceholder({
+  children,
+  embedded = false,
+}: {
+  children: ReactNode;
+  embedded?: boolean;
+}) {
   return (
     <div className="mx-auto max-w-page px-5 py-3 md:px-10 md:py-12">
-      <div className="flex justify-end">
-        <CloseDoc />
-      </div>
+      {!embedded && (
+        <div className="flex justify-end">
+          <CloseDoc />
+        </div>
+      )}
       {children}
     </div>
   );
@@ -190,6 +199,7 @@ export function DocPlaceholder({ children }: { children: ReactNode }) {
 /** 打开历史时保留当前阅读器，以便返回时恢复原筛选、草稿和阅读位置。 */
 export function DocumentView({
   page,
+  embedded = false,
   seq,
   share,
   history,
@@ -198,6 +208,7 @@ export function DocumentView({
   readTable,
 }: {
   page: DocPage & { batch?: Change[] };
+  embedded?: boolean;
   seq?: number | undefined;
   share?: ReactNode;
   history?: { open: boolean; toggle: (next: boolean) => void; content: ReactNode };
@@ -211,7 +222,12 @@ export function DocumentView({
   const updated = new Date(published?.createdAt ?? info.updatedAt);
   return (
     <div className="@container h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-page flex-col gap-7 px-5 pb-24 @lg:px-10 @lg:pt-9">
+      <div
+        className={cn(
+          "mx-auto flex max-w-page flex-col gap-7 px-5 pb-24 @lg:px-10 @lg:pt-9",
+          embedded && "@max-lg:pt-5",
+        )}
+      >
         <header className="z-10 flex items-start justify-between gap-3 bg-background py-3 @max-lg:contents @lg:sticky @lg:top-0 @lg:-mb-3">
           <div className="min-w-0 space-y-2">
             <h1 className="text-headline-lg wrap-anywhere @lg:line-clamp-2" title={snapshot.title}>
@@ -234,6 +250,8 @@ export function DocumentView({
                     className="text-brand hover:underline"
                     to={paths.doc(info.id)}
                     state={nextState}
+                    target={embedded ? "_blank" : undefined}
+                    rel={embedded ? "noopener noreferrer" : undefined}
                   >
                     查看在线文档
                   </Link>
@@ -243,15 +261,17 @@ export function DocumentView({
               )}
             </div>
           </div>
-          <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
-            {share}
-            {history && (
-              <HistoryMenu open={history.open} toggle={history.toggle}>
-                {history.content}
-              </HistoryMenu>
-            )}
-            <CloseDoc />
-          </div>
+          {!embedded && (
+            <div className="flex shrink-0 items-center justify-end gap-1 @max-lg:sticky @max-lg:top-0 @max-lg:z-10 @max-lg:order-first @max-lg:-mb-6 @max-lg:bg-background @max-lg:py-2">
+              {share}
+              {history && (
+                <HistoryMenu open={history.open} toggle={history.toggle}>
+                  {history.content}
+                </HistoryMenu>
+              )}
+              <CloseDoc />
+            </div>
+          )}
         </header>
         {error && (
           <p role="alert" className="text-body-sm text-destructive">

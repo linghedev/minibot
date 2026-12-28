@@ -291,7 +291,15 @@ function finishChecks(page: Page) {
   return record(page, changes.snapshot, "小满");
 }
 
-function Example({ info, seq }: { info: DocSummary; seq: number | undefined }) {
+function Example({
+  info,
+  seq,
+  embedded = false,
+}: {
+  info: DocSummary;
+  seq: number | undefined;
+  embedded?: boolean;
+}) {
   const [page, change] = useState(() => initialPage(info));
   const panel = useHistoryPanel();
   const [selected, select] = useState(seq ?? page.snapshot.seq);
@@ -368,6 +376,7 @@ function Example({ info, seq }: { info: DocSummary; seq: number | undefined }) {
   return (
     <DocumentView
       page={display}
+      embedded={embedded}
       seq={seq}
       history={{
         open: panel.open,
@@ -400,6 +409,16 @@ function Example({ info, seq }: { info: DocSummary; seq: number | undefined }) {
       share={<Share doc={display.snapshot} seq={seq} />}
       onRequest={request}
     />
+  );
+}
+
+/** 工作区内使用相同的示例数据和交互回执。 */
+export function DesignWorkspaceDocument({ id, seq }: { id: string; seq: number | undefined }) {
+  const info = designDocs(useNow(false)).find((item) => item.id === id);
+  return info && (!seq || seq === 1) ? (
+    <Example info={info} seq={seq} embedded />
+  ) : (
+    <NotFound what="文档" />
   );
 }
 

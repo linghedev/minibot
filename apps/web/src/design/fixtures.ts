@@ -510,6 +510,22 @@ export function seed(): DesignState {
       reference: messageReference(followUp),
     },
 
+    said(
+      "c-bot-host-35",
+      "wang",
+      now - 6 * MIN,
+      "整理一下知识库上线进度，再把验收任务加到团队待办。",
+    ),
+    replied("c-bot-host-35", "bot-host-35", now - 5 * MIN, 15, [
+      {
+        kind: "doc",
+        docId: "launch",
+        title: "知识库上线进度",
+        summary: "识别、检索和问答的验收结果",
+      },
+      { kind: "app", appId: "tasks", memberId: DESIGN_MEMBER.id },
+    ]),
+
     // 指定负责文件服务器的 Bot 可以使用本地工具排查问题
     said("c-bot-fs-26", "wang", today(10, 2), "磁盘为什么满了"),
     replied("c-bot-fs-26", "bot-fs-26", today(10, 2, 5), 48, [

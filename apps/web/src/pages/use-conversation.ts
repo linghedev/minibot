@@ -5,7 +5,7 @@
  */
 import type { AppTarget, TaskDeviceTarget } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { lazy, useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
@@ -28,6 +28,10 @@ import { settingsQueries } from "#lib/settings/queries.ts";
 import { onlinePi } from "#lib/skills/skills.ts";
 import { skillQueries, useDecideDraft } from "#lib/skills/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+
+const WorkspaceDocument = lazy(async () => ({
+  default: (await import("./doc.tsx")).WorkspaceDocument,
+}));
 
 /**
  * 一个对话要显示的全部东西。
@@ -133,6 +137,7 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      Document: WorkspaceDocument,
       apps: {
         Frame: AppPreview,
         items:

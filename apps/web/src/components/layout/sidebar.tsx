@@ -12,6 +12,7 @@ import {
   type SidebarSearch,
   type useSidebar,
 } from "#lib/chats/sidebar.ts";
+import { PinnedAppMenu, useAppPins } from "./app-pins.tsx";
 import { SidebarMenu } from "./sidebar-menu.tsx";
 import { BotAvatar, botTextColor, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
@@ -116,6 +117,24 @@ export function Sidebar({
   }
   const paths = usePaths();
   const { collapsed, onToggle } = useSidebarMode();
+  const pins = useAppPins();
+  const apps = pins?.items ?? [];
+  const appMatches = scope ? [] : apps.filter((app) => app.name.toLowerCase().includes(needle));
+  const renderApp = (app: (typeof apps)[number]) => (
+    <div key={"app:" + app.id} className="relative" data-action-owner>
+      <NavLink
+        to={paths.runApp(app.id)}
+        title={app.name}
+        aria-label={app.name}
+        className={cn(collapsed ? iconRow : row, "h-10", !collapsed && "pr-10")}
+        onClick={side.clear}
+      >
+        <Round>{collapsed ? Array.from(app.name)[0] : <Icon name="board" />}</Round>
+        {!collapsed && <span className="truncate text-label-lg font-medium">{app.name}</span>}
+      </NavLink>
+      {!collapsed && <PinnedAppMenu app={app} />}
+    </div>
+  );
   const createMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -330,6 +349,12 @@ export function Sidebar({
       <div className="min-h-24 flex-1 space-y-1 overflow-y-auto overscroll-contain">
         {!collapsed && (scope || needle) ? (
           <>
+            {appMatches.length > 0 && (
+              <section>
+                <Hint>置顶应用</Hint>
+                {appMatches.map(renderApp)}
+              </section>
+            )}
             {!scope && matches.length > 0 && (
               <>
                 <Hint>对话</Hint>
@@ -397,7 +422,9 @@ export function Sidebar({
                   ) : (
                     !search.items.length && (
                       <Hint>
-                        {matches.length || scope ? "没有匹配的消息" : "没有匹配的对话或消息"}
+                        {matches.length || appMatches.length || scope
+                          ? "没有匹配的消息"
+                          : "没有匹配的对话或消息"}
                       </Hint>
                     )
                   )}
@@ -407,9 +434,24 @@ export function Sidebar({
           </>
         ) : (
           <>
-            {pinned.length > 0 && (
+            {pins?.error && !collapsed && (
+              <div className="flex items-center justify-between gap-2 px-2">
+                <span
+                  role="alert"
+                  className="truncate text-label-sm text-destructive"
+                  title={pins.error}
+                >
+                  置顶应用加载失败
+                </span>
+                <Button size="sm" variant="ghost" onClick={pins.retry}>
+                  重试
+                </Button>
+              </div>
+            )}
+            {(pinned.length > 0 || apps.length > 0) && (
               <section>
                 {!collapsed && <Hint>置顶</Hint>}
+                {apps.map(renderApp)}
                 {pinned.map(renderRow)}
               </section>
             )}
