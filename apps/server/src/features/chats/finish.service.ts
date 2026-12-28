@@ -9,6 +9,7 @@ import { finishRewrite } from "#features/im/drafts.service.ts";
 import type { RunStatus } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import type { LiveRun, LiveRuns } from "./live-runs.ts";
+import { recordMentions } from "./inbox.repository.ts";
 import { updateMessageParts } from "./messages.repository.ts";
 import { finishRun, type RunEnding } from "./runs.repository.ts";
 
@@ -54,6 +55,11 @@ export function createRunFinish(deps: {
       try {
         await db.transaction(async (tx) => {
           await updateMessageParts(tx, run.messageId, job.parts);
+          await recordMentions(
+            tx,
+            run.messageId,
+            job.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"),
+          );
           await finishRun(tx, run.id, ending);
           if (job.sessionId.startsWith("rewrite-")) {
             const text = job.parts

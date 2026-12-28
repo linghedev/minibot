@@ -47,6 +47,7 @@ import type { Connection, FillSecretBody } from "./connections.ts";
 import type { DeviceApi } from "./devices.ts";
 import type { ReleaseApi } from "./releases.ts";
 import type { DocApi } from "./docs.ts";
+import type { WeeklyDraft, WeeklyReport, WeeklySummary } from "./weekly.ts";
 import type {
   Artifact,
   ArtifactProject,
@@ -61,6 +62,8 @@ import type {
   Message,
   MessagePage,
   MessagesQuery,
+  InboxItem,
+  InboxUpdate,
   MessageSearchPage,
   RetryMessageBody,
   SearchMessagesQuery,
@@ -69,6 +72,7 @@ import type {
   ComparisonBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { TimeLog, TimeLogBody } from "./time-logs.ts";
 import type { OncallChange, OncallRoster } from "./oncall.ts";
 import type { Sprint, SprintInput, SprintItemInput, SprintStatusChange } from "./sprints.ts";
 import type { CalendarBody, CalendarRecord } from "./calendar.ts";
@@ -81,6 +85,7 @@ import type {
   HookEvent,
   HookResult,
 } from "./routines.ts";
+import type { StandupBody, StandupDay, StandupQuery } from "./standups.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
   DraftDecision,
@@ -104,6 +109,10 @@ import type { Bug, CreateBug, UpdateBug } from "./bugs.ts";
 import type { Milestone, MilestoneBody } from "./milestones.ts";
 import type { ReleaseChange, ReleaseCheck } from "./release-checks.ts";
 import type { PoolRequest, CreateRequest, UpdateRequest } from "./requests.ts";
+import type { Snippet, CreateSnippetBody } from "./snippets.ts";
+import type { Nudge, CreateNudgeBody } from "./nudges.ts";
+import type { Agenda, AgendaChange, CreateAgenda } from "./agendas.ts";
+import type { CreateMeeting, Meeting, MeetingSummary, ReviewMeeting } from "./meetings.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -164,12 +173,26 @@ export type Api = ExtensionApi &
     "GET /api/role-handoffs": { response: RoleHandoff[] };
     "POST /api/role-handoffs": { body: HandoffBody; response: Ok };
     "DELETE /api/role-handoffs/:id": { response: Ok };
+    "GET /api/standups": { query: StandupQuery; response: StandupDay };
+    "PUT /api/standups": { body: StandupBody; response: Ok };
+    "GET /api/nudges": { response: Nudge[] };
+    "POST /api/nudges": { body: CreateNudgeBody; response: Ok };
+    "POST /api/nudges/:id/handle": { response: Ok };
+    "DELETE /api/nudges/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/blockers": { response: Blocker[] };
     "POST /api/blockers": { body: CreateBlocker; response: Ok };
     "POST /api/blockers/:id/resolve": { body: ResolveBlocker; response: Ok };
     "GET /api/members": { response: Member[] };
     "PUT /api/members/me/availability": { body: Availability; response: Ok };
+    /** 全团队工时，日期倒序。 */
+    "GET /api/time-logs": { response: TimeLog[] };
+    /** 以当前成员身份记录工时。 */
+    "POST /api/time-logs": { body: TimeLogBody; response: Ok };
+    /** 只能修改自己的工时。 */
+    "PUT /api/time-logs/:id": { body: TimeLogBody; response: Ok };
+    /** 只能删除自己的工时。 */
+    "DELETE /api/time-logs/:id": { response: Ok };
     /** 生成一条邀请。 */
     "POST /api/invites": { response: Invite };
     /** 不用登录。邀请页打开时调它；邀请不存在、用过、过期都是 200 加 `valid: false`。 */
@@ -250,6 +273,8 @@ export type Api = ExtensionApi &
      */
     "DELETE /api/chats/:id": { response: Ok };
     /** 全团队或单个对话中的消息正文搜索。 */
+    "GET /api/inbox": { response: InboxItem[] };
+    "POST /api/inbox/:id": { body: InboxUpdate; response: Ok };
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */
     "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
@@ -317,6 +342,20 @@ export type Api = ExtensionApi &
     "GET /api/requests": { response: PoolRequest[] };
     "POST /api/requests": { body: CreateRequest; response: PoolRequest };
     "PATCH /api/requests/:id": { body: UpdateRequest; response: PoolRequest };
+    "GET /api/snippets": { response: Snippet[] };
+    "POST /api/snippets": { body: CreateSnippetBody; response: Ok };
+    "PUT /api/snippets/:id": { body: Omit<CreateSnippetBody, "messageId">; response: Ok };
+    "DELETE /api/snippets/:id": { response: Ok };
+
+    "GET /api/agendas": { response: Agenda[] };
+    "POST /api/agendas": { body: CreateAgenda; response: Agenda };
+    "PATCH /api/agendas/:id": { body: AgendaChange; response: Agenda };
+    /** 全团队的会议历史和已确认的决定、待办。 */
+    "GET /api/meetings": { response: MeetingSummary[] };
+    "POST /api/meetings": { body: CreateMeeting; response: Meeting };
+    "GET /api/meetings/:id": { response: Meeting };
+    "PATCH /api/meetings/:id": { body: ReviewMeeting; response: Meeting };
+
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/incidents": { response: Incident[] };
     "POST /api/incidents": { body: CreateIncident; response: Incident };
@@ -341,6 +380,11 @@ export type Api = ExtensionApi &
      * `before` 不是现有成果的 id 时 400。
      */
     "GET /api/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
+    "GET /api/weekly": { response: WeeklySummary[] };
+    "GET /api/weekly/:id": { response: WeeklyReport };
+    "POST /api/weekly/draft": { body: Pick<WeeklyDraft, "start">; response: WeeklyDraft };
+    "POST /api/weekly": { body: WeeklyDraft; response: WeeklyReport };
+
     /** D2：一个 Bot 交付过的成果。只搜索文件名和说明，分页同团队资料库，没有这个 Bot 时 404。 */
     "GET /api/bots/:id/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
     /**

@@ -31,6 +31,7 @@ import { connectionQueries } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
 import { retroQueries } from "#lib/retros/queries.ts";
+import { standupQueries } from "#lib/standups/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { sprintQueries } from "#lib/sprints/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
@@ -46,6 +47,10 @@ import { bugQueries } from "#lib/bugs/queries.ts";
 import { incidentQueries } from "#lib/incidents/queries.ts";
 import { milestoneQueries } from "#lib/milestones/queries.ts";
 import { requestList } from "#lib/requests/queries.ts";
+import { snippetQueries } from "#lib/snippets/queries.ts";
+import { nudgeQueries } from "#lib/nudges/queries.ts";
+import { agendaQueries } from "#lib/agendas/queries.ts";
+import { timeLogQueries } from "#lib/time-logs/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
@@ -114,6 +119,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   devices: deviceQueries.all(),
   sprints: sprintQueries.list().queryKey,
   retros: retroQueries.list().queryKey,
+  standups: standupQueries.all(),
   machines: machineQueries.list().queryKey,
   roles: roleQueries.list().queryKey,
   roleHandoffs: roleQueries.pending().queryKey,
@@ -121,6 +127,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   projects: ["projects"],
   chats: chatQueries.list().queryKey,
   approvals: approvalQueries.all(),
+  nudges: nudgeQueries.all(),
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,
   knowledge: knowledgeQueries.list().queryKey,
@@ -132,6 +139,9 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   incidents: incidentQueries.list().queryKey,
   milestones: milestoneQueries.list().queryKey,
   requests: requestList.queryKey,
+  snippets: snippetQueries.list().queryKey,
+  agendas: agendaQueries.list().queryKey,
+  "time-logs": timeLogQueries.list().queryKey,
   memory: teamMemoryQueries.memory().queryKey,
   bugs: bugQueries.list().queryKey,
   providers: settingsQueries.providers().queryKey,
@@ -280,6 +290,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       return;
     }
     case "changed": {
+      if (memberId && ["chats", "bots", "members", "skills"].includes(event.resource))
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
       if (event.resource === "chats" || event.resource === "bots")
@@ -303,6 +315,13 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: milestoneQueries.list().queryKey });
       if (event.resource === "members" || event.resource === "settings")
         cache.invalidateQueries({ queryKey: oncallQueries.list().queryKey });
+      // 删除对话会清除片段上的来源链接。
+      if (event.resource === "chats")
+        cache.invalidateQueries({ queryKey: snippetQueries.list().queryKey });
+      if (event.resource === "settings")
+        cache.invalidateQueries({ queryKey: standupQueries.all() });
+      if (memberId && (event.resource === "members" || event.resource === "bots"))
+        cache.invalidateQueries({ queryKey: nudgeQueries.list(memberId).queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
@@ -322,6 +341,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       if (event.retry || event.run.endedAt !== undefined)
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      if (memberId && event.run.endedAt !== undefined)
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       markRunEnded(cache, event);
       patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
       return;
@@ -335,12 +356,16 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
     case "message":
       if (event.message.attachments?.length)
         cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
+      if (memberId && messageText(event.message).includes("@"))
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       onMessage(cache, event.message);
       return;
     case "part.delta":
       patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
       return;
     case "part":
+      if (memberId && event.part.kind === "tool" && event.part.draft?.memberId === memberId)
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       if (event.part.kind === "secret" && event.part.state !== "waiting")
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
       patchParts(cache, event, (m) => replacePart(m.parts, event.index, event.part));

@@ -16,6 +16,7 @@ import { chatQueries } from "#lib/chats/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
 import { retroQueries } from "#lib/retros/queries.ts";
+import { standupQueries } from "#lib/standups/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { sprintQueries } from "#lib/sprints/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
@@ -28,6 +29,10 @@ import { bugQueries } from "#lib/bugs/queries.ts";
 import { incidentQueries } from "#lib/incidents/queries.ts";
 import { milestoneQueries } from "#lib/milestones/queries.ts";
 import { requestList } from "#lib/requests/queries.ts";
+import { snippetQueries } from "#lib/snippets/queries.ts";
+import { nudgeQueries } from "#lib/nudges/queries.ts";
+import { agendaQueries } from "#lib/agendas/queries.ts";
+import { timeLogQueries } from "#lib/time-logs/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -123,6 +128,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
     { type: "changed", resource: "blockers" },
+    { type: "changed", resource: "nudges" },
     { type: "changed", resource: "members" },
     { type: "changed", resource: "approvals" },
     { type: "changed", resource: "settings" },
@@ -134,6 +140,10 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "incidents" },
     { type: "changed", resource: "milestones" },
     { type: "changed", resource: "requests" },
+    { type: "changed", resource: "snippets" },
+    { type: "changed", resource: "standups" },
+    { type: "changed", resource: "agendas" },
+    { type: "changed", resource: "time-logs" },
     { type: "changed", resource: "memory" },
     { type: "changed", resource: "bugs" },
     { type: "changed", resource: "providers" },
@@ -154,6 +164,8 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(["blockers"]),
     k(["blockers"]),
     k(bugQueries.list().queryKey),
+    k(snippetQueries.list().queryKey),
+    k(nudgeQueries.all()),
     k(accountQueries.members().queryKey),
     k(announcementQueries.list().queryKey),
     k(goalQueries.list().queryKey),
@@ -174,11 +186,24 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(milestoneQueries.list().queryKey),
     k(oncallQueries.list().queryKey),
     k(requestList.queryKey),
+    k(snippetQueries.list().queryKey),
+    k(standupQueries.all()),
+    k(standupQueries.all()),
+    k(agendaQueries.list().queryKey),
+    k(timeLogQueries.list().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(bugQueries.list().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),
   ]);
+});
+
+test("成员或 Bot 被移除后刷新当前成员的催办和原文链接", () => {
+  for (const resource of ["members", "bots"] as const) {
+    const c = fakeCache();
+    applyEvent(c.cache, { type: "changed", resource }, "me");
+    assert.ok(c.invalidated.includes(k(nudgeQueries.list("me").queryKey)));
+  }
 });
 
 test("run：恢复成执行中时直接标上这个 Bot，并重新取机器列表", () => {
@@ -491,4 +516,11 @@ test("其他成员修改标签后刷新团队索引", () => {
   const { cache, invalidated } = fakeCache();
   applyEvent(cache, { type: "changed", resource: "tags" });
   assert.deepEqual(invalidated, [k(["tags"])]);
+});
+
+test("新提及只刷新当前会话的收件箱", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, { type: "message", message: said("@小周 请核对", 10) }, "zhou");
+  assert.ok(c.invalidated.includes(k(chatQueries.inbox("zhou").queryKey)));
+  assert.ok(!c.invalidated.includes(k(chatQueries.inbox("lin").queryKey)));
 });

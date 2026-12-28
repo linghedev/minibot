@@ -6,6 +6,8 @@
 import { ChatBookmarks } from "./bookmarks.tsx";
 import { projectQueries, useNewProject } from "#lib/projects/queries.ts";
 import { NewProjectDialog } from "#views/projects.tsx";
+import { SnippetSaveProvider } from "#components/snippet-editor.tsx";
+import { useSaveSnippet } from "#lib/snippets/queries.ts";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { termQuery } from "#lib/glossary/queries.ts";
@@ -13,6 +15,7 @@ import { ChatTerms } from "#components/chat/terms.tsx";
 import { announcementQueries } from "#lib/announcements/queries.ts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { NudgeNotice } from "./nudges.tsx";
 import { Outlet, useMatch, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { RoleDirectory } from "#lib/roles/context.ts";
@@ -95,6 +98,7 @@ function useFavicon(bot: Bot | undefined) {
  * @param props.me 当前登录的成员
  */
 export function AppShell({ me }: { me: Member }) {
+  const saveSnippet = useSaveSnippet();
   useLiveConnection(me.id);
   const terms = useQuery(termQuery);
   const live = useLiveStatus();
@@ -118,6 +122,7 @@ export function AppShell({ me }: { me: Member }) {
   const chats = useQuery(chatQueries.list());
   const announcements = useQuery(announcementQueries.list());
   const approvals = useQuery(approvalQueries.list(me.id));
+  const inbox = useQuery(chatQueries.inbox(me.id));
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const projects = useQuery(projectQueries.list());
@@ -140,6 +145,7 @@ export function AppShell({ me }: { me: Member }) {
       }
       projects={projects.data}
       onNewProject={() => setNewProject(true)}
+      inboxCount={inbox.data?.filter((i) => i.status !== "done").length ?? 0}
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}
@@ -169,8 +175,11 @@ export function AppShell({ me }: { me: Member }) {
         <Shell
           sidebar={sidebar}
           notice={
-            live === "reconnecting" &&
-            "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
+            live === "reconnecting" ? (
+              "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
+            ) : (
+              <NudgeNotice memberId={me.id} />
+            )
           }
         >
           <ChatSession
@@ -182,14 +191,14 @@ export function AppShell({ me }: { me: Member }) {
           >
             <DeviceApprovalsShell memberId={me.id}>
               <ChatBookmarks>
-                <Outlet />
+                <ChatTerms value={terms.data ?? []}>
+                  <RoleDirectory value={roles.data ?? []}>
+                    <SnippetSaveProvider value={saveSnippet.mutateAsync}>
+                      <Outlet />
+                    </SnippetSaveProvider>
+                  </RoleDirectory>
+                </ChatTerms>
               </ChatBookmarks>
-              <ChatTerms value={terms.data ?? []}>
-                <Outlet />
-              </ChatTerms>
-              <RoleDirectory value={roles.data ?? []}>
-                <Outlet />
-              </RoleDirectory>
             </DeviceApprovalsShell>
           </ChatSession>
           {newProject && (

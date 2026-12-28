@@ -286,6 +286,11 @@ export function MessageActions({
                   记为缺陷
                 </Link>
               </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to={paths.nudges} state={{ nudgeSource: ref }}>
+                  发起催办
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >

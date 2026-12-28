@@ -5,6 +5,7 @@
  */
 import type {
   ComparisonBody,
+  InboxUpdate,
   CreateChatBody,
   RetryMessageBody,
   SendMessageBody,
@@ -22,6 +23,13 @@ import { insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
+  inbox: (memberId: string) =>
+    queryOptions({
+      queryKey: ["inbox", memberId] as const,
+      queryFn: () => api("GET /api/inbox"),
+      enabled: !!memberId,
+      staleTime: 0,
+    }),
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
   list: () => queryOptions({ queryKey: ["chats"] as const, queryFn: () => api("GET /api/chats") }),
   /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */
@@ -190,4 +198,14 @@ export function useComparison(chatId: string, memberId: string, open: boolean) {
     reload: query.refetch,
     change: change.mutateAsync,
   };
+}
+
+/** 处理状态保存在当前账号下，成功后列表和侧栏一起刷新。 */
+export function useMarkInbox(memberId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: InboxUpdate }) =>
+      api("POST /api/inbox/:id", { params: { id }, body }),
+    onSuccess: () => client.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey }),
+  });
 }

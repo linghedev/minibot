@@ -6,6 +6,7 @@
  * 写库在 `messages.repository.ts`，转成接口类型在 `messages.presenter.ts`，附件经 `features/files/` 的附件这一层。
  */
 import {
+  type InboxUpdate,
   messageReference,
   type MessageReference,
   type TaskDeviceTarget,
@@ -21,6 +22,7 @@ import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
+import { listInbox, updateInbox, recordMentions } from "./inbox.repository.ts";
 import { pageInputs } from "./history.repository.ts";
 import { chatExists } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
@@ -98,6 +100,9 @@ export function createMessagesService(deps: {
   const { db, events, live, attachments } = deps;
 
   return {
+    inbox: (memberId: string) => listInbox(db, memberId),
+    markInbox: (memberId: string, id: string, body: InboxUpdate) =>
+      updateInbox(db, memberId, id, body),
     /**
      * 替 Bot 发一条只有一段的消息：写进 `messages` 表，再发 `message` 事件。
      * @returns 存好的消息
@@ -161,6 +166,12 @@ export function createMessagesService(deps: {
           reference,
           parts: [{ kind: "text", text: input.text }],
         });
+        await recordMentions(
+          tx,
+          inserted.id,
+          input.text,
+          author.kind === "member" ? author.id : undefined,
+        );
         await attachments.attach(tx, inserted.id, input.attachments);
         await input.stored?.(tx, inserted.id);
         await input.external?.stored(tx, inserted.id);

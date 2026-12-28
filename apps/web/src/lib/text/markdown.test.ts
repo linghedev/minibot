@@ -176,3 +176,10 @@ test("决策来源只识别站内消息与决策锚点", () => {
   ]);
   assert.equal(parseInline("[原讨论](//example.org)")[0]?.kind, "text");
 });
+
+test("每个代码块分别保留语言和缩进", () => {
+  assert.deepEqual(parseBlocks("```yaml config.yml\n  port: 80\n```\n```sh\npwd\n```"), [
+    { kind: "code", language: "yaml", text: "  port: 80" },
+    { kind: "code", language: "sh", text: "pwd" },
+  ]);
+});

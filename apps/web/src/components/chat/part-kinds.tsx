@@ -14,6 +14,7 @@ import { Bubble, EventLine } from "./parts.tsx";
 import { SecretCard, type SecretFill, SecretFilledLine } from "./secret-card.tsx";
 import { SkillDraftCard } from "./skill-draft.tsx";
 import { SkillEventLine } from "./skill-event.tsx";
+import { SnippetEditor } from "#components/snippet-editor.tsx";
 import { MarkdownBlock } from "#components/markdown.tsx";
 import { deliverableOfFile, placeDeliverables } from "#lib/chats/deliverables.ts";
 import { stepText } from "#lib/chats/work-log.ts";
@@ -48,7 +49,7 @@ type PartView<K extends Part["kind"]> = (
 // 单独一行、指向 server 上文件的图片不放进气泡，直接显示图片；别的地址的图片留在气泡里按原文显示。
 const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
   retry: () => null,
-  text: (part, key, { self, mentions, message: { parts } }) =>
+  text: (part, key, { self, mentions, message: { parts, id } }) =>
     parseBlocks(part.text).map((block, b) => {
       const image = block.kind === "image" ? block : undefined;
       const fileId = image && fileIdOfImageSrc(image.src);
@@ -69,6 +70,17 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
           wide={block.kind === "code" || block.kind === "table"}
         >
           <MarkdownBlock block={block} mentions={mentions} onPrimary={self} />
+          {block.kind === "code" && block.text.trim() && (
+            <div className="mt-2 flex justify-end">
+              <SnippetEditor
+                origin={{
+                  messageId: id,
+                  content: block.text,
+                  ...(block.language ? { language: block.language } : {}),
+                }}
+              />
+            </div>
+          )}
         </Bubble>
       );
     }),

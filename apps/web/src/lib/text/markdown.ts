@@ -13,7 +13,7 @@ export type Block =
   | { kind: "heading"; level: number; text: string }
   | { kind: "paragraph"; text: string }
   | { kind: "list"; ordered: boolean; start?: number; items: ListItem[] }
-  | { kind: "code"; text: string }
+  | { kind: "code"; text: string; language?: string }
   | { kind: "table"; head: string[]; rows: string[][] }
   | { kind: "image"; alt: string; src: string };
 
@@ -108,7 +108,8 @@ export function parseBlocks(source: string): Block[] {
       const body: string[] = [];
       for (i++; i < lines.length && !lines[i]!.startsWith("```"); i++) body.push(lines[i]!);
       i++; // 跳过结尾的 ```；没有结尾时一直读到最后（流式输出写到一半时就是这样）
-      blocks.push({ kind: "code", text: body.join("\n") });
+      const language = line.slice(3).trim().split(/\s+/)[0];
+      blocks.push({ kind: "code", text: body.join("\n"), ...(language ? { language } : {}) });
     } else if (heading) {
       blocks.push({
         kind: "heading",

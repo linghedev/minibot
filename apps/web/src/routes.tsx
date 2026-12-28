@@ -26,6 +26,12 @@ import { ReleaseChecksPage } from "#pages/release-checks.tsx";
 import { ReleasesPage } from "#pages/releases.tsx";
 import { RequestsPage } from "#pages/requests.tsx";
 import { SprintsPage } from "#pages/sprints.tsx";
+import { SnippetsPage } from "#pages/snippets.tsx";
+import { StandupsPage } from "#pages/standups.tsx";
+import { MeetingsPage } from "#pages/meetings.tsx";
+import { InboxPage } from "#pages/inbox.tsx";
+import { TimeLogsPage } from "#pages/time-logs.tsx";
+import { WeeklyPage } from "#pages/weekly.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
@@ -40,6 +46,8 @@ import { TriggersPage } from "#pages/triggers.tsx";
 import { MilestonesPage } from "#pages/milestones.tsx";
 import { OncallPage } from "#pages/oncall.tsx";
 import { RetrosPage } from "#pages/retros.tsx";
+import { NudgesPage } from "#pages/nudges.tsx";
+import { AgendasPage } from "#pages/agendas.tsx";
 import { DevicesPage } from "#pages/devices.tsx";
 import { ResetPage } from "#pages/auth/reset.tsx";
 import { SettingsPage } from "#pages/settings.tsx";
@@ -73,6 +81,9 @@ export const router = createBrowserRouter([
       { path: "milestones", element: <MilestonesPage /> },
       { path: "oncall", element: <OncallPage /> },
       { path: "retros/:retroId?", element: <RetrosPage /> },
+      { path: "nudges", element: <NudgesPage /> },
+      { path: "agendas", element: <AgendasPage /> },
+      { path: "inbox", element: <InboxPage /> },
       { path: "devices", element: <DevicesPage /> },
       { path: "knowledge", element: <KnowledgePage /> },
       { path: "calendar", element: <CalendarPage /> },
@@ -96,6 +107,11 @@ export const router = createBrowserRouter([
       { path: "release-checks", element: <ReleaseChecksPage /> },
       { path: "requests", element: <RequestsPage /> },
       { path: "sprints", element: <SprintsPage /> },
+      { path: "snippets", element: <SnippetsPage /> },
+      { path: "standups", element: <StandupsPage /> },
+      { path: "meetings/:id?", element: <MeetingsPage /> },
+      { path: "time-logs", element: <TimeLogsPage /> },
+      { path: "weekly/:reportId?", element: <WeeklyPage /> },
       { path: "library", element: <LibraryPage /> },
       { path: "bugs", element: <BugsPage /> },
       { path: "releases/:releaseId?", element: <ReleasesPage /> },

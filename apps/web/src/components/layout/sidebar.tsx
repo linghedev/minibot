@@ -70,6 +70,7 @@ function Hint({ children }: { children: ReactNode }) {
 /** 外框负责取数据和保存搜索条件，列表未到齐时不显示空状态。 */
 export function Sidebar({
   unreadAnnouncements = 0,
+  inboxCount,
   bots,
   chats,
   side,
@@ -86,6 +87,7 @@ export function Sidebar({
 }: {
   unreadAnnouncements?: number;
   pendingApproval?: boolean;
+  inboxCount?: number;
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
@@ -148,6 +150,12 @@ export function Sidebar({
     { to: paths.milestones, label: "里程碑", icon: "clock" },
     { to: paths.oncall, label: "值班", icon: "clock" },
     { to: paths.retros, label: "回顾", icon: "board" },
+    { to: paths.standups, label: "站会", icon: "board" },
+    { to: paths.nudges, label: "催办", icon: "bell" },
+    { to: paths.agendas, label: "议程", icon: "clock" },
+    ...(inboxCount === undefined
+      ? []
+      : [{ to: paths.inbox, label: "待我处理", icon: "bell" as const }]),
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.knowledge, label: "知识库", icon: "memory" },
     { to: paths.calendar, label: "日历", icon: "clock" },
@@ -165,6 +173,10 @@ export function Sidebar({
     { to: paths.releaseChecks, label: "发布检查", icon: "check" },
     { to: paths.requests, label: "需求池", icon: "board" },
     { to: paths.sprints, label: "迭代", icon: "board" },
+    { to: paths.snippets, label: "代码片段", icon: "terminal" },
+    { to: paths.meetings, label: "会议记录", icon: "board" },
+    { to: paths.timeLogs, label: "工时", icon: "clock" },
+    { to: paths.weekly, label: "周报", icon: "board" },
     { to: paths.library, label: "资料库", icon: "file" },
     { to: paths.bugs, label: "缺陷", icon: "board" },
     { to: paths.releases, label: "发布说明", icon: "edit" },
@@ -539,7 +551,7 @@ export function Sidebar({
             to={link.to}
             aria-label={collapsed ? link.label : undefined}
             title={collapsed ? link.label : undefined}
-            className={collapsed ? `${iconRow} h-10` : `${row} h-10 text-body-sm`}
+            className={collapsed ? `${iconRow} relative h-10` : `${row} h-10 text-body-sm`}
           >
             <Round>
               <Icon name={link.icon} />
@@ -559,6 +571,17 @@ export function Sidebar({
                 aria-label="有待我审批的事项"
                 role="img"
               />
+            )}
+            {link.to === paths.inbox && !!inboxCount && (
+              <span
+                className={
+                  collapsed
+                    ? "absolute right-0 top-0 rounded-full bg-primary px-1 text-label-sm text-primary-foreground"
+                    : "ml-auto rounded-full bg-primary px-2 text-label-sm text-primary-foreground"
+                }
+              >
+                {inboxCount}
+              </span>
             )}
           </NavLink>
         ))}

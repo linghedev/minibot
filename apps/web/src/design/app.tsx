@@ -26,7 +26,13 @@ import { OncallView } from "#views/oncall.tsx";
 import { type OncallShift } from "@minibot/protocol/api";
 import { ReleasesView } from "#views/releases.tsx";
 import { type Release } from "@minibot/protocol/api";
+import { NudgesView } from "#views/nudges.tsx";
+import { type Nudge } from "@minibot/protocol/api";
+import { WeeklyView, ReportView } from "#views/weekly.tsx";
+import { type WeeklyReport } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
+import { changeAgenda, type Agenda } from "@minibot/protocol/api";
+import { AgendasView } from "#views/agendas.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
@@ -84,6 +90,14 @@ import { BlockersView } from "#views/blockers.tsx";
 import { ReleaseChecksView } from "#views/release-checks.tsx";
 import { RequestsView } from "#views/requests.tsx";
 import type { PoolRequest } from "@minibot/protocol/api";
+import { SnippetSaveProvider } from "#components/snippet-editor.tsx";
+import type { Snippet } from "@minibot/protocol/api";
+import { SnippetsView } from "#views/snippets.tsx";
+import { StandupsView } from "#views/standups.tsx";
+import type { StandupEntry } from "@minibot/protocol/api";
+import { MeetingsView } from "#views/meetings.tsx";
+import { TimeLogsView } from "#views/time-logs.tsx";
+import type { TimeLog } from "@minibot/protocol/api";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -215,6 +229,66 @@ function useCandidates(): MentionCandidate[] {
       b,
       s.machines.find((m) => m.id === b.machineId),
     ),
+  );
+}
+
+function DesignNudges() {
+  const s = useDesign();
+  const [items, setItems] = useState<Nudge[]>(() => [
+    {
+      id: "review",
+      recipientId: s.meId,
+      senderId: "li",
+      note: "请确认读书会的场地和人数。",
+      remindAt: Date.now() - 600000,
+      handledAt: null,
+      source: null,
+    },
+    {
+      id: "draft",
+      senderId: s.meId,
+      recipientId: "li",
+      note: "请把报名表发到群里。",
+      remindAt: Date.now() + 3600000,
+      handledAt: null,
+      source: null,
+    },
+  ]);
+  return (
+    <NudgesView
+      me={s.meId}
+      members={s.members}
+      items={items}
+      onCreate={async ({ messageId, recipientId, remindAt, note }) => {
+        const message = s.messages.find((m) => m.id === messageId);
+        const source = message
+          ? {
+              messageId: message.id,
+              chatId: message.chatId,
+              botId: s.bots.find((b) => b.chatId === message.chatId)?.id ?? null,
+            }
+          : null;
+        setItems((old) => [
+          {
+            id: crypto.randomUUID(),
+            senderId: s.meId,
+            recipientId,
+            remindAt,
+            note,
+            source,
+            handledAt: null,
+          },
+          ...old,
+        ]);
+      }}
+      onFinish={async (id, action) =>
+        setItems((old) =>
+          action === "cancel"
+            ? old.filter((n) => n.id !== id)
+            : old.map((n) => (n.id === id ? { ...n, handledAt: Date.now() } : n)),
+        )
+      }
+    />
   );
 }
 
@@ -816,6 +890,75 @@ function DesignSprints() {
   );
 }
 
+function DesignStandups() {
+  const { meId, members } = useDesign();
+  const [currentDay] = useState(() =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date()),
+  );
+  const [date, setDate] = useState<string>();
+  const day = date ?? currentDay;
+  const [mine, setMine] = useState<StandupEntry>();
+  const other = members.find((m) => m.id !== meId)!;
+  const entries: StandupEntry[] =
+    day === currentDay
+      ? [
+          {
+            name: other.name,
+            memberId: other.id,
+            yesterday: "补齐安装文档",
+            today: "验证新手引导",
+            blockers: "需要一台 Windows 电脑测试",
+          },
+          ...(mine ? [mine] : []),
+        ]
+      : [];
+  return (
+    <StandupsView
+      key={day}
+      data={{ day, currentDay, timezone: "Asia/Shanghai", entries }}
+      meId={meId}
+      members={members}
+      onDay={setDate}
+      onSave={async (body) =>
+        setMine({ ...body, memberId: meId, name: members.find((m) => m.id === meId)!.name })
+      }
+    />
+  );
+}
+
+function DesignTimeLogs() {
+  const s = useDesign();
+  const me = s.members.find((m) => m.id === s.meId)!;
+  const [logs, setLogs] = useState<TimeLog[]>([
+    {
+      memberId: me.id,
+      memberName: me.name,
+      id: "sample",
+      date: "2026-12-28",
+      item: "发布准备",
+      minutes: 90,
+      note: "整理版本说明",
+    },
+  ]);
+  return (
+    <TimeLogsView
+      meId={me.id}
+      logs={logs}
+      onWrite={async ({ id, body }) => {
+        setLogs((rows) => {
+          const rest = rows.filter((row) => row.id !== id);
+          return body
+            ? [
+                { ...body, id: id ?? crypto.randomUUID(), memberId: me.id, memberName: me.name },
+                ...rest,
+              ].toSorted((a, b) => b.date.localeCompare(a.date))
+            : rest;
+        });
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignSkillLibrary() {
   const { bots } = useDesign();
@@ -1382,103 +1525,226 @@ function DesignTriggers() {
   );
 }
 
+function DesignAgendas() {
+  const { members } = useDesign();
+  const [agendas, set] = useState<Agenda[]>(() => [
+    {
+      id: "release",
+      title: "版本发布讨论",
+      startsAt: Date.now(),
+      participants: members.slice(0, 3),
+      closed: false,
+      items: [
+        {
+          id: "scope",
+          title: "确认本次发布范围",
+          description: "哪些改动需要等到下个版本？",
+          minutes: 15,
+          status: "pending",
+        },
+      ],
+    },
+  ]);
+  return (
+    <AgendasView
+      agendas={agendas}
+      members={members}
+      onCreate={async (body) => {
+        const agenda = {
+          id: crypto.randomUUID(),
+          title: body.title,
+          startsAt: body.startsAt,
+          participants: members.filter((m) => body.memberIds.includes(m.id)),
+          closed: false,
+          items: [],
+        };
+        set([...agendas, agenda]);
+        return agenda;
+      }}
+      onChange={async (id, change) => {
+        set(
+          agendas.map((a) =>
+            a.id === id ? (changeAgenda(a, change, () => crypto.randomUUID()) ?? a) : a,
+          ),
+        );
+      }}
+    />
+  );
+}
+
+function DesignWeekly() {
+  const navigate = useNavigate();
+  const { reportId } = useParams();
+  const [reports, setReports] = useState<WeeklyReport[]>([]);
+  const report = reports.find((r) => r.id === reportId);
+  if (report) return <ReportView report={report} />;
+  return (
+    <WeeklyView
+      timezone="Asia/Shanghai"
+      history={reports}
+      generate={async (start) => ({
+        start,
+        items: [
+          { section: "本周完成", text: "已发布安装指南" },
+          { section: "本周决策", text: "决定每周三合并翻译" },
+          { section: "进行中与逾期", text: "移动端验收进行中" },
+          { section: "下周跟进", text: "收集首次安装的反馈" },
+        ],
+      })}
+      save={async (draft) => {
+        const saved = { ...draft, id: randomId(), author: "小林", createdAt: Date.now() };
+        setReports([saved, ...reports]);
+        await navigate(to.report(saved.id));
+      }}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
 export default function DesignApp() {
+  const [snippets, setSnippets] = useState<Snippet[]>([
+    {
+      id: "git",
+      title: "查看最近的提交",
+      language: "Shell",
+      content: "git log -5 --oneline",
+      description: "检查准备发布的改动",
+      source: null,
+    },
+  ]);
   return (
     <PathBaseProvider value={BASE}>
-      <Routes>
-        <Route path="setup" element={<DesignSetup />} />
-        <Route path="login" element={<DesignLogin mode="login" />} />
-        <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
-        <Route path="reset/:token" element={<DesignReset />} />
-        <Route index element={page(<Gallery />)} />
-        <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
-        <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
-        <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
-        <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
-        <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
-        <Route path="chats/:chatId" element={page(<DesignChat />)} />
-        <Route path="announcements" element={page(<DesignAnnouncements />)} />
-        <Route path="goals" element={page(<DesignGoals />)} />
-        <Route path="blueprints" element={page(<DesignBlueprints />)} />
-        <Route path="triggers" element={page(<DesignTriggers />)} />
-        <Route path="milestones" element={page(<DesignMilestones />)} />
-        <Route path="oncall" element={page(<DesignOncall />)} />
-        <Route path="retros/:retroId?" element={page(<DesignRetros />)} />
-        <Route path="devices" element={page(<DesignDevices />)} />
-        <Route path="knowledge" element={page(<DesignKnowledge />)} />
-        <Route path="calendar" element={page(<DesignCalendar />)} />
-        <Route path="bookmarks" element={page(<DesignBookmarks />)} />
-        <Route path="glossary" element={page(<DesignGlossary />)} />
-        <Route path="roles" element={page(<DesignRoles />)} />
-        <Route path="team-skills" element={page(<DesignSkillLibrary />)} />
-        <Route path="approvals" element={page(<DesignApprovals />)} />
-        <Route
-          path="decisions"
-          element={page(<DecisionList records={[]} onReplace={async () => {}} />)}
-        />
-        <Route path="artifacts" element={page(<DesignArtifacts />)} />
-        <Route path="tables" element={page(<DesignTables />)} />
-        <Route path="board" element={page(<DesignBoard />)} />
-        <Route path="drafts" element={page(<DesignDrafts />)} />
-        <Route path="blockers" element={page(<DesignBlockers />)} />
-        <Route path="bugs" element={page(<DesignBugs />)} />
-        <Route path="incidents" element={page(<DesignIncidents />)} />
-        <Route
-          path="release-checks"
-          element={page(
-            <ReleaseChecksView
-              lists={[
-                {
-                  id: "preview",
-                  title: "miniBot 0.3",
-                  date: "2027-01-08",
-                  revision: 1,
-                  finishedAt: null,
-                  items: [
-                    {
-                      id: "notes",
-                      title: "编写变更说明",
-                      required: true,
-                      note: "已补充升级步骤",
-                      checked: { name: "小林", id: "lin", at: 1798407000000 },
-                    },
-                    { id: "test", title: "确认测试通过", required: true, note: "", checked: null },
-                  ],
-                },
-              ]}
-            />,
-          )}
-        />
-        <Route path="releases/:releaseId?" element={page(<DesignReleases />)} />
-        <Route path="requests" element={page(<DesignRequests />)} />
-        <Route path="sprints" element={page(<DesignSprints />)} />
-        <Route path="library" element={page(<DesignLibrary />)} />
-        <Route path="docs/:docId" element={page(<DesignDoc />)} />
-        <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
-        <Route
-          path="settings/team/skills/:skillId?"
-          element={page(<DesignTeam section="skills" />)}
-        />
-        <Route
-          path="settings/team/connections"
-          element={page(<DesignTeam section="connections" />)}
-        />
-        {movedPages.map(({ path, element }) => (
-          <Route key={path} path={path} element={element} />
-        ))}
-        {SETTINGS_SECTIONS.map((section) => (
+      <SnippetSaveProvider
+        value={async ({ body, id }) => {
+          const next = { ...body, id: id ?? crypto.randomUUID(), source: null };
+          setSnippets((old) => [next, ...old.filter((s) => s.id !== id)]);
+        }}
+      >
+        <Routes>
+          <Route path="announcements" element={page(<DesignAnnouncements />)} />
+          <Route path="goals" element={page(<DesignGoals />)} />
+          <Route path="blueprints" element={page(<DesignBlueprints />)} />
+          <Route path="triggers" element={page(<DesignTriggers />)} />
+          <Route path="milestones" element={page(<DesignMilestones />)} />
+          <Route path="oncall" element={page(<DesignOncall />)} />
+          <Route path="retros/:retroId?" element={page(<DesignRetros />)} />
+          <Route path="nudges" element={page(<DesignNudges />)} />
+          <Route path="agendas" element={page(<DesignAgendas />)} />
+          <Route path="knowledge" element={page(<DesignKnowledge />)} />
+          <Route path="calendar" element={page(<DesignCalendar />)} />
+          <Route path="bookmarks" element={page(<DesignBookmarks />)} />
+          <Route path="glossary" element={page(<DesignGlossary />)} />
+          <Route path="roles" element={page(<DesignRoles />)} />
+          <Route path="team-skills" element={page(<DesignSkillLibrary />)} />
+          <Route path="approvals" element={page(<DesignApprovals />)} />
           <Route
-            key={section}
-            path={settingsRoute(section)}
-            element={page(<DesignSettings key={section} section={section} />)}
+            path="decisions"
+            element={page(<DecisionList records={[]} onReplace={async () => {}} />)}
           />
-        ))}
-        <Route path="reads" element={page(<DesignReads />)} />
-        <Route path="*" element={page(<NotFound what="页面" />)} />
-      </Routes>
+          <Route path="artifacts" element={page(<DesignArtifacts />)} />
+          <Route path="tables" element={page(<DesignTables />)} />
+          <Route path="board" element={page(<DesignBoard />)} />
+          <Route path="drafts" element={page(<DesignDrafts />)} />
+          <Route path="blockers" element={page(<DesignBlockers />)} />
+          <Route path="bugs" element={page(<DesignBugs />)} />
+          <Route path="incidents" element={page(<DesignIncidents />)} />
+          <Route
+            path="release-checks"
+            element={page(
+              <ReleaseChecksView
+                lists={[
+                  {
+                    id: "preview",
+                    title: "miniBot 0.3",
+                    date: "2027-01-08",
+                    revision: 1,
+                    finishedAt: null,
+                    items: [
+                      {
+                        id: "notes",
+                        title: "编写变更说明",
+                        required: true,
+                        note: "已补充升级步骤",
+                        checked: { name: "小林", id: "lin", at: 1798407000000 },
+                      },
+                      {
+                        id: "test",
+                        title: "确认测试通过",
+                        required: true,
+                        note: "",
+                        checked: null,
+                      },
+                    ],
+                  },
+                ]}
+              />,
+            )}
+          />
+          <Route path="releases/:releaseId?" element={page(<DesignReleases />)} />
+          <Route path="requests" element={page(<DesignRequests />)} />
+          <Route path="sprints" element={page(<DesignSprints />)} />
+          <Route path="standups" element={page(<DesignStandups />)} />
+          <Route
+            path="meetings"
+            element={page(
+              <MeetingsView
+                history={[]}
+                onCreate={async () => {
+                  throw new Error("请在团队页面整理会议记录");
+                }}
+              />,
+            )}
+          />
+          <Route path="time-logs" element={page(<DesignTimeLogs />)} />
+          <Route path="weekly/:reportId?" element={page(<DesignWeekly />)} />
+          <Route
+            path="snippets"
+            element={page(
+              <SnippetsView
+                items={snippets}
+                onRemove={async (id) => setSnippets((old) => old.filter((s) => s.id !== id))}
+              />,
+            )}
+          />
+          <Route path="setup" element={<DesignSetup />} />
+          <Route path="login" element={<DesignLogin mode="login" />} />
+          <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
+          <Route path="reset/:token" element={<DesignReset />} />
+          <Route index element={page(<Gallery />)} />
+          <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
+          <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
+          <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
+          <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
+          <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
+          <Route path="chats/:chatId" element={page(<DesignChat />)} />
+          <Route path="devices" element={page(<DesignDevices />)} />
+          <Route path="library" element={page(<DesignLibrary />)} />
+          <Route path="docs/:docId" element={page(<DesignDoc />)} />
+          <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
+          <Route
+            path="settings/team/skills/:skillId?"
+            element={page(<DesignTeam section="skills" />)}
+          />
+          <Route
+            path="settings/team/connections"
+            element={page(<DesignTeam section="connections" />)}
+          />
+          {movedPages.map(({ path, element }) => (
+            <Route key={path} path={path} element={element} />
+          ))}
+          {SETTINGS_SECTIONS.map((section) => (
+            <Route
+              key={section}
+              path={settingsRoute(section)}
+              element={page(<DesignSettings key={section} section={section} />)}
+            />
+          ))}
+          <Route path="reads" element={page(<DesignReads />)} />
+          <Route path="*" element={page(<NotFound what="页面" />)} />
+        </Routes>
+      </SnippetSaveProvider>
     </PathBaseProvider>
   );
 }

@@ -11,6 +11,7 @@ import type { LoginStep } from "./providers.ts";
  */
 export type ChangedResource =
   | "oncall"
+  | "time-logs"
   | "devices"
   | "sprints"
   | "retros"
@@ -22,6 +23,8 @@ export type ChangedResource =
   | "roleHandoffs"
   | "approvals"
   | "blockers"
+  | "standups"
+  | "nudges"
   | "members"
   | "settings"
   | "knowledge"
@@ -32,8 +35,10 @@ export type ChangedResource =
   | "incidents"
   | "milestones"
   | "requests"
+  | "agendas"
   | "memory"
   | "bugs"
+  | "snippets"
   | "providers"
   | "tags"
   | "deliverables"

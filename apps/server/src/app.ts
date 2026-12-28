@@ -40,6 +40,11 @@ import { createRolesRoutes } from "#features/roles/roles.routes.ts";
 import { createRolesService } from "#features/roles/roles.service.ts";
 import { createApprovalsRoutes } from "#features/approvals/approvals.routes.ts";
 import { createApprovalsService } from "#features/approvals/approvals.service.ts";
+import { createStandupsRoutes } from "#features/standups/standups.routes.ts";
+import {
+  createStandupsService,
+  type StandupsService,
+} from "#features/standups/standups.service.ts";
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
@@ -86,6 +91,8 @@ import { createHandoffsRoutes } from "#features/handoffs/handoffs.routes.ts";
 import { createHandoffsService } from "#features/handoffs/handoffs.service.ts";
 import { createReleaseRoutes } from "#features/releases/releases.routes.ts";
 import { createReleaseService } from "#features/releases/releases.service.ts";
+import { createWeeklyService, type WeeklyService } from "#features/weekly/weekly.service.ts";
+import { createWeeklyRoutes } from "#features/weekly/weekly.routes.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createArtifactsRoutes } from "#features/files/artifacts.routes.ts";
 import { createArtifactsService } from "#features/files/artifacts.service.ts";
@@ -114,6 +121,8 @@ import { createOncallRoutes } from "#features/oncall/oncall.routes.ts";
 import { createOncallService, type OncallService } from "#features/oncall/oncall.service.ts";
 import { createSprintsService } from "#features/sprints/sprints.service.ts";
 import { createSprintsRoutes } from "#features/sprints/sprints.routes.ts";
+import { createTimeLogRoutes } from "#features/time-logs/time-logs.routes.ts";
+import { createTimeLogService } from "#features/time-logs/time-logs.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -166,6 +175,17 @@ import {
 import { createReleaseRoutes as createReleaseCheckRoutes } from "#features/release-checks/release-checks.routes.ts";
 import { createRequestsRoutes } from "#features/requests/requests.routes.ts";
 import { createRequestsService } from "#features/requests/requests.service.ts";
+import { createSnippetsRoutes } from "#features/snippets/snippets.routes.ts";
+import {
+  createSnippetsService,
+  type SnippetsService,
+} from "#features/snippets/snippets.service.ts";
+import { createNudgesRoutes } from "#features/nudges/nudges.routes.ts";
+import { createNudgesService, type NudgesService } from "#features/nudges/nudges.service.ts";
+import { createAgendaRoutes } from "#features/agendas/agendas.routes.ts";
+import { createAgendaService } from "#features/agendas/agendas.service.ts";
+import { createMeetingsRoutes } from "#features/meetings/meetings.routes.ts";
+import { createMeetingsService } from "#features/meetings/meetings.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -222,6 +242,7 @@ type Modules = {
   serverUrl: string | undefined;
   /** 消息和任务：派发并唤醒 Bot、插话、停止、重启后收拾、等被停掉的任务存完（chats）。 */
   runs: RunsService;
+  weekly: WeeklyService;
   docs: DocsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
@@ -246,6 +267,7 @@ type Modules = {
   hostBot: HostBotService;
   /** 登录会话、成员、邀请、密码（account）。 */
   account: AccountService;
+  standups: StandupsService;
   /** 全团队的设置（settings）。 */
   settings: SettingsService;
   /** 实际生效的加入密钥和更换它（settings）。由 `main.ts` 建好放在 `AppConfig` 里交进来。 */
@@ -266,12 +288,16 @@ type Modules = {
   oncall: OncallService;
   /** 团队迭代计划和事项进度。 */
   sprints: ReturnType<typeof createSprintsService>;
+  timeLogs: ReturnType<typeof createTimeLogService>;
   /** 技能（skills，D4）。 */
   skills: SkillsService;
   blockers: ReturnType<typeof createBlockersService>;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
   connections: ConnectionsService;
   tables: TablesService;
+  /** 只向参与的成员发送站内催办。 */
+  nudges: NudgesService;
+  agendas: ReturnType<typeof createAgendaService>;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
   knowledge: KnowledgeService;
@@ -285,6 +311,8 @@ type Modules = {
   bugs: ReturnType<typeof createBugService>;
   milestones: MilestonesService;
   requests: ReturnType<typeof createRequestsService>;
+  snippets: SnippetsService;
+  meetings: ReturnType<typeof createMeetingsService>;
 };
 
 /**
@@ -474,6 +502,12 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const drafts = createDraftsService(db, runs, docs, messages);
+  const standups = createStandupsService({
+    db,
+    events,
+    defaultTimezone,
+    now: () => config.clock?.now() ?? Date.now(),
+  });
   const deps: Modules = {
     approvals: createApprovalsService(db, events),
     decisions,
@@ -482,6 +516,9 @@ export function assemble(config: AppConfig): App {
     drafts,
     oncall: createOncallService({ db, events, defaultTimezone }),
     sprints: createSprintsService(db, events),
+    standups,
+    timeLogs: createTimeLogService(db, events),
+    weekly: createWeeklyService(db),
     im,
     db,
     hub,
@@ -519,10 +556,14 @@ export function assemble(config: AppConfig): App {
     tags: createTagsService(db, events),
     milestones: createMilestonesService({ db, events }),
     requests: createRequestsService(db, events),
+    nudges: createNudgesService({ db, events }),
+    agendas: createAgendaService({ db, events, account }),
     teamMemory,
     knowledge,
     bookmarks: createBookmarksService({ db, events }),
     bugs: createBugService(db, events),
+    snippets: createSnippetsService({ db, events }),
+    meetings: createMeetingsService(db),
   };
 
   const http = new Hono();
@@ -601,10 +642,12 @@ function createApi(deps: Modules): Hono<ApiEnv> {
   const routes = [
     createSessionRoutes(account),
     createCalendarRoutes(createCalendarService(deps.db)),
+    createTimeLogRoutes(deps.timeLogs),
     createDocsRoutes(deps.docs),
     createHandoffsRoutes(deps.handoffs),
     createIntakeRoutes(createIntakeService(deps.db)),
     createReleaseRoutes(createReleaseService(deps.db)),
+    createWeeklyRoutes(deps.weekly),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createRolesRoutes(createRolesService(deps.db, deps.events)),
@@ -628,6 +671,8 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createIncidentsRoutes(createIncidentsService(deps)),
     createMilestonesRoutes(deps.milestones),
     createReleaseCheckRoutes(deps.db),
+    createNudgesRoutes(deps.nudges),
+    createAgendaRoutes(deps.agendas),
     createTeamMemoryRoutes(deps.teamMemory),
     createKnowledgeRoutes(deps.knowledge),
     createGlossaryRoutes(deps.glossary),
@@ -635,6 +680,9 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createBugRoutes(deps.bugs),
     createOncallRoutes(deps.oncall),
     createRequestsRoutes(deps.requests),
+    createSnippetsRoutes(deps.snippets),
+    createStandupsRoutes(deps.standups),
+    createMeetingsRoutes(deps.meetings),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
     createSprintsRoutes(deps.sprints),

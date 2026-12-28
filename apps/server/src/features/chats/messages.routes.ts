@@ -8,6 +8,7 @@
  */
 import {
   comparisonBodySchema,
+  inboxUpdateSchema,
   type Message,
   type MessagePage,
   messagesQuerySchema,
@@ -38,6 +39,15 @@ export function createMessagesRoutes(messages: MessagesService, runs: RunsServic
         ),
       ),
     )
+    .get("/inbox", async (c) => c.json(await messages.inbox(currentMember(c).id)))
+    .post("/inbox/:id", async (c) => {
+      await messages.markInbox(
+        currentMember(c).id,
+        c.req.param("id"),
+        await parseBody(c, inboxUpdateSchema),
+      );
+      return c.json({ ok: true } satisfies Ok);
+    })
     .get("/chats/search", async (c) =>
       c.json(await messages.search(parseQuery(c, searchMessagesQuerySchema))),
     )
