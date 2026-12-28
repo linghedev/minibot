@@ -3,6 +3,7 @@
  * 公开接口不接受 docId，实际文档、访问者与动作范围由服务层解析。
  */
 import {
+  commentSchema,
   docReadSchema,
   historyQuerySchema,
   revisionQuerySchema,
@@ -44,6 +45,16 @@ export function createDocsRoutes(docs: DocsService) {
         await docs.open(c.req.param("id"), seq, "member-" + currentMember(c).id, !!windows),
       );
     })
+    .get("/docs/:id/comments", async (c) => c.json(await docs.comments.list(c.req.param("id"))))
+    .post("/docs/:id/comments", async (c) =>
+      c.json(
+        await docs.comments.write(
+          c.req.param("id"),
+          currentMember(c),
+          await parseBody(c, commentSchema),
+        ),
+      ),
+    )
     .get("/docs/:id/history", async (c) =>
       c.json(await docs.history(c.req.param("id"), parseQuery(c, historyQuerySchema))),
     )

@@ -12,6 +12,7 @@ import type { Events } from "#core/ws/events.ts";
 import type { Hub } from "#core/hub/hub.ts";
 import type { RunsService } from "#features/chats/runs.service.ts";
 import type { DeliverablesService } from "#features/files/deliverables.service.ts";
+import { createCommentsService } from "./comments.service.ts";
 import { actionRepo } from "./actions.repository.ts";
 import { createActionsService } from "./actions.service.ts";
 import { createAssetsService } from "./assets.service.ts";
@@ -278,6 +279,7 @@ export function createDocsService({
     manage,
     permissions,
     shares,
+    comments: createCommentsService(db, events),
     open: reads.open,
     page: reads.page,
     history: reads.history,

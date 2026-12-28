@@ -24,6 +24,7 @@ import type {
   Values,
   Columns,
 } from "@minibot/doc/schema";
+import type { DocComment } from "@minibot/protocol/api";
 import type { Receipt } from "@minibot/doc";
 import type { DocAccess } from "@minibot/protocol";
 import { id, createdAt, time } from "./columns.ts";
@@ -56,6 +57,20 @@ const docRef = () =>
   text("doc_id")
     .notNull()
     .references(() => documents.id, { onDelete: "cascade" });
+
+/** 批注独立于发布快照和版本恢复，彻底删除文档时一起移除。 */
+export const docComments = pgTable(
+  "doc_comments",
+  {
+    docId: docRef(),
+    id: id(),
+    anchor: jsonb("anchor").$type<DocComment["anchor"]>().notNull(),
+    resolved: boolean("resolved").notNull().default(false),
+    messages: jsonb("messages").$type<DocComment["messages"]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("doc_comments_document_idx").on(t.docId, t.createdAt)],
+);
 
 /** 从首次保存的内容向前应用增量。与文档清单分开，单行读写不加载这份快照。 */
 export const docOrigins = pgTable("doc_origins", {

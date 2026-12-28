@@ -17,6 +17,37 @@ import {
 import type { Receipt } from "@minibot/doc";
 import { docAccessSchema } from "#runner/doc.ts";
 
+const commentText = textSchema.trim().min(1, "请填写批注").max(2000, "批注不能超过 2000 个字符");
+const anchorSchema = z.object({
+  nodeId: keySchema,
+  seq: z.int().positive(),
+  quote: textSchema.min(1).max(1000, "选文不能超过 1000 个字符"),
+  offset: z.int().nonnegative(),
+});
+/** 位置按节点渲染后的文本计数，和浏览器 Range 一样使用 UTF-16。 */
+export type CommentAnchor = z.infer<typeof anchorSchema>;
+const noteFields = { text: commentText, picked: z.array(z.uuid()).max(100).optional() };
+/** 选单提供同名候选的优先顺序，实际提及由服务端根据正文和团队名单确认。 */
+export const commentSchema = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("create"), anchor: anchorSchema, ...noteFields }),
+  z.object({ op: z.literal("reply"), id: z.uuid(), ...noteFields }),
+  z.object({ op: z.literal("resolve"), id: z.uuid(), resolved: z.boolean() }),
+]);
+/** 首条发言与后续回复按写入顺序排列。 */
+export type DocComment = {
+  id: string;
+  anchor: CommentAnchor;
+  resolved: boolean;
+  messages: {
+    id: string;
+    author: string;
+    memberId: string;
+    text: string;
+    time: number;
+    mentions?: { members: string[]; bots: string[] };
+  }[];
+};
+
 const num = z.coerce.number().int().positive();
 const keys = z.array(keySchema).max(2000);
 const visitor = textSchema.regex(/^[\w-]{32,96}$/);
@@ -195,6 +226,8 @@ export type SharedPage = {
 
 /** 阅读器接口统一在 Api 中登记，Bot 的写作入口不暴露给匿名请求。 */
 export type DocApi = {
+  "GET /api/docs/:id/comments": { response: DocComment[] };
+  "POST /api/docs/:id/comments": { body: z.infer<typeof commentSchema>; response: DocComment };
   "GET /api/docs": { query: z.infer<typeof docsQuerySchema>; response: DocSummary[] };
   "POST /api/docs/import": { body: z.infer<typeof importDocSchema>; response: { id: string } };
   "GET /api/docs/:id": { query: z.infer<typeof docReadSchema>; response: DocPage };
