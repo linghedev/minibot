@@ -26,9 +26,11 @@ import type {
   SignedIn,
 } from "./account.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
+import type { Briefing } from "./briefing.ts";
 import type {
   Chat,
   ChatImpact,
+  ChatMembershipBody,
   CreateChatBody,
   MarkReadBody,
   ReadState,
@@ -49,7 +51,7 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
-import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
+import type { Routine, RoutineHistoryApi, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
   DraftDecision,
@@ -61,6 +63,7 @@ import type {
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
 import type { TeamMemory } from "./team-memory.ts";
+import type { UsageApi } from "./usage.ts";
 
 /** 出错时的响应体。 */
 export type ApiError = { error: string };
@@ -68,7 +71,7 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = ImApi & DocApi;
+type ExtensionApi = ImApi & DocApi & UsageApi;
 
 /**
  * v1 的全部 HTTP 接口：键是「方法 路径」，`body` 是请求体（没有这个字段就是不带请求体），`query` 是查询参数，
@@ -76,9 +79,13 @@ type ExtensionApi = ImApi & DocApi;
  * 除注明「不用登录」的以外都要登录。模型转发 `POST /api/stream` 给 runner 用，格式由 pi 决定，不在这里。
  */
 export type Api = ExtensionApi &
+  RoutineHistoryApi &
   DeviceApi & {
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
+
+    /** 当前成员参与的对话中，今天的任务结果和仍需处理的事项。 */
+    "GET /api/briefing": { response: Briefing };
 
     /** 不用登录。网页打开时先调它，决定显示首次访问流程、登录页还是正常页面。 */
     "GET /api/session": { response: SessionState };
@@ -149,6 +156,8 @@ export type Api = ExtensionApi &
     "POST /api/chats": { body: CreateChatBody; response: Chat };
     /** 编辑群聊名称、成员和默认负责人。没有这个对话时 404；是 Bot 自己的对话时 409。成功后发 `changed: chats`。 */
     "PATCH /api/chats/:id": { body: UpdateChatBody; response: Chat };
+    /** 只改自己的参与状态。重复加入或退出保持原状。 */
+    "PATCH /api/chats/:id/membership": { body: ChatMembershipBody; response: Chat };
     /** 删除群聊会一起删掉什么，确认弹窗用。没有这个对话时 404；是 Bot 自己的对话时 409。 */
     "GET /api/chats/:id/impact": { response: ChatImpact };
     /**

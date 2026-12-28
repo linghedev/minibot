@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { readResultSchema } from "#common/results.ts";
 import { filled, looseObject } from "#common/fields.ts";
+import { sourceReadArgsSchema } from "#common/watch.ts";
 import { deviceArgsSchema, DEVICE_FILE_MAX } from "./device.ts";
 import { imArgsSchema } from "./im.ts";
 import { docArgsSchema } from "./doc.ts";
@@ -61,25 +62,37 @@ export const sessionSearchSchema = z
 /** 历史正文搜索参数。 */
 export type SessionSearchArgs = z.infer<typeof sessionSearchSchema>;
 
+/** 只由服务端根据任务来源确定范围，不允许传入成员、对话或日期。 */
+export const teamBriefSchema = z.strictObject({});
+
+// 协作调用编号会写进唯一索引。重连按原编号核对，不能用截短的编号合并两次调用。
+const collaborationIds = {
+  toolCallId: filled.max(512).refine((id) => !id.includes("\0")),
+  botId: filled.max(128).refine((id) => !id.includes("\0")),
+};
+
 /**
  * Bot 调用了需要 server 执行的工具。`callId` 由 runner 生成，每次调用不同；重连后补发的 `call` 带着原来的 `callId`。
  * `tool` 和 `args` 一一对应：`tool` 不是这几种的，或者 `args` 不合这种工具的参数，整条不通过。
  */
 export const callSchema = z.discriminatedUnion("tool", [
   callOf("device", deviceArgsSchema),
+  callOf("delegate_task", looseObject({ ...collaborationIds, task: filled.max(4000) })),
   callOf(
-    "delegate_task",
-    looseObject({ toolCallId: filled, botId: filled, task: filled.max(4000) }),
+    "message_bot",
+    z.strictObject({ ...collaborationIds, text: filled.max(4000), reportBack: z.boolean() }),
   ),
   callOf("im", imArgsSchema),
   callOf("doc", docArgsSchema),
   callOf("routine", routineArgsSchema),
+  callOf("source_read", sourceReadArgsSchema),
   callOf("skill", skillArgsSchema),
   callOf("mcp", mcpArgsSchema),
   callOf("mcp_tool", mcpToolArgsSchema),
   callOf("mcp_discover", z.strictObject({})),
   callOf("read_result", readResultSchema),
   callOf("session_search", sessionSearchSchema),
+  callOf("team_brief", teamBriefSchema),
   callOf("team_memory", teamMemoryArgsSchema),
 ]);
 

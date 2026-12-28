@@ -12,6 +12,7 @@ export * from "#common/results.ts";
 export * from "#common/context.ts";
 export * from "#common/mcp-queue.ts";
 export * from "#common/tool-metadata.ts";
+export * from "#common/watch.ts";
 export * from "#runner/handshake.ts";
 export * from "#runner/job.ts";
 export * from "#runner/events.ts";

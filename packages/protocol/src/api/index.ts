@@ -9,6 +9,7 @@
  */
 export * from "./account.ts";
 export * from "./bots.ts";
+export * from "./briefing.ts";
 export * from "./chats.ts";
 export * from "./connections.ts";
 export * from "./endpoints.ts";
@@ -18,10 +19,12 @@ export type { PiCatalog } from "#common/pi.ts";
 export * from "./messages.ts";
 export * from "./providers.ts";
 export * from "./routines.ts";
+export * from "#common/watch.ts";
 export * from "./settings.ts";
 export * from "./web-tools.ts";
 export * from "./skills.ts";
 export * from "./team-memory.ts";
+export * from "./usage.ts";
 export * from "./ws.ts";
 export * from "./docs.ts";
 export * from "./devices.ts";

@@ -9,7 +9,7 @@ import { textField } from "./fields.ts";
  * 一条对话里当前成员读到哪里（D3）。每个成员各有一份，接口按发请求的成员给。
  * - `readAt`：读到的那条消息的时间；从没读过时没有。
  * - `unread`：这条对话里有没有排在 `readAt` 之后、不是自己发的消息（别人发的、Bot 的回复、例行任务的指令都算；
- *   server 替 Bot 说的提示也算）。从没读过的对话，有任何不是自己发的消息就算未读。
+ *   server 替 Bot 说的提示也算）。旁观群聊没有未读，加入时从当时最新的消息开始。
  */
 export type ReadState = { readAt?: number; unread: boolean };
 
@@ -29,6 +29,12 @@ export type Chat = {
       name: string;
       /** 响应省略此字段表示全团队可用。限定名单的 Bot 全被删除时返回空数组，不能唤醒其他 Bot。 */
       memberBotIds?: string[] | undefined;
+      /** 限定参与的成员，空数组表示还没人加入。未限定时新账号也自动加入。 */
+      memberUserIds?: string[] | undefined;
+      /** 仅全员群中有人自行退出时返回。 */
+      excludedUserIds?: string[] | undefined;
+      /** 由模型判断是否接话，和固定负责人互斥。关闭时省略。 */
+      autoReply?: boolean | undefined;
       /** 没有点名或引用某个 Bot 时负责回复的 Bot。 */
       leadBotId?: string | undefined;
       lastMessageAt?: number | undefined;
@@ -37,30 +43,83 @@ export type Chat = {
 
 const memberBotIdError = "群成员要填写 Bot 的 id";
 const leadBotIdError = "负责人要填写 Bot 的 id";
-const botId = (error: string) =>
+const participantId = (error: string) =>
   z.string({ error }).refine((id) => id.trim() !== "" && !id.includes("\u0000"), error);
 
-/**
- * `POST /api/chats` 的请求体：建一个群聊。名称 1～40 个字符，去掉首尾空白；可以重名，群聊用 id 区分。没列出的字段去掉。
- * 群成员为空或省略时允许全团队的 Bot；负责人为空或省略时没有默认负责人。
- */
-export const createChatBodySchema = z.object({
+const userIds = z
+  .array(participantId("群成员要填写成员的 id"), { error: "群成员要填写成员 id 列表" })
+  .refine((ids) => new Set(ids).size === ids.length, "群成员不能重复");
+
+const botIds = z
+  .array(participantId(memberBotIdError), { error: "群成员要填写 Bot id 列表" })
+  .refine((ids) => new Set(ids).size === ids.length, "群成员里的 Bot 不能重复");
+
+const settings = z.object({
   name: textField("名称", { max: 40 }),
-  memberBotIds: z
-    .array(botId(memberBotIdError), { error: "群成员要填写 Bot id 列表" })
-    .refine((ids) => new Set(ids).size === ids.length, "群成员里的 Bot 不能重复")
-    .optional(),
-  leadBotId: botId(leadBotIdError).nullable().optional(),
+  memberBotIds: botIds.optional(),
+  leadBotId: participantId(leadBotIdError).nullable().optional(),
+  botScope: z.enum(["all", "selected"], { error: "请选择全部或指定的 Bot" }).optional(),
+  autoReply: z.boolean({ error: "请选择是否自动接话" }).optional(),
+  memberUserIds: userIds.optional(),
 });
+
+function singleReplyMode(body: Pick<z.infer<typeof settings>, "autoReply" | "leadBotId">) {
+  return !body.autoReply || body.leadBotId == null;
+}
+
+/**
+ * 创建群聊。省略人员名单表示全员，指定时自动加入创建人。
+ * `selected` 允许只选人，`all` 包含以后新建的 Bot。旧请求没有范围时，空名单表示全部 Bot。
+ */
+export const createChatBodySchema = settings.refine(
+  singleReplyMode,
+  "自动接话和固定负责人只能选一种",
+);
 
 /** `POST /api/chats` 的请求体，见 `createChatBodySchema`。 */
 export type CreateChatBody = z.infer<typeof createChatBodySchema>;
 
-/** `PATCH /api/chats/:id` 的请求体：只改传入的字段。成员传空列表时开放给全团队，负责人传 `null` 时清除。 */
-export const updateChatBodySchema = createChatBodySchema.partial();
+/**
+ * 表单合并本次改动时用到的原设置。只核对传入的字段，名单按顺序比较。
+ * 两种名单用 `null` 表示全部，空数组表示未选任何人或 Bot。全员群另传退出名单，未退出过传空数组。
+ */
+export const expectedChatSettingsSchema = z.strictObject(
+  {
+    name: settings.shape.name.optional(),
+    memberBotIds: botIds.nullable().optional(),
+    memberUserIds: userIds.nullable().optional(),
+    excludedUserIds: userIds.optional(),
+    leadBotId: settings.shape.leadBotId,
+    autoReply: settings.shape.autoReply,
+  },
+  { error: "请核对保存群聊时使用的原设置" },
+);
+
+/** 修改群聊时可选的原设置，见 `expectedChatSettingsSchema`。 */
+export type ExpectedChatSettings = z.infer<typeof expectedChatSettingsSchema>;
+
+/** 只改传入的字段。人员名单传 `null` 时恢复全员，负责人传 `null` 时清除。原设置已变更时拒绝整次修改。 */
+export const updateChatBodySchema = settings
+  .partial()
+  .extend({
+    memberUserIds: userIds.nullable().optional(),
+    expected: expectedChatSettingsSchema.optional(),
+  })
+  .refine(singleReplyMode, "自动接话和固定负责人只能选一种");
 
 /** `PATCH /api/chats/:id` 的请求体，见 `updateChatBodySchema`。 */
 export type UpdateChatBody = z.infer<typeof updateChatBodySchema>;
+
+/** 自助加入或退出群聊，只能改自己的参与状态。 */
+export const chatMembershipBodySchema = z.strictObject(
+  {
+    joined: z.boolean({ error: "请选择加入还是退出群聊" }),
+  },
+  { error: "只能修改自己是否加入群聊" },
+);
+
+/** `PATCH /api/chats/:id/membership` 的请求体。 */
+export type ChatMembershipBody = z.infer<typeof chatMembershipBodySchema>;
 
 /**
  * `GET /api/chats/:id/impact` 的响应：删除这个群聊会一起删掉什么。`messages` 是里面的消息条数；

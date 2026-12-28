@@ -2,6 +2,7 @@
  * 聊天软件接入的网页契约。凭证只在提交时出现，网页只能用内部编号选取已确认的目标。
  */
 import { z } from "zod";
+import { imTextSchema } from "#common/im.ts";
 import { channelKeys, channelGuide, platformName } from "./im-platforms.ts";
 
 const secret = z
@@ -89,6 +90,8 @@ export type ImScan = { id: string; url: string; expiresAt: number; interval: num
 /** 保存每个分片的实际外发内容，旧任务的记录在重试后仍可查询。 */
 export type ImReceipt = {
   id: string;
+  /** 由成员确认的外发只在原草稿上展示回执，不能从通用补发入口再次投递。 */
+  draftId?: string;
   place: ImSource;
   messageId?: string;
   runId?: string;
@@ -121,6 +124,31 @@ export const imReplySchema = z.strictObject({
     .refine((s) => !s.includes("\0"), "消息含无效字符"),
   requestId: z.uuid(),
 });
+const revision = z.int().positive();
+/** 修改和决定都要带上打开时的版本。确认只核对所见目标，不能携带新正文或改动收件方。 */
+export const imDraftDecisionSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("edit"), revision, text: imTextSchema }),
+  z.strictObject({ action: z.literal("cancel"), revision }),
+  z.strictObject({ action: z.literal("confirm"), revision, expectedTarget: z.uuid() }),
+]);
+/** 只接受登录成员从草稿卡提交的操作。 */
+export type ImDraftDecision = z.infer<typeof imDraftDecisionSchema>;
+/** 账号和目标名称固定在起草时。确认后以原投递回执表示发送进度，平台未确认时仍保留正文。 */
+export type ImDraft = {
+  id: string;
+  target: string;
+  platform: ImPlatform;
+  account: string;
+  name: string;
+  text: string;
+  revision: number;
+  state: "pending" | "cancelled" | "expired" | "confirmed";
+  /** 群聊旁观者先加入才能操作。 */
+  participant: boolean;
+  decidedBy?: string;
+  decidedAt?: number;
+  receipt?: ImReceipt;
+};
 /** 每个接口都要求登录。 */
 export type ImApi = {
   "GET /api/im": { response: ImApp[] };
@@ -134,6 +162,8 @@ export type ImApi = {
   "DELETE /api/im/apps/:id/binding": { response: { ok: true } };
   "PUT /api/im/places/:id": { body: z.infer<typeof imApprovalSchema>; response: { ok: true } };
   "GET /api/im/bots/:id/receipts": { response: ImReceipt[] };
+  "GET /api/im/drafts/:id": { response: ImDraft };
+  "POST /api/im/drafts/:id": { body: ImDraftDecision; response: ImDraft };
   "GET /api/im/places/:id/history": { response: ImHistory[] };
   "POST /api/im/messages/:id/reply": {
     body: z.infer<typeof imReplySchema>;

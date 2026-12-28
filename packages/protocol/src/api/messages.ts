@@ -21,6 +21,8 @@ export type RunStatus = "running" | JobStatus | "lost";
 /** 一次任务。`endedAt` 在任务结束后才有。 */
 export type Run = {
   id: string;
+  /** 独立协作有自己的会话，普通消息不能给它插话。 */
+  independent?: boolean;
   status: RunStatus;
   startedAt: number;
   /** Pi 自动重试的预计时间（Unix 毫秒），恢复输出或任务结束时清除。 */
@@ -65,6 +67,8 @@ export type Part =
       target: string;
       /** `device` 和 `computer` 共用的审批编号与状态。审批详情只由有权查看的成员另行获取。 */
       device?: { id: string; status: import("./devices.ts").DeviceStatus };
+      /** 由 server 记录草稿编号，成员从原卡片读取最新正文和回执。 */
+      imDraft?: { id: string };
       /** 分派成功后才有。由 server 根据实际承接方和同一对话里新建的回复填写。 */
       delegation?: { botId: string; name: string; task: string; messageId: string };
       /**
@@ -225,6 +229,8 @@ export type Message = {
   parts: Part[];
   /** 成员消息是主动引用的原文，Bot 消息是触发它的请求。旧消息没有。 */
   reference?: MessageReference;
+  /** 群里发送时识别的提及，展示和提醒都用这里的编号。没有提及或是旧消息时省略。 */
+  mentions?: GroupMention[];
   /** D7：成员发消息时附上的文件，按附上的顺序；没有附件时没有这个字段。Bot 的回复没有附件（它交付的文件是 `deliverable` 段）。 */
   attachments?: FileRef[];
   /** Bot 的回复才有：这条回复对应的那次任务。机器离线时的回复没有任务，只有一段 `notice`。 */
@@ -245,13 +251,14 @@ export type RetryMessageBody = z.infer<typeof retryMessageBodySchema>;
 
 /**
  * 只有原请求的发送者能重试。只读步骤可以保留后重试，其他工具即使报错也可能已经生效，先查看记录。
- * 旧回复没有关联请求、例行任务和执行中的任务都不能直接重试。
+ * 旧回复没有关联请求、例行任务、独立协作和执行中的任务都不能直接重试。
  */
 export function retryMode(message: Message, memberId: string): "retry" | "review" | undefined {
   const author = message.reference?.author;
   if (
     message.author.kind !== "bot" ||
     message.fireId ||
+    message.run?.independent ||
     author?.kind !== "member" ||
     author.id !== memberId
   )
@@ -276,6 +283,8 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
           "fetch_content",
           "get_search_content",
           "source_check",
+          "source_read",
+          "team_brief",
           "tool_search",
           "read_result",
           "memory_search",
@@ -324,9 +333,24 @@ const attachmentId = z
   .string({ error: ATTACHMENTS_ERROR })
   .refine((id) => id.length <= 100, ATTACHMENTS_ERROR);
 
+/** 群聊提及，位置是正文去掉首尾空白后的 UTF-16 下标，包含 @，不含结束位置。 */
+export const groupMentionSchema = z
+  .strictObject(
+    {
+      kind: z.enum(["member", "bot"], { error: "请选择成员或 Bot" }),
+      id: messageKey("提及的成员或 Bot 编号"),
+      start: z.int({ error: "提及的起点无效" }).min(0, "提及的起点无效"),
+      end: z.int({ error: "提及的终点无效" }).max(20_000, "提及的终点无效"),
+    },
+    { error: "提及格式不正确" },
+  )
+  .refine(({ start, end }) => end >= start + 2, "提及要包含 @ 和名称");
+
+/** 群聊正文中的一次提及，见 `groupMentionSchema`。 */
+export type GroupMention = z.infer<typeof groupMentionSchema>;
+
 /**
- * `POST /api/chats/:id/messages` 的请求体。Bot 的对话里这条消息直接交给那个 Bot；群聊里用 `@Bot名` 指定，
- * 可以同时 @ 多个，没有 @ 任何 Bot 的消息不触发任务（PRD C-1、C-2）。
+ * `POST /api/chats/:id/messages` 的请求体。群聊里的提及按正文顺序逐一填写，旧请求未提供时由服务端识别。
  * `attachments`（D7）是先用 `POST /api/uploads` 上传得到的文件 id，按显示的顺序，最多 10 个，不能重复；每个只能用在一条消息里。
  * 带附件时 `text` 可以是空字符串（0～20000 个字符），不带时 1～20000 个；去掉首尾空白后再数。
  * 附件先检查、文字后检查，报第一个不合格的原因。文件存不存在、是不是自己上传的、用过没有，由 server 查库判断。
@@ -345,17 +369,117 @@ export const sendMessageBodySchema = z
       .string({ error: "请填写消息" })
       .trim()
       .refine((text) => text.length <= 20_000, "消息不能超过 20000 个字符"),
+    mentions: z.array(groupMentionSchema, { error: "提及要填写列表" }).optional(),
   })
   .refine((body) => body.text !== "" || (body.attachments ?? []).length > 0, {
     message: "请填写消息",
     path: ["text"],
-  });
+  })
+  .refine(
+    ({ text, mentions }) =>
+      mentions?.every(
+        ({ start, end }, i) =>
+          start >= (mentions[i - 1]?.end ?? 0) && text[start] === "@" && end <= text.length,
+      ) ?? true,
+    { message: "提及位置与消息正文不符", path: ["mentions"] },
+  );
 
 /** `POST /api/chats/:id/messages` 的请求体，见 `sendMessageBodySchema`。 */
 export type SendMessageBody = z.infer<typeof sendMessageBodySchema>;
 
 const NAME_CHAR = /[A-Za-z0-9_-]/;
 const BEFORE_AT = /[A-Za-z0-9._-]/;
+
+type Named = { id: string; name: string };
+
+function matchesName(text: string, start: number, name: string) {
+  if (!name || text.slice(start, start + name.length).toLowerCase() !== name.toLowerCase())
+    return false;
+  const next = text[start + name.length];
+  return !(next && NAME_CHAR.test(name.at(-1)!) && NAME_CHAR.test(next));
+}
+
+/**
+ * 给输入框插入可直接识别的称呼（含 @）。和 Bot 撞名时给人名加括号，同名的成员用可区分的编号前缀。
+ * @param bots 团队全部 Bot，包括群外的 Bot
+ * @param users 当前群聊里参与的人
+ */
+export function memberMentionText(
+  user: Named,
+  bots: readonly Named[],
+  users: readonly Named[],
+): string {
+  // 人名可以含 @，不能让一个人名在正文里盖住另一处点名。
+  const name = user.name.replaceAll("@", "＠");
+  const collides = (label: string) => bots.some((bot) => matchesName(label, 0, bot.name));
+  const others = users.filter(
+    (other) =>
+      other.id !== user.id && other.name.replaceAll("@", "＠").toLowerCase() === name.toLowerCase(),
+  );
+  if (!others.length) {
+    if (!name.includes("「") && !collides(name)) return "@" + name;
+    if (!name.includes("·") && !collides(`「${name}」`)) return `@「${name}」`;
+  }
+  let length = 4;
+  while (
+    length < user.id.length &&
+    others.some((other) => other.id.slice(0, length) === user.id.slice(0, length))
+  )
+    length++;
+  let label = `「${name}·${user.id.slice(0, length)}」`;
+  // Bot 名也可以只含一个左括号。连续的下划线不会匹配更短的英文名称。
+  while (collides(label)) label = "_" + label;
+  return "@" + label;
+}
+
+/**
+ * 解析每次点名的编号和位置。调用方先去掉正文首尾空白，传入团队全部 Bot 和群内人员。
+ * 旧请求同一位置优先匹配最长 Bot 名。只有完整匹配某个人名时才用显式选择区分同名人。
+ * 选项已失效时按现有名单重新识别，发送时需核对结果与所选编号一致。
+ */
+export function resolveMentions(
+  text: string,
+  bots: readonly Named[],
+  users: readonly Named[],
+  selected?: readonly GroupMention[],
+): GroupMention[] {
+  if (!text.includes("@")) return [];
+  const byLength = (a: Named, b: Named) => b.name.length - a.name.length;
+  const botNames = bots.toSorted(byLength);
+  const memberNames = users
+    .map((user) => ({
+      id: user.id,
+      name: memberMentionText(user, bots, users).slice(1),
+    }))
+    .toSorted(byLength);
+  const choices = new Map(selected?.map((item) => [item.start, item]));
+  const found: GroupMention[] = [];
+  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
+    if (at > 0 && BEFORE_AT.test(text[at - 1]!)) continue;
+    const start = at + 1;
+    const bot = botNames.find(({ name }) => matchesName(text, start, name));
+    let hit = bot ?? memberNames.find(({ name }) => matchesName(text, start, name));
+    const choice = choices.get(at);
+    if (!hit && choice?.kind === "member") {
+      hit = users.find(
+        ({ id, name }) =>
+          id === choice.id &&
+          !name.includes("@") &&
+          choice.end === start + name.length &&
+          matchesName(text, start, name),
+      );
+    }
+    if (!hit) continue;
+    found.push({
+      kind: bot ? "bot" : "member",
+      id: hit.id,
+      start: at,
+      end: start + hit.name.length,
+    });
+    at += hit.name.length;
+  }
+  return found;
+}
 
 /**
  * 找出一段文字里用 `@Bot名` 提到的 Bot。按现有的 Bot 名匹配，不区分大小写，名称里可以有空格和中文；
@@ -368,23 +492,5 @@ export function findMentions(
   text: string,
   bots: readonly { id: string; name: string }[],
 ): string[] {
-  const byLength = bots
-    .filter((bot) => bot.name !== "")
-    .map((bot) => ({ id: bot.id, name: bot.name, lower: bot.name.toLowerCase() }))
-    .toSorted((a, b) => b.name.length - a.name.length);
-  const found: string[] = [];
-  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
-    if (at > 0 && BEFORE_AT.test(text[at - 1]!)) continue;
-    const start = at + 1;
-    const hit = byLength.find(({ name, lower }) => {
-      const end = start + name.length;
-      if (text.slice(start, end).toLowerCase() !== lower) return false;
-      const next = text[end];
-      return !(next && NAME_CHAR.test(name.at(-1)!) && NAME_CHAR.test(next));
-    });
-    if (!hit) continue;
-    if (!found.includes(hit.id)) found.push(hit.id);
-    at += hit.name.length;
-  }
-  return found;
+  return [...new Set(resolveMentions(text, bots, []).map((hit) => hit.id))];
 }

@@ -45,8 +45,11 @@ test("原请求的成员可以重试只读任务，写入、插件、成果和�
   const tool = { kind: "tool", tool: "read", state: "ok", id: "t", target: "a" } as const;
   for (const status of ["failed", "cancelled", "partial"] as const) {
     reply.run = { id: "r", status, startedAt: 1 };
+    assert.equal(retryMode({ ...reply, run: { ...reply.run, independent: true } }, "u"), undefined);
     for (const name of [
       "read",
+      "source_read",
+      "team_brief",
       "tool_search",
       "read_result",
       "memory_search",
@@ -58,6 +61,9 @@ test("原请求的成员可以重试只读任务，写入、插件、成果和�
       "write",
       "edit",
       "deliver",
+      "im",
+      "message_bot",
+      "delegate_task",
       "mcp__a__b",
       "pi__write",
       "routine",

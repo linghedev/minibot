@@ -87,10 +87,14 @@ export const jobSchema = looseObject({
   jobId: z.string(),
   sessionId: z.string(),
   token: z.string(),
+  /** 独立协作只交付本次工作，不接受插话或新建例行任务。 */
+  independent: z.boolean().optional(),
   machineName: z.string().optional(),
   bot: looseObject({ id: z.string(), name: z.string(), prompt: z.string() }),
   // 只包含这次成员消息允许分派的同事，实际调用时 server 再核对对话成员。
   teammates: z.array(looseObject({ id: z.string(), name: z.string() })).optional(),
+  /** 成员在群里唤醒的任务可以公开联系同事。单聊只允许同步分派。 */
+  groupCollaboration: z.boolean().optional(),
   model: jobModelSchema,
   /** 仅明确来源的父任务可以请求设备。服务端仍按每次调用重新鉴权。 */
   devices: z.boolean().optional(),
