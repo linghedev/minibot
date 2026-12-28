@@ -2,6 +2,7 @@
  * 群聊页从对话列表读取群聊设置，取团队 Bot 和消息交给群聊界面。
  * 群聊关闭或被其他成员删除后，当前成员回到首页。
  */
+import { ChatExport } from "./chat-export.tsx";
 import type { Chat } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -58,6 +59,7 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
   ) : undefined;
   return (
     <GroupChatView
+      exportAction={<ChatExport chatId={chat.id} title={chat.name} />}
       chat={chat}
       bots={
         bots.data
