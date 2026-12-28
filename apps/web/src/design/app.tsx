@@ -6,6 +6,8 @@
  */
 import { defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
+import { changeAgenda, type Agenda } from "@minibot/protocol/api";
+import { AgendasView } from "#views/agendas.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
@@ -630,6 +632,53 @@ function DesignReset() {
   );
 }
 
+function DesignAgendas() {
+  const { members } = useDesign();
+  const [agendas, set] = useState<Agenda[]>(() => [
+    {
+      id: "release",
+      title: "版本发布讨论",
+      startsAt: Date.now(),
+      participants: members.slice(0, 3),
+      closed: false,
+      items: [
+        {
+          id: "scope",
+          title: "确认本次发布范围",
+          description: "哪些改动需要等到下个版本？",
+          minutes: 15,
+          status: "pending",
+        },
+      ],
+    },
+  ]);
+  return (
+    <AgendasView
+      agendas={agendas}
+      members={members}
+      onCreate={async (body) => {
+        const agenda = {
+          id: crypto.randomUUID(),
+          title: body.title,
+          startsAt: body.startsAt,
+          participants: members.filter((m) => body.memberIds.includes(m.id)),
+          closed: false,
+          items: [],
+        };
+        set([...agendas, agenda]);
+        return agenda;
+      }}
+      onChange={async (id, change) => {
+        set(
+          agendas.map((a) =>
+            a.id === id ? (changeAgenda(a, change, () => crypto.randomUUID()) ?? a) : a,
+          ),
+        );
+      }}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -648,6 +697,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="agendas" element={page(<DesignAgendas />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
