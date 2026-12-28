@@ -64,6 +64,8 @@ import {
   type DeliverablesService,
 } from "#features/files/deliverables.service.ts";
 import { createDocsService, type DocsService } from "#features/docs/docs.service.ts";
+import { createReleaseRoutes } from "#features/releases/releases.routes.ts";
+import { createReleaseService } from "#features/releases/releases.service.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createFilesRoutes } from "#features/files/files.routes.ts";
 import { createFilesService, type FilesService } from "#features/files/files.service.ts";
@@ -465,6 +467,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
   const routes = [
     createSessionRoutes(account),
     createDocsRoutes(deps.docs),
+    createReleaseRoutes(createReleaseService(deps.db)),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createPasswordRoutes(account),
