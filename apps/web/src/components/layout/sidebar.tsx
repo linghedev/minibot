@@ -69,6 +69,7 @@ function Hint({ children }: { children: ReactNode }) {
 
 /** 外框负责取数据和保存搜索条件，列表未到齐时不显示空状态。 */
 export function Sidebar({
+  inboxCount,
   bots,
   chats,
   side,
@@ -80,6 +81,7 @@ export function Sidebar({
   onNewBot,
   onNewChat,
 }: {
+  inboxCount?: number;
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
@@ -130,6 +132,9 @@ export function Sidebar({
     </DropdownMenu>
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
+    ...(inboxCount === undefined
+      ? []
+      : [{ to: paths.inbox, label: "待我处理", icon: "bell" as const }]),
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];
@@ -451,12 +456,23 @@ export function Sidebar({
             to={link.to}
             aria-label={collapsed ? link.label : undefined}
             title={collapsed ? link.label : undefined}
-            className={collapsed ? `${iconRow} h-10` : `${row} h-10 text-body-sm`}
+            className={collapsed ? `${iconRow} relative h-10` : `${row} h-10 text-body-sm`}
           >
             <Round>
               <Icon name={link.icon} />
             </Round>
             {!collapsed && link.label}
+            {link.to === paths.inbox && !!inboxCount && (
+              <span
+                className={
+                  collapsed
+                    ? "absolute right-0 top-0 rounded-full bg-primary px-1 text-label-sm text-primary-foreground"
+                    : "ml-auto rounded-full bg-primary px-2 text-label-sm text-primary-foreground"
+                }
+              >
+                {inboxCount}
+              </span>
+            )}
           </NavLink>
         ))}
         <NavLink

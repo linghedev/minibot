@@ -43,6 +43,8 @@ import type {
   Message,
   MessagePage,
   MessagesQuery,
+  InboxItem,
+  InboxUpdate,
   MessageSearchPage,
   RetryMessageBody,
   SearchMessagesQuery,
@@ -157,6 +159,8 @@ export type Api = ExtensionApi &
      */
     "DELETE /api/chats/:id": { response: Ok };
     /** 全团队或单个对话中的消息正文搜索。 */
+    "GET /api/inbox": { response: InboxItem[] };
+    "POST /api/inbox/:id": { body: InboxUpdate; response: Ok };
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */
     "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };

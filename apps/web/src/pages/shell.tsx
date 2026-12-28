@@ -105,6 +105,7 @@ export function AppShell({ me }: { me: Member }) {
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
+  const inbox = useQuery(chatQueries.inbox(me.id));
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
@@ -117,6 +118,7 @@ export function AppShell({ me }: { me: Member }) {
   const ready = bots.data && chats.data;
   const sidebar = (
     <Sidebar
+      inboxCount={inbox.data?.filter((i) => i.status !== "done").length ?? 0}
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}

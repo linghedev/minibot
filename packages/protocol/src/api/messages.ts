@@ -199,7 +199,10 @@ export function messageText(message: Pick<Message, "parts" | "attachments">): st
 
 /** 引用只取第一层，最多保留 1000 个字符。较长的原文可按 id 跳回查看。 */
 export function messageReference(message: Message): MessageReference {
-  const text = messageText(message);
+  // 只有技能草案的回复也可以引用，引用里不带私有草案内容。
+  const text =
+    messageText(message) ||
+    (message.parts.some((p) => p.kind === "tool" && p.draft) ? "技能草案" : "");
   return {
     id: message.id,
     author: message.author,
@@ -388,3 +391,23 @@ export function findMentions(
   }
   return found;
 }
+
+/** 标记只影响收件箱，不会批准或放弃草案。 */
+export const inboxUpdateSchema = z.strictObject({
+  kind: z.enum(["mention", "draft"]),
+  status: z.enum(["pending", "later", "done"]),
+});
+/** 当前成员对一条事项的处理结果。 */
+export type InboxUpdate = z.infer<typeof inboxUpdateSchema>;
+/** 草案用自己的编号区分同一条回复里的多个提案，跳转和引用始终用原消息编号。 */
+export type InboxItem = InboxUpdate & {
+  id: string;
+  messageId: string;
+  chatId: string;
+  botId: string | null;
+  chatName: string;
+  author: string;
+  createdAt: number;
+  summary: string;
+  resolved: boolean;
+};
