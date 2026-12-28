@@ -84,6 +84,7 @@ export type JobAttachment = z.infer<typeof jobAttachmentSchema>;
  */
 export const jobSchema = looseObject({
   type: z.literal("job"),
+  answerOnly: z.boolean().optional(),
   jobId: z.string(),
   sessionId: z.string(),
   token: z.string(),

@@ -388,3 +388,33 @@ export function findMentions(
   }
   return found;
 }
+
+/** 每轮只允许选用一次。重试和选用都带轮次，避免旧页面操作新问题。 */
+export const comparisonBodySchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("start"),
+    question: z.string().trim().min(1, "请填写问题").max(20000, "问题不能超过 20000 个字符"),
+    botIds: z
+      .array(z.string().min(1))
+      .min(2, "至少选择两个 Bot")
+      .max(3, "最多选择三个 Bot")
+      .refine((ids) => new Set(ids).size === ids.length, "请选择不同的 Bot"),
+  }),
+  z.strictObject({ action: z.enum(["retry", "choose"]), id: z.uuid(), botId: z.string().min(1) }),
+]);
+/** 选用时只传 Bot 编号，正文由服务端取。 */
+export type ComparisonBody = z.infer<typeof comparisonBodySchema>;
+/** 候选只对发起成员可见，选用后问题和该回答成为共享消息。 */
+export type Comparison = {
+  id: string;
+  question: string;
+  chosen?: string;
+  answers: {
+    botId: string;
+    name: string;
+    model: string;
+    status: "running" | "failed" | "done";
+    text: string;
+    error?: string;
+  }[];
+};

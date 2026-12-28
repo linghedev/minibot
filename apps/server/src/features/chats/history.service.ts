@@ -65,7 +65,10 @@ function whoSaid(
     return `Bot ${owner} 的例行任务「${row.routineName ?? ""}」`;
   }
   if (row.authorId === reader.id) {
-    if (!run) return "server 的记录";
+    if (!run)
+      return row.parts.some((p) => p.kind === "text")
+        ? "你在并排回答中被选用的回复"
+        : "server 的记录";
     if (here && run.sessionId === here.sessionId && run.machineId !== here.machineId)
       return "你自己（在另一台机器上的回复）";
     return "你自己（在另一段上下文里的回复，比如例行任务触发的那次）";
@@ -155,7 +158,7 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
             if (run === null)
               return (
                 isMachineChange(message.parts) ||
-                message.parts.some((part) => part.kind === "secret-filled")
+                message.parts.some((part) => part.kind === "secret-filled" || part.kind === "text")
               );
             return run.sessionId !== sessionId || run.machineId !== machineId;
           }

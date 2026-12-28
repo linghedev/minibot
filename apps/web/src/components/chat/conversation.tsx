@@ -39,6 +39,7 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
+  comparison?: import("./comparison.tsx").ComparisonControls;
   meId: string;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;

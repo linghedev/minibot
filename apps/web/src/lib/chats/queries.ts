@@ -4,6 +4,7 @@
  * 未读状态本身在对话列表里，`read` 事件怎么改缓存在 `reads.ts`。
  */
 import type {
+  ComparisonBody,
   CreateChatBody,
   RetryMessageBody,
   SendMessageBody,
@@ -13,6 +14,7 @@ import {
   infiniteQueryOptions,
   queryOptions,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
@@ -157,4 +159,35 @@ export function useMarkRead() {
     mutationFn: ({ chatId, messageId }: { chatId: string; messageId: string }) =>
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
   });
+}
+
+/** 只在查看候选且还有任务时轮询，按成员区分私有结果。 */
+export function useComparison(chatId: string, memberId: string, open: boolean) {
+  const client = useQueryClient();
+  const params = { id: chatId };
+  const queryKey = ["comparison", chatId, memberId];
+  const query = useQuery({
+    queryKey,
+    enabled: open && !!memberId,
+    staleTime: 0,
+    queryFn: () => api("GET /api/chats/:id/comparison", { params }),
+    refetchInterval: (q) =>
+      q.state.data?.answers.some((a) => a.status === "running") ? 750 : false,
+  });
+  const change = useMutation({
+    mutationFn: (body: ComparisonBody) => api("POST /api/chats/:id/comparison", { params, body }),
+    onSuccess: async (data) => {
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, data);
+      if (data.chosen)
+        await client.invalidateQueries({ queryKey: chatQueries.messages(chatId).queryKey });
+    },
+    onError: () => client.invalidateQueries({ queryKey }),
+  });
+  return {
+    round: query.data,
+    error: query.error,
+    reload: query.refetch,
+    change: change.mutateAsync,
+  };
 }

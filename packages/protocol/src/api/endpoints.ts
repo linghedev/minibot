@@ -47,6 +47,8 @@ import type {
   RetryMessageBody,
   SearchMessagesQuery,
   SendMessageBody,
+  Comparison,
+  ComparisonBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
@@ -160,6 +162,8 @@ export type Api = ExtensionApi &
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */
     "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
+    "GET /api/chats/:id/comparison": { response: Comparison | null };
+    "POST /api/chats/:id/comparison": { body: ComparisonBody; response: Comparison };
     /**
      * 发一条消息，返回存下来的这条消息。被唤醒的 Bot 的回复随后从 `/ws` 来；
      * Bot 正在这个对话里执行时，这条消息算插话，不会有新的回复（PRD C-4）。

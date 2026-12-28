@@ -17,6 +17,7 @@ import type { Models } from "#core/llm/llm.ts";
 import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import { interruptedOperations } from "#features/devices/operations.repository.ts";
+import { createComparisons } from "./comparisons.service.ts";
 import { createDispatcher, type JobContextOf } from "./dispatch.service.ts";
 import { createRunFinish } from "./finish.service.ts";
 import { historyAccess } from "./history.repository.ts";
@@ -96,6 +97,7 @@ export function createRunsService(deps: RunsServiceDeps) {
 
   return {
     /** 见 `dispatch.service.ts` 的 `dispatch`：在一个对话里发一条消息并唤醒该唤醒的 Bot。 */
+    comparisons: createComparisons(deps, dispatcher.exclusive),
     dispatch: dispatcher.dispatch,
     /** 只给这次任务有权联系的同事分派，等待对方独立的回复落库。 */
     delegate: dispatcher.delegate,

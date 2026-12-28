@@ -4,7 +4,8 @@
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
 import type { TaskDeviceTarget } from "@minibot/protocol/api";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { saveAnswer } from "#lib/docs/queries.ts";
+import { useQueryClient, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
@@ -14,7 +15,7 @@ import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
-import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import { useComparison, chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -43,6 +44,14 @@ export function useConversation(chatId: string) {
   const providers = useQuery(settingsQueries.providers());
   const session = useQuery(accountQueries.session());
   const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
+  const client = useQueryClient();
+  const [comparing, setComparing] = useState("");
+  const {
+    round,
+    error: compareError,
+    reload,
+    change,
+  } = useComparison(chatId, meId, comparing === chatId);
   const connection = useDeviceConnection();
   const connected = !!meId && connection?.memberId === meId;
   const devices = useQuery({
@@ -113,6 +122,16 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      comparison: {
+        round,
+        error: compareError,
+        reload,
+        change,
+        chatId,
+        open: comparing === chatId,
+        setOpen: (open) => setComparing(open ? chatId : ""),
+        save: (question, name, text) => saveAnswer(client, question, name, text),
+      },
       drafts: {
         id: draftId,
         open: setSelected,
@@ -146,6 +165,13 @@ export function useConversation(chatId: string) {
       connections: connections.data && new Set(connections.data.map((c) => c.id)),
     };
   }, [
+    round,
+    compareError,
+    reload,
+    change,
+    comparing,
+    client,
+    chatId,
     meId,
     draftId,
     draft,
