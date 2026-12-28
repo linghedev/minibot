@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Job, JobEvent } from "@minibot/protocol";
-import type { Bot, Chat, MessagePage } from "@minibot/protocol/api";
+import type { BoardTask, SavedWorkflow, Bot, Chat, MessagePage } from "@minibot/protocol/api";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -135,6 +135,14 @@ describe("同一对话内的 Bot 协作", { skip: skipWithoutDatabase }, () => {
     finish(parent.jobId, "已汇总");
     await deps.runs.settled();
     const messages = (await web.get<MessagePage>("/api/chats/" + chat + "/messages")).body.messages;
+    const board = (await web.get<BoardTask[]>("/api/board")).body;
+    const tree = board.find((item) => item.id === parent.jobId)!;
+    assert.equal(tree.status, "succeeded");
+    assert.deepEqual(
+      tree.nodes.map((n) => n.dependsOn),
+      [[], [parent.jobId]],
+    );
+    assert.equal(tree.nodes[1]?.messageId, messages[2]!.id);
     assert.equal(messages.length, 3);
     const assignment = messages[1]!.parts.find(
       (p) => p.kind === "tool" && p.id === args.toolCallId,
@@ -216,5 +224,71 @@ describe("同一对话内的 Bot 协作", { skip: skipWithoutDatabase }, () => {
     finish(parent.jobId, "");
     await deps.runs.settled();
     assert.equal(runner.sent.slice(offset).filter((m) => m.type === "job").length, 1);
+  });
+
+  test("看板按绑定并行启动，等待两份结果后只汇总一次，失败时阻断依赖", async () => {
+    const definition = {
+      name: "调研",
+      steps: [
+        {
+          id: "summary",
+          name: "汇总",
+          botId: lead.id,
+          input: "总结 {{goal}}",
+          dependsOn: ["a", "b"],
+        },
+        { id: "a", name: "访谈", botId: writer.id, input: "访谈 {{goal}}", dependsOn: [] },
+        { id: "b", name: "分析", botId: reviewer.id, input: "分析 {{goal}}", dependsOn: [] },
+      ],
+    };
+    const cycle = {
+      ...definition,
+      steps: definition.steps.map((s) => ({ ...s, dependsOn: ["a"] })),
+    };
+    assert.equal((await web.post("/api/workflows", cycle)).status, 400);
+    const saved = await web.post<SavedWorkflow>("/api/workflows", definition);
+    assert.equal(saved.status, 200);
+    assert.ok(
+      (await web.get<SavedWorkflow[]>("/api/workflows")).body.some((d) => d.id === saved.body.id),
+    );
+    const at = runner.sent.length;
+    const jobs = () => runner.sent.slice(at).filter((m): m is Job => m.type === "job");
+    const start = async () => {
+      const res = await web.post<BoardTask>("/api/workflow-runs", {
+        definition: saved.body,
+        goal: "阅读体验 @" + lead.name,
+      });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.deepEqual(
+        res.body.nodes.map((n) => n.status),
+        ["running", "running", "queued"],
+      );
+      return async () => (await web.get<BoardTask>("/api/workflow-runs/" + res.body.id)).body;
+    };
+    const read = await start();
+    assert.deepEqual(
+      jobs().map((j) => j.bot.id),
+      [writer.id, reviewer.id],
+    );
+    assert.match(jobs()[0]!.prompt, /访谈 阅读体验/);
+    finish(jobs()[0]!.jobId, "用户意见");
+    await deps.runs.settled();
+    assert.equal((await read()).nodes[2]?.status, "queued");
+    finish(jobs()[1]!.jobId, "市场反馈");
+    const summary = await wait(() => jobs()[2]);
+    assert.equal(summary.bot.id, lead.id);
+    assert.match(summary.prompt, /用户意见/);
+    assert.match(summary.prompt, /市场反馈/);
+    finish(summary.jobId, "总结");
+    await deps.runs.settled();
+    assert.equal((await read()).status, "succeeded");
+    const fail = await start();
+    finish(jobs()[3]!.jobId, "");
+    finish(jobs()[4]!.jobId, "分析完成");
+    await deps.runs.settled();
+    const failed = await fail();
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.nodes[2]?.status, "blocked");
+    assert.equal(jobs().length, 5);
   });
 });

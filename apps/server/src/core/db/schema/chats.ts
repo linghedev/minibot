@@ -191,3 +191,25 @@ export const chatReads = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
+
+/** 团队保存的流水线定义。步骤中的 Bot 被删除后，重新启动时由群聊校验成员。 */
+export const workflows = pgTable("workflows", {
+  id: id(),
+  definition: jsonb("definition").$type<import("@minibot/protocol/api").Workflow>().notNull(),
+  createdAt: createdAt(),
+});
+
+/** 群聊编号同时是实例编号。保存启动时的定义快照，执行状态由关联的任务提供。 */
+export const workflowRuns = pgTable("workflow_runs", {
+  chatId: text("chat_id")
+    .primaryKey()
+    .references(() => channels.id, { onDelete: "cascade" }),
+  memberId: text("member_id").notNull(),
+  definition: jsonb("definition").$type<import("@minibot/protocol/api").Workflow>().notNull(),
+  goal: text("goal").notNull(),
+  createdAt: createdAt(),
+  attempts: jsonb("attempts")
+    .$type<{ stepId: string; runId?: string; error?: string; messageId?: string }[]>()
+    .notNull()
+    .default([]),
+});
