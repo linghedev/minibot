@@ -274,7 +274,12 @@ export function createChangesService(db: Db, events: Events, hooks: ChangeHooks)
     return result.info;
   }
 
-  async function write(author: Author, args: Patch | ExternalPlan, runId?: string) {
+  async function write(
+    author: Author,
+    args: Patch | ExternalPlan,
+    runId?: string,
+    approve?: (tx: Executor, seq: number) => Promise<void>,
+  ) {
     const { docId } = args;
     const hash = digest(args);
     const key = digest([author.botId, "idempotencyKey" in args ? args.idempotencyKey : hash]);
@@ -297,6 +302,7 @@ export function createChangesService(db: Db, events: Events, hooks: ChangeHooks)
       if (!row) throw new AppError("not-found", "找不到这份文档");
       active(row);
       canWrite(row.access, author.botId);
+      await approve?.(tx, row.seq);
       const original = await docRepo.byKey(tx, docId, key);
       if (original) {
         if (original.digest !== hash) throw new AppError("conflict", "幂等键已用于不同操作");

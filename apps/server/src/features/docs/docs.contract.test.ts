@@ -93,12 +93,42 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
     assert.equal((await visitor.post(url + "/restore", {})).status, 401);
     const outline = await call<{ nodes: { id: string }[] }>({ op: "outline", docId });
     assert.ok(outline.nodes.some((n) => n.id === "quote"));
+    const pending = await call<{ pending: boolean }>({
+      op: "deliver",
+      docId,
+      summary: "待确认的询价",
+    });
+    assert.equal(pending.pending, true);
+    assert.equal((await web.get<DocSummary[]>("/api/docs")).body.length, 0);
+    const draft = (await web.get<import("@minibot/protocol/api").DraftInbox>("/api/drafts")).body
+      .items[0]!;
+    assert.equal(draft.docId, docId);
+    assert.equal(
+      (
+        await web.post("/api/drafts/" + draft.id, {
+          action: "approve",
+          version: 1,
+          text: "团队询价",
+        })
+      ).status,
+      200,
+    );
+    assert.equal((await web.get<DocSummary[]>("/api/docs")).body.length, 1);
+    await web.put("/api/drafts/policy/" + editor.id, {
+      reply: true,
+      notice: true,
+      document: false,
+    });
     assert.equal((await call<{ posted: boolean }>({ op: "deliver", docId })).posted, true);
     await call({ op: "deliver", docId });
     await call({ op: "publish", docId, seq: 1, summary: "第一期询价" });
     const chat = async () =>
       (await web.get<MessagePage>(`/api/chats/${editor.chatId}/messages`)).body.messages;
-    const reply = (await chat()).at(-1)!;
+    const posted = await chat();
+    assert.ok(
+      posted.some((m) => m.parts.some((p) => p.kind === "doc" && p.summary === "团队询价")),
+    );
+    const reply = posted.find((m) => m.parts.some((p) => p.kind === "deliverable"))!;
     assert.deepEqual(
       reply.parts
         .filter((p) => p.kind === "deliverable")
@@ -115,15 +145,35 @@ describe("文档入口", { skip: skipWithoutDatabase }, () => {
     const listed = async () => (await web.get<DocSummary[]>("/api/docs")).body;
     const delivery = await listed();
     assert.equal(delivery.length, 1);
+    await web.put("/api/drafts/policy/" + editor.id, { reply: true, notice: true, document: true });
     await call({
       op: "patch",
       docId,
       idempotencyKey: "name",
       expectedSeq: 1,
-      ops: [{ op: "configure", set: { title: "第二期询价" } }],
+      ops: [{ op: "configure", set: { title: "询价续期" } }],
+    });
+    const update = (await web.get<import("@minibot/protocol/api").DraftInbox>("/api/drafts")).body
+      .items[0]!;
+    assert.equal(update.text, "询价续期");
+    assert.equal((await web.get<DocPage>(url)).body.snapshot.title, quotation.title);
+    assert.equal(
+      (
+        await web.post("/api/drafts/" + update.id, {
+          action: "approve",
+          version: 1,
+          text: "第二期询价",
+        })
+      ).status,
+      200,
+    );
+    await web.put("/api/drafts/policy/" + editor.id, {
+      reply: true,
+      notice: true,
+      document: false,
     });
     assert.equal((await listed())[0]!.deliveredAt, delivery[0]!.deliveredAt);
-    assert.equal((await chat()).length, 2);
+    assert.equal((await chat()).length, 3);
     assert.equal((await web.get<DocPage>(url + "?seq=1")).body.snapshot.title, quotation.title);
     assert.equal(
       (await web.get<DocUpdates>(url + "/changes?since=1")).body.changes[0]?.delta.manifest?.title,
