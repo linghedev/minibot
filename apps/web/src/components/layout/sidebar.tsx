@@ -5,6 +5,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import {
+  filterConversations,
   sidebarSummary,
   sidebarItems,
   sidebarSections,
@@ -93,19 +94,25 @@ export function Sidebar({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
+  const archiveButton = useRef<HTMLButtonElement>(null);
   const [folded, setFolded] = useState(new Set<string>());
   const [reveal, setReveal] = useState(false);
   const items = sidebarItems(bots ?? [], chats ?? [], side.prefs);
   const byId = new Map(items.map((item) => [item.id, item]));
-  const { pinned, hidden, custom, bots: direct, groups } = sidebarSections(items);
+  const { pinned, archived, hidden, custom, bots: direct, groups } = sidebarSections(items);
   const names = [...new Set(items.flatMap((item) => (item.pref.group ? [item.pref.group] : [])))];
   const needle = side.text.trim().toLowerCase();
   const scope = side.scope && byId.get(side.scope);
-  const matches = scope
-    ? []
-    : items.filter((item) =>
-        [item.name, item.pref.group].some((value) => value?.toLowerCase().includes(needle)),
-      );
+  const matches = scope ? [] : filterConversations(items, needle);
+  const inArchive = side.archiveFilter !== undefined && !side.searching;
+  const archiveMatches = side.archiveFilter
+    ? filterConversations(archived, side.archiveFilter)
+    : archived;
+  const noGroups = chats && !chats.some((c) => c.kind === "group");
+  function closeArchive() {
+    side.setArchiveFilter(undefined);
+    requestAnimationFrame(() => archiveButton.current?.focus());
+  }
   function visit(item: SidebarItem) {
     if (item.pref.unread) side.change(item.id, { unread: false });
     side.clear();
@@ -153,7 +160,7 @@ export function Sidebar({
           <NavLink
             key={id}
             to={to}
-            aria-label={name}
+            aria-label={item.pref.pinned ? zh`${name}，已置顶` : name}
             title={name + "\n" + summary}
             className={`${iconRow} relative h-13.5`}
             onClick={() => visit(item)}
@@ -174,6 +181,10 @@ export function Sidebar({
           <span className="flex min-w-0 flex-1 flex-col gap-px">
             <span className="flex items-baseline gap-1.5 max-md:pr-8">
               <span className="min-w-0 flex-1 truncate text-title">{name}</span>
+              {item.pref.archived && !inArchive && (
+                <span className="shrink-0 text-label-sm text-muted-foreground">已归档</span>
+              )}
+              {item.pref.pinned && <span className="shrink-0 text-label-sm text-brand">置顶</span>}
               {lastAt !== undefined && (
                 <span
                   className={cn(
@@ -250,6 +261,30 @@ export function Sidebar({
           </Button>
           {createMenu}
         </div>
+      ) : inArchive ? (
+        <>
+          <div className="flex h-12 shrink-0 items-center justify-between pl-2.5">
+            <h2 className="text-title font-semibold">已归档</h2>
+            <Button variant="ghost" size="sm" onClick={closeArchive}>
+              返回主列表
+            </Button>
+          </div>
+          <Input
+            autoFocus
+            type="search"
+            aria-label="搜索已归档对话"
+            placeholder="搜索对话名称或分组"
+            value={side.archiveFilter}
+            onChange={(event) => side.setArchiveFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                closeArchive();
+              }
+            }}
+          />
+          <Hint>仅在当前浏览器对你生效，消息会保留。</Hint>
+        </>
       ) : side.searching ? (
         <>
           <div className="flex h-12 shrink-0 items-center gap-1 pl-1.5" data-action-owner>
@@ -327,7 +362,14 @@ export function Sidebar({
         </div>
       )}
       <div className="min-h-24 flex-1 space-y-1 overflow-y-auto overscroll-contain">
-        {!collapsed && (scope || needle) ? (
+        {!collapsed && inArchive ? (
+          <>
+            {archiveMatches.map(renderRow)}
+            {bots && chats && !error && !archiveMatches.length && (
+              <Hint>{archived.length ? "没有匹配的归档对话" : "还没有归档对话"}</Hint>
+            )}
+          </>
+        ) : !collapsed && (scope || needle) ? (
           <>
             {!scope && matches.length > 0 && (
               <>
@@ -406,22 +448,24 @@ export function Sidebar({
           </>
         ) : (
           <>
-            {pinned.length > 0 && (
-              <section>
-                {!collapsed && <Hint>置顶</Hint>}
-                {pinned.map(renderRow)}
-              </section>
-            )}
+            {!collapsed &&
+              bots &&
+              chats &&
+              items.length > 0 &&
+              archived.length === items.length && <Hint>所有对话都已归档</Hint>}
+            {pinned.length > 0 && <section aria-label="置顶对话">{pinned.map(renderRow)}</section>}
             {[...custom].map(([name, list]) => renderSection(name, list))}
-            {!collapsed && <GroupTitle>Bot</GroupTitle>}
+            {!collapsed && (direct.length > 0 || bots?.length === 0) && (
+              <GroupTitle>Bot</GroupTitle>
+            )}
             {!collapsed && bots?.length === 0 && (
               <Button variant="ghost" size="sm" onClick={onNewBot}>
                 新建第一个 Bot
               </Button>
             )}
             {direct.map(renderRow)}
-            {!collapsed && <GroupTitle>群聊</GroupTitle>}
-            {!collapsed && chats && !chats.some((c) => c.kind === "group") && (
+            {!collapsed && (groups.length > 0 || noGroups) && <GroupTitle>群聊</GroupTitle>}
+            {!collapsed && noGroups && (
               <Button variant="ghost" size="sm" onClick={onNewChat}>
                 新建第一个群聊
               </Button>
@@ -445,6 +489,20 @@ export function Sidebar({
         )}
       </div>
       <div className="mt-auto flex flex-col gap-0.5 pt-2">
+        {!collapsed && !inArchive && !side.searching && (
+          <Button
+            ref={archiveButton}
+            variant="ghost"
+            className="w-full justify-between"
+            onClick={() => side.setArchiveFilter("")}
+          >
+            <span>已归档</span>
+            <span className="flex items-center gap-1 text-muted-foreground">
+              {archived.length || null}
+              <Icon name="chevron-right" />
+            </span>
+          </Button>
+        )}
         {footer.map((link) => (
           <NavLink
             key={link.to}

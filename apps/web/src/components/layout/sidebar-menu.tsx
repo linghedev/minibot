@@ -58,19 +58,33 @@ export function SidebarMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onSelect={() => side.change(id, { pinned: !pref.pinned, hidden: false })}
-          >
-            {pref.pinned ? "取消置顶" : "置顶"}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              setValue("");
-              setChoosing(true);
-            }}
-          >
-            移动到分组
-          </DropdownMenuItem>
+          {pref.archived ? (
+            <DropdownMenuItem onSelect={() => side.change(id, { archived: false, hidden: false })}>
+              恢复到主列表
+            </DropdownMenuItem>
+          ) : (
+            <>
+              <DropdownMenuItem
+                onSelect={() => side.change(id, { pinned: !pref.pinned, hidden: false })}
+              >
+                {pref.pinned ? "取消置顶" : "置顶"}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => {
+                  setValue("");
+                  setChoosing(true);
+                }}
+              >
+                移动到分组
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => side.change(id, { archived: true, hidden: false })}>
+                归档对话
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => side.change(id, { hidden: !pref.hidden })}>
+                {pref.hidden ? "取消隐藏" : "隐藏对话"}
+              </DropdownMenuItem>
+            </>
+          )}
           <DropdownMenuItem onSelect={onSearch}>搜索此对话</DropdownMenuItem>
           {bot && (
             <DropdownMenuItem asChild>
@@ -82,9 +96,6 @@ export function SidebarMenu({
               {pref.unread ? "取消手动未读" : "标为未读"}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => side.change(id, { hidden: !pref.hidden })}>
-            {pref.hidden ? "取消隐藏" : "隐藏对话"}
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={choosing} onOpenChange={setChoosing}>

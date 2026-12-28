@@ -6,10 +6,11 @@ import { firstParagraph } from "#lib/notify/notify.ts";
 import { useEffect, useState } from "react";
 import type { Bot, Chat, MessageSearchPage } from "@minibot/protocol/api";
 
-/** 置顶和隐藏只影响展示，取消后可以回到原分组。手动未读独立于 server 的已读进度。 */
+/** 置顶、归档和隐藏只影响展示，取消后可以回到原分组。手动未读独立于 server 的已读进度。 */
 export type Preference = {
   pinned?: boolean;
   hidden?: boolean;
+  archived?: boolean;
   unread?: boolean;
   group?: string | undefined;
 };
@@ -27,6 +28,7 @@ export function readPreferences(raw: string | null): Map<string, Preference> {
       if (typeof id !== "string" || !item || typeof item !== "object") continue;
       prefs.set(id, {
         pinned: item.pinned === true,
+        archived: item.archived === true,
         hidden: item.hidden === true,
         unread: item.unread === true,
         group:
@@ -50,6 +52,7 @@ export function useSidebar(memberId: string, design = false) {
     } // 禁用站点存储时仍能在当前页面整理。
   });
   const [temporary, setTemporary] = useState(false);
+  const [archiveFilter, setArchiveFilter] = useState<string>();
   const [search, setSearch] = useState<{ text: string; scope?: string | undefined }>();
   const [q, setQuery] = useState("");
   const text = search?.text ?? "";
@@ -61,7 +64,8 @@ export function useSidebar(memberId: string, design = false) {
   function change(id: string, patch: Preference) {
     const next = new Map(prefs);
     const item = { ...prefs.get(id), ...patch };
-    if (item.hidden || item.group || item.pinned || item.unread) next.set(id, item);
+    if (item.archived || item.hidden || item.group || item.pinned || item.unread)
+      next.set(id, item);
     else next.delete(id);
     setPrefs(next);
     try {
@@ -79,6 +83,8 @@ export function useSidebar(memberId: string, design = false) {
   return {
     prefs,
     change,
+    archiveFilter,
+    setArchiveFilter,
     temporary,
     searching: search !== undefined,
     openSearch: (scope?: string) => setSearch({ text, scope }),
@@ -149,16 +155,18 @@ export function sidebarItems(
   ].toSorted((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
 }
 
-/** 隐藏优先于置顶，置顶优先于分组。不同来源的名称分开，用户可以建一个也叫「群聊」的组。 */
+/** 归档的对话只进归档列表。隐藏优先于置顶，置顶优先于分组。不同来源的名称分开，用户可以建一个也叫「群聊」的组。 */
 export function sidebarSections(items: readonly SidebarItem[]) {
   const pinned: SidebarItem[] = [],
+    archived: SidebarItem[] = [],
     hidden: SidebarItem[] = [],
     bots: SidebarItem[] = [],
     groups: SidebarItem[] = [];
   const custom = new Map<string, SidebarItem[]>();
   for (const item of items) {
     const { pref } = item;
-    if (pref.hidden) hidden.push(item);
+    if (pref.archived) archived.push(item);
+    else if (pref.hidden) hidden.push(item);
     else if (pref.pinned) pinned.push(item);
     else if (pref.group) {
       const list = custom.get(pref.group) ?? [];
@@ -166,5 +174,13 @@ export function sidebarSections(items: readonly SidebarItem[]) {
       custom.set(pref.group, list);
     } else (item.bot ? bots : groups).push(item);
   }
-  return { pinned, hidden, bots, groups, custom };
+  return { pinned, archived, hidden, bots, groups, custom };
+}
+
+/** 名称和分组都能用来找回对话，匹配时保留最近活动顺序。 */
+export function filterConversations(items: readonly SidebarItem[], text: string) {
+  const needle = text.trim().toLowerCase();
+  return items.filter((item) =>
+    [item.name, item.pref.group].some((value) => value?.toLowerCase().includes(needle)),
+  );
 }

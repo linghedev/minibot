@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Bot, Chat } from "@minibot/protocol/api";
-import { readPreferences, sidebarItems, sidebarSections, sidebarSummary } from "./sidebar.ts";
+import {
+  filterConversations,
+  readPreferences,
+  sidebarItems,
+  sidebarSections,
+  sidebarSummary,
+} from "./sidebar.ts";
 import { unavailableModels } from "./availability.ts";
 
 const bot: Bot = {
@@ -85,4 +91,47 @@ test("Bot 优先使用自己的模型，默认模型未选或已经断开时给�
     [...unavailableModels([bot, other], [{ ...providers[0]!, connected: false }], "p/m")],
     ["one", "two"],
   );
+});
+
+test("个人归档优先于置顶和分组，刷新后仍能按名称或分组找回，恢复后保留置顶和未读", () => {
+  const prefs = readPreferences(
+    JSON.stringify([
+      ["c1", { archived: true, pinned: true, group: "Release", unread: true }],
+      ["g", { archived: true, group: "发布" }],
+      ["g2", { archived: "true" }],
+      ["deleted", { archived: true }],
+    ]),
+  );
+  const sections = () => sidebarSections(sidebarItems([bot], chats, prefs));
+  const before = sections();
+  assert.deepEqual(
+    before.archived.map((item) => item.id),
+    ["g", "c1"],
+  );
+  assert.deepEqual(
+    before.groups.map((item) => item.id),
+    ["g2"],
+  );
+  assert.equal(
+    before.bots.length + before.pinned.length + before.hidden.length + before.custom.size,
+    0,
+  );
+  assert.deepEqual(
+    filterConversations(before.archived, "  releASE ").map((item) => item.id),
+    ["c1"],
+  );
+  assert.deepEqual(
+    filterConversations(before.archived, "讨论").map((item) => item.id),
+    ["g"],
+  );
+  assert.deepEqual(filterConversations(before.archived, "不存在"), []);
+  for (const id of ["c1", "g"]) prefs.set(id, { ...prefs.get(id), archived: false });
+  const restored = sections();
+  assert.equal(restored.archived.length, 0);
+  assert.deepEqual(
+    restored.pinned.map((item) => [item.id, item.unread]),
+    [["c1", true]],
+  );
+  assert.equal(restored.custom.get("发布")?.[0]?.id, "g");
+  assert.equal(sidebarSections(sidebarItems([bot], chats, new Map())).bots.length, 1);
 });
