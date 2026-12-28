@@ -8,6 +8,7 @@ import type { Bot, Chat, MessageSearchPage } from "@minibot/protocol/api";
 
 /** 置顶和隐藏只影响展示，取消后可以回到原分组。手动未读独立于 server 的已读进度。 */
 export type Preference = {
+  muted?: boolean;
   pinned?: boolean;
   hidden?: boolean;
   unread?: boolean;
@@ -26,6 +27,7 @@ export function readPreferences(raw: string | null): Map<string, Preference> {
       const [id, item] = entry;
       if (typeof id !== "string" || !item || typeof item !== "object") continue;
       prefs.set(id, {
+        muted: item.muted === true,
         pinned: item.pinned === true,
         hidden: item.hidden === true,
         unread: item.unread === true,
@@ -50,6 +52,16 @@ export function useSidebar(memberId: string, design = false) {
     } // 禁用站点存储时仍能在当前页面整理。
   });
   const [temporary, setTemporary] = useState(false);
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === key || event.key === null) {
+        setPrefs(readPreferences(event.newValue));
+        setTemporary(false);
+      }
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [key]);
   const [search, setSearch] = useState<{ text: string; scope?: string | undefined }>();
   const [q, setQuery] = useState("");
   const text = search?.text ?? "";
@@ -61,7 +73,7 @@ export function useSidebar(memberId: string, design = false) {
   function change(id: string, patch: Preference) {
     const next = new Map(prefs);
     const item = { ...prefs.get(id), ...patch };
-    if (item.hidden || item.group || item.pinned || item.unread) next.set(id, item);
+    if (item.muted || item.hidden || item.group || item.pinned || item.unread) next.set(id, item);
     else next.delete(id);
     setPrefs(next);
     try {
@@ -117,6 +129,8 @@ export type SidebarItem = {
   preview?: string | undefined;
   waiting?: boolean | undefined;
   unread: boolean;
+  unreadCount: number;
+  mentioned: boolean;
   pref: Preference;
 };
 
@@ -133,6 +147,8 @@ export function sidebarItems(
     return {
       id,
       pref,
+      unreadCount: chat?.unreadCount ?? 0,
+      mentioned: Boolean(chat?.unread && chat.mentioned),
       unread: Boolean(chat?.unread || pref.unread),
       lastAt: chat?.lastMessageAt,
       preview: chat?.preview,

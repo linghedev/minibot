@@ -123,3 +123,19 @@ test("重试最后一条或更早的回复，完成后都能重新标记已读",
   assert.notEqual(readMark(failed), readMark(retried));
   assert.notEqual(readMark(last, [failed, last]), readMark(last, [retried, last]));
 });
+
+test("实时 @ 后的普通消息保留提醒，翻页重放不重复计数，已读后清除", () => {
+  const { cache, chats } = fakeCache({ session, chats: [group] });
+  const ping = {
+    type: "message",
+    message: message({ parts: [{ kind: "text", text: "@我 来看一下" }] }),
+  } as const;
+  applyEvent(cache, ping);
+  applyEvent(cache, ping, me.id, true);
+  applyEvent(cache, { type: "message", message: message({ id: "m2" }) });
+  assert.equal(chats()[0]?.unreadCount, 2);
+  assert.equal(chats()[0]?.mentioned, true);
+  clearUnread(cache, "g");
+  assert.equal(chats()[0]?.mentioned, undefined);
+  assert.equal(chats()[0]?.unreadCount, undefined);
+});

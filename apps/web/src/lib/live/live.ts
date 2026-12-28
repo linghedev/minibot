@@ -109,7 +109,7 @@ function eventSink(client: QueryClient, memberId: string | undefined) {
     // 在缓存的通知里不直接改缓存，等这一轮通知结束。
     if (type === "success")
       queueMicrotask(() => {
-        for (const event of entry.events) applyEvent(client, event);
+        for (const event of entry.events) applyEvent(client, event, memberId, true);
       });
   });
 

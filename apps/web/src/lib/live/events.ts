@@ -167,7 +167,6 @@ function patchParts(
 }
 
 function onMessage(cache: EventCache, message: Message) {
-  markUnread(cache, message);
   cache.setQueryData<MessagePages>(
     chatQueries.messages(message.chatId).queryKey,
     (data) => data && insertMessage(data, message),
@@ -212,8 +211,14 @@ export function docKey(event: Extract<ServerEvent, { type: "doc.changed" }>) {
 
 /**
  * 按一条事件改缓存。`login` 的每一步由接入模型的弹窗自己处理（`lib/settings/use-model-login.ts`），这里只管它完成后要重新取的数据。
+ * @param replay 翻页后重放消息时只修复消息缓存，未读已在接收事件时计数。
  */
-export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: string): void {
+export function applyEvent(
+  cache: EventCache,
+  event: ServerEvent,
+  memberId?: string,
+  replay = false,
+): void {
   switch (event.type) {
     case "device.request": {
       if (!memberId) return;
@@ -266,7 +271,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       if (event.retry || event.run.endedAt !== undefined)
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
-      markRunEnded(cache, event);
+      if (!replay) markRunEnded(cache, event);
       patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
       return;
     case "login":
@@ -277,6 +282,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       }
       return;
     case "message":
+      if (!replay) markUnread(cache, event.message);
       onMessage(cache, event.message);
       return;
     case "part.delta":

@@ -71,6 +71,9 @@ export function SidebarMenu({
           >
             移动到分组
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => side.change(id, { muted: !pref.muted })}>
+            {pref.muted ? "取消免打扰" : "设为免打扰"}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={onSearch}>搜索此对话</DropdownMenuItem>
           {bot && (
             <DropdownMenuItem asChild>

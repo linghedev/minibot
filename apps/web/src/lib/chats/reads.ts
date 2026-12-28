@@ -5,7 +5,8 @@
  *
  * 未读的定义和 server 一致（`@minibot/protocol/api` 的 `ReadState`）：自己发的不算；Bot 的回复执行中不算，做完才算。
  */
-import type { Chat, Message, ServerEvent, SessionState } from "@minibot/protocol/api";
+import { mentionsMe } from "#lib/notify/notify.ts";
+import type { Member, Chat, Message, ServerEvent, SessionState } from "@minibot/protocol/api";
 import { accountQueries } from "#lib/account/queries.ts";
 import type { EventCache } from "#lib/live/events.ts";
 import { chatQueries } from "./queries.ts";
@@ -17,11 +18,11 @@ function patchChat(cache: EventCache, chatId: string, update: (chat: Chat) => Ch
   });
 }
 
-// 当前成员的 id。`EventCache` 只有改的操作：更新函数返回 `undefined` 表示不改，借它读出来。
-function meOf(cache: EventCache): string | undefined {
-  let me: string | undefined;
+// 当前成员。`EventCache` 只有改的操作：更新函数返回 `undefined` 表示不改，借它读出来。
+function meOf(cache: EventCache): Member | undefined {
+  let me: Member | undefined;
   cache.setQueryData<SessionState>(accountQueries.session().queryKey, (session) => {
-    if (session?.state === "signedIn") me = session.member.id;
+    if (session?.state === "signedIn") me = session.member;
     return undefined;
   });
   return me;
@@ -29,10 +30,9 @@ function meOf(cache: EventCache): string | undefined {
 
 /** 收到 `read` 事件：当前成员在某个浏览器里把一条对话读到了 `readAt`。比手里的 `readAt` 早的事件不用（只往后推）。 */
 export function applyRead(cache: EventCache, event: Extract<ServerEvent, { type: "read" }>): void {
-  patchChat(cache, event.chatId, (chat) =>
-    (chat.readAt ?? 0) > event.readAt
-      ? chat
-      : { ...chat, readAt: event.readAt, unread: event.unread },
+  const { type: _type, chatId, ...state } = event;
+  patchChat(cache, chatId, (chat) =>
+    (chat.readAt ?? 0) > event.readAt ? chat : { ...withoutUnread(chat), ...state },
   );
 }
 
@@ -49,8 +49,14 @@ export function makesUnread(message: Message, meId: string | undefined): boolean
 
 /** 收到一条新消息：不是当前成员自己发的就把那条对话标成未读（正在看、滚动在底部的对话由页面随后标记已读）。 */
 export function markUnread(cache: EventCache, message: Message): void {
-  if (!makesUnread(message, meOf(cache))) return;
-  patchChat(cache, message.chatId, (chat) => (chat.unread ? chat : { ...chat, unread: true }));
+  const me = meOf(cache);
+  if (!makesUnread(message, me?.id)) return;
+  patchChat(cache, message.chatId, (chat) => ({
+    ...chat,
+    unread: true,
+    unreadCount: (chat.unreadCount ?? 0) + 1,
+    ...(me && mentionsMe(message, me) && { mentioned: true }),
+  }));
 }
 
 /** 收到 `run` 事件：任务结束（完成、失败、已停止）时，它的回复这时才算一条新消息，对话标成未读。 */
@@ -59,12 +65,20 @@ export function markRunEnded(
   event: Extract<ServerEvent, { type: "run" }>,
 ): void {
   if (event.run.status === "running" || event.run.status === "lost") return;
-  patchChat(cache, event.chatId, (chat) => (chat.unread ? chat : { ...chat, unread: true }));
+  patchChat(cache, event.chatId, (chat) => ({
+    ...chat,
+    unread: true,
+    unreadCount: (chat.unreadCount ?? 0) + 1,
+  }));
+}
+
+function withoutUnread({ unreadCount: _count, mentioned: _mentioned, ...chat }: Chat): Chat {
+  return { ...chat, unread: false };
 }
 
 /** 标记已读的请求发出时先在本地消掉，不等 `read` 事件。server 算出来仍是未读时，事件会把它改回来。 */
 export function clearUnread(cache: EventCache, chatId: string): void {
-  patchChat(cache, chatId, (chat) => (chat.unread ? { ...chat, unread: false } : chat));
+  patchChat(cache, chatId, (chat) => (chat.unread ? withoutUnread(chat) : chat));
 }
 
 /** 判断要不要标记已读时看的几样东西。 */
