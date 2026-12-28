@@ -34,6 +34,8 @@ import { createEvents, type Events } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
 import { type AccountService, createAccountService } from "#features/account/account.service.ts";
 import { createInvitesRoutes } from "#features/account/invites.routes.ts";
+import { createApprovalsRoutes } from "#features/approvals/approvals.routes.ts";
+import { createApprovalsService } from "#features/approvals/approvals.service.ts";
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
@@ -141,6 +143,8 @@ type Modules = {
   db: Db;
   /** runner 的连接和执行中的任务。 */
   hub: Hub;
+  /** 团队成员发起和处理审批。 */
+  approvals: ReturnType<typeof createApprovalsService>;
   /** 往网页发事件（`/ws`）。 */
   events: Events;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）；没设时是 `undefined`，按网页的请求推断。 */
@@ -362,6 +366,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    approvals: createApprovalsService(db, events),
     im,
     db,
     hub,
@@ -467,6 +472,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDocsRoutes(deps.docs),
     createInvitesRoutes(account),
     createMembersRoutes(account),
+    createApprovalsRoutes(deps.approvals),
     createPasswordRoutes(account),
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),

@@ -42,6 +42,8 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { ApprovalsView } from "#views/approvals.tsx";
+import type { TeamApproval } from "@minibot/protocol/api";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -630,6 +632,49 @@ function DesignReset() {
   );
 }
 
+function DesignApprovals() {
+  const s = useDesign();
+  const [items, setItems] = useState<TeamApproval[]>(() => [
+    {
+      id: "sample",
+      title: "发布新版安装指南",
+      description: "已补充本地部署步骤，请确认后发布。",
+      requesterId: s.members.find((m) => m.id !== s.meId)!.id,
+      approverId: s.meId,
+      createdAt: Date.now(),
+      status: "pending",
+      opinion: "",
+    },
+  ]);
+  return (
+    <ApprovalsView
+      me={s.meId}
+      members={s.members}
+      items={items}
+      onCreate={async (body) =>
+        setItems((old) => [
+          {
+            id: crypto.randomUUID(),
+            title: body.title,
+            description: body.description,
+            requesterId: s.meId,
+            approverId: body.approverId,
+            status: "pending",
+            opinion: "",
+            createdAt: Date.now(),
+          },
+          ...old,
+        ])
+      }
+      onDecide={async (id, body) =>
+        setItems((old) =>
+          old.map((item) => (item.id === id ? { ...item, ...body, decidedAt: Date.now() } : item)),
+        )
+      }
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -649,6 +694,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="approvals" element={page(<DesignApprovals />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

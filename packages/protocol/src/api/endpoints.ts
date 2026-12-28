@@ -25,6 +25,7 @@ import type {
   SessionState,
   SignedIn,
 } from "./account.ts";
+import type { CreateApproval, DecideApproval, TeamApproval } from "./approvals.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
@@ -77,6 +78,12 @@ type ExtensionApi = ImApi & DocApi;
  */
 export type Api = ExtensionApi &
   DeviceApi & {
+    /** 只列出当前成员发起或负责处理的审批。 */
+    "GET /api/approvals": { response: TeamApproval[] };
+    /** 发起后由指定成员决定。 */
+    "POST /api/approvals": { body: CreateApproval; response: Ok };
+    /** 只接受待审批事项。 */
+    "POST /api/approvals/:id/decision": { body: DecideApproval; response: Ok };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 

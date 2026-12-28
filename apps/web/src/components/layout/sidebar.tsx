@@ -79,7 +79,9 @@ export function Sidebar({
   onRetry,
   onNewBot,
   onNewChat,
+  pendingApproval = false,
 }: {
+  pendingApproval?: boolean;
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
@@ -130,6 +132,7 @@ export function Sidebar({
     </DropdownMenu>
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
+    { to: paths.approvals, label: "审批", icon: "check" },
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];
@@ -457,6 +460,13 @@ export function Sidebar({
               <Icon name={link.icon} />
             </Round>
             {!collapsed && link.label}
+            {!collapsed && link.to === paths.approvals && pendingApproval && (
+              <span
+                className="size-2 rounded-full bg-brand"
+                aria-label="有待我审批的事项"
+                role="img"
+              />
+            )}
           </NavLink>
         ))}
         <NavLink

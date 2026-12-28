@@ -14,6 +14,7 @@ export type ChangedResource =
   | "machines"
   | "bots"
   | "chats"
+  | "approvals"
   | "members"
   | "settings"
   | "memory"

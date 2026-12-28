@@ -20,6 +20,7 @@ import type {
   Message,
   ServerEvent,
 } from "@minibot/protocol/api";
+import { approvalQueries } from "#lib/approvals/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -98,6 +99,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   machines: machineQueries.list().queryKey,
   bots: botQueries.list().queryKey,
   chats: chatQueries.list().queryKey,
+  approvals: approvalQueries.all(),
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,
   memory: teamMemoryQueries.memory().queryKey,
@@ -247,6 +249,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
     case "changed": {
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
+      // 对话删除后，审批记录保留，原消息链接随之失效。
+      if (event.resource === "chats") cache.invalidateQueries({ queryKey: approvalQueries.all() });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
