@@ -448,7 +448,7 @@ export function Composer({
             </Button>
             {review && (
               <span className="w-full text-attention">
-                发送将发起新请求，请先核对已执行的操作。
+                {typeof review === "string" ? review : "发送将发起新请求，请先核对已执行的操作。"}
                 {reference?.hasAttachments && "原附件需重新添加。"}
               </span>
             )}

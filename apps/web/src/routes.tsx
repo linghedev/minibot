@@ -9,6 +9,7 @@ import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
 import { ChatPage } from "#pages/chat.tsx";
 import { Gate } from "#pages/auth/gate.tsx";
+import { FormsPage, FillPage, ResultsPage } from "#pages/intake.tsx";
 import { HomePage } from "#pages/home.tsx";
 import { InvitePage } from "#pages/auth/invite.tsx";
 import { DevicesPage } from "#pages/devices.tsx";
@@ -38,6 +39,8 @@ export const router = createBrowserRouter([
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
       { path: "devices", element: <DevicesPage /> },
+      { path: "forms", element: <FormsPage /> },
+      { path: "forms/:id", element: <ResultsPage /> },
       { path: "library", element: <LibraryPage /> },
       {
         path: "docs/:docId",
@@ -60,6 +63,7 @@ export const router = createBrowserRouter([
     HydrateFallback: Loading,
     lazy: async () => ({ Component: (await import("#pages/doc.tsx")).SharedDocPage }),
   },
+  { path: "fill/:id", element: <FillPage /> },
   { path: "setup", element: <SetupPage /> },
   { path: "invite/:token", element: <InvitePage /> },
   { path: "reset/:token", element: <ResetPage /> },
