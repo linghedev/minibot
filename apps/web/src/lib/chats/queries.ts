@@ -16,7 +16,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
-import { insertMessage, olderCursor } from "./messages.ts";
+import { flattenMessages, insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
@@ -51,6 +51,28 @@ export const chatQueries = {
       getNextPageParam: olderCursor,
       // 切回一个看过的对话时不重取：事件一直在改它，重取只会把翻过的页全部再取一遍。
       staleTime: Infinity,
+    }),
+  /** 导出单独读取各页，不改对话滚动位置。读取失败时整次重试，避免把部分历史当成完整对话。 */
+  exportHistory: (chatId: string) =>
+    queryOptions({
+      queryKey: ["chatExport", chatId] as const,
+      gcTime: 0,
+      staleTime: Infinity,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        const pages = [];
+        let before: string | undefined;
+        do {
+          const page = await api("GET /api/chats/:id/messages", {
+            params: { id: chatId },
+            query: { before, limit: 200 },
+            signal,
+          });
+          pages.push(page);
+          before = olderCursor(page);
+        } while (before);
+        return flattenMessages({ pages, pageParams: [] });
+      },
     }),
   /** 删除一个群聊会一起删掉什么（消息条数、发到这里的例行任务），确认弹窗打开时取；每次打开都重新取。 */
   impact: (chatId: string) =>

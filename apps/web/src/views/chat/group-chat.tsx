@@ -34,6 +34,7 @@ function GroupChatHeader({
   lead,
   active,
   menu,
+  exportAction,
   onSave,
 }: {
   chat: GroupChat;
@@ -41,6 +42,7 @@ function GroupChatHeader({
   members: readonly MentionCandidate[];
   lead: MentionCandidate | undefined;
   active: ReadonlySet<string>;
+  exportAction: ReactNode;
   menu: ChatMenu | undefined;
   onSave: SaveGroupChat;
 }) {
@@ -72,6 +74,7 @@ function GroupChatHeader({
           </span>
         </div>
       </div>
+      {exportAction}
       <GroupChatSettingsDialog
         open={managing}
         onOpenChange={setManaging}
@@ -173,6 +176,7 @@ export function GroupChatView({
   onFillSecret,
   upload,
   menu,
+  exportAction,
 }: {
   chat: GroupChat;
   bots: GroupChatBots;
@@ -186,6 +190,7 @@ export function GroupChatView({
   onSave: SaveGroupChat;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
   upload: Uploader;
+  exportAction: ReactNode;
   menu?: ChatMenu;
 }) {
   const state = useChatState(chat.id);
@@ -218,6 +223,7 @@ export function GroupChatView({
   return (
     <div className="flex h-full flex-col">
       <GroupChatHeader
+        exportAction={exportAction}
         chat={chat}
         bots={bots}
         members={members}

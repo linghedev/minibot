@@ -2,6 +2,7 @@
  * Bot 页的对话常驻，按地址在旁边打开详情、例行任务、资料库或设置（PRD P-2）。
  * 工作环境状态来自 Bot；Runner 名称和高级设置的备选环境单独读取。
  */
+import { ChatExport } from "./chat-export.tsx";
 import { useMemo } from "react";
 import type { Bot, Machine, Owner } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
@@ -211,7 +212,13 @@ export function BotPage({ tab }: { tab: BotTab }) {
   if (!bot) return <NotFound what=" Bot" />;
   const machine = machines.data?.find((m) => m.id === bot.machineId);
   return (
-    <BotFrame key={bot.id} bot={bot} active={tab} chat={<BotConversation bot={bot} />}>
+    <BotFrame
+      exportAction={<ChatExport chatId={bot.chatId} title={bot.name} />}
+      key={bot.id}
+      bot={bot}
+      active={tab}
+      chat={<BotConversation bot={bot} />}
+    >
       {tab === "details" && <DetailsTab bot={bot} machine={machine} />}
       {tab === "routines" && <RoutinesTab bot={bot} />}
       {tab === "library" && <LibraryPage bot={bot} />}
