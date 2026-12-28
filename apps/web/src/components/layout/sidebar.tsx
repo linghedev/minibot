@@ -28,7 +28,7 @@ import {
 import { Input } from "#components/ui/input.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { zh } from "#lib/text/spacing.ts";
-import type { Bot, Chat, Member } from "@minibot/protocol/api";
+import type { Bot, Chat, Member, Project } from "@minibot/protocol/api";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
 import { cn } from "#lib/utils.ts";
@@ -79,6 +79,8 @@ export function Sidebar({
   onRetry,
   onNewBot,
   onNewChat,
+  projects,
+  onNewProject,
 }: {
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
@@ -90,6 +92,8 @@ export function Sidebar({
   onRetry?: () => void;
   onNewBot: () => void;
   onNewChat: () => void;
+  projects?: Project[] | undefined;
+  onNewProject?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -126,6 +130,7 @@ export function Sidebar({
       <DropdownMenuContent align={collapsed ? "start" : "end"}>
         <DropdownMenuItem onSelect={onNewBot}>新建 Bot</DropdownMenuItem>
         <DropdownMenuItem onSelect={onNewChat}>新建群聊</DropdownMenuItem>
+        {onNewProject && <DropdownMenuItem onSelect={onNewProject}>新建项目</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -406,6 +411,58 @@ export function Sidebar({
           </>
         ) : (
           <>
+            {onNewProject && (
+              <section>
+                {collapsed ? (
+                  <NavLink to={paths.projects} className={iconRow + " h-10"} aria-label="项目">
+                    <Icon name="board" />
+                  </NavLink>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <Link
+                        className="px-2.5 text-label-md text-muted-foreground hover:text-foreground"
+                        to={paths.projects}
+                      >
+                        项目
+                      </Link>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="新建项目"
+                        title="新建项目"
+                        onClick={onNewProject}
+                      >
+                        <Icon name="plus" />
+                      </Button>
+                    </div>
+                    {projects
+                      ?.filter((p) => !p.archived)
+                      .map((p) => (
+                        <NavLink
+                          key={p.id}
+                          to={paths.project(p.id)}
+                          className={row + " h-9 text-body-sm"}
+                        >
+                          <span
+                            className="ml-1 size-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: `var(--bot-${p.color})` }}
+                          />
+                          <span className="truncate">{p.name}</span>
+                        </NavLink>
+                      ))}
+                    {projects?.some((p) => p.archived) && (
+                      <Link
+                        className={row + " h-8 text-label-md text-muted-foreground"}
+                        to={paths.projects}
+                      >
+                        查看已归档项目
+                      </Link>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
             {pinned.length > 0 && (
               <section>
                 {!collapsed && <Hint>置顶</Hint>}

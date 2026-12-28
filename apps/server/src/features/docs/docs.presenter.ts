@@ -10,7 +10,7 @@ import type { DocumentRecord } from "./docs.repository.ts";
 export function presentDoc(
   row: Omit<
     DocumentRecord,
-    "manifest" | "createdAt" | "access" | "creationKey" | "creationHash"
+    "projectId" | "manifest" | "createdAt" | "access" | "creationKey" | "creationHash"
   > & { title: string; summary: string },
 ): DocSummary {
   return {

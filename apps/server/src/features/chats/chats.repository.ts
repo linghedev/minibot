@@ -135,7 +135,12 @@ export async function chatExists(db: Executor, id: string): Promise<boolean> {
  */
 export async function insertGroupChat(
   db: Executor,
-  values: { name: string; createdBy: string; leadBotId?: string | null | undefined },
+  values: {
+    projectId?: string | undefined;
+    name: string;
+    createdBy: string;
+    leadBotId?: string | null | undefined;
+  },
 ): Promise<string> {
   const [row] = await db.insert(channels).values(values).returning({ id: channels.id });
   // `insert … returning` 插一行就返回一行。
