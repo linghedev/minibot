@@ -7,7 +7,9 @@ import {
   type Message,
   type MessageReference,
 } from "@minibot/protocol/api";
-import { useState } from "react";
+import { messageLinks } from "#lib/bookmarks/links.ts";
+import { BookmarkFromChat } from "#components/bookmark-dialog.tsx";
+import { useContext, useState } from "react";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -140,6 +142,7 @@ export function MessageActions({
   dir: ConversationDirectory;
 }) {
   const { draft } = useChatState(message.chatId);
+  const bookmark = useContext(BookmarkFromChat);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -163,6 +166,7 @@ export function MessageActions({
     message.run?.status === "lost"
   )
     return null;
+  const links = open && bookmark ? messageLinks(text) : [];
   const original = author.kind === "bot" ? message.reference : undefined;
   const ref = text ? messageReference(message) : undefined;
   const canRegenerate =
@@ -227,6 +231,18 @@ export function MessageActions({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align={self ? "end" : "start"}>
+              {links.map((link) => (
+                <DropdownMenuItem
+                  key={link.url}
+                  title={link.url}
+                  onSelect={() => bookmark?.({ ...link, messageId: message.id })}
+                >
+                  <Icon name="link" />
+                  <span className="max-w-60 truncate">
+                    保存为书签{links.length > 1 && " · " + link.url}
+                  </span>
+                </DropdownMenuItem>
+              ))}
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >

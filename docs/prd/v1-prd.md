@@ -113,6 +113,7 @@
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
 | 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 | 2026-12-27 | 协议 7 增加插话回执和部分完成状态。支持公开工具原文回读、按需查找连接工具、查看上下文用量、查历史消息和记忆，以及在对话里确认或撤销技能草案。见 C-3、C-4、L-7 至 L-9、K-4、S-10、X-6 和 6.1 至 6.5 节。 |
+| 2026-12-28 | 团队书签支持从消息收藏链接、按分类和关键词查找、跳回原消息。 |
 
 ## 产品原则
 
@@ -500,6 +501,7 @@ apps/
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        bookmarks/        团队书签的读写和来源消息查询
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用
       cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
@@ -562,6 +564,7 @@ apps/
       views/docs/         正文容器、分享、资料库管理和写入权限
       offline.tsx         reader-plugin.ts 构建的单文件 HTML 阅读入口
       pages/team.tsx      取团队记忆、技能和连接
+      views/bookmarks.tsx 团队书签列表、搜索和分类筛选
       views/library.tsx   侧栏和 Bot 页共用的资料库
       views/settings/     通用、账号与安全、模型提供方、网页搜索与获取、团队配置、成员与邀请、团队记忆、技能和连接
       components/layout/settings-nav.tsx  设置页内的分组导航、搜索和内容区
@@ -784,6 +787,7 @@ sequenceDiagram
 | `mcp_results` | 按 Bot、会话、连接、授权版本和原工具名保存已抹掉凭证的完整结果 |
 | `skill_drafts` | 发起人、待确认内容、版本、归属、状态与可撤销时所需的原文件。`skills` 另存版本标识和修订号 |
 | `routines` | 所属 Bot、版本 `revision`、名称、指令、cron 与它的中文说法或一次性时间、时区（空表示用团队默认时区）、webhook 随机串、目标对话、是否启用、下次与上次触发时间、上次结果、累计次数 |
+| `bookmarks` | 团队共享的标题、网址、说明和分类。原消息删除时清空消息编号，保留书签。 |
 | `settings` | 团队记忆、模型、时区、旧加入密钥和团队助手一次性创建标记。部署者登记密钥不写入团队设置 |
 | `device_pairs`、`devices` | 配对码摘要和过期时间。设备绑定所有者、身份摘要和本机策略，另存共享、暂停、已启用能力、版本与撤销时间 |
 | `device_grants` | 绑定设备版本、成员或例行任务、指定工作环境、Bot、对话和资源范围，记录过期与撤销时间 |
