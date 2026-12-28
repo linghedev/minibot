@@ -3,6 +3,7 @@
  * 以及交给 view 的操作：发送、填凭证、上传附件。
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
+import { useCreateBlocker } from "#lib/blockers/queries.ts";
 import type { TaskDeviceTarget } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
@@ -51,6 +52,7 @@ export function useConversation(chatId: string) {
     select: deviceChoices,
   });
   const send = useSendMessage(chatId);
+  const { mutateAsync: onBlock } = useCreateBlocker();
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
@@ -128,6 +130,7 @@ export function useConversation(chatId: string) {
             onRetry: () => void refetchDevices(),
           }
         : { data: undefined, error: "连接恢复后才能选择设备。" },
+      onBlock,
       onRetry,
       refreshWorkspace,
       providers: providers.data ?? [],
@@ -156,6 +159,7 @@ export function useConversation(chatId: string) {
     devices.data,
     devices.error,
     refetchDevices,
+    onBlock,
     onRetry,
     refreshWorkspace,
     bots.data,

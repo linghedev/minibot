@@ -42,6 +42,8 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import type { Blocker } from "@minibot/protocol/api";
+import { BlockersView } from "#views/blockers.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -366,6 +368,49 @@ function DesignSkills({
 }
 
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
+function DesignBlockers() {
+  const s = useDesign();
+  const [items, setItems] = useState<Blocker[]>(() => [
+    {
+      id: "demo",
+      ownerId: s.meId,
+      problem: "支付沙箱还没有开通退款权限",
+      impact: "退款流程无法联调",
+      createdAt: Date.now() - 5400000,
+      resolvedAt: null,
+      result: null,
+      source: null,
+    },
+  ]);
+  return (
+    <BlockersView
+      items={items}
+      members={s.members}
+      meId={s.meId}
+      create={async (body) =>
+        setItems([
+          {
+            ...body,
+            id: crypto.randomUUID(),
+            createdAt: Date.now(),
+            resolvedAt: null,
+            result: null,
+            source: null,
+          },
+          ...items,
+        ])
+      }
+      resolve={async ({ id, result }) =>
+        setItems(
+          items.map((item) =>
+            item.id === id ? { ...item, resolvedAt: Date.now(), result } : item,
+          ),
+        )
+      }
+    />
+  );
+}
+
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
   const now = useNow(false);
@@ -649,6 +694,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="blockers" element={page(<DesignBlockers />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

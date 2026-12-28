@@ -22,6 +22,7 @@ import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
 import type {
+  CreateBlocker,
   Author,
   Bot,
   Member,
@@ -40,6 +41,7 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  onBlock?: (body: CreateBlocker) => Promise<unknown>;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
   im?: ImConversation;

@@ -29,6 +29,7 @@ import { fileQueries } from "#lib/files/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
+import { blockerQueries } from "#lib/blockers/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
@@ -103,6 +104,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   memory: teamMemoryQueries.memory().queryKey,
   providers: settingsQueries.providers().queryKey,
   deliverables: fileQueries.allDeliverables(),
+  blockers: blockerQueries.list().queryKey,
   skills: skillQueries.all(),
   connections: connectionQueries.list().queryKey,
 };
@@ -247,6 +249,9 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
     case "changed": {
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
+      // 删除对话或成员会清空阻塞上的来源或跟进人。
+      if (event.resource === "chats" || event.resource === "members")
+        cache.invalidateQueries({ queryKey: blockerQueries.list().queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
