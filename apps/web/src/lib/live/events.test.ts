@@ -416,3 +416,40 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
 });
+
+test("撤回事件原位替换跨页引用，重放先前的编辑不能恢复正文", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const original: Message = {
+    id: "a",
+    chatId: "c",
+    createdAt: 1,
+    author: { kind: "member", id: "u" },
+    parts: [{ kind: "text", text: "原文" }],
+  };
+  const quotedReply = {
+    ...original,
+    id: "b",
+    reference: { id: "a", author: original.author, text: "原文" },
+  };
+  const c = fakeCache({
+    [k(key)]: {
+      pages: [{ messages: [quotedReply] }, { messages: [original] }],
+      pageParams: [undefined, "b"],
+    },
+  });
+  const event: ServerEvent = {
+    type: "message.updated",
+    message: { ...original, revision: 2, parts: [], recalled: true },
+  };
+  assert.equal(chatOfEvent(event), "c");
+  applyEvent(c.cache, event);
+  applyEvent(c.cache, { type: "message.updated", message: { ...original, revision: 1 } });
+  const rows = flattenMessages(c.get<MessagePages>(key));
+  assert.deepEqual(
+    rows.map((m) => m.id),
+    ["a", "b"],
+  );
+  assert.equal(rows[0]?.recalled, true);
+  assert.equal(rows[1]?.reference?.text, "已撤回");
+  assert.ok(c.invalidated.includes(k(chatQueries.allSearches())));
+});

@@ -103,6 +103,11 @@ export function createRunsService(deps: RunsServiceDeps) {
     /** 在原回复上重试，不产生新消息或已读事件。 */
     retry: dispatcher.retry,
 
+    /** 和发送排在同一队列，避免引用在撤回之后才写入旧摘要。 */
+    revise(id: string, memberId: string, text?: string) {
+      return dispatcher.exclusive(() => deps.messages.revise(id, memberId, text));
+    },
+
     /** 只回传当前来源可见的消息片段。检索前过滤权限，返回前再检查任务是否已停止、混用身份或被移出群聊。 */
     async searchHistory(source: CallSource, args: SessionSearchArgs) {
       const run = live.get(source.jobId);

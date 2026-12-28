@@ -141,6 +141,8 @@ export const messages = pgTable(
     authorKind: text("author_kind", { enum: ["member", "bot", "routine"] }).notNull(),
     authorId: text("author_id").notNull(),
     clientMessageId: text("client_message_id"),
+    revision: integer("revision").notNull().default(0),
+    recalled: boolean("recalled").notNull().default(false),
     // 仅供原发送者重试与幂等核对。null 表示按需请求，空数组表示明确禁用设备。
     deviceTargets: jsonb("device_targets").$type<TaskDeviceTarget[]>(),
     routineId: text("routine_id"),

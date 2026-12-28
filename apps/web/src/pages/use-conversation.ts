@@ -14,7 +14,12 @@ import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
-import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import {
+  chatQueries,
+  useReviseMessage,
+  useRetryMessage,
+  useSendMessage,
+} from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -51,6 +56,7 @@ export function useConversation(chatId: string) {
     select: deviceChoices,
   });
   const send = useSendMessage(chatId);
+  const { mutateAsync: onRevise } = useReviseMessage();
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
@@ -128,6 +134,7 @@ export function useConversation(chatId: string) {
             onRetry: () => void refetchDevices(),
           }
         : { data: undefined, error: "连接恢复后才能选择设备。" },
+      onRevise,
       onRetry,
       refreshWorkspace,
       providers: providers.data ?? [],
@@ -156,6 +163,7 @@ export function useConversation(chatId: string) {
     devices.data,
     devices.error,
     refetchDevices,
+    onRevise,
     onRetry,
     refreshWorkspace,
     bots.data,

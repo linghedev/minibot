@@ -19,15 +19,18 @@ const Expanded = createContext<Map<string, boolean> | null>(null);
 export function ChatSession({
   chats,
   children,
+  watchRevisions,
   ...entry
 }: {
   chats: readonly { id: string }[] | undefined;
   children: ReactNode;
+  watchRevisions?: (revise: ReturnType<typeof createChatSession>["reviseQuote"]) => () => void;
 } & Entry) {
   const [session] = useState(createChatSession);
   useEffect(() => {
     if (chats) session.sync(chats);
   }, [chats, session]);
+  useEffect(() => watchRevisions?.(session.reviseQuote), [watchRevisions, session]);
   useEffect(() => session.dispose, [session]);
   return (
     <Session value={session}>

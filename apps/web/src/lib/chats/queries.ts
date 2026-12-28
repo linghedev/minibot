@@ -16,16 +16,17 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
-import { insertMessage, olderCursor } from "./messages.ts";
+import { reviseMessage, insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
   list: () => queryOptions({ queryKey: ["chats"] as const, queryFn: () => api("GET /api/chats") }),
   /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */
+  allSearches: () => ["messageSearch"] as const,
   search: (q: string, chatId?: string) =>
     infiniteQueryOptions({
-      queryKey: ["messageSearch", q, chatId] as const,
+      queryKey: [...chatQueries.allSearches(), q, chatId] as const,
       queryFn: ({ pageParam }) =>
         api("GET /api/chats/search", { query: { q, chatId, before: pageParam } }),
       initialPageParam: undefined as string | undefined,
@@ -156,5 +157,24 @@ export function useMarkRead() {
   return useMutation({
     mutationFn: ({ chatId, messageId }: { chatId: string; messageId: string }) =>
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
+  });
+}
+
+/** 不传文字时撤回。响应和实时事件都只更新原消息。 */
+export function useReviseMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text }: { id: string; text?: string }) =>
+      text === undefined
+        ? api("DELETE /api/messages/:id", { params: { id } })
+        : api("PATCH /api/messages/:id", { params: { id }, body: { text } }),
+    onSuccess: (message) => {
+      client.setQueryData(
+        chatQueries.messages(message.chatId).queryKey,
+        (data) => data && reviseMessage(data, message),
+      );
+      void client.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      void client.invalidateQueries({ queryKey: chatQueries.allSearches() });
+    },
   });
 }

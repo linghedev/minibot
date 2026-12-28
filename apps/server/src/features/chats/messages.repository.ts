@@ -6,7 +6,7 @@
  * 消息的先后按 `(created_at, id)` 排，在 SQL 里比较，不把时间取到 JS 里：数据库的时间精确到微秒，`Date` 只到毫秒，
  * 取出来再比会把同一毫秒里的消息排错。
  */
-import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
+import type { MessageReference, Part, SearchMessagesQuery } from "@minibot/protocol/api";
 import { and, desc, eq, inArray, isNull, gte, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
 import { imInputs, messages, runs } from "#core/db/schema/index.ts";
@@ -234,4 +234,45 @@ export async function repliesOfRuns(
     .select({ id: messages.id, runId: messages.runId, parts: messages.parts })
     .from(messages)
     .where(inArray(messages.runId, [...runIds]));
+}
+
+/** 在同一次写入里核对作者和撤回状态，避免并发编辑恢复已撤回的正文。 */
+export async function reviseMemberMessage(
+  tx: Executor,
+  id: string,
+  memberId: string,
+  text?: string,
+) {
+  const [row] = await tx
+    .update(messages)
+    .set({
+      revision: sql`${messages.revision} + 1`,
+      ...(text === undefined
+        ? { parts: [], recalled: true, reference: null }
+        : { parts: [{ kind: "text" as const, text }] }),
+    })
+    .where(
+      and(
+        eq(messages.id, id),
+        eq(messages.authorKind, "member"),
+        eq(messages.authorId, memberId),
+        isNull(messages.source),
+        eq(messages.recalled, false),
+        text === undefined
+          ? undefined
+          : sql`${kindIs("text")} and ${messages.parts}->0->>'text' <> '' and jsonb_array_length(${messages.parts}) = 1`,
+      ),
+    )
+    .returning();
+  return row;
+}
+
+/** 引用只保存一层摘要，与被引用的消息在同一事务内更新。 */
+export async function reviseReferences(tx: Executor, chatId: string, reference: MessageReference) {
+  await tx
+    .update(messages)
+    .set({ reference })
+    .where(
+      and(eq(messages.channelId, chatId), sql`${messages.reference}->>'id' = ${reference.id}`),
+    );
 }

@@ -319,3 +319,15 @@ test("发送期间不能更换本次设备，成功后新输入的文字不继�
   assert.equal(draft.snapshot().value, "第二条");
   assert.equal(draft.snapshot().deviceTargets, undefined);
 });
+
+test("编辑同步引用，撤回只移除引用，不覆盖正在输入的文字", () => {
+  const draft = createDraft();
+  const author = { kind: "member", id: "u" } as const;
+  draft.prepare("继续处理", "保留这段话", { id: "m", author, text: "原文" });
+  const message = { id: "m", author, chatId: "c", createdAt: 1 };
+  draft.reviseQuote({ ...message, parts: [{ kind: "text", text: "修订" }] });
+  assert.equal(draft.snapshot().reference?.text, "修订");
+  draft.reviseQuote({ ...message, parts: [], recalled: true });
+  assert.equal(draft.snapshot().reference, undefined);
+  assert.equal(draft.snapshot().value, "保留这段话");
+});

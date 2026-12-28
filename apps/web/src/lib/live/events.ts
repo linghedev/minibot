@@ -34,6 +34,7 @@ import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
   appendDelta,
+  reviseMessage,
   insertMessage,
   type MessagePages,
   type PartsChange,
@@ -61,6 +62,7 @@ export type EventCache = {
 };
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
+  "message.updated",
   "message",
   "device.request",
   "doc.changed",
@@ -116,6 +118,7 @@ function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly 
 /** 对话里的消息相关的事件（`message`、`part.delta`、`part`、`run`）属于哪个对话；别的事件返回 `undefined`。 */
 export function chatOfEvent(event: ServerEvent): string | undefined {
   switch (event.type) {
+    case "message.updated":
     case "message":
       return event.message.chatId;
     case "part.delta":
@@ -278,6 +281,14 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       return;
     case "message":
       onMessage(cache, event.message);
+      return;
+    case "message.updated":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.message.chatId).queryKey,
+        (data) => data && reviseMessage(data, event.message),
+      );
+      cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      cache.invalidateQueries({ queryKey: chatQueries.allSearches() });
       return;
     case "part.delta":
       patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
