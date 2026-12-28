@@ -1,4 +1,4 @@
-/** 输入框的 Bot 和技能选单共用候选焦点，提及选单另按光标的位置浮在对话上。 */
+/** 输入框的 Bot 和指令选单共用候选焦点，提及选单另按光标的位置浮在对话上。 */
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -12,6 +12,7 @@ export type MentionCandidate = { name: string; botId: string; detail: string; on
 /** 技能、Bot 和群聊全选共用选单的键盘焦点。 */
 export type Suggestion =
   | ({ kind: "bot" } & MentionCandidate)
+  | { kind: "manage" }
   | { kind: "all"; names: readonly string[] }
   | ({ kind: "skill" } & ReturnType<typeof skillChoices>[number]);
 
@@ -40,22 +41,26 @@ export function ComposerSuggestions({
   value: string;
 }) {
   const list = useRef<HTMLUListElement>(null);
+  const hasFooter = matches.at(-1)?.kind === "manage";
   useLayoutEffect(() => {
     const menu = list.current;
     const option = menu?.children[current];
     if (!menu || !option) return;
     const bounds = menu.getBoundingClientRect();
     const row = option.getBoundingClientRect();
+    // 固定在底部的管理入口会盖住列表末尾，键盘选中项要滚到它上方。
+    const footer = hasFooter ? menu.lastElementChild : null;
+    const bottom = footer && footer !== option ? footer.getBoundingClientRect().top : bounds.bottom;
     if (row.top < bounds.top) menu.scrollTop += row.top - bounds.top;
-    else if (row.bottom > bounds.bottom) menu.scrollTop += row.bottom - bounds.bottom;
-  }, [current]);
+    else if (row.bottom > bottom) menu.scrollTop += row.bottom - bottom;
+  }, [current, hasFooter]);
   const menu = (
     <ul
       key={active.start + ":" + active.query}
       ref={list}
       id={listId}
       role="listbox"
-      aria-label={mention ? "可以 @ 的 Bot" : "可用技能"}
+      aria-label={mention ? "可以 @ 的 Bot" : "可用指令"}
       className={cn(
         "overflow-y-auto overscroll-contain border bg-popover p-1 text-popover-foreground shadow-popover",
         mention
@@ -69,7 +74,7 @@ export function ComposerSuggestions({
         return (
           <li
             key={
-              c.kind === "bot" ? `bot-${c.botId}` : c.kind === "skill" ? `skill-${c.name}` : "all"
+              c.kind === "bot" ? `bot-${c.botId}` : c.kind === "skill" ? `skill-${c.name}` : c.kind
             }
             id={`${listId}-${i}`}
             role="option"
@@ -84,6 +89,7 @@ export function ComposerSuggestions({
             className={cn(
               "flex min-h-10 cursor-pointer items-center gap-2.5 px-2 py-1.5",
               mention ? "rounded-xl px-3 pointer-coarse:min-h-11" : "min-h-11 rounded-sm",
+              c.kind === "manage" && "sticky bottom-0 border-t bg-popover",
               i === current && "bg-selected",
             )}
           >
@@ -100,6 +106,8 @@ export function ComposerSuggestions({
                   Bot{detail && <span className="sr-only">，{detail}</span>}
                 </span>
               </>
+            ) : c.kind === "manage" ? (
+              <span className="text-label-lg text-brand">我的指令 · 新建和管理</span>
             ) : c.kind === "all" ? (
               <>
                 <span
