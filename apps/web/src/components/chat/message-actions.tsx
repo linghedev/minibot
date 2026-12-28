@@ -11,6 +11,15 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "#components/ui/dialog.tsx";
+import { Textarea } from "#components/ui/input.tsx";
 import { Button } from "#components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -53,6 +62,7 @@ export function QuotedMessage({
       title="查看原消息"
     >
       <span className="max-w-28 shrink-0 truncate font-medium">{name}</span>
+      {reference.revision === "edited" && <span className="shrink-0">已编辑</span>}
       <span className="truncate">{reference.text}</span>
       <Icon name="chevron-right" className="shrink-0" />
     </Link>
@@ -140,6 +150,7 @@ export function MessageActions({
   dir: ConversationDirectory;
 }) {
   const { draft } = useChatState(message.chatId);
+  const [mode, setMode] = useState<"edit" | "recall">();
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -157,13 +168,17 @@ export function MessageActions({
     message.run?.status === "cancelled";
   const text = messageText(message);
   if (
+    message.revision === "recalled" ||
     !text ||
     (failed && message.parts.every((p) => p.kind === "notice" || p.kind === "tool")) ||
     message.run?.status === "running" ||
     message.run?.status === "lost"
   )
     return null;
-  const original = author.kind === "bot" ? message.reference : undefined;
+  const original =
+    author.kind === "bot" && message.reference?.revision !== "recalled"
+      ? message.reference
+      : undefined;
   const ref = text ? messageReference(message) : undefined;
   const canRegenerate =
     bot && author.kind === "bot" && !failed && (!group || groupBotIds?.has(bot.id));
@@ -191,6 +206,14 @@ export function MessageActions({
   };
   return (
     <>
+      {mode && dir.onRevise && (
+        <RevisionDialog
+          mode={mode}
+          message={message}
+          onRevise={dir.onRevise}
+          close={() => setMode(undefined)}
+        />
+      )}
       {busy && (
         <span role="status" className="text-label-sm text-attention">
           这条对话正在发送消息，请稍后再试。
@@ -217,9 +240,6 @@ export function MessageActions({
             <Icon name={copy === "已复制" ? "check" : "copy"} />
           </Button>
           {copy && <span role="status">{copy}</span>}
-          <Button variant="ghost" size="sm" onClick={() => draft.quote(ref)}>
-            引用回复
-          </Button>
           <DropdownMenu open={open} onOpenChange={setOpen}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" aria-label="更多消息操作">
@@ -227,6 +247,13 @@ export function MessageActions({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align={self ? "end" : "start"}>
+              <DropdownMenuItem onSelect={() => draft.quote(ref)}>引用回复</DropdownMenuItem>
+              {self && !message.source && dir.onRevise && (
+                <>
+                  <DropdownMenuItem onSelect={() => setMode("edit")}>编辑消息</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setMode("recall")}>撤回消息</DropdownMenuItem>
+                </>
+              )}
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >
@@ -260,5 +287,73 @@ export function MessageActions({
         </div>
       )}
     </>
+  );
+}
+
+function RevisionDialog({
+  mode,
+  message,
+  onRevise,
+  close,
+}: {
+  mode: "edit" | "recall";
+  message: Message;
+  onRevise: NonNullable<ConversationDirectory["onRevise"]>;
+  close: () => void;
+}) {
+  const first = message.parts[0];
+  const [text, setText] = useState(first?.kind === "text" ? first.text : "");
+  const recall = mode === "recall";
+  const action = useAction(async () => {
+    await onRevise({
+      id: message.id,
+      body: recall ? { action: "recall" } : { action: "edit", text },
+    });
+    close();
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !action.pending) close();
+      }}
+    >
+      <DialogContent showCloseButton={!action.pending}>
+        <DialogHeader>
+          <DialogTitle>{recall ? "撤回消息？" : "编辑消息"}</DialogTitle>
+          <DialogDescription>
+            {recall
+              ? "消息和引用处将只显示撤回提示。已经派发的任务会继续执行。"
+              : "引用摘要会同步更新，已派发的任务不受影响。"}
+          </DialogDescription>
+        </DialogHeader>
+        {!recall && (
+          <Textarea
+            aria-label="消息正文"
+            rows={5}
+            value={text}
+            disabled={action.pending}
+            onChange={(e) => setText(e.target.value)}
+          />
+        )}
+        {action.error && (
+          <p role="alert" className="text-body-sm text-destructive">
+            {action.error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="ghost" disabled={action.pending} onClick={close}>
+            取消
+          </Button>
+          <Button
+            variant={recall ? "destructive-soft" : "default"}
+            disabled={action.pending}
+            onClick={() => void action.run()}
+          >
+            {action.pending ? "处理中…" : recall ? "确认撤回" : "保存"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

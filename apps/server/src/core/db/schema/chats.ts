@@ -149,6 +149,7 @@ export const messages = pgTable(
     fireId: text("fire_id"),
     // 只在写入时保存一层引用，原消息与引用随同一条对话一起删除。
     source: jsonb("im_source").$type<ImSource>(),
+    revision: text("revision", { enum: ["edited", "recalled"] }),
     reference: jsonb("reference").$type<MessageReference>(),
     parts: jsonb("parts").$type<Part[]>().notNull().default([]),
     runId: text("run_id")

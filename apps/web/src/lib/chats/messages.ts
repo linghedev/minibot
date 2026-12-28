@@ -5,6 +5,7 @@
  * `/ws` 上来的新消息都加进 `pages[0]`，所以它可能比一页的条数多。每次改动只换掉变了的那条消息和它所在的页，
  * 其余消息还是原来的对象，页面据此只重画变了的那条（`components/chat/conversation.tsx` 里的 `memo`）。
  */
+import { messageReference } from "@minibot/protocol/api";
 import type { Message, MessagePage, Part, ServerEvent } from "@minibot/protocol/api";
 
 /** 一个对话的消息缓存，和 TanStack Query 的 `InfiniteData<MessagePage, string | undefined>` 一致。 */
@@ -50,6 +51,25 @@ export function insertMessage(data: MessagePages, message: Message): MessagePage
   while (at > 0 && list[at - 1]!.createdAt > message.createdAt) at--;
   list.splice(at, 0, message);
   return { ...data, pages: [{ ...newest, messages: list }, ...rest] };
+}
+
+/** 原文可能还在未加载的页里，已加载的引用仍要同步更新。 */
+export function reviseMessage(data: MessagePages, source: Message): MessagePages {
+  const reference = messageReference(source);
+  return {
+    ...data,
+    pages: data.pages.map((page) => {
+      if (!page.messages.some((m) => m.id === source.id || m.reference?.id === source.id))
+        return page;
+      return {
+        ...page,
+        messages: page.messages.map((m) => {
+          if (m.id === source.id) return source;
+          return m.reference?.id === source.id ? { ...m, reference } : m;
+        }),
+      };
+    }),
+  };
 }
 
 /**

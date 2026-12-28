@@ -267,7 +267,7 @@ function GroupChatForm({
                 ))}
               </SelectContent>
             </Select>
-            <FieldHint>未点名、也未回复群内 Bot 时，由负责人回答。</FieldHint>
+            <FieldHint>未点名时由负责人回答，引用不改变收件人。</FieldHint>
           </div>
         </div>
         <DialogFooter className="flex-col border-t px-5 pt-3 pb-4">

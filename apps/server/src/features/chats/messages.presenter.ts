@@ -53,6 +53,7 @@ export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Messa
     ...(row.source && { source: row.source }),
     createdAt: row.createdAt.getTime(),
     parts: (extra.parts ?? row.parts).map(presentPart),
+    ...(row.revision && { revision: row.revision }),
     ...(row.reference && { reference: row.reference }),
     ...(extra.attachments && extra.attachments.length > 0 && { attachments: extra.attachments }),
     ...(extra.run && { run: extra.run }),

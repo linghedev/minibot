@@ -29,7 +29,7 @@ export type Chat = {
       name: string;
       /** 响应省略此字段表示全团队可用。限定名单的 Bot 全被删除时返回空数组，不能唤醒其他 Bot。 */
       memberBotIds?: string[] | undefined;
-      /** 没有点名或引用某个 Bot 时负责回复的 Bot。 */
+      /** 正文没有点名时负责回复的 Bot。 */
       leadBotId?: string | undefined;
       lastMessageAt?: number | undefined;
     } & ReadState)

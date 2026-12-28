@@ -35,6 +35,7 @@ import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
   appendDelta,
   insertMessage,
+  reviseMessage,
   type MessagePages,
   type PartsChange,
   replacePart,
@@ -62,6 +63,7 @@ export type EventCache = {
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "message",
+  "message.revised",
   "device.request",
   "doc.changed",
   "part.delta",
@@ -116,6 +118,7 @@ function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly 
 /** 对话里的消息相关的事件（`message`、`part.delta`、`part`、`run`）属于哪个对话；别的事件返回 `undefined`。 */
 export function chatOfEvent(event: ServerEvent): string | undefined {
   switch (event.type) {
+    case "message.revised":
     case "message":
       return event.message.chatId;
     case "part.delta":
@@ -275,6 +278,14 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: settingsQueries.providers().queryKey });
         cache.invalidateQueries({ queryKey: settingsQueries.settings().queryKey });
       }
+      return;
+    case "message.revised":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.message.chatId).queryKey,
+        (data) => data && reviseMessage(data, event.message),
+      );
+      cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      cache.invalidateQueries({ queryKey: ["messageSearch"] });
       return;
     case "message":
       onMessage(cache, event.message);
