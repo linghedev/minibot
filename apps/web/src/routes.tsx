@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { Loading, NotFound } from "#components/layout/layout.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
 import { SETTINGS_SECTIONS, settingsRoute } from "#lib/paths.ts";
+import { BugsPage } from "#pages/bugs.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
@@ -39,6 +40,7 @@ export const router = createBrowserRouter([
       { path: "chats/:chatId", element: <ChatPage /> },
       { path: "devices", element: <DevicesPage /> },
       { path: "library", element: <LibraryPage /> },
+      { path: "bugs", element: <BugsPage /> },
       {
         path: "docs/:docId",
         HydrateFallback: Loading,

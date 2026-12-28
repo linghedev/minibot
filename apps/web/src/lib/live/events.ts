@@ -30,6 +30,7 @@ import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
+import { bugQueries } from "#lib/bugs/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
@@ -101,6 +102,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,
   memory: teamMemoryQueries.memory().queryKey,
+  bugs: bugQueries.list().queryKey,
   providers: settingsQueries.providers().queryKey,
   deliverables: fileQueries.allDeliverables(),
   skills: skillQueries.all(),
@@ -247,6 +249,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
     case "changed": {
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
+      if (event.resource === "members" || event.resource === "chats")
+        cache.invalidateQueries({ queryKey: bugQueries.list().queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
