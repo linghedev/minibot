@@ -66,6 +66,14 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 | Search and read web pages    | Under Settings → Team, open [Web search and page retrieval](docs/deploy.en.md#web-search-and-page-retrieval). The built-in Exa index handles search by default. Direct fetches can reach local and internal sites from the workspace. |
 | Work with files and apps     | Enable [Browser Use or Office](docs/deploy.en.md#optional-components) as needed. [Pair a device](docs/deploy.en.md#pair-a-device) to request a file or interact with a Mac app.                                                       |
 
+## Build a web app with a bot
+
+Try asking a bot, “Make a team task list. Let us add tasks on the web and ask you to add or list tasks in chat. Show me a preview first.” The bot can write the frontend, backend, database migrations and tools it calls from chat. You can also start with the example under Apps (应用). Preview data stays separate when you publish.
+
+On Linux and macOS the server starts a shared workerd process on demand. Each app gets its own local Turso database. Team members can open the link without installing anything. Use local hosting with trusted authors and back up `MINIBOT_HOME/apps/` alongside PostgreSQL.
+
+You can [configure per-app subdomains and Cloudflare execution](docs/deploy.en.md#hosting-web-apps). Switching an existing app’s runtime keeps its link, database and files in place.
+
 ## Use your Mac as a device
 
 Sign in, then choose Devices → Connect this Mac (设备 → 接入这台 Mac…). Pick a dedicated directory and allow just the operations you need. You can also [pair from the CLI](docs/deploy.en.md#pair-a-device). Sign-in alone grants no device access.

@@ -113,6 +113,7 @@
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
 | 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 | 2026-12-27 | 协议 7 增加插话回执和部分完成状态。支持公开工具原文回读、按需查找连接工具、查看上下文用量、查历史消息和记忆，以及在对话里确认或撤销技能草案。见 C-3、C-4、L-7 至 L-9、K-4、S-10、X-6 和 6.1 至 6.5 节。 |
+| 2026-12-28 | 增加由 Bot 开发和调用的全栈 Web 应用，支持预览、版本发布、回退、应用授权、独立子域名及可更换的本地和 Cloudflare 托管环境（4.15、6.1、6.5）。 |
 
 ## 产品原则
 
@@ -302,7 +303,7 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 
 | ID | 需求 | 优先级 |
 |---|---|---|
-| P-1 | 点侧栏顶部的放大镜展开搜索（C-18），点「+」选择新建 Bot 或群聊。侧栏按最近活动排列 Bot 和群聊，显示名称、时间、未读标记（C-13）、最近消息摘要和需要处理的状态。底部依次显示「设备」「资料库」和当前成员。点成员头像或名称打开设置，侧栏收起时仍可点头像进入 | P0 |
+| P-1 | 点侧栏顶部的放大镜展开搜索（C-18），点「+」选择新建 Bot 或群聊。侧栏按最近活动排列 Bot 和群聊，显示名称、时间、未读标记（C-13）、最近消息摘要和需要处理的状态。底部依次显示「设备」「应用」「资料库」和当前成员。点成员头像或名称打开设置，侧栏收起时仍可点头像进入 | P0 |
 | P-2 | Bot 页以对话为主。点顶栏头像或名称查看详情，包括工作环境状态、职责、记忆、技能和连接。面板可切换到例行任务、资料库和设置。设置管理名称、职责、模型、思考强度、删除及高级工作环境变更。各面板有独立地址，窄屏使用独立面板 | P0 |
 | P-3 | 「设备」页管理接入、当前请求、暂停、共享、能力、持续授权、记录与解绑。旧 `/machines` 跳转 `/devices`。对话与设备页对同一操作共享审批状态，退出、切换账号和断线清除私有缓存 | P0 |
 | P-4 | 没有全局的例行任务列表，例行任务只在所属 Bot 的页面里查看和管理 | P0 |
@@ -403,6 +404,16 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 | DOC-7 | **复用**。Bot 可注册、查找、锁定、升级和停用组件及模板。复用设计时重新绑定数据与执行者。支持嵌套、事件和受限代码组件，代码不可用时显示静态内容。 | P0 |
 | DOC-8 | **历史记录**。成员从「…」进入只读历史视图，按时间与署名选择版本，逐项定位变化，打开留档链接。还原正文、本地数据或两者时生成新记录，保留后续历史与共享数据，不重复执行历史动作。访客没有历史入口。 | P0 |
 
+### 4.15 应用
+
+| ID | 需求 | 优先级 |
+|---|---|---|
+| APP-1 | 成员让 Bot 编写单体 Web 应用的前端、后端和迁移。也可从「应用」创建可运行的任务清单，再让 Bot 修改。一次提交生成一个完整版本，创建者从预览链接试用。 | P0 |
+| APP-2 | 逐版发布，预览和正式数据分开，旧页面不能向新版本提交。回退切换已发布的代码，保留正式数据。创建者可查看最近日志、停用和删除应用。 | P0 |
+| APP-3 | 正式版默认团队可用，可限本人、指定成员或公开给匿名访客。创建者独自管理权限和版本。应用只能使用自己的数据库、键值和文件。调用模型、指定 Bot、通知当前成员和访问指定 HTTPS 站点均需创建者授权，预览和匿名请求不能使用这些权限。 | P0 |
+| APP-4 | 成员直接发起的任务可用 `app`。Bot 按成员身份调用版本登记的业务工具，与网页共用后端和数据。应用调用 Bot 只带指定角色、模型与当次正文，不能递归使用工具。 | P0 |
+| APP-5 | 默认在 Server 所在机器运行，成员打开链接即可使用。配置通配符域名后正式版使用独立子域。部署者可接入 Cloudflare，成员可选新应用的运行环境。变更默认值不改变已有应用的数据归属。创建者可单独切换现有应用的执行环境。切换同时核对正式和预览版本，保留原数据库和文件。 | P0 |
+
 ## 5. 设计取舍
 
 为了极简，下面这些 v1 明确不做：
@@ -448,6 +459,7 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 |---|---|---|
 | 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 7 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
+| 应用托管 | Server 通过 `AppBuilder` 编译，按持久化的标识选择 `BackendProvider`，组合 `AppRuntime` 和 `AppStorage` | esbuild、Hono、React、React DOM、本地 workerd 和 `@tursodatabase/database` 都由 CLI 安装。可选 Cloudflare 网关使用 Dynamic Workers、R2 和 `@tursodatabase/serverless` |
 | `@minibot/doc` | 独立 ESM 包，在其他应用使用时运行 `pnpm --filter @minibot/doc pack:local` 生成本地安装包 | Zod、marked、fflate、@noble/hashes，阅读器按需使用 React 19 |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `desktop` | macOS 单团队客户端，加载已选 HTTPS 站点，支持独立配对本机设备。`pnpm dev:desktop` 运行开发版，`pnpm build:desktop` 独立生成 .app 和 DMG | Electron、Zod、`@minibot/protocol`、`@minibot/runner` 的设备入口及组件清单、esbuild、@electron/packager、@electron/fuses |
@@ -470,6 +482,7 @@ AGENTS.md                 写代码的规则：命令、注释、提交、反复
 DESIGN.md                 界面规范
 docs/architecture.md      代码结构与写法：目录、分层、zod 校验、# 别名、错误、测试、lint 守住的规定
 docs/deploy.md            启动、站点、登记工作环境、设备、凭证、系统服务、HTTPS 和升级恢复
+deploy/apps-cloudflare/   可选的独立网关，按该目录的 README 安装，用 npm test 和 npx wrangler deploy --dry-run 检查
 docs/workspace-devices/   设计、验收、升级前只读清单和恢复副本授权清理脚本
 apps/
   cli/                    发布的包 @linghe28322/minibot（命令 minibot）
@@ -482,7 +495,7 @@ apps/
       tools.ts            由 server 执行的工具调用（call）按种类登记处理函数的表，一种一行
       job-context.ts      下发任务时由各功能提供的字段：Bot 记忆、技能清单、连接工具、附件清单
       core/               不认识具体功能的底座
-        db/               连接、检查版本、执行迁移（client.ts）；表定义，一组相关的表一个文件（schema/，32 张表，6.5 节）
+        db/               连接、检查版本、执行迁移（client.ts）；表定义，一组相关的表一个文件（schema/，见 6.5 节）
         http/             接口共用的零件：登录会话的 cookie、请求体和查询参数的校验、出错时转成状态码、任务令牌鉴权
         ws/               两个 WebSocket 入口 /ws/runner 和 /ws，推给网页的事件
         hub/              runner 连接、任务下发与事件汇总、任务令牌
@@ -490,6 +503,7 @@ apps/
         errors.ts         业务错误 AppError：带种类，网页接口按种类转成状态码
       features/           一个功能一个目录，文件按层分后缀：*.routes.ts、*.service.ts、*.repository.ts、*.presenter.ts、*.tool.ts
         account/          账号：登录会话、首个账号、邀请、成员、改密码和重置链接
+        apps/             应用开发工具、构建、版本、权限、子域路由及 runtime/、storage/、cloudflare/ 适配器
         bots/             Bot 管理、首次团队助手、默认工作环境分配与高级更换
         chats/            对话、群聊、消息、引用、搜索、未读，以及任务：唤醒和派发、首轮工具选择（initial-tools.ts）、背景、流式推送、结束时落库、提示词
         im/               聊天软件、绑定、收发队列与 im 工具。飞书、钉钉、企微智能机器人、QQ 分别使用 @larksuiteoapi/node-sdk、dingtalk-stream、@wecom/aibot-node-sdk、@tencent-connect/qqbot-nodejs。Discord 用 discord.js。Slack、WhatsApp Cloud 用 chat 和 @chat-adapter 的平台包、state-memory。企微回调用 @wecom/crypto 和 fast-xml-parser。网页用 qrcode.react 画授权二维码
@@ -524,7 +538,7 @@ apps/
       connection/         和 server 的连接：握手、断线重连、补发（connection.ts），由 server 执行的工具调用（calls.ts）
       jobs/               任务执行、Pi Durable（pi.ts）、上下文用量（context.ts）、重复调用检测（progress.ts）、会话压缩、恢复和事件补发
       tools/              受限文件和命令、公开结果存取（results.ts）、网页服务调用和直接获取（用 htmlparser2 解析 HTML）
-      features/           每项功能在 features.ts 登记，含 office、browser、computer、设备、分工、例行任务、文档、技能、交付、记忆、历史检索、结果回读、附件、连接与 im 工具
+      features/           每项功能在 features.ts 登记，含 office、browser、computer、设备、分工、例行任务、文档、应用、技能、交付、记忆、历史检索、结果回读、附件、连接与 im 工具
       machine/            数据目录、环境身份、记忆、工作区和文件隔离
       cli/                启动、服务安装、拒绝提示、可选组件的安装与状态管理、components doctor office 和 computer 自检
     build.ts              调用 bun build --compile 编译各平台的可执行文件（pnpm build:runner）
@@ -559,6 +573,7 @@ apps/
       pages/library.tsx   按团队或 Bot 范围、关键词和类型分页取已交付的文件和文档
       pages/doc.tsx       团队阅读页与外部分享页
       lib/docs/           文档请求、同步、离线导出、代码组件的 Worker
+      views/apps/         应用列表、新建、版本、运行环境、访问范围和授权
       views/docs/         正文容器、分享、资料库管理和写入权限
       offline.tsx         reader-plugin.ts 构建的单文件 HTML 阅读入口
       pages/team.tsx      取团队记忆、技能和连接
@@ -784,7 +799,8 @@ sequenceDiagram
 | `mcp_results` | 按 Bot、会话、连接、授权版本和原工具名保存已抹掉凭证的完整结果 |
 | `skill_drafts` | 发起人、待确认内容、版本、归属、状态与可撤销时所需的原文件。`skills` 另存版本标识和修订号 |
 | `routines` | 所属 Bot、版本 `revision`、名称、指令、cron 与它的中文说法或一次性时间、时区（空表示用团队默认时区）、webhook 随机串、目标对话、是否启用、下次与上次触发时间、上次结果、累计次数 |
-| `settings` | 团队记忆、模型、时区、旧加入密钥和团队助手一次性创建标记。部署者登记密钥不写入团队设置 |
+| `hosted_apps`、`app_releases`、`app_events` | 所有者、地址、授权、存储与代码执行环境、版本指针，逐版保存源码、构建结果和可调用工具，另记操作日志。业务数据随应用存放在所选环境 |
+| `settings` | 团队记忆、模型、应用默认运行环境、时区、旧加入密钥和团队助手一次性创建标记。部署者登记密钥不写入团队设置 |
 | `device_pairs`、`devices` | 配对码摘要和过期时间。设备绑定所有者、身份摘要和本机策略，另存共享、暂停、已启用能力、版本与撤销时间 |
 | `device_grants` | 绑定设备版本、成员或例行任务、指定工作环境、Bot、对话和资源范围，记录过期与撤销时间 |
 | `device_operations`、`device_calls` | 记录任务、调用 ID 对应的操作、范围摘要、决策版本、结果分类和时间。原始内容与私有命令不持久化到此处 |

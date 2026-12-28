@@ -63,6 +63,9 @@ npm downloads the package dependencies during installation. A standalone Runner 
 | `DATABASE_URL` | Server | Required PostgreSQL connection URL. |
 | `HOST`, `PORT` | Server | Defaults to all interfaces on port 3000. Bind to `127.0.0.1` behind a local proxy. |
 | `MINIBOT_URL` | Server | Canonical site root such as `https://bot.example.com`. Needed for remote pairing and externally usable links. Omit user info, paths, queries and fragments. |
+| `MINIBOT_APPS_DOMAIN` | Server | Optional wildcard domain suffix for [app links](#hosting-web-apps). Requires HTTPS on the main site. |
+| `MINIBOT_APPS_GATEWAY` | Server | Optional HTTPS root URL of the Cloudflare app gateway. Set this together with the token. |
+| `MINIBOT_APPS_TOKEN` | Server | Random secret of at least 32 characters matching the gateway’s `MINIBOT_TOKEN`. Keep it out of app code. |
 | `MINIBOT_HOME` | Server and each Runner | The local data directory, default `~/.minibot`. Keep the same account and path when restarting. Give separate installations separate directories. |
 | `MINIBOT_WORKSPACE_KEY` | Server and an extra workspace's first connection | Operator-controlled registration secret. `MINIBOT_JOIN_KEY` grants neither workspace nor device access. |
 | `MINIBOT_DEVICE_HOME` | Device Runner | Separate device identity directory, default `~/.minibot-device`. Keep it outside the workspace and allowed device roots. |
@@ -117,6 +120,18 @@ For a local build, run `pnpm dev:desktop` or `pnpm build:desktop` on a Mac. The 
 ### Static designs
 
 Run `pnpm --filter @minibot/web build --mode design` to replace the contents of `dist/design/`. Serve that directory at the site root with unmatched paths falling back to `index.html`. Visit `/design` for the gallery. It uses example data and needs no running server or Runner. Do not enter real credentials.
+
+## Hosting web apps
+
+On Linux and macOS, keep the platform-specific optional packages for workerd, Turso and esbuild when installing miniBot. Use a single server instance with permission to execute the binaries and write to its temporary and data directories. Under Apps → New app (应用 → 新建应用), create the example, add a task in preview and reload it. After publishing, open the live app and check that its list starts empty. The creator controls versions, access and capabilities. A published app is available to the team by default. The [preview screen](apps/preview.png) shows the version awaiting publication. The [published app](apps/published.png) shows the live link and release log.
+
+**Local execution.** One shared workerd process starts on demand and exits after a minute of inactivity. Running code times out after 30 seconds. Recycling a stalled process can interrupt other apps. The dynamic loader is experimental. Only allow trusted authors and review [workerd’s guidance on operating system isolation](https://github.com/cloudflare/workerd#security) before widening access. Apps get no network access by default. Only signed-in members using the live app can use the HTTPS sites, bots, model and notifications the creator approves. A public app can expose read and write operations to anonymous users.
+
+**Subdomains.** The main site serves apps by default. To publish an app named `tasks` at `https://tasks.apps.example.com/`, point wildcard DNS for `*.apps.example.com` at your proxy and install a matching TLS certificate. Set `MINIBOT_URL=https://bot.example.com` and `MINIBOT_APPS_DOMAIN=apps.example.com`, then restart. Keep the main site outside the app domain. Forward both hosts to the same server, preserve Host and Origin and reject other hosts. Disable caching for the app routes `/`, `/_session` and `/_request`. Private apps exchange a one-time ticket from the main site for a short-lived app session. Signing out on the main site revokes it.
+
+**Cloudflare.** Follow the [gateway setup guide (Chinese)](../deploy/apps-cloudflare/README.md) to provision a Worker, R2 and Turso Cloud. Configure both gateway variables above and restart. Keep the server online. Apps → Runtime (应用 → 运行环境) sets the default for new apps. For an existing app, the creator can select Change runtime (更换运行环境) in its details. The new runtime processes the backend code, requests and data used in each call for both preview and live versions. Keep the original storage configuration in place. Switching runtimes leaves the database, keys and files where they are.
+
+**Backups.** PostgreSQL holds app metadata, source files, builds, versions and logs. Stop the server and back up PostgreSQL and `MINIBOT_HOME/apps/` together for local apps. The default directory is `~/.minibot/apps/`. Restore both from the same point in time. Back up the R2 bucket and Turso databases for remote storage. Rolling back code keeps the current data and schema, so keep migrations compatible with earlier versions.
 
 ## Messaging channels
 
@@ -289,7 +304,7 @@ The installer prints the privileged command with the environment variable names 
 
 ## Upgrade and restore
 
-Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 7. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history.
+Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 7. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history. Migration `0024_hosted_apps` adds the app catalog, releases, logs and default runtime setting. See [app backups](#hosting-web-apps) before upgrading.
 
 Workspace Runners store web and local results under `bots/<botId>/results/<sessionId>/`. The server stores redacted MCP results in PostgreSQL and checks current access on each read. Each store keeps up to 128 results and 64 MiB per bot and session. References expire after seven days. Quotas can remove older results sooner. Work logs and conversation histories have separate lifetimes. Direct fetch accepts responses up to 4 MiB and provider responses are limited to 2 MiB.
 
