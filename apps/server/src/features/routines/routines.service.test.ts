@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { RoutineArgs } from "@minibot/protocol";
-import type { Bot, Chat, MessagePage, ServerEvent } from "@minibot/protocol/api";
+import type {
+  Bot,
+  Chat,
+  HookEvent,
+  MessagePage,
+  Routine,
+  ServerEvent,
+  TriggerResult,
+} from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import type { Clock } from "./scheduler.service.ts";
 import { WEBHOOK_BODY_MAX, webhookText } from "./webhook.ts";
@@ -574,6 +582,58 @@ describe("例行任务", { skip: skipWithoutDatabase }, () => {
     });
     assert.equal(res.status, 202);
     assert.equal(jobs(fileServer).length, before);
+    const { fireId } = (await res.json()) as TriggerResult;
+    say(host, jobs(host).at(-1).jobId, "已收到群聊事件");
+    await settle();
+    const history = await web.get<HookEvent[]>(`/api/triggers/${idIn(created)}/events`);
+    assert.equal(history.body[0]?.reply, "已收到群聊事件");
+    assert.equal(history.body[0]?.id, fireId);
+    assert.ok((await byFire(group.id, fireId)).some((m) => m.author.kind === "bot"));
+  });
+
+  test("事件触发：过滤后改规则重放，保留原文并独立记录 Bot 回复", async () => {
+    const guest = testClient(deps.http);
+    assert.equal((await guest.get("/api/triggers")).status, 401);
+    const hook = (
+      await web.post<Routine>("/api/triggers", {
+        botId: hostBot.id,
+        name: "发布通知",
+        instruction: "总结发布内容",
+        filter: { field: "release.action", value: "published" },
+      })
+    ).body;
+    assert.equal(hook.chatId, hostBot.chatId);
+    const path = new URL(hook.webhook!).pathname;
+    const body = '{ "release": {"action":"created"} }';
+    const before = jobs(host).length;
+    const response = await deps.http.request(path, { method: "POST", body });
+    assert.deepEqual(await response.json(), { filtered: true });
+    assert.equal(jobs(host).length, before);
+    const history = async () =>
+      (await web.get<HookEvent[]>(`/api/triggers/${hook.id}/events`)).body;
+    const first = (await history())[0]!;
+    assert.equal(first.status, "filtered");
+    assert.equal(first.request.body, body);
+    const updated = await web.patch<Routine>(`/api/triggers/${hook.id}`, {
+      filter: { field: "release.action", value: "created" },
+    });
+    assert.equal(updated.body.webhook, hook.webhook);
+    const replay = await web.post<TriggerResult>(`/api/trigger-events/${first.id}/replay`);
+    assert.equal(replay.status, 202);
+    assert.equal(jobs(host).length, before + 1);
+    say(host, jobs(host).at(-1).jobId, "已创建版本");
+    await settle();
+    const [event, original] = await history();
+    assert.deepEqual(original, first);
+    assert.equal(event?.replayOf, first.id);
+    assert.equal(event?.id, replay.body.fireId);
+    assert.equal(event?.reply, "已创建版本");
+    assert.equal(event?.status, "succeeded");
+    assert.equal(event?.request.body, body);
+    assert.ok(
+      (await byFire(hostBot.chatId, replay.body.fireId)).some((m) => m.author.kind === "bot"),
+    );
+    await web.delete(`/api/routines/${hook.id}`);
   });
 
   test("停用的到点不触发；Bot 被删后例行任务被级联删除，定时器到点时清掉", async () => {

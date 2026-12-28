@@ -76,6 +76,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "doc_shares",
         "documents",
         "files",
+        "hook_events",
         "im_accounts",
         "im_apps",
         "im_codes",

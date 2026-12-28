@@ -14,7 +14,7 @@
  * - Bot 被删、机器被移除时例行任务由外键级联删除，没有人通知这里：定时器到点时再查一次，不在了就丢掉这个定时器。
  */
 import { randomUUID } from "node:crypto";
-import type { Author, RunStatus } from "@minibot/protocol/api";
+import type { Author, RunStatus, HookRequest } from "@minibot/protocol/api";
 import { usesScheduledGrant } from "#features/devices/operations.repository.ts";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
@@ -24,6 +24,7 @@ import {
   deleteFiredOnce,
   disableExpired,
   failRunning,
+  finishHook,
   findFireReply,
   findRoutine,
   listAllRoutines,
@@ -33,7 +34,7 @@ import {
   setNextAt,
 } from "./routines.repository.ts";
 import { formatTime, nextCronRun } from "./schedule.ts";
-import { type HookRequest, webhookText } from "./webhook.ts";
+import { webhookText } from "./webhook.ts";
 
 // setTimeout 能等的最长时间（毫秒），超过时 Node 会立即触发。
 const MAX_WAIT = 2 ** 31 - 1;
@@ -99,6 +100,7 @@ export type SchedulerDeps = {
 };
 
 type Fire = {
+  hookBotId?: string;
   routineId: string;
   deferredRemoval?: { onceAt: Date; botId: string };
   // `dispatch` 返回之前是 `undefined`：这期间做完的任务先放在 `early`。
@@ -262,7 +264,13 @@ export function createScheduler(deps: SchedulerDeps) {
         : fire.partial
           ? "partial"
           : "succeeded";
-    enqueue(`更新例行任务 ${fire.routineId} 的状态`, () => setStatus(fireId, status));
+    enqueue(`更新例行任务 ${fire.routineId} 的状态`, async () => {
+      if (fire.hookBotId) {
+        const reply = await findFireReply(db, { fireId, botId: fire.hookBotId });
+        await finishHook(db, fireId, status, reply ? replyText(reply.parts, reply.status) : null);
+      }
+      await setStatus(fireId, status);
+    });
   }
 
   deps.onEnded((run) => {
@@ -295,7 +303,11 @@ export function createScheduler(deps: SchedulerDeps) {
     return `${head}，${state}：\n\n${text || "（没有文字）"}`;
   }
 
-  async function fireNow(id: string, via: Via, request?: HookRequest): Promise<string | undefined> {
+  async function fireNow(
+    id: string,
+    via: Via,
+    request?: HookRequest & { eventId: string },
+  ): Promise<string | undefined> {
     const row = await findRoutine(db, id);
     if (!row) return undefined;
     const document = await deps.document?.(id);
@@ -308,12 +320,13 @@ export function createScheduler(deps: SchedulerDeps) {
         `\n\n本任务维护文档「${document.title}」，docId 为 ${document.docId}。先用 doc 按需读取，只更新有变化的节点和记录。`
       : row.instruction;
     const timezone = row.timezone ?? (await deps.defaultTimezone());
-    const fireId = randomUUID();
+    const fireId = request?.eventId ?? randomUUID();
     const given = await handoff(row, timezone);
     await markFired(db, id, { at: new Date(clock.now()), fireId });
     changed(row.botId);
 
     const fire: Fire = {
+      ...(request && { hookBotId: row.botId }),
       routineId: id,
       early: [],
       partial: false,
@@ -350,7 +363,11 @@ export function createScheduler(deps: SchedulerDeps) {
   }
 
   // 触发一条一条来，见文件开头。
-  function startFire(id: string, via: Via, request?: HookRequest): Promise<string | undefined> {
+  function startFire(
+    id: string,
+    via: Via,
+    request?: HookRequest & { eventId: string },
+  ): Promise<string | undefined> {
     const result = fireTurn.then(() => fireNow(id, via, request));
     fireTurn = result.catch(() => {});
     return result;

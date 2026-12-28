@@ -2,7 +2,7 @@
  * 把 `routines` 表的一行转成接口里的 `Routine`。网页的列表、启用停用的响应和 Bot 的 `routine` 工具结果都用它。
  */
 import type { Routine } from "@minibot/protocol/api";
-import type { RoutineRow } from "./routines.repository.ts";
+import type { RoutineRow, HookEventRow } from "./routines.repository.ts";
 import { cronText } from "./schedule.ts";
 
 /**
@@ -34,6 +34,7 @@ export function presentRoutine(
         ? { schedule: { kind: "once", at: row.onceAt.getTime(), timezone: zone } }
         : {}),
     ...(row.webhookToken && { webhook: `${extra.base}/hook/${row.webhookToken}` }),
+    ...(row.hookFilter && { filter: row.hookFilter }),
     chatId: row.channelId,
     enabled: row.enabled,
     ...(row.nextAt && { nextAt: row.nextAt.getTime() }),
@@ -41,4 +42,10 @@ export function presentRoutine(
     ...(row.lastStatus && { lastStatus: row.lastStatus }),
     count: row.count,
   };
+}
+
+/** 历史只返回原始请求和处理结果，不包含调用凭证。 */
+export function presentHookEvent(row: HookEventRow) {
+  const { id, request, status, reply, replayOf, createdAt } = row;
+  return { id, request, status, reply, replayOf, createdAt: createdAt.getTime() };
 }
