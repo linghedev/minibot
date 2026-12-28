@@ -5,6 +5,8 @@
  */
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
+import { termQuery } from "#lib/glossary/queries.ts";
+import { ChatTerms } from "#components/chat/terms.tsx";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate } from "react-router";
@@ -87,6 +89,7 @@ function useFavicon(bot: Bot | undefined) {
  */
 export function AppShell({ me }: { me: Member }) {
   useLiveConnection(me.id);
+  const terms = useQuery(termQuery);
   const live = useLiveStatus();
   const paths = usePaths();
   const navigate = useNavigate();
@@ -158,7 +161,9 @@ export function AppShell({ me }: { me: Member }) {
             onNewBot={() => setNewBot(true)}
           >
             <DeviceApprovalsShell memberId={me.id}>
-              <Outlet />
+              <ChatTerms value={terms.data ?? []}>
+                <Outlet />
+              </ChatTerms>
             </DeviceApprovalsShell>
           </ChatSession>
           <NewBot open={newBot} onOpenChange={setNewBot} />

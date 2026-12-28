@@ -122,7 +122,8 @@ export type Dispatched = { message: Message; woken: Woken[] };
 export type JobContextOf = (input: {
   bot: { id: string; memory: string };
   triggerId: string;
-}) => Promise<Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments">>;
+  text: string;
+}) => Promise<Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments"> & { terms: string }>;
 
 // 唤醒这一条消息里的 Bot 时都要用的东西。
 type Wake = {
@@ -281,7 +282,11 @@ export function createDispatcher(deps: {
   ) {
     const id = randomUUID();
     const fireId = task.fireId ?? null;
-    const context = await jobContext({ bot, triggerId: task.reference.id });
+    const { terms, ...context } = await jobContext({
+      bot,
+      triggerId: task.reference.id,
+      text: task.memberText ?? prompt,
+    });
     const initialTools = initialMcpTools(task.memberText, context.mcpTools);
     const machineName = await findMachineName(db, machineId);
     const parts = task.retry ? retryParts(task.retry.reply) : [];
@@ -354,7 +359,7 @@ export function createDispatcher(deps: {
           ...(initialTools.length && { initialMcpTools: initialTools }),
           ...(task.teammates?.length && { teammates: task.teammates }),
           ...(task.skillCommand && { skillCommand: task.skillCommand }),
-          prompt,
+          prompt: prompt + terms,
         },
         id,
       );

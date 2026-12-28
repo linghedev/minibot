@@ -100,6 +100,11 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createGlossaryRoutes } from "#features/glossary/glossary.routes.ts";
+import {
+  createGlossaryService,
+  type GlossaryService,
+} from "#features/glossary/glossary.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -186,6 +191,8 @@ type Modules = {
   connections: ConnectionsService;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
+  /** 成员维护的团队术语和任务用词。 */
+  glossary: GlossaryService;
 };
 
 /**
@@ -213,6 +220,7 @@ export function assemble(config: AppConfig): App {
   const events = createEvents();
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
+  const glossary = createGlossaryService(db);
   const teamMemory = createTeamMemoryService({ db, events });
   const machineAuth = createMachineAuthService({
     db,
@@ -263,7 +271,7 @@ export function assemble(config: AppConfig): App {
     invalidateComputer: devices.invalidateComputer,
     computerAvailable: devices.identity.computerAvailable,
     checkDevices: devices.identity.checkDevices,
-    jobContext: (input) => jobContext({ skills, connections, attachments }, input),
+    jobContext: (input) => jobContext({ skills, connections, attachments, glossary }, input),
   });
   const im: ImService = createImService({
     db,
@@ -388,6 +396,7 @@ export function assemble(config: AppConfig): App {
     deviceIdentity: devices.identity,
     persist,
     skills,
+    glossary,
     teamMemory,
   };
 
@@ -474,6 +483,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
+    createGlossaryRoutes(deps.glossary),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
     createRoutinesRoutes(deps.routines, deps.serverUrl),

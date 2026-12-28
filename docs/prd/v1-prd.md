@@ -11,6 +11,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-28 | 侧栏增加团队术语表，支持分类搜索、从文本提取候选词、Markdown 导入导出和对话释义。新任务附带命中的已确认术语。 |
 | 2026-12-12 | 去掉审批与容器隔离；模型认证改为每个 Bot 一个独立账号；部署支持 npm 与 Docker；数据库只用 PostgreSQL 16+；核心记忆放 server，工作日志与机器台账放机器本地 |
 | 2026-12-12 | 按极简重写：定位改为微小企业的本地机器运维与巡检；不考虑安全；去掉调度器、模型代理、角色权限、审计、kernel 子进程 |
 | 2026-12-12 | 一台机器可以有多个 Bot，任务并发执行，不排队；新增机器上的操作日志，所有 Bot 共用，回滚靠 Bot 读日志自己判断，不设计护栏 |
@@ -500,6 +501,7 @@ apps/
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        glossary/         团队术语的读写与任务上下文匹配
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用
       cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
