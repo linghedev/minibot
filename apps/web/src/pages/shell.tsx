@@ -18,6 +18,7 @@ import { errorText } from "#lib/errors.ts";
 import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
+import { approvalQueries } from "#lib/approvals/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
 import { fileQueries, uploadFile } from "#lib/files/queries.ts";
@@ -105,6 +106,7 @@ export function AppShell({ me }: { me: Member }) {
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
+  const approvals = useQuery(approvalQueries.list(me.id));
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
@@ -117,6 +119,10 @@ export function AppShell({ me }: { me: Member }) {
   const ready = bots.data && chats.data;
   const sidebar = (
     <Sidebar
+      pendingApproval={
+        approvals.data?.some((item) => item.approverId === me.id && item.status === "pending") ??
+        false
+      }
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}
