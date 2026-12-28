@@ -62,6 +62,23 @@ export function paths(base: string) {
     chatMessage: (chatId: string, messageId: string) =>
       `${base}/chats/${chatId}${messageSearch(messageId)}`,
     devices: `${base}/devices`,
+    saved: base + "/saved",
+    task: ({
+      id,
+      seq,
+      dataset,
+      row,
+    }: {
+      id: string;
+      seq?: number | undefined;
+      dataset: string;
+      row: string;
+    }) =>
+      base +
+      "/docs/" +
+      encodeURIComponent(id) +
+      "?" +
+      new URLSearchParams({ ...(seq && { seq: String(seq) }), dataset, row }),
     library: `${base}/library`,
     doc: (id: string, seq?: number) =>
       `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,

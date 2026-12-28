@@ -1,4 +1,5 @@
 /** 路由表：全站有哪些页面、地址是什么，只在这一个文件里定义（页面结构见 PRD 4.8 节）。 */
+import { SavedView } from "#views/saved.tsx";
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { Loading, NotFound } from "#components/layout/layout.tsx";
@@ -38,6 +39,7 @@ export const router = createBrowserRouter([
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
       { path: "devices", element: <DevicesPage /> },
+      { path: "saved", element: <SavedView /> },
       { path: "library", element: <LibraryPage /> },
       {
         path: "docs/:docId",

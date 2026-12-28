@@ -4,6 +4,7 @@
  * 点行的其余地方等于点文件卡片：能预览的预览，不能的下载。窄屏下每一项变成两行，操作排在第二行。
  * 只接收数据和回调，不取数据。
  */
+import { SaveButton } from "#components/save-button.tsx";
 import type { Bot, Chat, Deliverable } from "@minibot/protocol/api";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -120,6 +121,7 @@ export function DeliverableRow({
           {formatTime(item.createdAt, now)}
         </span>
         <span className="ml-auto flex items-center">
+          <SaveButton target={{ kind: "file", id: file.id }} />
           <DownloadButton file={file} />
           {where.to ? (
             <Button variant="ghost" size="icon-sm" asChild>

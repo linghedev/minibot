@@ -4,6 +4,9 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import { MarksContext } from "#components/save-button.tsx";
+import type { SavedItem } from "@minibot/protocol/api";
+import { SavedView } from "#views/saved.tsx";
 import { defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
@@ -142,6 +145,7 @@ function DesignShell({ children }: { children: ReactNode }) {
   const sidebarState = useDesignSidebar();
   const viewer = useDesignDeviceVariant() === "viewer";
   const me = s.members.find((m) => m.id === (viewer ? "li" : s.meId))!;
+  const [marks, setMarks] = useState<SavedItem[]>([]);
   const sidebar = (
     <Sidebar
       bots={s.bots}
@@ -164,7 +168,38 @@ function DesignShell({ children }: { children: ReactNode }) {
             upload={designUpload}
             onNewBot={() => setNewBot(true)}
           >
-            <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
+            <MarksContext.Provider
+              value={{
+                items: marks,
+                member: me.id,
+                loading: false,
+                retry: () => undefined,
+                save: async (input) => {
+                  const key = JSON.stringify(input.target);
+                  setMarks((old) => [
+                    {
+                      ...input,
+                      ownerId: me.id,
+                      owner: me.name,
+                      id: key,
+                      source: "设计稿",
+                      title: input.target.id,
+                      done: false,
+                      createdAt: Date.now(),
+                    },
+                    ...old.filter((i) => i.id !== key),
+                  ]);
+                },
+                change: async (id, done) =>
+                  setMarks((old) =>
+                    done === undefined
+                      ? old.filter((i) => i.id !== id)
+                      : old.map((i) => (i.id === id ? { ...i, done } : i)),
+                  ),
+              }}
+            >
+              <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
+            </MarksContext.Provider>
           </ChatSession>
           <NewBotDialog
             open={newBot}
@@ -649,6 +684,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="saved" element={page(<SavedView />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

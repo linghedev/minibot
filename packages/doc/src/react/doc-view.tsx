@@ -42,6 +42,7 @@ export type DocHighlight = {
 /** 独立宿主只需要 view。代码执行与业务回执需要宿主显式接入。 */
 export type DocViewProps = {
   view: ReadingView;
+  renderTaskAction?: ((dataset: string, row: string) => ReactNode) | undefined;
   highlight?: DocHighlight | undefined;
   theme?: "light" | "dark" | undefined;
   driver?: ComponentDriver | undefined;
@@ -305,7 +306,8 @@ class Boundary extends Component<
 type NodeProps = { id: string; row?: Values | undefined };
 
 function Render({ id, row }: NodeProps) {
-  const { view, disabled, readTable, highlight, reveal } = useContext(HostContext)!;
+  const { view, disabled, readTable, highlight, reveal, renderTaskAction } =
+    useContext(HostContext)!;
   const node = view.nodes[id];
   if (!node) return null;
   const { type, slots } = node;
@@ -439,6 +441,11 @@ function Render({ id, row }: NodeProps) {
           props={p}
           rows={items(view, p, row)}
           render={render}
+          action={
+            p.variant === "tasks" && p.rows && renderTaskAction
+              ? (key) => renderTaskAction(p.rows!, key)
+              : undefined
+          }
           focusRow={focusRow}
         />
       );
@@ -471,6 +478,7 @@ export function DocView({
   highlight,
   driver,
   readTable,
+  renderTaskAction,
   disabled = empty,
   receipts = noResults,
 }: DocViewProps) {
@@ -486,8 +494,8 @@ export function DocView({
         if (parent) reveal.add(parent);
       }
     }
-    return { view, theme, driver, disabled, readTable, highlight, reveal };
-  }, [view, theme, driver, disabled, readTable, highlight]);
+    return { view, theme, driver, disabled, readTable, highlight, reveal, renderTaskAction };
+  }, [view, theme, driver, disabled, readTable, highlight, renderTaskAction]);
   return (
     <HostContext.Provider value={host}>
       <Receipts.Provider value={receipts}>
