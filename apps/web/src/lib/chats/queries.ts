@@ -3,6 +3,8 @@
  * 消息缓存的结构见 `messages.ts`；执行中的回复由 `/ws` 的事件往缓存里追加（`lib/live/events.ts`）。
  * 未读状态本身在对话列表里，`read` 事件怎么改缓存在 `reads.ts`。
  */
+import { useState, useMemo } from "react";
+import { errorText } from "#lib/errors.ts";
 import type {
   CreateChatBody,
   RetryMessageBody,
@@ -13,6 +15,7 @@ import {
   infiniteQueryOptions,
   queryOptions,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
@@ -157,4 +160,42 @@ export function useMarkRead() {
     mutationFn: ({ chatId, messageId }: { chatId: string; messageId: string }) =>
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
   });
+}
+
+/** 只在列表打开时刷新个人草稿，关闭后释放缓存。 */
+export function useScheduledMessages(chatId: string, memberId: string) {
+  const [open, setOpen] = useState(false);
+  const { data, error, refetch } = useQuery({
+    queryKey: ["scheduledMessages", memberId],
+    queryFn: () => api("GET /api/scheduled-messages"),
+    enabled: open && !!memberId,
+    gcTime: 0,
+    refetchInterval: open ? 3000 : false,
+  });
+  return useMemo(
+    () => ({
+      open,
+      setOpen,
+      items: data,
+      error: error ? errorText(error) : undefined,
+      retry: () => void refetch(),
+      async create(body: SendMessageBody, sendAt: number) {
+        await api("POST /api/chats/:id/scheduled-messages", {
+          params: { id: chatId },
+          body: { body, sendAt },
+        });
+        await refetch();
+      },
+      async change(id: string, sendAt?: number) {
+        try {
+          if (sendAt === undefined)
+            await api("DELETE /api/scheduled-messages/:id", { params: { id } });
+          else await api("PATCH /api/scheduled-messages/:id", { params: { id }, body: { sendAt } });
+        } finally {
+          await refetch();
+        }
+      },
+    }),
+    [open, data, error, refetch, chatId],
+  );
 }

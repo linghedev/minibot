@@ -23,6 +23,7 @@ import {
 } from "react";
 import { skillCommand } from "@minibot/protocol/api";
 import { Link } from "react-router";
+import { ScheduledDialog } from "./scheduled.tsx";
 import { ChatCovered } from "./chat-pane.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
 import { usePaths } from "#lib/paths.ts";
@@ -558,6 +559,21 @@ export function Composer({
             onPaste={onPaste}
             className="field-sizing-content max-h-42 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-body-sm outline-none placeholder:text-faint-foreground pointer-coarse:max-h-52 pointer-coarse:min-h-10 pointer-coarse:py-2 pointer-coarse:text-body-lg"
           />
+          {dir?.scheduled && (
+            <ScheduledDialog
+              controls={dir.scheduled}
+              draft={draft}
+              ready={
+                !review &&
+                !pending &&
+                !unconfirmed &&
+                outside === undefined &&
+                !needsBot &&
+                !deviceIssue &&
+                canSend(text, attached)
+              }
+            />
+          )}
           <Button
             ref={confirm}
             variant="send"

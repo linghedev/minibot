@@ -14,7 +14,12 @@ import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
-import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import {
+  useScheduledMessages,
+  chatQueries,
+  useRetryMessage,
+  useSendMessage,
+} from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -50,6 +55,7 @@ export function useConversation(chatId: string) {
     enabled: connected,
     select: deviceChoices,
   });
+  const scheduled = useScheduledMessages(chatId, meId);
   const send = useSendMessage(chatId);
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
@@ -113,6 +119,7 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      scheduled,
       drafts: {
         id: draftId,
         open: setSelected,
@@ -147,6 +154,7 @@ export function useConversation(chatId: string) {
     };
   }, [
     meId,
+    scheduled,
     draftId,
     draft,
     draftError,

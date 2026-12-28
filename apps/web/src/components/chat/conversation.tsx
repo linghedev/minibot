@@ -40,6 +40,7 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  scheduled?: import("./scheduled.tsx").ScheduleControls;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
   im?: ImConversation;

@@ -3,7 +3,13 @@
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
 import type { ContextSample } from "@minibot/protocol";
-import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
+import type {
+  ImSource,
+  SendMessageBody,
+  MessageReference,
+  Part,
+  TaskDeviceTarget,
+} from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -190,4 +196,26 @@ export const chatReads = pgTable(
     readAt: time("read_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);
+
+/** 未发送的个人草稿。保留目标名称，删除对话后仍能向发送人说明失败原因。 */
+export const scheduledMessages = pgTable(
+  "scheduled_messages",
+  {
+    id: id(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    chatId: text("chat_id").notNull(),
+    target: text("target").notNull(),
+    body: jsonb("body").$type<SendMessageBody>().notNull(),
+    sendAt: time("send_at").notNull(),
+    failure: text("failure"),
+  },
+  (t) => [
+    index("scheduled_due_idx")
+      .on(t.sendAt)
+      .where(sql`${t.failure} is null`),
+    index("scheduled_member_idx").on(t.memberId),
+  ],
 );

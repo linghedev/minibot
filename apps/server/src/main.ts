@@ -89,6 +89,7 @@ const interrupted = await runs.recover();
 if (interrupted > 0) console.log(`上次退出时有 ${interrupted} 个任务没结束，已标成失败`);
 await app.docs.recover();
 await routines.start();
+const stopScheduled = app.scheduled.start();
 void connections.start();
 await app.im.start();
 // 删 Bot、删对话、删成果之后没人引用的文件，和一直没发出去的附件，每小时清一次。
@@ -147,6 +148,7 @@ function spawnHostRunner() {
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     stopping = true;
+    stopScheduled();
     routines.stop();
     hostRunner?.kill();
     // 账号登录的令牌正在刷新时，等新的令牌写进文件再退出；连接（MCP）断开时告诉服务结束会话。
