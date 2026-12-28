@@ -17,6 +17,8 @@
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
  *   每个功能的 routes 只收自己的 service。
  */
+import { createDraftRoutes } from "#features/im/drafts.routes.ts";
+import { createDraftsService, type DraftsService } from "#features/im/drafts.service.ts";
 import type { Connect } from "#features/im/adapter.ts";
 import { createImHooks, createImRoutes } from "#features/im/im.routes.ts";
 import { createImService, type ImService } from "#features/im/im.service.ts";
@@ -136,6 +138,7 @@ export type AppConfig = {
  * 每个功能的 routes 只拿到自己的 service。
  */
 type Modules = {
+  drafts: DraftsService;
   im: ImService;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
@@ -233,6 +236,7 @@ export function assemble(config: AppConfig): App {
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({
+      drafts,
       runs,
       routines,
       skills,
@@ -361,7 +365,9 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     exclusive: runs.exclusive,
   });
+  const drafts = createDraftsService(db, runs, docs, messages);
   const deps: Modules = {
+    drafts,
     im,
     db,
     hub,
@@ -483,6 +489,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),
+    createDraftRoutes(deps.drafts),
     createUploadsRoutes(deps.attachments, deps.hub),
   ];
   for (const route of routes) api.route("/api", route);

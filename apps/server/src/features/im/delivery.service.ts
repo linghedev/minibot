@@ -1,6 +1,8 @@
 /**
  * 任务派发只写发送快照。平台的回执和重试在独立队列里完成，不阻塞网页、runner 或其他接入。
  */
+import { trace } from "./drafts.repository.ts";
+import { reviewMessage, hasNotice } from "./drafts.service.ts";
 import { buffer } from "node:stream/consumers";
 import type { Part } from "@minibot/protocol/api";
 import type { Db, Executor } from "#core/db/client.ts";
@@ -30,7 +32,12 @@ export function acceptsFiles(platform: string) {
 }
 
 /** 仅允许向仍获准的原地址写入。 */
-export async function enqueueReply(tx: Executor, origin: Origin, item: Output) {
+export async function enqueueReply(
+  tx: Executor,
+  origin: Origin,
+  item: Output,
+  collect?: queue.Draft[],
+) {
   const { event, place, app } = origin;
   if (
     !app.credentials ||
@@ -40,7 +47,7 @@ export async function enqueueReply(tx: Executor, origin: Origin, item: Output) {
     (!place.group && place.accountId !== event.accountId)
   )
     throw new AppError("conflict", "原群或绑定已失效，请重新确认");
-  await queue.schedule(tx, {
+  const snapshot: queue.Draft = {
     ...item,
     source: source(app.platform, place),
     appId: app.id,
@@ -49,7 +56,9 @@ export async function enqueueReply(tx: Executor, origin: Origin, item: Output) {
     accountId: event.accountId,
     recipient: event.accountId,
     replyTo: event.externalId,
-  });
+  };
+  if (collect) collect.push(snapshot);
+  else await queue.schedule(tx, snapshot);
 }
 
 /** 只保留最后一次工具调用之后的答复。缺少正文时发送安全提示。 */
@@ -116,6 +125,7 @@ export const routing = {
         )
       )
         continue;
+      if (await hasNotice(tx, runId, place.id)) continue;
       if (await queue.hasExplicit(tx, runId, place.id)) {
         if (await queue.progress(tx, runId, place.id))
           await enqueueReply(
@@ -148,7 +158,9 @@ export const routing = {
         ok && !mixed && !upload && parts.some((p) => p.kind === "deliverable" && !p.removed);
       const chars = Array.from(webOnly ? text + "\n请到 minibot 网页查看成果文件。" : text);
       // A2A 的一次请求只接受一个最终答复，第二个分片没有接收端。
-      const chunk = app.platform === "a2a" ? chars.length : 1900;
+      const batch: queue.Draft[] | undefined =
+        ok && !mixed && app.platform !== "a2a" ? [] : undefined;
+      const chunk = app.platform === "a2a" || batch ? chars.length : 1900;
       for (let i = 0; i < chars.length; i += chunk)
         await enqueueReply(
           tx,
@@ -159,6 +171,7 @@ export const routing = {
             key: prefix + String(i).padStart(9, "0"),
             text: chars.slice(i, i + chunk).join(""),
           },
+          batch,
         );
       if (ok && !mixed && upload)
         for (const part of parts) {
@@ -175,8 +188,10 @@ export const routing = {
                 fileId: part.file.id,
                 fileName: part.file.name,
               },
+              batch,
             );
         }
+      if (batch) await reviewMessage(tx, app.botId, batch);
     }
   },
   async notice(tx: Executor, triggerId: string, messageId: string) {
@@ -208,6 +223,28 @@ export async function sendNext(
 ) {
   const row = await db.transaction((tx) => queue.claim(tx, app.id));
   if (!row) return false;
+  const settle = async (values: Parameters<typeof queue.result>[2]) => {
+    await db.transaction(async (tx) => {
+      const updated = await queue.result(tx, row.id, values);
+      if (!updated) return;
+      const action = {
+        sent: "已送达",
+        retry: "等待重试",
+        failed: "发送失败",
+        cancelled: "取消发送",
+        unknown: "送达未知",
+        queued: "等待发送",
+        sending: "发送中",
+      }[updated.state];
+      await trace(tx, updated, {
+        actor: "发送服务",
+        actorId: "system",
+        at: Date.now(),
+        action,
+        ...(updated.reason && { text: updated.reason }),
+      });
+    });
+  };
   let attempted = false;
   try {
     let attachment: Outgoing["file"];
@@ -251,22 +288,22 @@ export async function sendNext(
     if (signal.aborted) throw new AppError("gone", "接入已停止");
     attempted = true;
     const externalId = await adapter.send(out);
-    await queue.result(db, row.id, { state: "sent", externalId, reason: null });
+    await settle({ state: "sent", externalId, reason: null });
   } catch (error) {
     if (error instanceof Rejected) {
       const retry = error.retryAfter > 0 && row.attempts < 5;
-      await queue.result(db, row.id, {
+      await settle({
         state: retry ? "retry" : "failed",
         reason: error.message,
         nextAt: new Date(Date.now() + Math.max(error.retryAfter, 1000 * 2 ** row.attempts)),
       });
     } else if (!attempted)
-      await queue.result(db, row.id, {
+      await settle({
         state: "cancelled",
         reason: error instanceof AppError ? error.message : "发送条件已变化",
       });
     else
-      await queue.result(db, row.id, {
+      await settle({
         state: "unknown",
         reason: "平台没有返回确认，请先核对原会话",
       });

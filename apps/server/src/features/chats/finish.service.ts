@@ -5,6 +5,7 @@
  * 结束时那一次写失败的话，退一步只写任务状态，不让它在库里一直是 `running`。
  * Bot 或机器已经被删时这两行可能都不在了（级联删除），更新不到任何行，不算出错；监听函数照样收到通知。
  */
+import { finishRewrite } from "#features/im/drafts.service.ts";
 import type { RunStatus } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import type { LiveRun, LiveRuns } from "./live-runs.ts";
@@ -54,6 +55,14 @@ export function createRunFinish(deps: {
         await db.transaction(async (tx) => {
           await updateMessageParts(tx, run.messageId, job.parts);
           await finishRun(tx, run.id, ending);
+          if (job.sessionId.startsWith("rewrite-")) {
+            const text = job.parts
+              .slice(job.parts.findLastIndex((p) => p.kind === "tool") + 1)
+              .flatMap((p) => (p.kind === "text" ? [p.text] : []))
+              .join("\n")
+              .trim();
+            await finishRewrite(tx, job.sessionId, job.status === "succeeded" ? text : undefined);
+          }
           await deps.routing.finish(tx, run.id, run.messageId, job.parts, job.status);
         });
       } catch (error) {
