@@ -8,6 +8,7 @@ import {
   parseEvent,
   refreshAfterConnect,
 } from "./events.ts";
+import { oncallQueries } from "#lib/oncall/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -103,6 +104,7 @@ test("machine：机器列表还没取过时不凭空造出数据", () => {
 test("changed：每种资源作废各自的缓存，例行任务只作废那个 Bot 的", () => {
   const c = fakeCache();
   const events: ServerEvent[] = [
+    { type: "changed", resource: "oncall" },
     { type: "changed", resource: "machines" },
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
@@ -114,11 +116,14 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
   ];
   for (const event of events) applyEvent(c.cache, event);
   assert.deepEqual(c.invalidated, [
+    k(oncallQueries.list().queryKey),
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),
     k(accountQueries.members().queryKey),
+    k(oncallQueries.list().queryKey),
     k(settingsQueries.settings().queryKey),
+    k(oncallQueries.list().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),

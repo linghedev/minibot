@@ -49,6 +49,7 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { OncallChange, OncallRoster } from "./oncall.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
@@ -173,6 +174,9 @@ export type Api = ExtensionApi &
     /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */
     "POST /api/runs/:id/stop": { response: Ok };
 
+    /** 按团队日期列出全部班次。 */
+    "GET /api/oncall": { response: OncallRoster };
+    "POST /api/oncall": { body: OncallChange; response: Ok };
     /** 一个 Bot 名下的例行任务，按创建的先后排。 */
     "GET /api/bots/:id/routines": { response: Routine[] };
     /** 启用或停用。 */
