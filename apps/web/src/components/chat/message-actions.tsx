@@ -8,6 +8,7 @@ import {
   type MessageReference,
 } from "@minibot/protocol/api";
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -139,6 +140,8 @@ export function MessageActions({
   self: boolean;
   dir: ConversationDirectory;
 }) {
+  const navigate = useNavigate();
+  const paths = usePaths();
   const { draft } = useChatState(message.chatId);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
@@ -231,6 +234,29 @@ export function MessageActions({
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >
                 继续处理
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() =>
+                  navigate(paths.requests, {
+                    state: {
+                      requestDraft: {
+                        title: text.trim().split("\n")[0]?.slice(0, 80),
+                        description: text,
+                        source: group ? "群聊" : "Bot 对话",
+                        messageId: message.id,
+                        priority: "中",
+                        proposer:
+                          (author.kind === "member"
+                            ? dir.members.get(author.id)?.name
+                            : author.kind === "routine"
+                              ? author.name
+                              : bot?.name) ?? "",
+                      },
+                    },
+                  })
+                }
+              >
+                收进需求池
               </DropdownMenuItem>
               {canRegenerate && (
                 <DropdownMenuItem
