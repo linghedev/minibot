@@ -97,6 +97,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "skill_files",
         "skills",
         "users",
+        "weekly_reports",
       ],
     );
     const again = await openDatabase(t.url);

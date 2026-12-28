@@ -37,6 +37,7 @@ import type {
 import type { Connection, FillSecretBody } from "./connections.ts";
 import type { DeviceApi } from "./devices.ts";
 import type { DocApi } from "./docs.ts";
+import type { WeeklyDraft, WeeklyReport, WeeklySummary } from "./weekly.ts";
 import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
@@ -190,6 +191,11 @@ export type Api = ExtensionApi &
      * `before` 不是现有成果的 id 时 400。
      */
     "GET /api/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
+    "GET /api/weekly": { response: WeeklySummary[] };
+    "GET /api/weekly/:id": { response: WeeklyReport };
+    "POST /api/weekly/draft": { body: Pick<WeeklyDraft, "start">; response: WeeklyDraft };
+    "POST /api/weekly": { body: WeeklyDraft; response: WeeklyReport };
+
     /** D2：一个 Bot 交付过的成果。只搜索文件名和说明，分页同团队资料库，没有这个 Bot 时 404。 */
     "GET /api/bots/:id/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
     /**
