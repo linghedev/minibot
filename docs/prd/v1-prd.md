@@ -11,6 +11,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-28 | 团队成员可在侧栏共同管理常用回复，按标题、正文和分类查找，从消息另存或插入对话草稿。输入框的 / 仍用于选择技能。 |
 | 2026-12-12 | 去掉审批与容器隔离；模型认证改为每个 Bot 一个独立账号；部署支持 npm 与 Docker；数据库只用 PostgreSQL 16+；核心记忆放 server，工作日志与机器台账放机器本地 |
 | 2026-12-12 | 按极简重写：定位改为微小企业的本地机器运维与巡检；不考虑安全；去掉调度器、模型代理、角色权限、审计、kernel 子进程 |
 | 2026-12-12 | 一台机器可以有多个 Bot，任务并发执行，不排队；新增机器上的操作日志，所有 Bot 共用，回滚靠 Bot 读日志自己判断，不设计护栏 |
@@ -500,6 +501,7 @@ apps/
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        canned-replies/   团队常用回复的增删改查和变更通知
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用
       cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
@@ -577,6 +579,7 @@ apps/
       components/layout/sidebar-menu.tsx   对话的置顶、分组、隐藏和搜索入口
       components/chat/part-kinds.tsx  消息里每种段落画成什么，一种一行
       lib/                不含界面的代码：api.ts 是唯一发 HTTP 请求的地方；按领域分目录（和 server 的 features 同名），各自的 queries.ts 是查询和修改；live/ 是 /ws；text/ 是文字处理
+      lib/canned-replies/ 团队常用回复的查询与修改
       lib/chats/          消息和已读状态、草稿与附件（draft.ts）、对话状态（session.ts）、工作记录和任务结果（run-result.ts）、侧栏偏好与排序（sidebar.ts）、模型可用性（availability.ts）
       design.tsx          静态演示入口。运行 pnpm --filter @minibot/web build --mode design，输出到仓库根目录的 dist/design/
       design/             设计稿（地址 /design）：假数据、侧栏搜索（sidebar.ts）、模拟 Bot 执行的假后端、组件一览
@@ -784,6 +787,7 @@ sequenceDiagram
 | `mcp_results` | 按 Bot、会话、连接、授权版本和原工具名保存已抹掉凭证的完整结果 |
 | `skill_drafts` | 发起人、待确认内容、版本、归属、状态与可撤销时所需的原文件。`skills` 另存版本标识和修订号 |
 | `routines` | 所属 Bot、版本 `revision`、名称、指令、cron 与它的中文说法或一次性时间、时区（空表示用团队默认时区）、webhook 随机串、目标对话、是否启用、下次与上次触发时间、上次结果、累计次数 |
+| `canned_replies` | 团队共用的标题、分类和正文 |
 | `settings` | 团队记忆、模型、时区、旧加入密钥和团队助手一次性创建标记。部署者登记密钥不写入团队设置 |
 | `device_pairs`、`devices` | 配对码摘要和过期时间。设备绑定所有者、身份摘要和本机策略，另存共享、暂停、已启用能力、版本与撤销时间 |
 | `device_grants` | 绑定设备版本、成员或例行任务、指定工作环境、Bot、对话和资源范围，记录过期与撤销时间 |

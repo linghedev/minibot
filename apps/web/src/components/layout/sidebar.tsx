@@ -2,6 +2,7 @@
  * 登录成员的对话列表。置顶、自定义分组、Bot 和群聊按最近活动展示。搜索可跨对话，也可从行菜单限定到一条对话。
  * 宽屏收起后只显示 Bot 头像，窄屏抽屉和宽屏共用同一份搜索结果与显示偏好。
  */
+import { useOpenReplies } from "#components/canned-replies.tsx";
 import { type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import {
@@ -92,6 +93,7 @@ export function Sidebar({
   onNewChat: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const replies = useOpenReplies();
   const searchButton = useRef<HTMLButtonElement>(null);
   const [folded, setFolded] = useState(new Set<string>());
   const [reveal, setReveal] = useState(false);
@@ -445,6 +447,23 @@ export function Sidebar({
         )}
       </div>
       <div className="mt-auto flex flex-col gap-0.5 pt-2">
+        {replies && (
+          <button
+            type="button"
+            aria-label="常用回复"
+            title="常用回复"
+            className={cn(
+              "h-10 w-full cursor-pointer",
+              collapsed ? iconRow : row + " text-body-sm",
+            )}
+            onClick={() => replies({})}
+          >
+            <Round>
+              <Icon name="board" />
+            </Round>
+            {!collapsed && "常用回复"}
+          </button>
+        )}
         {footer.map((link) => (
           <NavLink
             key={link.to}
