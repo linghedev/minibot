@@ -60,6 +60,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
+import type { TeamTodo, SubtaskBody, SubtaskPatch } from "./todos.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -88,6 +89,12 @@ export type Api = ExtensionApi &
     "POST /api/login": { body: LoginBody; response: SignedIn };
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
+    /** 团队共用，写入后广播 changed: todos。 */
+    "GET /api/todos": { response: TeamTodo[] };
+    "POST /api/todos": { body: Pick<TeamTodo, "title">; response: { id: string } };
+    "POST /api/todos/:id/subtasks": { body: SubtaskBody; response: { id: string } };
+    "PATCH /api/subtasks/:id": { body: SubtaskPatch; response: Ok };
+    "DELETE /api/subtasks/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */

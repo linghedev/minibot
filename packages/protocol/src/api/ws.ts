@@ -15,6 +15,7 @@ export type ChangedResource =
   | "bots"
   | "chats"
   | "members"
+  | "todos"
   | "settings"
   | "memory"
   | "providers"
