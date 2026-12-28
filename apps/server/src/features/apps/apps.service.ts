@@ -158,6 +158,22 @@ export function createAppsService(deps: {
   }
   return {
     list,
+    async pins(actor: AppActor) {
+      return (await repo.listPins(db, actor.id))
+        .filter((row) => mayOpen(row, actor))
+        .map(({ id, name }) => ({ id, name }));
+    },
+    async pin(actor: AppActor, id: string, pinned: boolean) {
+      const changed = await db.transaction(async (tx) => {
+        if (pinned) {
+          const app = await repo.findApp(tx, id, true);
+          if (!app || !mayOpen(app, actor)) throw missing();
+        }
+        // 即使权限已收回，仍可移除本人的旧入口。取消操作不透露应用是否存在。
+        return repo.setPin(tx, actor.id, id, pinned);
+      });
+      if (changed) events.publishToMember(actor.id, { type: "changed", resource: "app-pins" });
+    },
     get,
     create,
     run,

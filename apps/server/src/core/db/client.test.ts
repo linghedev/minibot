@@ -51,6 +51,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
       rows.map((r) => r.table_name),
       [
         "app_events",
+        "app_pins",
         "app_releases",
         "bots",
         "channels",

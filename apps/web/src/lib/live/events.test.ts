@@ -105,6 +105,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
   const c = fakeCache();
   const events: ServerEvent[] = [
     { type: "changed", resource: "apps" },
+    { type: "changed", resource: "app-pins" },
     { type: "changed", resource: "machines" },
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
@@ -117,6 +118,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
   for (const event of events) applyEvent(c.cache, event);
   assert.deepEqual(c.invalidated, [
     k(appQueries.all()),
+    k(appQueries.pins().queryKey),
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),

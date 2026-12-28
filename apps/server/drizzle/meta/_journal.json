@@ -176,6 +176,13 @@
       "when": 1798393444740,
       "tag": "0024_hosted_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798427246141,
+      "tag": "0025_app_pins",
+      "breakpoints": true
     }
   ]
 }

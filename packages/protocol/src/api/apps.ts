@@ -55,6 +55,12 @@ export type UpdateAppBody = z.infer<typeof updateAppBodySchema>;
 /** 缺省发布当前草稿或退到上一份已发布的代码。也可指定版本，避免发布意外更新的草稿。 */
 export const appVersionBodySchema = z.strictObject({ version: z.int().positive().optional() });
 
+/** 只修改发起成员的侧栏，重复提交相同值不改变顺序。 */
+export const appPinBodySchema = z.strictObject({ pinned: z.boolean() });
+
+/** 侧栏只需要正式入口的标识和当前名称，不携带应用设置和草稿。 */
+export type AppPin = Pick<HostedApp, "id" | "name">;
+
 /** 团队设置只影响后续创建的应用。 */
 export const appHostingBodySchema = z.strictObject({ defaultBackend: appBackend });
 
@@ -113,6 +119,8 @@ export type AppsOverview = { apps: HostedApp[]; settings: AppHosting };
 /** 打开和调用应用的 HTML 及自定义响应由应用网关处理。 */
 export type AppsApi = {
   "GET /api/apps": { response: AppsOverview };
+  "GET /api/apps/pins": { response: AppPin[] };
+  "PATCH /api/apps/:id/pin": { body: z.infer<typeof appPinBodySchema>; response: { ok: true } };
   "PATCH /api/apps/hosting": { body: z.infer<typeof appHostingBodySchema>; response: AppHosting };
   "GET /api/apps/:id": { response: HostedApp };
   "GET /api/apps/:id/frame": { query: z.output<typeof appFrameSchema>; response: { html: string } };

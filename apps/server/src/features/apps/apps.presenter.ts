@@ -17,7 +17,10 @@ export const noPermissions = (): AppPermissions => ({
 });
 
 /** 已被移除的所有者不能让应用遗留的授权继续生效。 */
-export function mayOpen(row: AppRow, actor: AppActor | undefined) {
+export function mayOpen(
+  row: Pick<AppRow, "ownerId" | "enabled" | "activeVersion" | "access" | "memberIds">,
+  actor: AppActor | undefined,
+) {
   if (!row.ownerId || !row.enabled || !row.activeVersion) return false;
   if (row.access === "public") return true;
   if (!actor) return false;

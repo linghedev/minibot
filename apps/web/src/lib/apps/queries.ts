@@ -9,6 +9,11 @@ import { api } from "#lib/api.ts";
 /** 详情每次进入都核对访问权限，不在离开页面后保留管理日志。 */
 export const appQueries = {
   all: () => ["apps"] as const,
+  pins: () =>
+    queryOptions({
+      queryKey: [...appQueries.all(), "pins"] as const,
+      queryFn: ({ signal }) => api("GET /api/apps/pins", { signal, cache: "no-store" }),
+    }),
   list: () =>
     queryOptions({
       queryKey: [...appQueries.all(), "list"] as const,
@@ -39,13 +44,20 @@ export const appQueries = {
 /** 本页主动更新时直接使用返回的完整详情，列表由服务端重新计算可见性和顺序。 */
 export function appMutations(client: QueryClient) {
   const listKey = appQueries.list().queryKey;
-  const refresh = () => void client.invalidateQueries({ queryKey: listKey });
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: listKey });
+    void client.invalidateQueries({ queryKey: appQueries.pins().queryKey });
+  };
   const saved = (app: HostedApp) => {
     client.setQueryData(appQueries.detail(app.id).queryKey, app);
     refresh();
     return app;
   };
   return {
+    pin: async (id: string, pinned: boolean) => {
+      await api("PATCH /api/apps/:id/pin", { params: { id }, body: { pinned } });
+      await client.invalidateQueries({ queryKey: appQueries.pins().queryKey });
+    },
     configure: async (body: ApiBody<"PATCH /api/apps/hosting">) => {
       const settings = await api("PATCH /api/apps/hosting", { body });
       client.setQueryData(listKey, (list) => list && { ...list, settings });

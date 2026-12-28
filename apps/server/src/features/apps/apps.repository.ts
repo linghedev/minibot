@@ -6,6 +6,7 @@ import { and, desc, eq, gt, inArray, isNotNull, or } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { pgErrorCode } from "#core/db/client.ts";
 import {
+  appPins,
   appReleases,
   appEvents,
   hostedApps,
@@ -115,6 +116,29 @@ export function listApps(db: Executor, memberId: string) {
       ),
     )
     .orderBy(desc(hostedApps.updatedAt), hostedApps.id);
+}
+
+/** 先按成员找置顶，再由服务按读正式版的权限过滤。时间相同时用应用标识稳定排序。 */
+export function listPins(db: Executor, memberId: string) {
+  const { id, name, ownerId, enabled, activeVersion, access, memberIds } = hostedApps;
+  return db
+    .select({ id, name, ownerId, enabled, activeVersion, access, memberIds })
+    .from(appPins)
+    .innerJoin(hostedApps, eq(appPins.appId, hostedApps.id))
+    .where(eq(appPins.memberId, memberId))
+    .orderBy(desc(appPins.createdAt), appPins.appId);
+}
+
+/** 同一成员重复置顶不刷新时间，返回是否有改动。 */
+export async function setPin(db: Executor, memberId: string, appId: string, pinned: boolean) {
+  const key = { appId: appPins.appId };
+  const changed = pinned
+    ? await db.insert(appPins).values({ memberId, appId }).onConflictDoNothing().returning(key)
+    : await db
+        .delete(appPins)
+        .where(and(eq(appPins.memberId, memberId), eq(appPins.appId, appId)))
+        .returning(key);
+  return changed.length > 0;
 }
 
 /** 禁止改动应用 ID、存储底座和拥有者，确保升级前后的业务数据归属不变。 */

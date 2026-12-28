@@ -97,6 +97,7 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 // `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   apps: appQueries.all(),
+  "app-pins": appQueries.pins().queryKey,
   devices: deviceQueries.all(),
   machines: machineQueries.list().queryKey,
   bots: botQueries.list().queryKey,

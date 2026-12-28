@@ -48,6 +48,21 @@ export const hostedApps = pgTable(
   ],
 );
 
+/** 置顶属于访问成员。应用或成员被删除后数据库自动清理，暂时停用不丢失偏好。 */
+export const appPins = pgTable(
+  "app_pins",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    appId: text("app_id")
+      .notNull()
+      .references(() => hostedApps.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.memberId, t.appId] }), index("app_pins_app").on(t.appId)],
+);
+
 /** 保存源码和构建产物，重启或回退不需要重新解析依赖。仅 publishedAt 可以从空写为首次发布时间。 */
 export const appReleases = pgTable(
   "app_releases",

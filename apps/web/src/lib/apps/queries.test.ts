@@ -115,3 +115,28 @@ test("修改授权和停用时只提交各自的字段", async (t) => {
     ["PATCH", "/api/apps/a", { enabled: false }],
   ]);
 });
+
+test("侧栏只取本人置顶的名称，置顶失败不改变缓存，成功后重新读取", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const pins = appQueries.pins();
+  const items = [{ id: "a", name: "待办" }];
+  const requests: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    requests.push([url, options.method, options.cache, options.body]);
+    if (options.method === "GET") return Response.json(items);
+    if (url === "/api/apps/b/pin") return Response.json({ error: "无权访问" }, { status: 404 });
+    return Response.json({ ok: true });
+  });
+  const actions = appMutations(client);
+  assert.deepEqual(await client.fetchQuery(pins), items);
+  await assert.rejects(actions.pin("b", true), /无权访问/);
+  assert.equal(client.getQueryState(pins.queryKey)?.isInvalidated, false);
+  await actions.pin("a", false);
+  assert.equal(client.getQueryState(pins.queryKey)?.isInvalidated, true);
+  assert.deepEqual(requests, [
+    ["/api/apps/pins", "GET", "no-store", undefined],
+    ["/api/apps/b/pin", "PATCH", undefined, JSON.stringify({ pinned: true })],
+    ["/api/apps/a/pin", "PATCH", undefined, JSON.stringify({ pinned: false })],
+  ]);
+});

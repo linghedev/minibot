@@ -4,6 +4,7 @@
  */
 import {
   appHostingBodySchema,
+  appPinBodySchema,
   appFrameSchema,
   appRequestSchema,
   appRuntimeBodySchema,
@@ -105,6 +106,14 @@ export function createAppsRoutes(apps: AppsService) {
       await next();
     })
     .get("/apps", async (c) => c.json(await apps.list(currentMember(c))))
+    .get("/apps/pins", async (c) =>
+      c.json(await apps.pins(currentMember(c)), 200, { "cache-control": "private, no-store" }),
+    )
+    .patch("/apps/:id/pin", async (c) => {
+      const { pinned } = await parseBody(c, appPinBodySchema);
+      await apps.pin(currentMember(c), c.req.param("id"), pinned);
+      return c.json({ ok: true });
+    })
     .patch("/apps/hosting", async (c) =>
       c.json(await apps.configure((await parseBody(c, appHostingBodySchema)).defaultBackend)),
     )
