@@ -18,6 +18,8 @@ import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
 import { useComparison, chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
 import { useReportSeen } from "#lib/chats/queries.ts";
+import { useScheduledMessages } from "#lib/chats/queries.ts";
+import { useReviseMessage } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -63,8 +65,10 @@ export function useConversation(chatId: string) {
     enabled: connected,
     select: deviceChoices,
   });
+  const scheduled = useScheduledMessages(chatId, meId);
   const send = useSendMessage(chatId);
   const { mutateAsync: onBlock } = useCreateBlocker();
+  const { mutateAsync: onRevise } = useReviseMessage();
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
@@ -139,6 +143,7 @@ export function useConversation(chatId: string) {
       },
       receipts: receipts.data,
       reportSeen,
+      scheduled,
       drafts: {
         id: draftId,
         open: setSelected,
@@ -155,6 +160,7 @@ export function useConversation(chatId: string) {
           }
         : { data: undefined, error: "连接恢复后才能选择设备。" },
       onBlock,
+      onRevise,
       onRetry,
       refreshWorkspace,
       providers: providers.data ?? [],
@@ -183,6 +189,7 @@ export function useConversation(chatId: string) {
     meId,
     receipts.data,
     reportSeen,
+    scheduled,
     draftId,
     draft,
     draftError,
@@ -193,6 +200,7 @@ export function useConversation(chatId: string) {
     devices.error,
     refetchDevices,
     onBlock,
+    onRevise,
     onRetry,
     refreshWorkspace,
     bots.data,

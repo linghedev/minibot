@@ -39,6 +39,9 @@ import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
   ChatImpact,
+  Branch,
+  OpenBranch,
+  ResolveBranch,
   CreateChatBody,
   MarkReadBody,
   ReceiptBody,
@@ -69,8 +72,11 @@ import type {
   InboxItem,
   InboxUpdate,
   MessageSearchPage,
+  ReviseMessageBody,
+  EditMessageBody,
   RetryMessageBody,
   SearchMessagesQuery,
+  ScheduledMessage,
   SendMessageBody,
   Comparison,
   ComparisonBody,
@@ -117,6 +123,7 @@ import type { Snippet, CreateSnippetBody } from "./snippets.ts";
 import type { Nudge, CreateNudgeBody } from "./nudges.ts";
 import type { Agenda, AgendaChange, CreateAgenda } from "./agendas.ts";
 import type { CreateMeeting, Meeting, MeetingSummary, ReviewMeeting } from "./meetings.ts";
+import type { CannedReply, CannedReplyBody } from "./canned-replies.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -253,6 +260,10 @@ export type Api = ExtensionApi &
     "POST /api/projects": { body: NewProject; response: Project };
     "GET /api/projects/:id": { response: ProjectDetail };
     "PATCH /api/projects/:id": { body: ProjectChange; response: Ok };
+    "GET /api/chats/:id/branches": { response: Branch[] };
+    "POST /api/chats/:id/branches": { body: OpenBranch; response: Branch };
+    "PATCH /api/branches/:id": { body: ResolveBranch; response: Ok };
+    "POST /api/branches/:id/conclusion": { body: MarkReadBody; response: Message };
     "GET /api/chats": { response: Chat[] };
     /**
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
@@ -294,9 +305,18 @@ export type Api = ExtensionApi &
      * Bot 正在这个对话里执行时，这条消息算插话，不会有新的回复（PRD C-4）。
      * 附件（D7）：超过 10 个、有不认识的 id、某个 id 已经用在别的消息里时 400，消息不存。发消息的人自己读到了这条（D3）。
      */
+    "GET /api/scheduled-messages": { response: ScheduledMessage[] };
+    "POST /api/chats/:id/scheduled-messages": {
+      body: Pick<ScheduledMessage, "sendAt" | "body">;
+      response: Ok;
+    };
+    "PATCH /api/scheduled-messages/:id": { body: Pick<ScheduledMessage, "sendAt">; response: Ok };
+    "DELETE /api/scheduled-messages/:id": { response: Ok };
     "POST /api/chats/:id/messages": { body: SendMessageBody; response: Message };
 
     /** 在原回复上重试。任务已更换、正在执行或需要核对操作结果时返回 409。 */
+    "PATCH /api/messages/:id": { body: ReviseMessageBody | EditMessageBody; response: Message };
+    "DELETE /api/messages/:id": { response: Message };
     "POST /api/messages/:id/retry": { body: RetryMessageBody; response: Ok };
 
     /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */
@@ -364,6 +384,12 @@ export type Api = ExtensionApi &
     "POST /api/meetings": { body: CreateMeeting; response: Meeting };
     "GET /api/meetings/:id": { response: Meeting };
     "PATCH /api/meetings/:id": { body: ReviewMeeting; response: Meeting };
+
+    /** 常用回复由团队成员共同维护。 */
+    "GET /api/canned-replies": { response: CannedReply[] };
+    "POST /api/canned-replies": { body: CannedReplyBody; response: CannedReply };
+    "PUT /api/canned-replies/:id": { body: CannedReplyBody; response: CannedReply };
+    "DELETE /api/canned-replies/:id": { response: Ok };
 
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/incidents": { response: Incident[] };

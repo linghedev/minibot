@@ -1,5 +1,6 @@
 /**
  * 对话底部的输入框（DESIGN.md「输入框」「输入框里的附件」两条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 提及成员或 Bot、`/` 选技能；
+ * 对话底部的输入框（DESIGN.md「输入框」「输入框里的附件」两条）：胶囊形，回车发送、Shift + 回车换行，输入 `@` 提及 Bot、`/` 选指令和技能；
  * 左边的按钮附上文件，也可以把文件拖进对话区、在输入框里粘贴图片（D7）。
  * 用输入法打中文时，选字的回车不算发送。@ 的识别和替换在 `composer.logic.ts`，草稿和上传由 `lib/chats/draft.ts` 管理。
  * 发送成功后才清空文字和附件；失败时原因显示在输入框上面，写的内容和附件都留着，可以直接再发。
@@ -8,6 +9,7 @@
  * - 拖放的范围是整个对话区：输入框往上找带 `data-drop-zone` 的元素（`ChatPane` 的最外层），在它上面监听拖放、盖上提示。
  *   这是和 React 之外的 DOM 同步，所以写在 `useEffect` 里。
  */
+import { useOpenReplies } from "#components/canned-replies.tsx";
 import {
   type ClipboardEvent,
   useContext,
@@ -21,13 +23,17 @@ import {
   useRef,
   useState,
 } from "react";
+import { expandShortcut, shortcuts } from "./shortcuts.logic.ts";
+import { ShortcutDialog, useShortcuts } from "./shortcuts.tsx";
 import { RoleDirectory } from "#lib/roles/context.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { roleWarning, skillCommand } from "@minibot/protocol/api";
 import { availabilityText, useCurrentMembers } from "#lib/account/availability.ts";
 import { findMentions } from "@minibot/protocol/api";
+import { messageReference, type Message } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { ComparisonDialog } from "./comparison.tsx";
+import { ScheduledDialog } from "./scheduled.tsx";
 import { ChatCovered } from "./chat-pane.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
 import { usePaths } from "#lib/paths.ts";
@@ -82,6 +88,7 @@ export function Composer({
   candidates = [],
   leadBotId,
   mentionAll,
+  messages,
   draft: shared,
   dir,
   botId,
@@ -94,6 +101,7 @@ export function Composer({
   candidates?: readonly MentionCandidate[];
   leadBotId?: string | undefined;
   mentionAll?: boolean | undefined;
+  messages?: readonly Message[];
   draft?: Draft;
   onSend: Send;
   dir?: ConversationDirectory;
@@ -102,6 +110,7 @@ export function Composer({
   upload: Uploader;
   initial?: readonly PendingAttachment[];
 }) {
+  const replies = useOpenReplies();
   const [draft] = useState(() => shared ?? createDraft(initial));
   useEffect(() => (shared ? undefined : draft.dispose), [draft, shared]);
   const {
@@ -111,11 +120,13 @@ export function Composer({
     pending,
     error,
     unconfirmed,
-    reference,
+    reference: selected,
     action,
     review,
     deviceTargets,
   } = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  const source = selected && messages?.find((m) => m.id === selected.id);
+  const reference = source?.revision ? messageReference(source) : selected;
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -145,14 +156,19 @@ export function Composer({
     }, 0);
   });
 
-  const text = value.trim();
+  const personal = useShortcuts(dir?.meId);
+  const [managing, setManaging] = useState(false);
+  const commands = useMemo(() => shortcuts(personal.saved), [personal.saved]);
   const bots = dir
     ? [...dir.bots.values()]
     : candidates.map((c) => ({ id: c.botId, name: c.name }));
+  const commandBots = botId ? [] : bots;
+  const command = expandShortcut(value.trim(), commandBots, commands);
+  const text = command?.text ?? value.trim();
   const { targets, issue, outside } = composerRecipients(text, bots, {
     botId,
     leadBotId,
-    quotedBotId: reference?.author.kind === "bot" ? reference.author.id : undefined,
+
     members: new Set(candidates.map((c) => c.botId)),
   });
   const roles = useContext(RoleDirectory);
@@ -163,7 +179,6 @@ export function Composer({
     const warning = roleWarning(entry, task);
     return warning ? [{ id: entry.id, name: entry.name, warning }] : [];
   });
-  const commandBots = botId ? [] : bots;
   const suggesting = focused && !covered && !composing && caret !== null;
   const people = useCurrentMembers(
     dir ? [...dir.members.values()].filter((m) => m.id !== dir.meId) : [],
@@ -177,6 +192,16 @@ export function Composer({
   const mention = suggesting && names.length ? activeMention(value, caret, names) : undefined;
   const slash = suggesting ? activeSkill(value, caret, commandBots) : undefined;
   const active = mention ?? slash;
+  const skills =
+    dir?.pi && (slash || managing || value.includes("/"))
+      ? skillChoices(
+          dir.skills ?? [],
+          dir.pi,
+          targets.map((id) => dir.bots.get(id) ?? { id }),
+        )
+      : [];
+  const requested = skills.length ? skillCommand(value.trim(), commandBots) : undefined;
+  const skill = command ? undefined : skills.find((s) => s.name === requested);
   const matches: Suggestion[] = [];
   if (mention) {
     const choices = mentionChoices(candidates, mention.query, mentionAll);
@@ -187,19 +212,28 @@ export function Composer({
       if (choices.everyone) matches.push({ kind: "all", names: choices.everyone });
     }
     matches.push(...humanChoices.matches.map((m) => ({ ...m, kind: "member" as const })));
-  } else if (slash && dir?.pi) {
+  } else if (slash) {
     const query = slash.query.toLowerCase();
-    const choices = skillChoices(
-      dir.skills ?? [],
-      dir.pi,
-      targets.map((id) => dir.bots.get(id) ?? { id }),
-    );
+    const explicit = value.startsWith("/skill:", slash.start);
+    const choices = [
+      ...(explicit ? [] : commands),
+      ...skills.map((s) =>
+        explicit || commands.some((c) => c.name === s.name) ? { ...s, name: "skill:" + s.name } : s,
+      ),
+    ];
     matches.push(
       ...choices
-        .filter((c) => c.name.includes(query) || c.description.toLowerCase().includes(query))
-        .toSorted((a, b) => Number(b.name === query) - Number(a.name === query))
+        .filter(
+          (c) =>
+            c.name.toLowerCase().includes(query) || c.description.toLowerCase().includes(query),
+        )
+        .toSorted(
+          (a, b) => Number(b.name.toLowerCase() === query) - Number(a.name.toLowerCase() === query),
+        )
         .map((c) => ({ ...c, kind: "skill" as const })),
     );
+    if (dir?.meId && !explicit && (!query || "我的指令".includes(query)))
+      matches.push({ kind: "manage" });
   }
   const open = Boolean(
     active &&
@@ -222,6 +256,11 @@ export function Composer({
   };
   const pick = (choice: Suggestion) => {
     if (!active || caret === null) return;
+    if (choice.kind === "manage") {
+      setManaging(true);
+      setDismissed({ start: active.start, value });
+      return;
+    }
     const next =
       choice.kind === "skill"
         ? applySkill(value, caret, active, choice.name)
@@ -256,16 +295,8 @@ export function Composer({
     return [];
   });
   // 群聊里普通消息可以只说给成员听，快捷指令需要明确交给一个 Bot。
-  const requested = !botId && !targets.length ? skillCommand(text, commandBots) : undefined;
   const needsBot =
-    dir &&
-    !botId &&
-    !targets.length &&
-    outside === undefined &&
-    (action ||
-      (requested &&
-        dir.pi &&
-        skillChoices(dir.skills ?? [], dir.pi, []).some((s) => s.name === requested)));
+    dir && !botId && !targets.length && outside === undefined && (action || command || skill);
   const steering = targets.some((id) => running?.has(id));
   const choices = dir?.devices?.data;
   const devices = useMemo(() => choices && taskDevices(choices, !!botId), [choices, botId]);
@@ -273,8 +304,11 @@ export function Composer({
   const ready =
     outside === undefined &&
     !needsBot &&
+    !command?.missing &&
+    !(slash && open && (command || skill || value.trim() === "/")) &&
     !blocked.length &&
     !deviceIssue &&
+    reference?.revision !== "recalled" &&
     canSend(text, attached);
   const outsideBot = outside === undefined ? undefined : dir?.bots.get(outside)?.name;
   const recipients = targets
@@ -285,7 +319,7 @@ export function Composer({
   const showRecipients = dir && !botId && !open && (text || attached.length > 0 || reference);
   // 写了字才说明哪里不行（如超过 20000 个字符）；什么都没写时不报「请填写消息」，只是不能发送。
   const problem = text ? messageProblem(text, attached) : undefined;
-  const send = () => ready && draft.send(onSend);
+  const send = () => ready && draft.send(onSend, text);
 
   // 找到对话区，监听拖放。`dragenter` 和 `dragleave` 在子元素之间移动时也会成对触发，用计数判断是不是真的离开了。
   // `attach` 每次渲染都是新的函数，包成 effect event，免得每次渲染都重新挂监听。
@@ -358,6 +392,18 @@ export function Composer({
 
   return (
     <div className="relative">
+      {managing && dir?.meId && (
+        <ShortcutDialog
+          key={dir.meId}
+          {...personal}
+          skills={skills.map((s) => s.name)}
+          close={() => {
+            setManaging(false);
+            setDismissed(undefined);
+            draft.requestFocus();
+          }}
+        />
+      )}
       {blocked.length > 0 && !open && (
         <div role="status" className="mb-2 flex max-h-32 flex-col gap-1 overflow-auto">
           {blocked.map(({ bot, workspace }) => (
@@ -442,11 +488,9 @@ export function Composer({
             >
               {recipients
                 ? `交给 ${recipients} 处理`
-                : issue === "former"
-                  ? "被引用的 Bot 已不在群聊。消息只发到群里。"
-                  : findMentions(text, people).length
-                    ? "消息只发到群里。"
-                    : "没有匹配的 Bot。消息只发到群里。"}
+                : findMentions(text, people).length
+                  ? "消息只发到群里。"
+                  : "没有匹配的 Bot。消息只发到群里。"}
             </p>
           )
         ))}
@@ -476,6 +520,29 @@ export function Composer({
         />
       )}
       <div className="flex flex-col gap-1.5 rounded-composer border border-input bg-card p-1.75 shadow-composer focus-within:border-ring focus-within:ring-1 focus-within:ring-ring">
+        {!open && (command || skill) && (
+          <div
+            role="status"
+            className="mx-2 max-h-32 overflow-y-auto rounded-md bg-muted px-3 py-2 text-label-md wrap-anywhere"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">
+                /{command?.item.name ?? skill?.name} · {skill ? "调用技能" : "发送到当前对话"}
+              </span>
+              {command?.item.source === "我的" && (
+                <Button size="sm" variant="ghost" onClick={() => setManaging(true)}>
+                  我的指令
+                </Button>
+              )}
+            </div>
+            <p className="whitespace-pre-wrap text-muted-foreground">
+              {command?.text ?? skill?.description}
+            </p>
+            <p className={command?.missing ? "text-attention" : "text-muted-foreground"}>
+              {command?.item.hint || "可在指令后补充要求"}
+            </p>
+          </div>
+        )}
         {action && (
           <div className="flex flex-wrap items-center gap-x-2 px-3 text-label-sm text-muted-foreground">
             <span className="font-medium text-foreground">{action}</span>
@@ -499,9 +566,11 @@ export function Composer({
         )}
         {reference && (
           <div className="mx-2 flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-label-md text-muted-foreground">
-            <span className="shrink-0 font-medium">引用</span>
+            <span className="shrink-0 font-medium">
+              引用{reference.revision === "edited" && " · 已编辑"}
+            </span>
             <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" title={reference.text}>
-              {reference.text}
+              {reference.revision === "recalled" ? "原消息已撤回，请取消引用" : reference.text}
             </span>
             <Button
               variant="ghost"
@@ -556,6 +625,33 @@ export function Composer({
           >
             <Icon name="attach" />
           </Button>
+          {replies && (
+            <Button
+              size="composer"
+              variant="attach"
+              aria-label="插入常用回复"
+              title="插入常用回复"
+              disabled={pending}
+              onClick={() => {
+                const input = area.current;
+                if (!input) return;
+                const { selectionStart: start, selectionEnd: end } = input;
+                replies({
+                  insert: (body) => {
+                    if (area.current !== input) return;
+                    draft.change(value.slice(0, start) + body + value.slice(end));
+                    requestAnimationFrame(() => {
+                      input.focus();
+                      input.setSelectionRange(start + body.length, start + body.length);
+                      setCaret(start + body.length);
+                    });
+                  },
+                });
+              }}
+            >
+              <Icon name="board" />
+            </Button>
+          )}
           <input
             ref={picker}
             type="file"
@@ -586,10 +682,10 @@ export function Composer({
             aria-haspopup="listbox"
             aria-description={
               !names.length
-                ? "输入 / 选择技能"
+                ? "输入 / 选择指令或技能"
                 : botId
-                  ? "输入 / 选择技能。输入 @ 提及成员或其他 Bot。"
-                  : "输入 / 选择技能，输入 @ 提及成员或 Bot"
+                  ? "输入 / 选择指令或技能。输入 @ 提及成员或其他 Bot。"
+                  : "输入 / 选择指令或技能，输入 @ 提及成员或 Bot"
             }
             aria-controls={open ? listId : undefined}
             aria-activedescendant={open && current >= 0 ? `${listId}-${current}` : undefined}
@@ -630,6 +726,21 @@ export function Composer({
                 if (value.trim() === question && !attached.length && !reference && !action)
                   draft.change("");
               }}
+            />
+          )}
+          {dir?.scheduled && (
+            <ScheduledDialog
+              controls={dir.scheduled}
+              draft={draft}
+              ready={
+                !review &&
+                !pending &&
+                !unconfirmed &&
+                outside === undefined &&
+                !needsBot &&
+                !deviceIssue &&
+                canSend(text, attached)
+              }
             />
           )}
           <Button

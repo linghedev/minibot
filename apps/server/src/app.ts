@@ -64,6 +64,7 @@ import { type ChatsService, createChatsService } from "#features/chats/chats.ser
 import { createLiveRuns } from "#features/chats/live-runs.ts";
 import { createTeamSkillsService } from "#features/team-skills/team-skills.service.ts";
 import { createTeamSkillsRoutes } from "#features/team-skills/team-skills.routes.ts";
+import { createScheduledService } from "#features/chats/scheduled.service.ts";
 import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
 import { createPollsRoutes } from "#features/chats/polls.routes.ts";
@@ -187,6 +188,8 @@ import { createAgendaRoutes } from "#features/agendas/agendas.routes.ts";
 import { createAgendaService } from "#features/agendas/agendas.service.ts";
 import { createMeetingsRoutes } from "#features/meetings/meetings.routes.ts";
 import { createMeetingsService } from "#features/meetings/meetings.service.ts";
+import { createCannedReplyRoutes } from "#features/canned-replies/canned-replies.routes.ts";
+import { createCannedReplyService } from "#features/canned-replies/canned-replies.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -244,6 +247,7 @@ type Modules = {
   /** 消息和任务：派发并唤醒 Bot、插话、停止、重启后收拾、等被停掉的任务存完（chats）。 */
   runs: RunsService;
   weekly: WeeklyService;
+  scheduled: ReturnType<typeof createScheduledService>;
   docs: DocsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
@@ -299,6 +303,7 @@ type Modules = {
   /** 只向参与的成员发送站内催办。 */
   nudges: NudgesService;
   agendas: ReturnType<typeof createAgendaService>;
+  cannedReplies: ReturnType<typeof createCannedReplyService>;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
   knowledge: KnowledgeService;
@@ -520,6 +525,7 @@ export function assemble(config: AppConfig): App {
     standups,
     timeLogs: createTimeLogService(db, events),
     weekly: createWeeklyService(db),
+    scheduled: createScheduledService(db, runs, attachments),
     im,
     db,
     hub,
@@ -550,6 +556,7 @@ export function assemble(config: AppConfig): App {
     deviceIdentity: devices.identity,
     persist,
     blockers: createBlockersService({ db, events }),
+    cannedReplies: createCannedReplyService(db, events),
     skills,
     glossary,
     goals: createGoalService(db, events),
@@ -665,7 +672,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createTeamSkillsRoutes(createTeamSkillsService(deps.db, deps.runs, deps.reads)),
     createTagsRoutes(deps.tags),
     createWorkflowRoutes(deps.workflows),
-    createMessagesRoutes(deps.messages, deps.runs),
+    createMessagesRoutes(deps.messages, deps.runs, deps.scheduled),
     createBookmarksRoutes(deps.bookmarks),
     createAnnouncementRoutes(createAnnouncementService(deps)),
     createGoalRoutes(deps.goals),
@@ -675,6 +682,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createReleaseCheckRoutes(deps.db),
     createNudgesRoutes(deps.nudges),
     createAgendaRoutes(deps.agendas),
+    createCannedReplyRoutes(deps.cannedReplies),
     createTeamMemoryRoutes(deps.teamMemory),
     createKnowledgeRoutes(deps.knowledge),
     createGlossaryRoutes(deps.glossary),

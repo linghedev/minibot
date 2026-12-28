@@ -4,9 +4,16 @@
  */
 import { projects } from "./projects.ts";
 import type { ContextSample } from "@minibot/protocol";
-import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
+import type {
+  ImSource,
+  SendMessageBody,
+  MessageReference,
+  Part,
+  TaskDeviceTarget,
+} from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -35,12 +42,16 @@ export const channels = pgTable(
       .unique()
       .references(() => bots.id, { onDelete: "cascade" }),
     name: text("name"),
+    parentId: text("parent_id").references((): AnyPgColumn => channels.id, { onDelete: "cascade" }),
+    branchRoot: jsonb("branch_root").$type<MessageReference>(),
+    resolved: boolean("resolved").notNull().default(false),
     restrictBots: boolean("restrict_bots").notNull().default(false),
     leadBotId: text("lead_bot_id").references(() => bots.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
+    index("channels_parent_idx").on(t.parentId),
     check("channels_kind_check", sql`(${t.botId} is null) <> (${t.name} is null)`),
     check("channels_group_lead_check", sql`${t.botId} is null or ${t.leadBotId} is null`),
     index("channels_lead_bot_idx")
@@ -143,6 +154,8 @@ export const messages = pgTable(
     authorKind: text("author_kind", { enum: ["member", "bot", "routine"] }).notNull(),
     authorId: text("author_id").notNull(),
     clientMessageId: text("client_message_id"),
+    editVersion: integer("edit_version").notNull().default(0),
+    recalled: boolean("recalled").notNull().default(false),
     // 仅供原发送者重试与幂等核对。null 表示按需请求，空数组表示明确禁用设备。
     deviceTargets: jsonb("device_targets").$type<TaskDeviceTarget[]>(),
     routineId: text("routine_id"),
@@ -151,6 +164,7 @@ export const messages = pgTable(
     fireId: text("fire_id"),
     // 只在写入时保存一层引用，原消息与引用随同一条对话一起删除。
     source: jsonb("im_source").$type<ImSource>(),
+    revision: text("revision", { enum: ["edited", "recalled"] }),
     reference: jsonb("reference").$type<MessageReference>(),
     parts: jsonb("parts").$type<Part[]>().notNull().default([]),
     runId: text("run_id")
@@ -277,5 +291,27 @@ export const messageReceipts = pgTable(
   (t) => [
     primaryKey({ columns: [t.messageId, t.userId] }),
     index("message_receipts_user_idx").on(t.userId),
+  ],
+);
+
+/** 未发送的个人草稿。保留目标名称，删除对话后仍能向发送人说明失败原因。 */
+export const scheduledMessages = pgTable(
+  "scheduled_messages",
+  {
+    id: id(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    chatId: text("chat_id").notNull(),
+    target: text("target").notNull(),
+    body: jsonb("body").$type<SendMessageBody>().notNull(),
+    sendAt: time("send_at").notNull(),
+    failure: text("failure"),
+  },
+  (t) => [
+    index("scheduled_due_idx")
+      .on(t.sendAt)
+      .where(sql`${t.failure} is null`),
+    index("scheduled_member_idx").on(t.memberId),
   ],
 );

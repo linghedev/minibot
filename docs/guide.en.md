@@ -39,15 +39,15 @@ Create a group and choose its eligible bots and default lead in group settings. 
 | What you want | How to send the message |
 |---|---|
 | Two independent replies | Type `@` and use the arrow keys and Enter to pick a bot. Repeat for the second bot and give each a task. |
-| A follow-up from the same bot | Quote its reply and add your request. An explicit mention takes precedence. |
-| One combined answer | Choose a lead, then send your request without mentions or a quote. Ask the lead to delegate parts to other group bots and combine their findings. |
-| A note for teammates | Use a group with no lead and omit bot mentions and quotes. |
+| A follow-up from the same bot | Quote its reply and mention it in your new message. |
+| One combined answer | Choose a lead, then send your request without mentions. Ask the lead to delegate parts to other group bots and combine their findings. |
+| A note for teammates | Use a group with no lead and omit bot mentions. |
 
 For a group with two bots named Product and Engineering, try this request.
 
 > @Product Group the user requests in these notes. @Engineering Identify requests with missing acceptance criteria. Each of you, quote the original text and list open questions.
 
-If a mention is stale or you quote a bot that has left, the message won't silently go to the lead. If the last bot leaves a restricted group, add another bot or choose Allow all (允许全部). Each bot keeps separate context for each conversation. [See how a group message is routed](architecture/runtime.en.md#chat-and-models).
+Quotes do not affect routing. A stale mention prevents fallback to the lead. If the last bot leaves a restricted group, add another bot or choose Allow all (允许全部). Each bot keeps separate context for each conversation. [See how a group message is routed](architecture/runtime.en.md#chat-and-models).
 
 ## Files and live documents
 

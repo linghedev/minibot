@@ -9,8 +9,14 @@
  * 只管经 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
  */
 import { isDeviceTool, type SessionSearchArgs } from "@minibot/protocol";
-import type { Message, Part, SendMessageBody, TaskDeviceTarget } from "@minibot/protocol/api";
-import type { Db } from "#core/db/client.ts";
+import type {
+  Message,
+  Part,
+  ReviseMessageBody,
+  SendMessageBody,
+  TaskDeviceTarget,
+} from "@minibot/protocol/api";
+import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import { type CallSource, type Hub, interruptedPart } from "#core/hub/hub.ts";
 import type { Models } from "#core/llm/llm.ts";
@@ -102,6 +108,11 @@ export function createRunsService(deps: RunsServiceDeps) {
     /** 只给这次任务有权联系的同事分派，等待对方独立的回复落库。 */
     delegate: dispatcher.delegate,
 
+    /** 等派发写完关联的 Bot 回复再改原请求，确保所有引用都能同步更新。 */
+    revise(id: string, memberId: string, body?: ReviseMessageBody | string) {
+      return dispatcher.exclusive(() => deps.messages.revise(id, memberId, body));
+    },
+
     /** 在原回复上重试，不产生新消息或已读事件。 */
     retry: dispatcher.retry,
 
@@ -167,19 +178,25 @@ export function createRunsService(deps: RunsServiceDeps) {
      * @returns 存下的消息
      * @throws 附件不能用时 `AppError("invalid" | "conflict", …)`；没有这个对话时 `AppError("not-found", "没有这个对话")`
      */
-    async send(chatId: string, memberId: string, body: SendMessageBody): Promise<Message> {
+    async send(
+      chatId: string,
+      memberId: string,
+      body: SendMessageBody,
+      consumeSchedule?: (tx: Executor) => Promise<void>,
+    ): Promise<Message> {
       const ids = body.attachments ?? [];
       const sent = await dispatcher.dispatch({
         chatId,
         author: { kind: "member", id: memberId },
         text: body.text,
         replyTo: body.replyTo,
+        consumeSchedule,
         clientMessageId: body.clientMessageId,
         deviceTargets: body.deviceTargets,
         attachments: ids,
       });
       if (!sent) throw new AppError("not-found", "没有这个对话");
-      await reads.markSent(memberId, sent.message);
+      if (!consumeSchedule) await reads.markSent(memberId, sent.message);
       return sent.message;
     },
 

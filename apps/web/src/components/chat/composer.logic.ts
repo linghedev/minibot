@@ -119,24 +119,20 @@ export function composerRecipients(
   {
     botId,
     leadBotId,
-    quotedBotId,
     members,
   }: {
     botId: string | undefined;
     leadBotId: string | undefined;
-    quotedBotId: string | undefined;
     members: ReadonlySet<string>;
   },
-): { targets: string[]; issue?: "unmatched" | "former"; outside?: string } {
+): { targets: string[]; issue?: "unmatched"; outside?: string } {
   if (botId) return { targets: [botId] };
   const mentioned = text.includes("@") ? findMentions(text, bots) : [];
   const outside = mentioned.find((id) => !members.has(id));
   if (outside !== undefined) return { targets: [], outside };
   if (mentioned.length) return { targets: mentioned };
-  // 找不到的名字可能是旧名称；此时服务端也不会改派给引用的 Bot 或负责人。
+  // 找不到的名字可能是旧名称；此时服务端也不会改派给负责人。
   if (/(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return { targets: [], issue: "unmatched" };
-  if (quotedBotId !== undefined)
-    return members.has(quotedBotId) ? { targets: [quotedBotId] } : { targets: [], issue: "former" };
   return { targets: leadBotId && members.has(leadBotId) ? [leadBotId] : [] };
 }
 

@@ -7,6 +7,8 @@ const at = new Date("2026-12-19T08:00:00Z");
 const row: MessageRow = {
   id: "m1",
   channelId: "c1",
+  editVersion: 0,
+  recalled: false,
   clientMessageId: null,
   deviceTargets: null,
   authorKind: "bot",
@@ -17,6 +19,7 @@ const row: MessageRow = {
   fireId: null,
   parts: [{ kind: "notice", text: "还没有安排机器" }],
   runId: null,
+  revision: null,
   reference: null,
   source: null,
   createdAt: at,

@@ -303,7 +303,7 @@ function targets(chatId: string, text: string) {
   return findMentions(text, state.bots);
 }
 
-function memberTargets(chatId: string, text: string, replyTo?: string) {
+function memberTargets(chatId: string, text: string) {
   const chat = state.chats.find((candidate) => candidate.id === chatId);
   if (chat?.kind !== "group") return targets(chatId, text);
   const allowed = (id: string) => chat.memberBotIds === undefined || chat.memberBotIds.includes(id);
@@ -314,13 +314,7 @@ function memberTargets(chatId: string, text: string, replyTo?: string) {
     throw new Error(`Bot「${name}」不在这个群聊里`);
   }
   if (mentioned.length || /(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return mentioned;
-  const quoted = state.messages.find(
-    (message) => message.chatId === chatId && message.id === replyTo,
-  )?.author;
-  const fallback =
-    quoted?.kind === "bot" && allowed(quoted.id) && state.bots.some((bot) => bot.id === quoted.id)
-      ? quoted.id
-      : chat.leadBotId;
+  const fallback = chat.leadBotId;
   return fallback ? [fallback] : [];
 }
 
@@ -414,7 +408,7 @@ async function finishLogin(providerId: string) {
 export const actions = {
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
   send(chatId: string, text: string, replyTo?: string) {
-    const recipients = memberTargets(chatId, text, replyTo);
+    const recipients = memberTargets(chatId, text);
     const blocked = state.bots.find(
       (bot) => recipients.includes(bot.id) && workspaceStatus(bot) !== "ready",
     );

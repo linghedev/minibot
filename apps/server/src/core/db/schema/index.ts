@@ -58,3 +58,4 @@ export * from "./agendas.ts";
 export * from "./meetings.ts";
 export * from "./time-logs.ts";
 export * from "./weekly.ts";
+export * from "./canned-replies.ts";

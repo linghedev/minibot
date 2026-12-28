@@ -183,6 +183,7 @@ export function createHistory(deps: { db: Db; live: LiveRuns; attachments: Attac
       const attached = await attachments.of(fromMembers.map((row) => row.message.id));
       const said: Spoken[] = [];
       for (const { message, run } of rows) {
+        if (message.recalled) continue;
         const shown = live.message(message, run);
         const text =
           message.authorKind === "bot"

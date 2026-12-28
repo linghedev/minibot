@@ -8,7 +8,11 @@
 import {
   type InboxUpdate,
   messageReference,
+  messageText,
+  type Branch,
+  type OpenBranch,
   type MessageReference,
+  type ReviseMessageBody,
   type TaskDeviceTarget,
   type Author,
   type Message,
@@ -24,10 +28,19 @@ import type { Events } from "#core/ws/events.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import { listInbox, updateInbox, recordMentions } from "./inbox.repository.ts";
 import { pageInputs } from "./history.repository.ts";
-import { chatExists } from "./chats.repository.ts";
+import {
+  chatExists,
+  insertBranch,
+  resolveBranch,
+  findChat,
+  listChats,
+} from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage, presentSearchHit } from "./messages.presenter.ts";
 import {
+  quoteSource,
+  reviseMemberMessage,
+  refreshReferences,
   insertMessage,
   latestMessages,
   type MessageRow,
@@ -58,6 +71,7 @@ export type BotNote = {
  */
 export type StoreInput = {
   stored?: ((tx: Executor, id: string) => Promise<void>) | undefined;
+  consumeSchedule?: ((tx: Executor) => Promise<void>) | undefined;
   external?:
     | {
         source: NonNullable<Message["source"]>;
@@ -99,10 +113,68 @@ export function createMessagesService(deps: {
 }) {
   const { db, events, live, attachments } = deps;
 
+  async function source(chatId: string, id: string) {
+    const [row] = await messagesByIds(db, [id]);
+    if (!row || row.message.channelId !== chatId)
+      throw new AppError("invalid", "请选择当前对话里的消息");
+    return live.message(row.message, row.run, (await attachments.of([id])).get(id));
+  }
+
   return {
     inbox: (memberId: string) => listInbox(db, memberId),
     markInbox: (memberId: string, id: string, body: InboxUpdate) =>
       updateInbox(db, memberId, id, body),
+    /** 分支按最近一条回复排序，没有回复的排在最后。 */
+    async branches(parentId: string): Promise<Branch[]> {
+      await live.settled();
+      const rows = await listChats(db, undefined, parentId);
+      return rows
+        .flatMap((row) =>
+          row.branchRoot
+            ? [
+                {
+                  id: row.id,
+                  name: row.name!,
+                  root: row.branchRoot,
+                  resolved: !!row.resolved,
+                  ...(row.preview && { preview: row.preview }),
+                  ...(row.lastMessageAt && { lastMessageAt: row.lastMessageAt.getTime() }),
+                },
+              ]
+            : [],
+        )
+        .toSorted((a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0));
+    },
+    /** 固定开分支时可引用的内容，不把卡片和工具输出带进新会话。 */
+    async openBranch(parentId: string, body: OpenBranch, memberId: string): Promise<Branch> {
+      const root = messageReference(await source(parentId, body.messageId));
+      const id = await insertBranch(db, parentId, root, body.name, memberId);
+      events.publish({ type: "changed", resource: "chats" });
+      return { id, name: body.name, root, resolved: false };
+    },
+    async resolve(id: string, resolved: boolean) {
+      if (!(await resolveBranch(db, id, resolved))) throw new AppError("not-found", "没有这个分支");
+      events.publish({ type: "changed", resource: "chats" });
+    },
+    /** 成员选定一条回复作为结论，写回时保留原消息引用，不再派发任务。 */
+    async conclude(id: string, messageId: string, memberId: string) {
+      const branch = await findChat(db, id);
+      if (!branch?.parentId || !branch.branchRoot) throw new AppError("not-found", "没有这个分支");
+      const reply = await source(id, messageId);
+      const text = messageText(reply);
+      if (!text || reply.run?.status === "running")
+        throw new AppError("invalid", "请选择已有正文且已完成的回复");
+      const row = await insertMessage(db, {
+        channelId: branch.parentId,
+        authorKind: "member",
+        authorId: memberId,
+        reference: { ...branch.branchRoot, branchId: id },
+        parts: [{ kind: "text", text: "来自分支「" + branch.name + "」的结论\n\n" + text }],
+      });
+      const message = presentMessage(row);
+      events.publish({ type: "message", message });
+      return message;
+    },
     /**
      * 替 Bot 发一条只有一段的消息：写进 `messages` 表，再发 `message` 事件。
      * @returns 存好的消息
@@ -137,19 +209,20 @@ export function createMessagesService(deps: {
      */
     async store(input: StoreInput): Promise<{ row: MessageRow; message: Message }> {
       const { author } = input;
-      // 引用从当前对话的原文取，不能由网页代填作者、内容或传入别的对话的消息。
-      let reference: MessageReference | undefined;
-      if (input.replyTo) {
-        const [row] = await messagesByIds(db, [input.replyTo]);
-        if (!row || row.message.channelId !== input.chatId)
-          throw new AppError("invalid", "只能引用当前对话里的消息");
-        const attached = await attachments.of([input.replyTo]);
-        reference = messageReference(
-          live.message(row.message, row.run, attached.get(input.replyTo)),
-        );
-        if (!reference.text) throw new AppError("invalid", "这条消息没有可引用的内容");
-      }
       const row = await db.transaction(async (tx) => {
+        await input.consumeSchedule?.(tx);
+        let reference: MessageReference | undefined;
+        if (input.replyTo) {
+          const quoted = await quoteSource(tx, input.replyTo, input.chatId);
+          if (!quoted) throw new AppError("invalid", "只能引用当前对话里的消息");
+          if (quoted.message.revision === "recalled")
+            throw new AppError("invalid", "原消息已撤回，请取消引用");
+          const attached = await attachments.of([input.replyTo], tx);
+          reference = messageReference(
+            live.message(quoted.message, quoted.run, attached.get(input.replyTo)),
+          );
+          if (!reference.text) throw new AppError("invalid", "这条消息没有可引用的内容");
+        }
         const inserted = await insertMessage(tx, {
           channelId: input.chatId,
           authorKind: author.kind,
@@ -182,6 +255,29 @@ export function createMessagesService(deps: {
       const message = presentMessage(row, { attachments: attached });
       events.publish({ type: "message", message });
       return { row, message };
+    },
+
+    /** 编辑或撤回不会重新派发任务，也不产生未读消息。 */
+    async revise(id: string, memberId: string, body?: ReviseMessageBody | string) {
+      const legacy = typeof body !== "object";
+      const message = await db.transaction(async (tx) => {
+        const row = await reviseMemberMessage(
+          tx,
+          id,
+          memberId,
+          legacy ? body : body.action === "edit" ? body.text : undefined,
+          legacy,
+        );
+        const updated = presentMessage(row, {
+          attachments: (await attachments.of([id], tx)).get(id),
+        });
+        const reference = messageReference(updated);
+        if (legacy && row.recalled) reference.text = "已撤回";
+        await refreshReferences(tx, row.channelId, reference);
+        return updated;
+      });
+      events.publish({ type: legacy ? "message.updated" : "message.revised", message });
+      return message;
     },
 
     /** 全部成员共享对话。命中结果每页 20 条，只给出正文片段。 */

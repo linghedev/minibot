@@ -11,8 +11,9 @@ import { useSaveSnippet } from "#lib/snippets/queries.ts";
 import { useSearchHighlight } from "#components/search-highlight.tsx";
 import { SearchView } from "#views/search.tsx";
 import { Button } from "#components/ui/button.tsx";
+import { cannedRepliesQuery, useReplyActions } from "#lib/canned-replies/queries.ts";
 import { ChatSession } from "#components/chat/session.tsx";
-import type { Bot, FileRef, Member } from "@minibot/protocol/api";
+import type { Bot, FileRef, Member, Message } from "@minibot/protocol/api";
 import { termQuery } from "#lib/glossary/queries.ts";
 import { ChatTerms } from "#components/chat/terms.tsx";
 import { announcementQueries } from "#lib/announcements/queries.ts";
@@ -24,12 +25,13 @@ import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { RoleDirectory } from "#lib/roles/context.ts";
 import { roleQueries } from "#lib/roles/queries.ts";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
+import { ReplyProvider } from "#components/canned-replies.tsx";
 import { BotLooksProvider, botLook } from "#components/graphics/bot-avatar.tsx";
 import { botAvatarFavicon } from "#components/graphics/bot-avatar-shapes.ts";
 import { Shell } from "#components/layout/layout.tsx";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { errorText } from "#lib/errors.ts";
-import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
+import { subscribeLive, useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { approvalQueries } from "#lib/approvals/queries.ts";
@@ -96,6 +98,15 @@ function useFavicon(bot: Bot | undefined) {
   }, [id, shape, color]);
 }
 
+function watchRevisions(revise: (message: Message) => void) {
+  return subscribeLive({
+    onEvent(event) {
+      if (event.type === "message.updated" || event.type === "message.revised")
+        revise(event.message);
+    },
+  });
+}
+
 /**
  * 外框。里面的页面由路由表决定，渲染在 `<Outlet />` 的位置。
  * @param props.me 当前登录的成员
@@ -104,6 +115,8 @@ export function AppShell({ me }: { me: Member }) {
   const saveSnippet = useSaveSnippet();
   useLiveConnection(me.id);
   const terms = useQuery(termQuery);
+  const replies = useQuery(cannedRepliesQuery);
+  const actions = useReplyActions();
   const live = useLiveStatus();
   const paths = usePaths();
   const navigate = useNavigate();
@@ -200,64 +213,74 @@ export function AppShell({ me }: { me: Member }) {
   );
   return (
     <BotLooksProvider value={looks}>
-      <FileTextProvider value={renderServerFile}>
-        <Shell
-          sidebar={sidebar}
-          notice={
-            live === "reconnecting" ? (
-              "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
-            ) : (
-              <NudgeNotice memberId={me.id} />
-            )
-          }
-        >
-          <ChatSession
-            key={me.id}
-            chats={chats.data}
-            bots={bots.data}
-            upload={uploadFile}
-            onNewBot={() => setNewBot(true)}
+      <ReplyProvider
+        key={me.id}
+        items={replies.data}
+        error={replies.isError ? errorText(replies.error) : undefined}
+        retry={() => void replies.refetch()}
+        {...actions}
+      >
+        <FileTextProvider value={renderServerFile}>
+          <Shell
+            sidebar={sidebar}
+            notice={
+              live === "reconnecting" ? (
+                "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
+              ) : (
+                <NudgeNotice memberId={me.id} />
+              )
+            }
           >
-            <DeviceApprovalsShell memberId={me.id}>
-              <ChatBookmarks>
-                <ChatTerms value={terms.data ?? []}>
-                  <RoleDirectory value={roles.data ?? []}>
-                    <SnippetSaveProvider value={saveSnippet.mutateAsync}>
-                      <Outlet />
-                    </SnippetSaveProvider>
-                  </RoleDirectory>
-                </ChatTerms>
-              </ChatBookmarks>
-            </DeviceApprovalsShell>
-          </ChatSession>
-          {newProject && (
-            <NewProjectDialog
-              close={() => setNewProject(false)}
-              create={async (body) => {
-                const p = await createProject.mutateAsync(body);
-                await navigate(paths.project(p.id));
+            <ChatSession
+              memberId={me.id}
+              watchRevisions={watchRevisions}
+              key={me.id}
+              chats={chats.data}
+              bots={bots.data}
+              upload={uploadFile}
+              onNewBot={() => setNewBot(true)}
+            >
+              <DeviceApprovalsShell memberId={me.id}>
+                <ChatBookmarks>
+                  <ChatTerms value={terms.data ?? []}>
+                    <RoleDirectory value={roles.data ?? []}>
+                      <SnippetSaveProvider value={saveSnippet.mutateAsync}>
+                        <Outlet />
+                      </SnippetSaveProvider>
+                    </RoleDirectory>
+                  </ChatTerms>
+                </ChatBookmarks>
+              </DeviceApprovalsShell>
+            </ChatSession>
+            {newProject && (
+              <NewProjectDialog
+                close={() => setNewProject(false)}
+                create={async (body) => {
+                  const p = await createProject.mutateAsync(body);
+                  await navigate(paths.project(p.id));
+                }}
+              />
+            )}
+            <NewBot open={newBot} onOpenChange={setNewBot} />
+            <NewChatDialog
+              open={newChat}
+              onOpenChange={setNewChat}
+              bots={
+                bots.data
+                  ? { data: bots.data }
+                  : {
+                      error: bots.isError ? errorText(bots.error) : undefined,
+                      onRetry: () => void bots.refetch(),
+                    }
+              }
+              onCreate={async (body) => {
+                const chat = await createChat.mutateAsync(body);
+                await navigate(paths.chat(chat.id));
               }}
             />
-          )}
-          <NewBot open={newBot} onOpenChange={setNewBot} />
-          <NewChatDialog
-            open={newChat}
-            onOpenChange={setNewChat}
-            bots={
-              bots.data
-                ? { data: bots.data }
-                : {
-                    error: bots.isError ? errorText(bots.error) : undefined,
-                    onRetry: () => void bots.refetch(),
-                  }
-            }
-            onCreate={async (body) => {
-              const chat = await createChat.mutateAsync(body);
-              await navigate(paths.chat(chat.id));
-            }}
-          />
-        </Shell>
-      </FileTextProvider>
+          </Shell>
+        </FileTextProvider>
+      </ReplyProvider>
     </BotLooksProvider>
   );
 }

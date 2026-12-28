@@ -2,6 +2,7 @@
  * 登录成员的对话列表。置顶、自定义分组、Bot 和群聊按最近活动展示。搜索可跨对话，也可从行菜单限定到一条对话。
  * 宽屏收起后只显示 Bot 头像，窄屏抽屉和宽屏共用同一份搜索结果与显示偏好。
  */
+import { useOpenReplies } from "#components/canned-replies.tsx";
 import { type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import {
@@ -13,6 +14,7 @@ import {
   type SidebarSearch,
   type useSidebar,
 } from "#lib/chats/sidebar.ts";
+import { useHasDraft } from "#components/chat/session.tsx";
 import { SidebarMenu } from "./sidebar-menu.tsx";
 import { BotAvatar, botTextColor, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
@@ -33,6 +35,22 @@ import type { Bot, Chat, Member, Project } from "@minibot/protocol/api";
 import { botLook } from "#lib/bots/machine.ts";
 import { usePaths } from "#lib/paths.ts";
 import { cn } from "#lib/utils.ts";
+
+function DraftLabel({ id, collapsed = false }: { id: string; collapsed?: boolean }) {
+  const hasDraft = useHasDraft(id);
+  if (!hasDraft) return null;
+  return (
+    <span
+      title="文字草稿仅保存在当前浏览器，不会跨设备同步"
+      className={cn(
+        "shrink-0 text-label-sm text-attention",
+        collapsed && "absolute bottom-0 rounded-sm bg-sidebar px-1",
+      )}
+    >
+      草稿
+    </span>
+  );
+}
 
 const rowStyle = "flex items-center rounded-lg hover:bg-accent aria-[current=page]:bg-selected";
 const row = `${rowStyle} gap-2.5 px-2`;
@@ -105,6 +123,7 @@ export function Sidebar({
   onNewProject?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const replies = useOpenReplies();
   const searchButton = useRef<HTMLButtonElement>(null);
   const archiveButton = useRef<HTMLButtonElement>(null);
   const [folded, setFolded] = useState(new Set<string>());
@@ -232,6 +251,7 @@ export function Sidebar({
             onClick={() => visit(item)}
           >
             {avatar}
+            <DraftLabel id={id} collapsed />
             {unread && (
               <span className="absolute top-2 right-1.5">
                 {quiet ? (
@@ -278,6 +298,7 @@ export function Sidebar({
                   免打扰
                 </span>
               )}
+              <DraftLabel id={id} />
               {working && <WorkingDots className={botTextColor(bot)} />}
               <span className={cn("truncate", waiting && !working && "text-attention")}>
                 {summary}
@@ -661,6 +682,23 @@ export function Sidebar({
               <Icon name="chevron-right" />
             </span>
           </Button>
+        )}
+        {replies && (
+          <button
+            type="button"
+            aria-label="常用回复"
+            title="常用回复"
+            className={cn(
+              "h-10 w-full cursor-pointer",
+              collapsed ? iconRow : row + " text-body-sm",
+            )}
+            onClick={() => replies({})}
+          >
+            <Round>
+              <Icon name="board" />
+            </Round>
+            {!collapsed && "常用回复"}
+          </button>
         )}
         {footer.map((link) => (
           <NavLink

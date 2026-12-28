@@ -61,6 +61,7 @@ export function BotChatView({
   const footer = (
     <div className="flex flex-col gap-2">
       <Composer
+        messages={messages}
         dir={dir}
         botId={bot.id}
         candidates={candidates.filter((other) => other.botId !== bot.id)}

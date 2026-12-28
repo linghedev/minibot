@@ -56,7 +56,7 @@ export async function readStateRows(
         and (t.id is null or t.status <> 'running')
         and (r.read_at is null or coalesce(t.ended_at, m.created_at) > r.read_at)
     ) pending
-    ${chatId === undefined ? sql`` : sql`where c.id = ${chatId}`}
+    ${chatId === undefined ? sql`where c.parent_id is null` : sql`where c.id = ${chatId}`}
   `);
   return rows.map((row) => ({
     chatId: row.chat_id,

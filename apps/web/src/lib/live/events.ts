@@ -51,10 +51,12 @@ import { snippetQueries } from "#lib/snippets/queries.ts";
 import { nudgeQueries } from "#lib/nudges/queries.ts";
 import { agendaQueries } from "#lib/agendas/queries.ts";
 import { timeLogQueries } from "#lib/time-logs/queries.ts";
+import { cannedRepliesQuery } from "#lib/canned-replies/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
   appendDelta,
+  reviseMessage,
   insertMessage,
   type MessagePages,
   type PartsChange,
@@ -82,7 +84,9 @@ export type EventCache = {
 };
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
+  "message.updated",
   "message",
+  "message.revised",
   "device.request",
   "doc.changed",
   "part.delta",
@@ -143,6 +147,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   snippets: snippetQueries.list().queryKey,
   agendas: agendaQueries.list().queryKey,
   "time-logs": timeLogQueries.list().queryKey,
+  "canned-replies": cannedRepliesQuery.queryKey,
   memory: teamMemoryQueries.memory().queryKey,
   bugs: bugQueries.list().queryKey,
   providers: settingsQueries.providers().queryKey,
@@ -161,6 +166,8 @@ function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly 
 /** 对话里的消息相关的事件（`message`、`part.delta`、`part`、`run`）属于哪个对话；别的事件返回 `undefined`。 */
 export function chatOfEvent(event: ServerEvent): string | undefined {
   switch (event.type) {
+    case "message.revised":
+    case "message.updated":
     case "message":
       return event.message.chatId;
     case "part.delta":
@@ -212,12 +219,15 @@ function patchParts(
 }
 
 function onMessage(cache: EventCache, message: Message) {
+  let outsideList = false;
   cache.setQueryData<MessagePages>(
     chatQueries.messages(message.chatId).queryKey,
     (data) => data && insertMessage(data, message),
   );
-  cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) =>
-    chats?.map((c) =>
+  cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) => {
+    outsideList = !!chats && !chats.some((chat) => chat.id === message.chatId);
+    if (outsideList) return chats;
+    return chats?.map((c) =>
       c.id === message.chatId && (c.lastMessageAt ?? 0) < message.createdAt
         ? {
             ...c,
@@ -227,8 +237,9 @@ function onMessage(cache: EventCache, message: Message) {
             waiting: message.parts.some((p) => p.kind === "secret" && p.state === "waiting"),
           }
         : c,
-    ),
-  );
+    );
+  });
+  if (outsideList) cache.invalidateQueries({ queryKey: ["chats", "branches"] });
   // Bot 的回复在任务开始时发出：这个 Bot 从现在起在执行。
   const author = message.author;
   if (author.kind === "bot" && message.run?.status === "running")
@@ -363,6 +374,14 @@ export function applyEvent(
         cache.invalidateQueries({ queryKey: settingsQueries.settings().queryKey });
       }
       return;
+    case "message.revised":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.message.chatId).queryKey,
+        (data) => data && reviseMessage(data, event.message),
+      );
+      cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      cache.invalidateQueries({ queryKey: ["messageSearch"] });
+      return;
     case "message":
       if (event.message.attachments?.length)
         cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
@@ -370,6 +389,14 @@ export function applyEvent(
         cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       if (!replay) markUnread(cache, event.message);
       onMessage(cache, event.message);
+      return;
+    case "message.updated":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.message.chatId).queryKey,
+        (data) => data && reviseMessage(data, event.message),
+      );
+      cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      cache.invalidateQueries({ queryKey: chatQueries.allSearches() });
       return;
     case "part.delta":
       patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));

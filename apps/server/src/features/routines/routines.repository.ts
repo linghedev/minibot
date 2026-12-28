@@ -260,7 +260,7 @@ export async function findChat(db: Executor, chatId: string): Promise<RoutineCha
     .select({ botId: channels.botId, name: channels.name, owner: bots.name })
     .from(channels)
     .leftJoin(bots, eq(bots.id, channels.botId))
-    .where(eq(channels.id, chatId));
+    .where(and(eq(channels.id, chatId), isNull(channels.parentId)));
   return chat;
 }
 

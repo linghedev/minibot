@@ -456,6 +456,41 @@
       "when": 1798380233903,
       "tag": "0064_message_read_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798380233904,
+      "tag": "0065_team_canned_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798380233905,
+      "tag": "0066_scheduled_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798380233906,
+      "tag": "0067_message_quote_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798380233907,
+      "tag": "0068_message_edit_recall",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798380233908,
+      "tag": "0069_thread_branches",
+      "breakpoints": true
     }
   ]
 }

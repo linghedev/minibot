@@ -33,6 +33,7 @@ import { snippetQueries } from "#lib/snippets/queries.ts";
 import { nudgeQueries } from "#lib/nudges/queries.ts";
 import { agendaQueries } from "#lib/agendas/queries.ts";
 import { timeLogQueries } from "#lib/time-logs/queries.ts";
+import { cannedRepliesQuery } from "#lib/canned-replies/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -144,6 +145,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "standups" },
     { type: "changed", resource: "agendas" },
     { type: "changed", resource: "time-logs" },
+    { type: "changed", resource: "canned-replies" },
     { type: "changed", resource: "memory" },
     { type: "changed", resource: "bugs" },
     { type: "changed", resource: "providers" },
@@ -192,6 +194,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(standupQueries.all()),
     k(agendaQueries.list().queryKey),
     k(timeLogQueries.list().queryKey),
+    k(cannedRepliesQuery.queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(bugQueries.list().queryKey),
     k(settingsQueries.providers().queryKey),
@@ -532,4 +535,49 @@ test("已读人数变化只刷新当前对话的阅读记录", () => {
   assert.deepEqual(parseEvent(JSON.stringify(event)), event);
   applyEvent(c.cache, event);
   assert.deepEqual(c.invalidated, [k(["receipts", "a"])]);
+});
+
+test("撤回事件原位替换跨页引用，重放先前的编辑不能恢复正文", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const original: Message = {
+    id: "a",
+    chatId: "c",
+    createdAt: 1,
+    author: { kind: "member", id: "u" },
+    parts: [{ kind: "text", text: "原文" }],
+  };
+  const quotedReply = {
+    ...original,
+    id: "b",
+    reference: { id: "a", author: original.author, text: "原文" },
+  };
+  const c = fakeCache({
+    [k(key)]: {
+      pages: [{ messages: [quotedReply] }, { messages: [original] }],
+      pageParams: [undefined, "b"],
+    },
+  });
+  const event: ServerEvent = {
+    type: "message.updated",
+    message: { ...original, editVersion: 2, parts: [], recalled: true },
+  };
+  assert.equal(chatOfEvent(event), "c");
+  applyEvent(c.cache, event);
+  applyEvent(c.cache, { type: "message.updated", message: { ...original, editVersion: 1 } });
+  const rows = flattenMessages(c.get<MessagePages>(key));
+  assert.deepEqual(
+    rows.map((m) => m.id),
+    ["a", "b"],
+  );
+  assert.equal(rows[0]?.recalled, true);
+  assert.equal(rows[1]?.reference?.text, "已撤回");
+  assert.ok(c.invalidated.includes(k(chatQueries.allSearches())));
+});
+
+test("分支里的回复刷新分支摘要，不顶替主对话的最后一条消息", () => {
+  const key = chatQueries.list().queryKey;
+  const c = fakeCache({ [k(key)]: [chat("main", 1)] });
+  applyEvent(c.cache, { type: "message", message: said("reply", 2) });
+  assert.deepEqual(c.get(key), [chat("main", 1)]);
+  assert.deepEqual(c.invalidated, [k(["chats", "branches"])]);
 });

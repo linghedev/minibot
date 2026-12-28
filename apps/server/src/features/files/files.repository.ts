@@ -5,7 +5,12 @@
  */
 import { and, asc, eq, inArray, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { type Executor, pgErrorCode } from "#core/db/client.ts";
-import { deliverables, files, messageAttachments } from "#core/db/schema/index.ts";
+import {
+  deliverables,
+  files,
+  scheduledMessages,
+  messageAttachments,
+} from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 
 /** `files` 表的一行。 */
@@ -58,6 +63,12 @@ export async function orphanFileIds(
         or(
           lt(files.createdAt, limits.uploadedBefore),
           and(isNull(files.uploadedBy), lt(files.createdAt, limits.deliveredBefore)),
+        ),
+        notExists(
+          db
+            .select()
+            .from(scheduledMessages)
+            .where(sql`${scheduledMessages.body}->'attachments' ? ${files.id}`),
         ),
         notExists(db.select().from(deliverables).where(eq(deliverables.fileId, files.id))),
         notExists(

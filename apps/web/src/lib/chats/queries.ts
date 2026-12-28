@@ -3,11 +3,15 @@
  * 消息缓存的结构见 `messages.ts`；执行中的回复由 `/ws` 的事件往缓存里追加（`lib/live/events.ts`）。
  * 未读状态本身在对话列表里，`read` 事件怎么改缓存在 `reads.ts`。
  */
+import { useState, useMemo } from "react";
+import { errorText } from "#lib/errors.ts";
 import type {
   ComparisonBody,
   InboxUpdate,
   CreateChatBody,
   MessageReceipt,
+  ReviseMessageBody,
+  OpenBranch,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -35,6 +39,7 @@ export function useReportSeen(chatId: string) {
     retry: 2,
   });
 }
+import { reviseMessage } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
@@ -66,9 +71,10 @@ export const chatQueries = {
       staleTime: 0,
     }),
   /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */
+  allSearches: () => ["messageSearch"] as const,
   search: (q: string, chatId?: string) =>
     infiniteQueryOptions({
-      queryKey: ["messageSearch", q, chatId] as const,
+      queryKey: [...chatQueries.allSearches(), q, chatId] as const,
       queryFn: ({ pageParam }) =>
         api("GET /api/chats/search", { query: { q, chatId, before: pageParam } }),
       initialPageParam: undefined as string | undefined,
@@ -106,6 +112,11 @@ export const chatQueries = {
       enabled: !!memberId,
       gcTime: 0,
       select: receiptMap,
+    }),
+  branches: (id: string) =>
+    queryOptions({
+      queryKey: ["chats", "branches", id] as const,
+      queryFn: () => api("GET /api/chats/:id/branches", { params: { id } }),
     }),
   allMessages: () => ["messages"] as const,
   /**
@@ -205,6 +216,20 @@ export function useSendMessage(chatId: string) {
   });
 }
 
+/** 直接更新原消息和当前已加载的引用，断线时也能看到保存结果。 */
+export function useReviseMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReviseMessageBody }) =>
+      api("PATCH /api/messages/:id", { params: { id }, body }),
+    onSuccess: (message) =>
+      client.setQueryData(
+        chatQueries.messages(message.chatId).queryKey,
+        (data) => data && reviseMessage(data, message),
+      ),
+  });
+}
+
 /** 重试只更新原回复。正常由 run 事件切换任务，响应先到或错过事件时再取一次。 */
 export function useRetryMessage(chatId: string) {
   const client = useQueryClient();
@@ -293,4 +318,69 @@ export function useMarkInbox(memberId: string) {
       api("POST /api/inbox/:id", { params: { id }, body }),
     onSuccess: () => client.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey }),
   });
+}
+
+/** 只在列表打开时刷新个人草稿，关闭后释放缓存。 */
+export function useScheduledMessages(chatId: string, memberId: string) {
+  const [open, setOpen] = useState(false);
+  const { data, error, refetch } = useQuery({
+    queryKey: ["scheduledMessages", memberId],
+    queryFn: () => api("GET /api/scheduled-messages"),
+    enabled: open && !!memberId,
+    gcTime: 0,
+    refetchInterval: open ? 3000 : false,
+  });
+  return useMemo(
+    () => ({
+      open,
+      setOpen,
+      items: data,
+      error: error ? errorText(error) : undefined,
+      retry: () => void refetch(),
+      async create(body: SendMessageBody, sendAt: number) {
+        await api("POST /api/chats/:id/scheduled-messages", {
+          params: { id: chatId },
+          body: { body, sendAt },
+        });
+        await refetch();
+      },
+      async change(id: string, sendAt?: number) {
+        try {
+          if (sendAt === undefined)
+            await api("DELETE /api/scheduled-messages/:id", { params: { id } });
+          else await api("PATCH /api/scheduled-messages/:id", { params: { id }, body: { sendAt } });
+        } finally {
+          await refetch();
+        }
+      },
+    }),
+    [open, data, error, refetch, chatId],
+  );
+}
+
+/** 分支操作完成后同步所在对话。写回的消息与实时事件按 id 合并。 */
+export function useBranchActions(parentId: string) {
+  const client = useQueryClient();
+  const refresh = () =>
+    client.invalidateQueries({ queryKey: chatQueries.branches(parentId).queryKey });
+  const open = useMutation({
+    mutationFn: (body: OpenBranch) =>
+      api("POST /api/chats/:id/branches", { params: { id: parentId }, body }),
+    onSuccess: refresh,
+  });
+  const resolve = useMutation({
+    mutationFn: ({ id, resolved }: { id: string; resolved: boolean }) =>
+      api("PATCH /api/branches/:id", { params: { id }, body: { resolved } }),
+    onSuccess: refresh,
+  });
+  const conclude = useMutation({
+    mutationFn: ({ id, messageId }: { id: string; messageId: string }) =>
+      api("POST /api/branches/:id/conclusion", { params: { id }, body: { messageId } }),
+    onSuccess: (message) =>
+      client.setQueryData(
+        chatQueries.messages(parentId).queryKey,
+        (data) => data && insertMessage(data, message),
+      ),
+  });
+  return { open: open.mutateAsync, resolve: resolve.mutateAsync, conclude: conclude.mutateAsync };
 }

@@ -176,8 +176,11 @@ export type Author =
       via: "schedule" | "webhook" | "manual";
     };
 
-/** 成员引用的原文或触发 Bot 的请求。只保留当时的文字和文件名，不能借引用再使用附件。 */
+/** 成员引用的原文或触发 Bot 的请求。原文修改时同步摘要和状态，不能借引用再使用附件。 */
 export type MessageReference = {
+  revision?: "edited" | "recalled";
+  /** 只有写回的结论带此编号，重名的分支也能回到正确的讨论。 */
+  branchId?: string;
   id: string;
   author: Author;
   text: string;
@@ -209,17 +212,21 @@ export function messageReference(message: Message): MessageReference {
   return {
     id: message.id,
     author: message.author,
+    ...(message.revision && { revision: message.revision }),
     text: text.length > 1000 ? text.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, "") + "…" : text,
     ...(message.attachments?.length && { hasAttachments: true }),
   };
 }
 
 /**
- * 对话里的一条消息。对话是一条按时间排列的消息流，没有线程（PRD C-1）。
+ * 对话里的一条消息。对话是一条按时间排列的消息流，分支使用独立的对话 id。
  * Bot 的回复在任务开始时就建好（`parts` 为空、`run.status` 是 `running`），执行中由 `/ws` 的事件往里追加；
  * 这时从接口取到的 `parts` 是到当时为止的内容。
  */
 export type Message = {
+  revision?: "edited" | "recalled";
+  editVersion?: number;
+  recalled?: true;
   /** 外部输入的来源，由 server 从已验证的接入账号生成。 */
   source?: import("./im.ts").ImSource;
   id: string;
@@ -240,6 +247,21 @@ export type Message = {
 const messageKey = (label: string) =>
   textField(label, { max: 100 }).refine((id) => !id.includes("\0"), label + "包含无效字符");
 
+/** 仅能修改本人在网页发送的消息。撤回保留原消息的位置。 */
+export const reviseMessageBodySchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("edit"),
+    text: textField("消息", { max: 20000 }).refine(
+      (text) => !text.includes("\0"),
+      "消息包含无效字符",
+    ),
+  }),
+  z.strictObject({ action: z.literal("recall") }),
+]);
+
+/** 编辑正文或撤回整条消息。 */
+export type ReviseMessageBody = z.infer<typeof reviseMessageBodySchema>;
+
 /** 重试只指定原回复和看到的任务。没有派发过的提示用 null，临时模型只对这次重试生效。 */
 export const retryMessageBodySchema = z.strictObject({
   runId: messageKey("任务编号").nullable(),
@@ -257,6 +279,7 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
   const author = message.reference?.author;
   if (
     message.author.kind !== "bot" ||
+    message.reference?.revision === "recalled" ||
     message.fireId ||
     author?.kind !== "member" ||
     author.id !== memberId
@@ -333,7 +356,7 @@ const attachmentId = z
 
 /**
  * `POST /api/chats/:id/messages` 的请求体。Bot 的对话里这条消息直接交给那个 Bot；群聊里用 `@Bot名` 指定，
- * 可以同时 @ 多个，没有 @ 任何 Bot 的消息不触发任务（PRD C-1、C-2）。
+ * 可以同时 @ 多个，没有点名时按群负责人设置派发，引用不改变收件人（PRD C-1、C-2）。
  * `attachments`（D7）是先用 `POST /api/uploads` 上传得到的文件 id，按显示的顺序，最多 10 个，不能重复；每个只能用在一条消息里。
  * 带附件时 `text` 可以是空字符串（0～20000 个字符），不带时 1～20000 个；去掉首尾空白后再数。
  * 附件先检查、文字后检查，报第一个不合格的原因。文件存不存在、是不是自己上传的、用过没有，由 server 查库判断。
@@ -445,3 +468,33 @@ export type InboxItem = InboxUpdate & {
   summary: string;
   resolved: boolean;
 };
+
+/** 只接受未来的绝对时间，网页按本地时区输入。 */
+export const scheduleTimeSchema = z.object({
+  sendAt: z
+    .int({ error: "请选择发送日期和时间" })
+    .max(8640000000000000, "日期超出范围")
+    .refine((at) => at > Date.now(), "请选择未来的时间"),
+});
+
+/** 定时发送沿用普通消息的正文、引用和附件规则。 */
+export const scheduleMessageSchema = scheduleTimeSchema.extend({ body: sendMessageBodySchema });
+
+/** 个人列表只保留待发送和失败的消息。 */
+export type ScheduledMessage = z.infer<typeof scheduleMessageSchema> & {
+  id: string;
+  chatId: string;
+  target: string;
+  failure: string | null;
+};
+
+/** 编辑只接受非空正文，附件、作者和引用都不能由客户端改写。 */
+export const editMessageBodySchema = z.strictObject({
+  text: textField("消息", { max: 20_000 }).refine(
+    (text) => !text.includes("\0"),
+    "消息包含无效字符",
+  ),
+});
+
+/** 保存编辑后的文字，沿用原消息的位置。 */
+export type EditMessageBody = z.infer<typeof editMessageBodySchema>;

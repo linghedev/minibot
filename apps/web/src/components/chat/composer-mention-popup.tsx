@@ -122,6 +122,6 @@ export function ComposerMentionPopup({
     <div ref={host} className="fixed z-30 w-88 data-above:-translate-y-full">
       {children}
     </div>,
-    document.body,
+    area.current?.closest('[role="dialog"]') ?? document.body,
   );
 }
