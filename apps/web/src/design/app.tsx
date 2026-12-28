@@ -42,6 +42,9 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { SnippetSaveProvider } from "#components/snippet-editor.tsx";
+import type { Snippet } from "@minibot/protocol/api";
+import { SnippetsView } from "#views/snippets.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -634,45 +637,71 @@ const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
 export default function DesignApp() {
+  const [snippets, setSnippets] = useState<Snippet[]>([
+    {
+      id: "git",
+      title: "查看最近的提交",
+      language: "Shell",
+      content: "git log -5 --oneline",
+      description: "检查准备发布的改动",
+      source: null,
+    },
+  ]);
   return (
     <PathBaseProvider value={BASE}>
-      <Routes>
-        <Route path="setup" element={<DesignSetup />} />
-        <Route path="login" element={<DesignLogin mode="login" />} />
-        <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
-        <Route path="reset/:token" element={<DesignReset />} />
-        <Route index element={page(<Gallery />)} />
-        <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
-        <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
-        <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
-        <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
-        <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
-        <Route path="chats/:chatId" element={page(<DesignChat />)} />
-        <Route path="devices" element={page(<DesignDevices />)} />
-        <Route path="library" element={page(<DesignLibrary />)} />
-        <Route path="docs/:docId" element={page(<DesignDoc />)} />
-        <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
-        <Route
-          path="settings/team/skills/:skillId?"
-          element={page(<DesignTeam section="skills" />)}
-        />
-        <Route
-          path="settings/team/connections"
-          element={page(<DesignTeam section="connections" />)}
-        />
-        {movedPages.map(({ path, element }) => (
-          <Route key={path} path={path} element={element} />
-        ))}
-        {SETTINGS_SECTIONS.map((section) => (
+      <SnippetSaveProvider
+        value={async ({ body, id }) => {
+          const next = { ...body, id: id ?? crypto.randomUUID(), source: null };
+          setSnippets((old) => [next, ...old.filter((s) => s.id !== id)]);
+        }}
+      >
+        <Routes>
           <Route
-            key={section}
-            path={settingsRoute(section)}
-            element={page(<DesignSettings key={section} section={section} />)}
+            path="snippets"
+            element={page(
+              <SnippetsView
+                items={snippets}
+                onRemove={async (id) => setSnippets((old) => old.filter((s) => s.id !== id))}
+              />,
+            )}
           />
-        ))}
-        <Route path="reads" element={page(<DesignReads />)} />
-        <Route path="*" element={page(<NotFound what="页面" />)} />
-      </Routes>
+          <Route path="setup" element={<DesignSetup />} />
+          <Route path="login" element={<DesignLogin mode="login" />} />
+          <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
+          <Route path="reset/:token" element={<DesignReset />} />
+          <Route index element={page(<Gallery />)} />
+          <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
+          <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
+          <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
+          <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
+          <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
+          <Route path="chats/:chatId" element={page(<DesignChat />)} />
+          <Route path="devices" element={page(<DesignDevices />)} />
+          <Route path="library" element={page(<DesignLibrary />)} />
+          <Route path="docs/:docId" element={page(<DesignDoc />)} />
+          <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
+          <Route
+            path="settings/team/skills/:skillId?"
+            element={page(<DesignTeam section="skills" />)}
+          />
+          <Route
+            path="settings/team/connections"
+            element={page(<DesignTeam section="connections" />)}
+          />
+          {movedPages.map(({ path, element }) => (
+            <Route key={path} path={path} element={element} />
+          ))}
+          {SETTINGS_SECTIONS.map((section) => (
+            <Route
+              key={section}
+              path={settingsRoute(section)}
+              element={page(<DesignSettings key={section} section={section} />)}
+            />
+          ))}
+          <Route path="reads" element={page(<DesignReads />)} />
+          <Route path="*" element={page(<NotFound what="页面" />)} />
+        </Routes>
+      </SnippetSaveProvider>
     </PathBaseProvider>
   );
 }
