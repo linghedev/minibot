@@ -25,6 +25,7 @@ import { officeFeature } from "./office.ts";
 import { routineFeature } from "./routine.ts";
 import { skillFeature } from "./skill.ts";
 import { imFeature } from "./im.ts";
+import { tableFeature } from "./tables.ts";
 import { teamMemoryFeature } from "./team-memory.ts";
 
 /** 一次任务里各功能能用到的东西。 */
@@ -66,6 +67,7 @@ const FEATURES: Feature[] = [
   mcpFeature,
   resultsFeature,
   historyFeature,
+  tableFeature,
   teamMemoryFeature,
   imFeature,
   attachmentsFeature,

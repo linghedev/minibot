@@ -22,6 +22,7 @@ const VISIBILITY = {
   mcp: "public",
   tool_search: "public",
   session_search: "public",
+  shared_table: "public",
   team_memory: "public",
   memory_search: "public",
   im: "public",

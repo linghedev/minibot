@@ -313,6 +313,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
       .map((key) => pick(key))
       .filter(Boolean)
       .join(" ");
+  if (tool === "shared_table") return storable(joined("action", "table").slice(0, TOOL_ARGS_MAX));
   if (tool === "doc") return storable(joined("op", "docId").slice(0, TOOL_ARGS_MAX));
   if (tool === "delegate_task") return storable(joined("bot").slice(0, TOOL_ARGS_MAX));
   if (tool === "skill" && a.action === "reference") return storable(joined("action", "path"));

@@ -60,6 +60,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
+import type { SharedTable, TableChange, TableRecord } from "#common/tables.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -181,6 +182,11 @@ export type Api = ExtensionApi &
     "DELETE /api/routines/:id": { response: Ok };
     /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
     "POST /api/routines/:id/trigger": { response: TriggerResult };
+
+    /** 全团队共享表和记录。 */
+    "GET /api/tables": { response: SharedTable[] };
+    /** 仅返回本次写入的行，建表和添加列时为空数组。 */
+    "POST /api/tables": { body: TableChange; response: TableRecord[] };
 
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };
