@@ -191,3 +191,29 @@ export const chatReads = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
+
+/** 小团队的选票与问题同存，按投票锁行更新。署名保留投票时的名字，成员离开不影响计票。 */
+export const polls = pgTable(
+  "team_polls",
+  {
+    id: id(),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    creatorId: text("creator_id").notNull(),
+    creator: text("creator").notNull(),
+    question: text("question").notNull(),
+    options: text("options").array().notNull(),
+    multiple: boolean("multiple").notNull(),
+    anonymous: boolean("anonymous").notNull(),
+    deadline: time("deadline"),
+    closed: boolean("closed").notNull().default(false),
+    published: boolean("published").notNull().default(false),
+    ballots: jsonb("ballots")
+      .$type<{ memberId: string; name: string | null; choices: number[] }[]>()
+      .notNull()
+      .default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [index("team_polls_channel_idx").on(t.channelId, t.createdAt)],
+);

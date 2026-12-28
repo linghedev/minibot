@@ -45,6 +45,8 @@ import { type ChatsService, createChatsService } from "#features/chats/chats.ser
 import { createLiveRuns } from "#features/chats/live-runs.ts";
 import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
+import { createPollsRoutes } from "#features/chats/polls.routes.ts";
+import { createPollsService } from "#features/chats/polls.service.ts";
 import { createReadsRoutes } from "#features/chats/reads.routes.ts";
 import { createReadsService, type ReadsService } from "#features/chats/reads.service.ts";
 import { createRunsService, type RunsService } from "#features/chats/runs.service.ts";
@@ -480,6 +482,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeliverablesRoutes(deps.deliverables, deps.hub),
     createFilesRoutes(deps.files),
     createReadsRoutes(deps.reads),
+    createPollsRoutes(createPollsService(deps.db, deps.messages)),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),
