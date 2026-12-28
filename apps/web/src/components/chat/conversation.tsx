@@ -9,7 +9,8 @@
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
-import { memo, type ReactNode, useMemo } from "react";
+import { StartTodos, TodoDrafts } from "./todo-drafts.tsx";
+import { useState, memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
 import { MessageAttachments } from "./attachments.tsx";
@@ -39,6 +40,7 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
+  createTodos?: (items: import("@minibot/protocol/api").TodoDraft[]) => Promise<unknown>;
   meId: string;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
@@ -242,75 +244,87 @@ export function Conversation({
       ]),
     [dir.bots, dir.members],
   );
+  const [initial, start] = useState<Message>();
   const messagesById = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   return (
-    <DelegationMessages value={messagesById}>
-      <div role="log" aria-label="消息" className="flex flex-col gap-4">
-        {arrange(messages, dir, now).map((item) => {
-          if (item.kind === "event")
-            return (
-              <EventLine key={item.key} icon={item.icon}>
-                {item.text}
-              </EventLine>
-            );
-          const a = item.author;
-          const self = a.kind === "member" && a.id === dir.meId;
-          const body = item.messages.map((m) => (
-            <MessageBody
-              key={m.id}
-              message={m}
-              group={variant === "group"}
-              groupBotIds={groupBotIds}
-              self={self}
-              mentions={mentions}
-              dir={dir}
-              onFillSecret={onFillSecret}
-            />
-          ));
-          if (self)
-            return (
-              <div key={item.key} className="flex flex-col items-end gap-1">
-                {item.messages[0]!.source && (
-                  <div className="flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-label-sm text-muted-foreground">
-                    我 <ImOrigin message={item.messages[0]!} im={dir.im} />{" "}
-                    {formatTime(item.messages[0]!.createdAt, now)}
-                  </div>
-                )}
-                {body}
-              </div>
-            );
-          const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
-          const bot = botId ? dir.bots.get(botId) : undefined;
-          const member = a.kind === "member" ? dir.members.get(a.id) : undefined;
-          if (variant === "bot" && bot?.chatId === item.messages[0]!.chatId)
-            return (
-              <div key={item.key} className="flex flex-col items-start gap-1">
-                {body}
-              </div>
-            );
-          return (
-            <div key={item.key} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-2">
-              {botId ? (
-                <BotAvatar
-                  id={botId}
-                  size={28}
-                  mood={dir.offline.has(botId) ? "offline" : "idle"}
-                />
-              ) : (
-                <MemberAvatar member={member} />
-              )}
-              <div className="flex min-w-0 flex-col items-start gap-1">
-                <div className="flex min-h-7 flex-wrap items-center gap-2 px-1 text-label-sm text-muted-foreground">
-                  {botId ? (bot?.name ?? "已删除的 Bot") : (member?.name ?? "已离开的成员")}
-                  <ImOrigin message={item.messages[0]!} im={dir.im} />
-                  {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
+    <StartTodos value={dir.createTodos ? start : null}>
+      <DelegationMessages value={messagesById}>
+        <div role="log" aria-label="消息" className="flex flex-col gap-4">
+          {arrange(messages, dir, now).map((item) => {
+            if (item.kind === "event")
+              return (
+                <EventLine key={item.key} icon={item.icon}>
+                  {item.text}
+                </EventLine>
+              );
+            const a = item.author;
+            const self = a.kind === "member" && a.id === dir.meId;
+            const body = item.messages.map((m) => (
+              <MessageBody
+                key={m.id}
+                message={m}
+                group={variant === "group"}
+                groupBotIds={groupBotIds}
+                self={self}
+                mentions={mentions}
+                dir={dir}
+                onFillSecret={onFillSecret}
+              />
+            ));
+            if (self)
+              return (
+                <div key={item.key} className="flex flex-col items-end gap-1">
+                  {item.messages[0]!.source && (
+                    <div className="flex max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 text-label-sm text-muted-foreground">
+                      我 <ImOrigin message={item.messages[0]!} im={dir.im} />{" "}
+                      {formatTime(item.messages[0]!.createdAt, now)}
+                    </div>
+                  )}
+                  {body}
                 </div>
-                {body}
+              );
+            const botId = a.kind === "member" ? undefined : a.kind === "bot" ? a.id : a.botId;
+            const bot = botId ? dir.bots.get(botId) : undefined;
+            const member = a.kind === "member" ? dir.members.get(a.id) : undefined;
+            if (variant === "bot" && bot?.chatId === item.messages[0]!.chatId)
+              return (
+                <div key={item.key} className="flex flex-col items-start gap-1">
+                  {body}
+                </div>
+              );
+            return (
+              <div key={item.key} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-2">
+                {botId ? (
+                  <BotAvatar
+                    id={botId}
+                    size={28}
+                    mood={dir.offline.has(botId) ? "offline" : "idle"}
+                  />
+                ) : (
+                  <MemberAvatar member={member} />
+                )}
+                <div className="flex min-w-0 flex-col items-start gap-1">
+                  <div className="flex min-h-7 flex-wrap items-center gap-2 px-1 text-label-sm text-muted-foreground">
+                    {botId ? (bot?.name ?? "已删除的 Bot") : (member?.name ?? "已离开的成员")}
+                    <ImOrigin message={item.messages[0]!} im={dir.im} />
+                    {member && <span>{formatTime(item.messages[0]!.createdAt, now)}</span>}
+                  </div>
+                  {body}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-    </DelegationMessages>
+            );
+          })}
+        </div>
+      </DelegationMessages>
+      {initial && dir.createTodos && (
+        <TodoDrafts
+          initial={initial}
+          messages={messages}
+          members={[...dir.members.values()]}
+          save={dir.createTodos}
+          close={() => start(undefined)}
+        />
+      )}
+    </StartTodos>
   );
 }

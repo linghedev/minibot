@@ -12,6 +12,9 @@ import {
   findMentions,
   retryMode,
   type RetryMessageBody,
+  type Todo,
+  type TodoDraft,
+  type TodoEdit,
 } from "@minibot/protocol/api";
 import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
 import { useSyncExternalStore } from "react";
@@ -39,6 +42,7 @@ import type {
 type LoginState = { providerId: string; step: LoginStep; via?: AuthMethod | undefined };
 
 type State = DesignState & {
+  todos: Todo[];
   login: LoginState | undefined;
   removedDeliverables: ReadonlySet<string>;
 };
@@ -86,6 +90,25 @@ function derive(s: State): State {
 const fixtures = withMachineFixtures(seed());
 let state: State = derive({
   ...fixtures,
+  todos: [
+    {
+      id: "invitation",
+      title: "起草读书会邀请短信",
+      ownerId: "zhao",
+      due: null,
+      status: "pending",
+      link: null,
+      chatId: "g-ops",
+      messageId:
+        fixtures.messages.find((m) => m.chatId === "g-ops" && messageText(m).includes("起草"))
+          ?.id ?? null,
+      sourceBotId: null,
+      botId: null,
+      replyId: null,
+      running: false,
+      result: null,
+    },
+  ],
   chats: fixtures.chats.map((chat) =>
     chat.kind === "group" && chat.id === "g-ops"
       ? { ...chat, memberBotIds: ["bot-db-4", "bot-web-10"], leadBotId: "bot-db-4" }
@@ -411,6 +434,38 @@ async function finishLogin(providerId: string) {
 
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
+  async createTodos(items: TodoDraft[]) {
+    set((s) => ({
+      todos: [
+        ...items.map((item): Todo => {
+          const chatId = s.messages.find((m) => m.id === item.messageId)?.chatId ?? null;
+          return {
+            ...item,
+            id: newId("todo"),
+            status: "pending",
+            link: null,
+            chatId,
+            sourceBotId: s.bots.find((b) => b.chatId === chatId)?.id ?? null,
+            botId: null,
+            replyId: null,
+            running: false,
+            result: null,
+          };
+        }),
+        ...s.todos,
+      ],
+    }));
+  },
+  async changeTodo(id: string, body: TodoEdit | { botId: string }) {
+    const patch = (changes: Partial<Todo>) =>
+      set((s) => ({ todos: s.todos.map((t) => (t.id === id ? { ...t, ...changes } : t)) }));
+    if (!("botId" in body)) return patch(body);
+    patch({ ...body, running: true, status: "doing" });
+    setTimeout(
+      () => patch({ running: false, status: "done", result: "已完成，等待团队核对。" }),
+      1500,
+    );
+  },
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
   send(chatId: string, text: string, replyTo?: string) {
     const recipients = memberTargets(chatId, text, replyTo);

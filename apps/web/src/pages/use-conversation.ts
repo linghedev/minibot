@@ -4,6 +4,7 @@
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
 import type { TaskDeviceTarget } from "@minibot/protocol/api";
+import { useCreateTodos } from "#lib/todos/queries.ts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
@@ -50,6 +51,7 @@ export function useConversation(chatId: string) {
     enabled: connected,
     select: deviceChoices,
   });
+  const { mutateAsync: createTodos } = useCreateTodos();
   const send = useSendMessage(chatId);
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
@@ -113,6 +115,7 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      createTodos,
       drafts: {
         id: draftId,
         open: setSelected,
@@ -147,6 +150,7 @@ export function useConversation(chatId: string) {
     };
   }, [
     meId,
+    createTodos,
     draftId,
     draft,
     draftError,

@@ -54,6 +54,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "channels",
         "chat_members",
         "chat_reads",
+        "chat_todos",
         "connection_secrets",
         "connections",
         "deliverables",

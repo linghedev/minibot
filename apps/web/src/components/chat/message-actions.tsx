@@ -7,7 +7,8 @@ import {
   type Message,
   type MessageReference,
 } from "@minibot/protocol/api";
-import { useState } from "react";
+import { StartTodos } from "./todo-drafts.tsx";
+import { useContext, useState } from "react";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -140,6 +141,7 @@ export function MessageActions({
   dir: ConversationDirectory;
 }) {
   const { draft } = useChatState(message.chatId);
+  const startTodos = useContext(StartTodos);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -227,6 +229,9 @@ export function MessageActions({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align={self ? "end" : "start"}>
+              {startTodos && (
+                <DropdownMenuItem onSelect={() => startTodos(message)}>生成待办</DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >
