@@ -42,6 +42,7 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { ArtifactsView } from "#views/artifacts.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -365,6 +366,38 @@ function DesignSkills({
   );
 }
 
+function DesignArtifacts() {
+  const s = useDesign();
+  const now = useNow(false);
+  const [projects, save] = useState<Record<string, string>>({});
+  return (
+    <ArtifactsView
+      items={designDeliverables(now).map((d) => ({
+        key: d.id.padStart(64, "0"),
+        project: projects[d.id.padStart(64, "0")] ?? "",
+        versions: [
+          {
+            id: d.file.id,
+            title: d.file.name,
+            createdAt: d.createdAt,
+            botId: d.botId,
+            botName: d.botName,
+            initiator: "小李",
+            source: null,
+            content: { kind: "file", file: d.file },
+          },
+        ],
+      }))}
+      bots={s.bots}
+      onSave={async (body) => save({ ...projects, [body.key]: body.project })}
+      onSend={async () => {
+        throw new Error("设计稿不发送消息");
+      }}
+      onDownload={async () => undefined}
+      renderBody={(v, show) => show({ text: designFileText(v.id) ?? "" })}
+    />
+  );
+}
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +682,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="artifacts" element={page(<DesignArtifacts />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
