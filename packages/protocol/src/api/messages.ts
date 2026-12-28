@@ -175,6 +175,8 @@ export type Author =
 
 /** 成员引用的原文或触发 Bot 的请求。只保留当时的文字和文件名，不能借引用再使用附件。 */
 export type MessageReference = {
+  /** 只有写回的结论带此编号，重名的分支也能回到正确的讨论。 */
+  branchId?: string;
   id: string;
   author: Author;
   text: string;
@@ -209,7 +211,7 @@ export function messageReference(message: Message): MessageReference {
 }
 
 /**
- * 对话里的一条消息。对话是一条按时间排列的消息流，没有线程（PRD C-1）。
+ * 对话里的一条消息。对话是一条按时间排列的消息流，分支使用独立的对话 id。
  * Bot 的回复在任务开始时就建好（`parts` 为空、`run.status` 是 `running`），执行中由 `/ws` 的事件往里追加；
  * 这时从接口取到的 `parts` 是到当时为止的内容。
  */

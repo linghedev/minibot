@@ -40,6 +40,8 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  branches?: (message: Message) => ReactNode;
+  inBranch?: boolean;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
   im?: ImConversation;
@@ -195,7 +197,7 @@ const MessageBody = memo(function MessageBody({
     >
       {out}
       {dir.im && <ImReceipts id={message.id} im={dir.im} />}
-      <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+      <div className="relative flex w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}
         <MessageActions
           message={message}
@@ -205,6 +207,7 @@ const MessageBody = memo(function MessageBody({
           self={self}
         />
       </div>
+      {dir.branches?.(message)}
     </div>
   );
 });

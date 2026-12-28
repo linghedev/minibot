@@ -2,7 +2,8 @@
  * 任务（`runs` 表）的查询，和开始任务时要读的几处：全部 Bot、机器的名称和上次在线的时间、设置里的默认模型、默认时区和团队记忆。
  * 只给对话这个功能里管任务的几个 service 用（`runs.service.ts`、`dispatch.service.ts`、`finish.service.ts`）。
  */
-import { and, eq, notInArray } from "drizzle-orm";
+import { chatTree } from "./chats.repository.ts";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { bots, machines, runs, settings } from "#core/db/schema/index.ts";
 
@@ -106,7 +107,7 @@ export async function runningRunIds(db: Executor, chatId: string): Promise<strin
   const rows = await db
     .select({ id: runs.id })
     .from(runs)
-    .where(and(eq(runs.channelId, chatId), eq(runs.status, "running")));
+    .where(and(inArray(runs.channelId, chatTree(chatId)), eq(runs.status, "running")));
   return rows.map((row) => row.id);
 }
 

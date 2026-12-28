@@ -8,6 +8,9 @@
  */
 import {
   type Message,
+  openBranchSchema,
+  resolveBranchSchema,
+  markReadBodySchema,
   type MessagePage,
   messagesQuerySchema,
   retryMessageBodySchema,
@@ -25,6 +28,29 @@ import type { RunsService } from "./runs.service.ts";
 /** 消息搜索、分页、发送、重试和停止任务。 */
 export function createMessagesRoutes(messages: MessagesService, runs: RunsService) {
   return new Hono<ApiEnv>()
+    .get("/chats/:id/branches", async (c) => c.json(await messages.branches(c.req.param("id"))))
+    .post("/chats/:id/branches", async (c) =>
+      c.json(
+        await messages.openBranch(
+          c.req.param("id"),
+          await parseBody(c, openBranchSchema),
+          currentMember(c).id,
+        ),
+      ),
+    )
+    .patch("/branches/:id", async (c) => {
+      await messages.resolve(c.req.param("id"), (await parseBody(c, resolveBranchSchema)).resolved);
+      return c.json({ ok: true } satisfies Ok);
+    })
+    .post("/branches/:id/conclusion", async (c) =>
+      c.json(
+        await messages.conclude(
+          c.req.param("id"),
+          (await parseBody(c, markReadBodySchema)).messageId,
+          currentMember(c).id,
+        ),
+      ),
+    )
     .get("/chats/search", async (c) =>
       c.json(await messages.search(parseQuery(c, searchMessagesQuerySchema))),
     )

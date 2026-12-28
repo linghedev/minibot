@@ -2,6 +2,7 @@
  * 对话：Bot 自己的对话和群聊、每个成员的已读状态（D3），以及群聊设置、删除、标记已读的请求和响应。
  * 对话里的消息在 `messages.ts`。请求体写成 zod schema：server 收到时用它校验，报的就是这里写的中文原因。
  */
+import type { MessageReference } from "./messages.ts";
 import { z } from "zod";
 import { textField } from "./fields.ts";
 
@@ -83,3 +84,24 @@ export const markReadBodySchema = z.object({
 
 /** `POST /api/chats/:id/read` 的请求体，见 `markReadBodySchema`。 */
 export type MarkReadBody = z.infer<typeof markReadBodySchema>;
+
+/** 分支只出现在原消息下。原文按引用规则截取，最近回复不含工作记录。 */
+export type Branch = {
+  id: string;
+  name: string;
+  root: MessageReference;
+  resolved: boolean;
+  preview?: string;
+  lastMessageAt?: number;
+};
+
+/** 标题由成员指定，原文由服务端读取。 */
+export const openBranchSchema = markReadBodySchema.extend({
+  name: textField("分支名称", { max: 40 }),
+});
+/** 已解决的分支可以重新打开。 */
+export const resolveBranchSchema = z.object({ resolved: z.boolean() });
+/** 创建分支所需的原消息和名称。 */
+export type OpenBranch = z.infer<typeof openBranchSchema>;
+/** 修改分支状态的请求。 */
+export type ResolveBranch = z.infer<typeof resolveBranchSchema>;

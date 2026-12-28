@@ -581,7 +581,7 @@ export function createDispatcher(deps: {
       // 引用只作为上下文，在找完群聊里的 @ 之后再拼进去，插话也能读到。
       skillCommand:
         input.author.kind === "member" ? skillCommand(text, chat.botId ? [] : allBots) : undefined,
-      text: withQuote(text, message.reference),
+      text: withQuote(withQuote(text, message.reference), chat.branchRoot ?? undefined),
       timezone: settings.defaultTimezone,
       teamMemory: settings.teamMemory,
       defaultModel: settings.defaultModel,
@@ -662,6 +662,8 @@ export function createDispatcher(deps: {
     const chat = await findChat(db, input.chatId);
     if (!chat) return undefined;
     const { author } = input;
+    if (chat.resolved && author.kind === "member")
+      throw new AppError("conflict", "分支已解决，请重新打开后再回复");
     const text = storable(input.text);
     const mentionText = input.mentionsIn ?? text;
     if (author.kind === "member" && input.clientMessageId) {

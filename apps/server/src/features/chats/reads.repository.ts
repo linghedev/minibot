@@ -44,7 +44,7 @@ export async function readStateRows(
       ) as unread
     from ${channels} c
     left join ${chatReads} r on r.channel_id = c.id and r.user_id = ${memberId}
-    ${chatId === undefined ? sql`` : sql`where c.id = ${chatId}`}
+    ${chatId === undefined ? sql`where c.parent_id is null` : sql`where c.id = ${chatId}`}
   `);
   return rows.map((row) => ({
     chatId: row.chat_id,
