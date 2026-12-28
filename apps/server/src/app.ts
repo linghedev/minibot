@@ -40,6 +40,8 @@ import { createSessionRoutes } from "#features/account/session.routes.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
+import { createTodosRoutes } from "#features/todos/todos.routes.ts";
+import { createTodosService } from "#features/todos/todos.service.ts";
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
@@ -152,6 +154,7 @@ type Modules = {
   messages: MessagesService;
   /** 对话的列出、新建群聊、删除（chats）。 */
   chats: ChatsService;
+  todos: ReturnType<typeof createTodosService>;
   /** 未读和标记已读（chats）。 */
   reads: ReadsService;
   /** 成果和附件的文件存储（files）：存、取、删、定期清理。 */
@@ -362,6 +365,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    todos: createTodosService(db, runs),
     im,
     db,
     hub,
@@ -472,6 +476,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
+    createTodosRoutes(deps.todos),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),

@@ -4,6 +4,7 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import { TodosView } from "#views/todos.tsx";
 import { defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
@@ -103,6 +104,7 @@ function useDir(): ConversationDirectory {
     () => ({
       meId,
       devices,
+      createTodos: actions.createTodos,
       onRetry: actions.retry,
       refreshWorkspace: actions.refreshWorkspace,
       providers: s.providers,
@@ -366,6 +368,13 @@ function DesignSkills({
 }
 
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
+function DesignTodos() {
+  const s = useDesign();
+  return (
+    <TodosView items={s.todos} members={s.members} bots={s.bots} change={actions.changeTodo} />
+  );
+}
+
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
   const now = useNow(false);
@@ -649,6 +658,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="todos" element={page(<DesignTodos />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
