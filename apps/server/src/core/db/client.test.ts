@@ -50,6 +50,9 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(
       rows.map((r) => r.table_name),
       [
+        "app_events",
+        "app_pins",
+        "app_releases",
         "bots",
         "channels",
         "chat_members",
@@ -76,6 +79,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "doc_shares",
         "documents",
         "files",
+        "hosted_apps",
         "im_accounts",
         "im_apps",
         "im_codes",

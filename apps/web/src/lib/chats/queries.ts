@@ -13,6 +13,7 @@ import {
   infiniteQueryOptions,
   queryOptions,
   useMutation,
+  type QueryClient,
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
@@ -99,15 +100,17 @@ export function useUpdateChat(id: string) {
  */
 export function useSendMessage(chatId: string) {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (body: SendMessageBody) =>
-      api("POST /api/chats/:id/messages", { params: { id: chatId }, body }),
-    onSuccess: (message) =>
-      client.setQueryData(
-        chatQueries.messages(chatId).queryKey,
-        (data) => data && insertMessage(data, message),
-      ),
-  });
+  return useMutation({ mutationFn: (body: SendMessageBody) => sendMessage(client, chatId, body) });
+}
+
+/** 对话和应用需求入口共用一次发送。请求失败时保留调用方的草稿和重试编号。 */
+export async function sendMessage(client: QueryClient, chatId: string, body: SendMessageBody) {
+  const message = await api("POST /api/chats/:id/messages", { params: { id: chatId }, body });
+  client.setQueryData(
+    chatQueries.messages(chatId).queryKey,
+    (data) => data && insertMessage(data, message),
+  );
+  return message;
 }
 
 /** 重试只更新原回复。正常由 run 事件切换任务，响应先到或错过事件时再取一次。 */

@@ -107,6 +107,7 @@ export function Composer({
     unconfirmed,
     reference,
     action,
+    app,
     review,
     deviceTargets,
   } = useSyncExternalStore(draft.subscribe, draft.snapshot);
@@ -454,6 +455,24 @@ export function Composer({
             )}
           </div>
         )}
+        {app && (
+          <div className="mx-2 flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-label-md">
+            <Icon name="board" />
+            <span className="min-w-0 flex-1 truncate" title={app.target.selection?.selector}>
+              {app.name}
+              {app.target.selection && " · " + app.target.selection.label}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="移除应用上下文"
+              disabled={pending}
+              onClick={() => draft.selectApp()}
+            >
+              <Icon name="close" />
+            </Button>
+          </div>
+        )}
         {reference && (
           <div className="mx-2 flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-label-md text-muted-foreground">
             <span className="shrink-0 font-medium">引用</span>
@@ -521,8 +540,8 @@ export function Composer({
             ref={area}
             rows={1}
             value={value}
-            placeholder={placeholder}
-            aria-label={placeholder}
+            placeholder={app ? "告诉 Bot 要怎么改" : placeholder}
+            aria-label={app ? "告诉 Bot 要怎么改" : placeholder}
             aria-autocomplete="list"
             aria-haspopup="listbox"
             aria-description={

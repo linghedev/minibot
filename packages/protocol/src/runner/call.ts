@@ -11,6 +11,7 @@ import { z } from "zod";
 import { readResultSchema } from "#common/results.ts";
 import { filled, looseObject } from "#common/fields.ts";
 import { deviceArgsSchema, DEVICE_FILE_MAX } from "./device.ts";
+import { appArgsSchema } from "./app.ts";
 import { imArgsSchema } from "./im.ts";
 import { docArgsSchema } from "./doc.ts";
 import { jobMcpToolSchema } from "./job.ts";
@@ -72,6 +73,7 @@ export const callSchema = z.discriminatedUnion("tool", [
     looseObject({ toolCallId: filled, botId: filled, task: filled.max(4000) }),
   ),
   callOf("im", imArgsSchema),
+  callOf("app", appArgsSchema),
   callOf("doc", docArgsSchema),
   callOf("routine", routineArgsSchema),
   callOf("skill", skillArgsSchema),

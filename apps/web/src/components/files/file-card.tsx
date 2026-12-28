@@ -1,11 +1,12 @@
 /**
  * 文件卡片（DESIGN.md「文件卡片」）：成果和附件（D2、D7）共用，只认 `FileRef`，不知道它是成果还是附件。
- * 点卡片：能预览的打开占满页面的预览（`file-preview.tsx`），PDF 用浏览器默认方式打开，不能预览的直接下载；已删除的点了没反应。
+ * 在对话里优先使用工作区，独立列表用预览弹窗。不能预览的直接下载，已删除的禁用。
  * 图片的缩略图用预览地址（server 只对 PNG、JPEG、GIF、WebP 给 `image`）。
  * 这里还导出文件列表也要用的两个零件：文件名（超长在中间省略、保留扩展名）和 32px 的方块。
  */
 import type { FileRef } from "@minibot/protocol/api";
 import { useState } from "react";
+import { useWorkspaceOpen } from "#components/workspace/entry.tsx";
 import { FilePreviewDialog } from "./file-preview.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -60,14 +61,15 @@ export function FileThumb({
   );
 }
 
-/** 打开一个文件：在页面里预览，PDF 在新窗口打开，其余下载。列表和卡片都用它。 */
+/** 工作区接管可预览的文件，其他页面的 PDF 仍在新窗口打开。 */
 export function useFileOpener(file: FileRef) {
   const [open, setOpen] = useState(false);
+  const workspace = useWorkspaceOpen();
   return {
     /** 点文件后做什么；`preview` 时点击要调 `show`。 */
-    action: fileAction(file),
-    show: () => setOpen(true),
-    dialog: <FilePreviewDialog file={file} open={open} onOpenChange={setOpen} />,
+    action: workspace && file.preview ? "preview" : fileAction(file),
+    show: () => (workspace ? workspace({ kind: "file", id: file.id }) : setOpen(true)),
+    dialog: !workspace && <FilePreviewDialog file={file} open={open} onOpenChange={setOpen} />,
   };
 }
 

@@ -80,7 +80,9 @@ export async function api<K extends keyof Api>(
   if (loose.signal) init.signal = loose.signal;
   if (loose.cache) init.cache = loose.cache;
   if (loose.body !== undefined) {
-    init.headers = { "content-type": "application/json" };
+    const appCall =
+      key === "POST /api/apps/:id/request" || key === "POST /api/apps/:id/preview/request";
+    init.headers = { "content-type": "application/json", ...(appCall && { "x-minibot-app": "1" }) };
     init.body = JSON.stringify(loose.body);
   }
   let res: Response;

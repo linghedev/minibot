@@ -1,9 +1,9 @@
 /**
  * 文件的预览（DESIGN.md「预览弹窗」）：成果和附件（D2、D7）共用，只认 `FileRef`。
- * 点开占满整个窗口（盖住 Bot 聊天框），顶部保留文件名、大小、下载和关闭，内容区按类型显示：
+ * 工作区和独立弹窗共用内容区，顶部操作由各自的容器提供。
  * 文字和 Markdown 要先取到文件的内容（只在打开时取），图片直接用预览地址；
  * HTML 同样按纯文本取回，放进允许脚本、但和本站不同源的沙箱 iframe 里渲染（`HTML_PREVIEW_SANDBOX`）：页面能交互，不把文件内容当页面插进本站。
- * 这里不会收到 `pdf`（调用方直接用浏览器默认方式打开）和不能预览的文件（调用方直接下载）。
+ * 工作区内的 PDF 交给浏览器阅读器，其余不能预览的文件由调用方直接下载。
  *
  * 取内容的不在这里：预览可能开在对话、成果列表等很深的地方，所以由外层用 `FileTextProvider` 放进来一个函数，
  * 它给出取内容的元素，取到后交给 `FileTextView` 显示。正式页面放的那个向 server 取（`pages/shell.tsx`），设计稿放的那个给假内容。
@@ -103,6 +103,36 @@ function ImagePreview({ file }: { file: FileRef }) {
   );
 }
 
+/** 同一份成果只在打开期间显示。HTML 始终隔离运行，PDF 保留浏览器自己的阅读控件。 */
+export function FilePreviewBody({ file }: { file: FileRef }) {
+  const renderText = useContext(FileText);
+  const html = file.preview === "html";
+  if (file.preview === "pdf")
+    return (
+      <object
+        type="application/pdf"
+        className="min-h-0 w-full flex-1 border-0"
+        aria-label={file.name}
+        data={fileUrl(file.id, true)}
+      >
+        <p className="p-5 text-body-sm text-muted-foreground">
+          当前浏览器无法预览 PDF，请单独打开或下载。
+        </p>
+      </object>
+    );
+  return (
+    <div className={html ? "min-h-0 flex-1" : "min-h-0 flex-1 overflow-auto"}>
+      {file.preview === "image" ? (
+        <div className="flex h-full items-center justify-center p-4 md:p-6">
+          <ImagePreview key={file.id} file={file} />
+        </div>
+      ) : (
+        renderText(file)
+      )}
+    </div>
+  );
+}
+
 /**
  * 预览。`file.preview` 为 `pdf` 或没有值时不该打开它（调用方直接打开或下载）。
  * @param props.open 是否打开；关闭时不取内容
@@ -116,8 +146,6 @@ export function FilePreviewDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const html = file.preview === "html";
-  const renderText = useContext(FileText);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -148,17 +176,7 @@ export function FilePreviewDialog({
             <Icon name="close" />
           </Button>
         </div>
-        {open && (
-          <div className={html ? "min-h-0 flex-1" : "min-h-0 flex-1 overflow-auto"}>
-            {file.preview === "image" ? (
-              <div className="flex h-full items-center justify-center p-4 md:p-6">
-                <ImagePreview key={file.id} file={file} />
-              </div>
-            ) : (
-              renderText(file)
-            )}
-          </div>
-        )}
+        {open && <FilePreviewBody file={file} />}
       </DialogContent>
     </Dialog>
   );

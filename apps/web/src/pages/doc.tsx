@@ -89,7 +89,20 @@ function HistoryPage({
   );
 }
 
-function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
+/** 在工作区沿用在线同步和表格读取，历史与分享仍从独立页进入。 */
+export function WorkspaceDocument({ id, seq }: { id: string; seq: number | undefined }) {
+  return <TeamDoc id={id} seq={seq} embedded />;
+}
+
+function TeamDoc({
+  id,
+  seq,
+  embedded = false,
+}: {
+  id: string;
+  seq: number | undefined;
+  embedded?: boolean;
+}) {
   const client = useQueryClient();
   const result = useQuery(docQueries.read(id, seq));
   const panel = useHistoryPanel();
@@ -97,15 +110,15 @@ function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
   const [sharing, show] = useState(false);
   const links = useQuery({ ...docQueries.shares(id), enabled: sharing });
   const actions = docMutations(client, id);
-  if (result.error instanceof ApiFailure && [404, 410].includes(result.error.status))
+  if (result.error instanceof ApiFailure && [403, 404, 410].includes(result.error.status))
     return (
-      <DocPlaceholder>
+      <DocPlaceholder embedded={embedded}>
         <NotFound what="文档" />
       </DocPlaceholder>
     );
   if (!result.data)
     return (
-      <DocPlaceholder>
+      <DocPlaceholder embedded={embedded}>
         {result.error ? (
           <LoadError
             what="文档"
@@ -120,6 +133,7 @@ function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
   return (
     <DocumentView
       page={result.data}
+      embedded={embedded}
       history={{
         ...panel,
         content: (

@@ -2,7 +2,7 @@
  * 一条对话尚未发送的内容。上传和发送由草稿持有，切走时输入框只取消订阅，切回来能看见最终结果。
  * 原文件只留到上传成功，图片预览留到移除或发送成功。退出登录、删除对话时由外框统一释放。
  */
-import type { MessageReference, TaskDeviceTarget } from "@minibot/protocol/api";
+import type { AppTarget, MessageReference, TaskDeviceTarget } from "@minibot/protocol/api";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { randomId } from "#lib/id.ts";
 import {
@@ -24,6 +24,7 @@ type Snapshot = {
   unconfirmed?: boolean | undefined;
   attempt?: { id: string; payload: string } | undefined;
   reference?: MessageReference | undefined;
+  app?: { name: string; target: Exclude<AppTarget, "new"> } | undefined;
   action?: string | undefined;
   review?: boolean | undefined;
   autoMention?: string | undefined;
@@ -37,6 +38,7 @@ export type Send = (
   replyTo: string | undefined,
   clientMessageId: string,
   deviceTargets?: TaskDeviceTarget[],
+  appTarget?: AppTarget,
 ) => Promise<unknown> | void;
 
 /** 建一个只在当前页面内存里保存的草稿。设计稿可以传入几份示例附件。 */
@@ -114,6 +116,12 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       if (state.pending) return;
       update({ deviceTargets });
     },
+    selectApp(app?: Snapshot["app"]) {
+      if (state.pending) return false;
+      focus = true;
+      update({ app });
+      return true;
+    },
     quote(reference?: MessageReference, mention = "") {
       focus = true;
       const autoMention =
@@ -121,6 +129,23 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       const value = autoMention ?? (state.value === state.autoMention ? "" : state.value);
       if (value !== state.value) revision++;
       update({ reference, value, autoMention });
+    },
+    // 摘录作为可编辑的引用段落加入草稿，里面的 @ 名称不能改变群聊收件人。
+    quoteWorkspace(reference: MessageReference, excerpt: string, group: boolean) {
+      if (state.pending) return false;
+      const text = excerpt.trim();
+      const value = state.value === state.autoMention ? "" : state.value;
+      const short =
+        text.length > 1000 ? text.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, "") + "…" : text;
+      const snippet = (group ? short.replace(/(?<![A-Za-z0-9._-])@/gu, "＠") : short).replace(
+        /^/gm,
+        "> ",
+      );
+      const next = text ? (value ? value + "\n" : "") + snippet + "\n" : value;
+      if (next !== state.value) revision++;
+      focus = true;
+      update({ app: undefined, reference, value: next, autoMention: undefined });
+      return true;
     },
     // 预填内容由成员确认后发送，不能混入旧草稿的文字、附件或群聊提及。
     prepare(action: string, value: string, reference?: MessageReference, review = false) {
@@ -130,7 +155,8 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
         state.reference ||
         state.attached.length ||
         state.action ||
-        state.deviceTargets
+        state.deviceTargets ||
+        state.app
       )
         previous.push(state);
       focus = true;
@@ -178,13 +204,20 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       const reference = state.reference;
       const version = revision;
       const ids = attachmentIds(sent);
-      const { deviceTargets } = state;
-      const payload = JSON.stringify([text, ids, reference?.id, deviceTargets]);
+      const { deviceTargets, app } = state;
+      const payload = JSON.stringify([text, ids, reference?.id, deviceTargets, app?.target]);
       const attempt =
         state.attempt?.payload === payload ? state.attempt : { id: randomId(), payload };
       update({ pending: true, error: undefined, unconfirmed: undefined, attempt });
       try {
-        await onSend(text, ids, reference?.id, attempt.id, deviceTargets);
+        await onSend(
+          text,
+          ids,
+          reference?.id,
+          attempt.id,
+          deviceTargets,
+          ...(app ? [app.target] : []),
+        );
       } catch (error) {
         const rejected =
           error instanceof ApiFailure &&
@@ -210,6 +243,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
         pending: false,
         attempt: undefined,
         deviceTargets: undefined,
+        app: undefined,
         attached,
         ...(reference && reference === state.reference && { reference: undefined }),
         ...(sameText && { value: "" }),

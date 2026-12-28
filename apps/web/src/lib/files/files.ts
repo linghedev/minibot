@@ -25,7 +25,7 @@ export function fileUrl(id: string, inline = false): string {
 export const HTML_PREVIEW_SANDBOX =
   "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox";
 
-/** 点一个文件后做什么：`preview` 打开占满聊天框的预览，`pdf` 在浏览器里用默认方式打开，`download` 下载后交给系统默认应用。 */
+/** 对话工作区能接管文字、图片和 PDF。独立列表按预览、浏览器打开或下载区分。 */
 export type FileAction = "preview" | "pdf" | "download";
 
 /**

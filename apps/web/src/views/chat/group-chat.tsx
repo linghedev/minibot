@@ -9,6 +9,7 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
 import { WorkingDots } from "#components/status.tsx";
+import { ChatWorkspace } from "#components/chat/chat-workspace.tsx";
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
@@ -227,63 +228,65 @@ export function GroupChatView({
         onSave={onSave}
       />
       {messageStatus ?? (
-        <ChatPane
-          state={state}
-          older={older}
-          firstId={messages[0]?.id}
-          ownId={lastOwnId(messages, dir.meId)}
-          footer={
-            "data" in bots ? (
-              <Composer
-                placeholder={
-                  members.length
-                    ? "发消息，输入 @ 指定 Bot"
-                    : chat.memberBotIds?.length === 0
-                      ? "群内暂无 Bot，点群名添加"
-                      : "发消息"
-                }
-                candidates={members}
-                leadBotId={lead?.botId}
-                mentionAll={Boolean(chat.memberBotIds?.length)}
+        <ChatWorkspace key={state.id} group messages={messages} dir={dir} draft={state.draft}>
+          <ChatPane
+            state={state}
+            older={older}
+            firstId={messages[0]?.id}
+            ownId={lastOwnId(messages, dir.meId)}
+            footer={
+              "data" in bots ? (
+                <Composer
+                  placeholder={
+                    members.length
+                      ? "发消息，输入 @ 指定 Bot"
+                      : chat.memberBotIds?.length === 0
+                        ? "群内暂无 Bot，点群名添加"
+                        : "发消息"
+                  }
+                  candidates={members}
+                  leadBotId={lead?.botId}
+                  mentionAll={Boolean(chat.memberBotIds?.length)}
+                  dir={dir}
+                  running={running}
+                  draft={state.draft}
+                  onSend={onSend}
+                  upload={upload}
+                />
+              ) : (
+                <div className="flex items-center justify-center gap-2 p-2">
+                  {bots.error ? (
+                    <>
+                      <FieldHint error role="alert">
+                        Bot 列表没取到：{bots.error}
+                      </FieldHint>
+                      {bots.onRetry && (
+                        <Button variant="outline" size="sm" onClick={bots.onRetry}>
+                          重试
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <FieldHint role="status">正在读取 Bot 列表</FieldHint>
+                  )}
+                </div>
+              )
+            }
+          >
+            {messages.length ? (
+              <Conversation
+                messages={messages}
+                variant="group"
+                groupBotIds={memberIds}
                 dir={dir}
-                running={running}
-                draft={state.draft}
-                onSend={onSend}
-                upload={upload}
+                now={now}
+                onFillSecret={onFillSecret}
               />
             ) : (
-              <div className="flex items-center justify-center gap-2 p-2">
-                {bots.error ? (
-                  <>
-                    <FieldHint error role="alert">
-                      Bot 列表没取到：{bots.error}
-                    </FieldHint>
-                    {bots.onRetry && (
-                      <Button variant="outline" size="sm" onClick={bots.onRetry}>
-                        重试
-                      </Button>
-                    )}
-                  </>
-                ) : (
-                  <FieldHint role="status">正在读取 Bot 列表</FieldHint>
-                )}
-              </div>
-            )
-          }
-        >
-          {messages.length ? (
-            <Conversation
-              messages={messages}
-              variant="group"
-              groupBotIds={memberIds}
-              dir={dir}
-              now={now}
-              onFillSecret={onFillSecret}
-            />
-          ) : (
-            <EmptyGroupChat members={members} onMention={mention} />
-          )}
-        </ChatPane>
+              <EmptyGroupChat members={members} onMention={mention} />
+            )}
+          </ChatPane>
+        </ChatWorkspace>
       )}
     </div>
   );

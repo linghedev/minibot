@@ -17,6 +17,7 @@ export function loadFiles() {
     "memory",
     "deliver",
     "doc",
+    "apps",
     "routine",
     "mcp",
     "skills",

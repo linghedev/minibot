@@ -15,3 +15,4 @@ catalog:
 allowBuilds:
   esbuild: true
   protobufjs: false
+  workerd: true

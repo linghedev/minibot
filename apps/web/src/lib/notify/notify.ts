@@ -7,7 +7,7 @@
  * 合并的办法：每 `BURST_MS` 里最多单独弹 `BURST_MAX` 条；超出的不再单独弹，合成一条「还有 N 条」的通知，
  * 用同一个 `tag` 不断替换（系统只留一条、不重复响），窗口过去后计数清零。
  */
-import type { Chat, Message, Part } from "@minibot/protocol/api";
+import type { Chat, Message, Part, ServerEvent } from "@minibot/protocol/api";
 import { runResult, RUN_STATUS_TEXT } from "#lib/chats/run-result.ts";
 import { secretAnchor } from "#lib/connections/connections.ts";
 import { formatDuration } from "#lib/text/format.ts";
@@ -54,11 +54,35 @@ export type NotifyContent = {
   title: string;
   body: string;
   tag: string;
-  /** 点了之后打开的对话。 */
-  chatId: string;
-  /** 点了之后滚到的消息和消息里的锚点（凭证卡片）；没有时恢复原来的阅读位置。 */
-  focus?: { messageId: string; anchor?: string };
-};
+} & (
+  | { appId: string; chatId?: never; focus?: never }
+  | {
+      appId?: never;
+      chatId: string;
+      /** 有定位时滚到这条消息或凭证卡片。 */
+      focus?: { messageId: string; anchor?: string };
+    }
+);
+
+function appText(value: string, fallback: string) {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text || /[<>]|(?:https?:|www\.|javascript:|data:|\p{Bidi_Control})/iu.test(text))
+    return fallback;
+  const chars = [...text];
+  return chars.length > SNIPPET_MAX ? chars.slice(0, SNIPPET_MAX).join("") + "…" : text;
+}
+
+/** 应用不能指定跳转目的地。只保留短文本和服务端给出的应用标识，不把正文写进本地去重记录。 */
+export function appNotice(
+  event: Extract<ServerEvent, { type: "app.notification" }>,
+): NotifyContent {
+  return {
+    title: "应用 · " + appText(event.name, "minibot"),
+    body: appText(event.message, "收到了新的应用通知。"),
+    tag: "minibot-app-" + event.id,
+    appId: event.appId,
+  };
+}
 
 // 去掉一行开头的 Markdown 记号（标题、引用、列表），通知里只要文字。
 const MARKDOWN_LEAD = /^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/;
@@ -155,7 +179,7 @@ export const NO_BURST: Burst = { since: 0, shown: 0, merged: 0 };
 
 /**
  * 决定这一条是单独弹，还是合进「还有 N 条」那一条。
- * @returns `next` 是新的状态；`show` 是要弹的通知：单独弹时是它本身，合并时是一条用 `SUMMARY_TAG` 的汇总，点了打开最新这条的对话
+ * @returns `next` 是新的状态；`show` 是要弹的通知：单独弹时是它本身，合并时是一条用 `SUMMARY_TAG` 的汇总，点了打开最新这条对应的对话或应用
  */
 export function planNotice(
   burst: Burst,
@@ -172,7 +196,7 @@ export function planNotice(
       title: "minibot",
       body: `还有 ${merged} 条新的结果，最新一条：${content.title}`,
       tag: SUMMARY_TAG,
-      chatId: content.chatId,
+      ...(content.appId !== undefined ? { appId: content.appId } : { chatId: content.chatId }),
     },
   };
 }

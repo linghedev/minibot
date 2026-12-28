@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
-import type { Done, Job } from "@minibot/protocol";
+import { APP_ACTIONS, appArgsSchema, type Done, type Job } from "@minibot/protocol";
 import type { FeatureContext } from "./features.ts";
 import { workspaceIsolationAvailable } from "#tools/bash.ts";
 const home = await mkdtemp(join(tmpdir(), "minibot-features-"));
@@ -58,6 +58,60 @@ test("每次任务的工具：四个基本工具在前，之后是各功能登�
     ["team_memory", { action: "read" }],
   ]);
   assert.deepEqual(await prepare(ctx), { text: "", images: [] });
+});
+
+test("应用工具只在成员任务开放，拒绝指定操作者、本机路径和重复文件", async () => {
+  const sent: unknown[] = [];
+  const ctx: FeatureContext = {
+    job,
+    serverUrl: "http://s",
+    call: async (name, args) => {
+      sent.push([name, args]);
+      return { content: "预览地址" };
+    },
+  };
+  assert.ok(!jobTools(ctx).some((tool) => tool.name === "app"));
+  const app = jobTools({ ...ctx, job: { ...job, apps: true } }).find(
+    (tool) => tool.name === "app",
+  )!;
+  assert.deepEqual(app.policy, { execution: "sequential", replay: "never", visibility: "summary" });
+  assert.deepEqual(
+    new Set(APP_ACTIONS),
+    new Set(appArgsSchema.options.map((option) => option.shape.action.value)),
+  );
+  const file = { path: "server.ts", content: "export default {fetch(){}}" };
+  const create = { action: "create", name: "任务", files: [file] };
+  for (const extra of [
+    { ownerId: "other" },
+    { access: "public" },
+    { files: [{ ...file, path: "../secret.ts" }] },
+    { files: [file, file] },
+    { command: "npm install" },
+  ])
+    await assert.rejects(app.execute({ ...create, ...extra }), /应用工具参数/);
+  const id = crypto.randomUUID();
+  for (const input of [
+    { action: "create", name: "空模板" },
+    { action: "edit", id },
+    { action: "update", id, permissions: { ai: true } },
+    { action: "test", id, path: "https://outside.invalid/api/list" },
+    { action: "test", id, path: "/_tools/delete" },
+  ])
+    await assert.rejects(app.execute(input), /应用工具参数/);
+  const actions = [
+    create,
+    { ...create, access: "private", publish: true },
+    { action: "edit", id, files: [file] },
+    { action: "preview", id, files: [file] },
+    { action: "test", id, path: "/api/list" },
+    { action: "deploy", id },
+    { action: "rollback", id },
+  ];
+  for (const input of actions) assert.equal(await app.execute(input), "预览地址");
+  assert.deepEqual(
+    sent,
+    actions.map((input) => ["app", input]),
+  );
 });
 
 test("文档导出只选一份来源，卡片绑定本次调用，不接受模型指定其他调用", async () => {

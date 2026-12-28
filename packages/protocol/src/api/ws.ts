@@ -7,9 +7,12 @@ import type { LoginStep } from "./providers.ts";
 /**
  * `changed` 事件里的资源，每一种对应网页上的一类列表：`bots` 含 Bot 记忆和 `running`；`machines` 含机器信息和任务状态；
  * `chats` 是对话列表（含未读状态，D3）；`memory` 是团队记忆；`providers` 是模型的接入状态；
+ * `apps` 刷新应用目录和可见的置顶，`app-pins` 只通知操作成员刷新置顶。
  * `deliverables` 是成果（全团队的和每个 Bot 的都重新取，D2）；`skills`（D4）、`connections`（D5，含状态和工具清单）。
  */
 export type ChangedResource =
+  | "apps"
+  | "app-pins"
   | "devices"
   | "machines"
   | "bots"
@@ -24,7 +27,7 @@ export type ChangedResource =
 
 /**
  * server 经 `/ws` 推给网页的一条事件（一条 WebSocket 消息是一个 JSON）。连接用登录的 cookie 鉴权，没登录时握手被拒绝。
- * 除 `login`、`read` 以外的事件发给所有在线的网页。事件只管连上之后发生的事：断线重连后，网页要把手里的数据重新取一遍。
+ * 个人的登录、已读、设备请求和应用置顶只通知相关成员。事件只管连上之后发生的事：断线重连后，网页要把手里的数据重新取一遍。
  *
  * - `message`：对话里多了一条消息。成员发的、例行任务触发的指令、Bot 的回复（任务开始时，这时 `parts` 为空）、
  *   机器离线时的提示都是它。发消息的人自己也会收到，按 `id` 去重。
@@ -40,6 +43,7 @@ export type ChangedResource =
  *   标记已读的那个浏览器自己也会收到。
  */
 export type ServerEvent =
+  | { type: "app.notification"; id: string; appId: string; name: string; message: string }
   | { type: "device.request"; id: string; status: import("./devices.ts").DeviceStatus }
   | { type: "doc.changed"; docId: string; seq: number; allVersions?: boolean }
   | { type: "message"; message: Message }

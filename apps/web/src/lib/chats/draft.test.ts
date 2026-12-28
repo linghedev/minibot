@@ -319,3 +319,79 @@ test("发送期间不能更换本次设备，成功后新输入的文字不继�
   assert.equal(draft.snapshot().value, "第二条");
   assert.equal(draft.snapshot().deviceTargets, undefined);
 });
+
+test("选中应用元素不自动发送，保留原文和附件，重试时仅同一个目标复用请求编号", async () => {
+  const draft = createDraft();
+  const target = {
+    id: crypto.randomUUID(),
+    selection: { selector: "button:nth-of-type(1)", label: "报名" },
+  };
+  const sent: Parameters<Send>[] = [];
+  const send: Send = async (...args) => {
+    sent.push(args);
+    assert.equal(draft.selectApp(), false);
+    if (sent.length < 3) throw new Error("网络错误");
+  };
+  draft.change("改成确认报名");
+  draft.attach([file], async () => ref);
+  await Promise.resolve();
+  draft.selectApp({ name: "报名表", target });
+  assert.deepEqual(draft.snapshot().app?.target, target);
+  assert.equal(draft.snapshot().value, "改成确认报名");
+  assert.deepEqual(sent, []);
+  await draft.send(send);
+  await draft.send(send);
+  assert.equal(sent[0]?.[3], sent[1]?.[3]);
+  assert.deepEqual(sent[0]?.[5], target);
+  assert.deepEqual(sent[0]?.[1], [ref.id]);
+  draft.selectApp({ name: "报名表", target: { id: target.id } });
+  await draft.send(send);
+  assert.notEqual(sent[2]?.[3], sent[0]?.[3]);
+  assert.equal(draft.snapshot().app, undefined);
+  draft.dispose();
+});
+
+test("工作区引用带回原消息，保留未发送内容，清除应用目标且摘录不会提及群成员", async () => {
+  const draft = createDraft();
+  const original = {
+    author: { kind: "bot" as const, id: "b" },
+    id: "source",
+    text: "文档「周报」",
+  };
+  draft.change("帮我核对一下");
+  draft.attach([file], async () => ref);
+  await Promise.resolve();
+  draft.selectApp({ name: "清单", target: { id: "a" } });
+  assert.equal(draft.quoteWorkspace(original, "  下周\n@小明 完成 a@example.test  ", true), true);
+  const quoted = draft.snapshot();
+  assert.equal(quoted.app, undefined);
+  assert.equal(quoted.value, "帮我核对一下\n> 下周\n> ＠小明 完成 a@example.test\n");
+  assert.equal(quoted.reference, original);
+  assert.equal(draft.takeFocus(), true);
+  const sent = deferred<void>();
+  const posting = draft.send((text, ids, replyTo, _id, _devices, target) => {
+    assert.equal(text, quoted.value.trim());
+    assert.deepEqual(ids, [ref.id]);
+    assert.equal(replyTo, original.id);
+    assert.equal(target, undefined);
+    return sent.promise;
+  });
+  assert.equal(draft.quoteWorkspace(original, "另一段", true), false);
+  sent.resolve();
+  await posting;
+  assert.equal(draft.snapshot().value, "");
+  draft.dispose();
+});
+
+test("仅引用不会复制整个文件，长摘录按完整字符截断", () => {
+  const draft = createDraft();
+  const source = { author: { kind: "member" as const, id: "me" }, id: "source", text: "文件" };
+  draft.quoteWorkspace(source, "", false);
+  assert.equal(draft.snapshot().value, "");
+  draft.quoteWorkspace(source, "甲".repeat(999) + "𠮷乙", false);
+  assert.equal(draft.snapshot().value, "> " + "甲".repeat(999) + "…\n");
+  draft.change("");
+  draft.quoteWorkspace(source, "import { f } from '@pkg/example'", false);
+  assert.equal(draft.snapshot().value, "> import { f } from '@pkg/example'\n");
+  draft.dispose();
+});

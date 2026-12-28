@@ -49,6 +49,12 @@ For a group with two bots named Product and Engineering, try this request.
 
 If a mention is stale or you quote a bot that has left, the message won't silently go to the lead. If the last bot leaves a restricted group, add another bot or choose Allow all (允许全部). Each bot keeps separate context for each conversation. [See how a group message is routed](architecture/runtime.en.md#chat-and-models).
 
+## Chat workspace and pinned apps
+
+Open an app, document, file or code block in a direct or group chat. Switch tabs in the [workspace](apps/workspace.png) and drag the divider to resize it. Phones show the content full screen. Select text and choose 引用 to bring the excerpt and a reference to the original message into your draft. You can edit or cancel before sending.
+
+Open Apps (应用) in the sidebar to browse available apps. Select 置顶 to pin a live app across your devices. Use the app’s sidebar menu to unpin it. Drafts stay separate from the live app. Owners can choose 让 Bot 修改 to return to chat.
+
 ## Files and live documents
 
 Use the attachment button, drag files into the chat or paste a screenshot. Each message accepts up to 10 attachments of up to 20 MB each. Attachments stay in the conversation. A model with image input may receive the screenshot itself.

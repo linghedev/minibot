@@ -66,6 +66,18 @@ HOST=127.0.0.1 node apps/cli/dist/cli.mjs server
 | 搜索和读取网页    | 在「设置 → 团队 → [网页搜索与获取](docs/deploy.md#27-网页搜索与获取)」中选择或添加提供方。默认用内置 Exa 搜索，由工作环境直接读取网页，支持本机和内网。  |
 | 处理工作文件      | 按需开启 [Browser Use 和 Office](docs/deploy.md#410-可选组件)。要读取成员电脑上的文件或操作 Mac 应用时，再[配对设备](docs/deploy.md#48-设备配对和撤销)。 |
 
+## 让 Bot 开发 Web 应用
+
+直接告诉 Bot「做一个团队活动报名页，限 20 人。我也想在对话里问你谁报了名，先给我试用」。也可以在侧栏「应用」里发需求、附参考图。Bot 用内置工具创建应用，编写前后端、数据库迁移和自己能调用的业务工具。
+
+在原对话里试填，点「点选修改」选中按钮，再说「改成确认报名」。满意后告诉 Bot「发布给团队」。也可以一开始就要求直接上线，全程不用选版本。试填的数据不会带到正式应用。
+
+在[对话工作区](docs/apps/workspace.png)里切换应用、文档、文件和代码，选中文字后点「引用」继续提问。发布后点「置顶」，下次从左侧栏直接打开正式应用。置顶只对自己可见，会同步到其他设备。
+
+Linux 和 macOS 上默认由 Server 按需启动共享的 workerd，使用每个应用独立的本地 Turso 库。成员无需安装开发环境。请只在信任应用作者的团队中使用本地运行，备份 PostgreSQL 时一并备份 `MINIBOT_HOME/apps/`。
+
+配置 HTTPS 的 `MINIBOT_URL`、`MINIBOT_APPS_DOMAIN` 和通配符 DNS、证书、反向代理后，应用会使用独立子域名。可选的 `MINIBOT_APPS_GATEWAY` 和 `MINIBOT_APPS_TOKEN` 用于接入 Cloudflare。创建者可从应用详情切换已有应用的运行环境，数据库和文件仍在原位。详见[应用部署与限制](docs/deploy.md#63-应用托管)和[网关配置](deploy/apps-cloudflare/README.md)。
+
 ## 让 Bot 使用自己的电脑
 
 Mac 客户端登录后，选应用菜单「设备 → 接入这台 Mac…」。新建专用目录，只勾选需要的操作，点「核对并配对」。只登录不会开放本机。也可以在网页「设备 → 接入设备」生成一次性码，在目标 Mac 运行页面提供的 `minibot runner device` 命令。

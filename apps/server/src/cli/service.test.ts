@@ -12,6 +12,9 @@ test("server 的服务设置：抄环境变量，必须有 DATABASE_URL，等数
     DATABASE_URL: "postgres://db/minibot",
     PORT: "8080",
     MINIBOT_URL: "https://bot.example.com",
+    MINIBOT_APPS_DOMAIN: "apps.example.com",
+    MINIBOT_APPS_GATEWAY: "https://gateway.example.com",
+    MINIBOT_APPS_TOKEN: "test-pairing-token",
     OPENCODE_API_KEY: "sk-1",
     MINIBOT_BROWSER_PYTHON: "/srv/browser/bin/python",
     MINIBOT_BROWSER_ORIGINS: "https://example.org",
@@ -31,6 +34,9 @@ test("server 的服务设置：抄环境变量，必须有 DATABASE_URL，等数
     MINIBOT_WORKSPACE_KEY: "external-workspace",
     // 不带过去的话，装成服务后设备配对命令和 webhook 链接会变成按请求推断的地址。
     MINIBOT_URL: "https://bot.example.com",
+    MINIBOT_APPS_DOMAIN: "apps.example.com",
+    MINIBOT_APPS_GATEWAY: "https://gateway.example.com",
+    MINIBOT_APPS_TOKEN: "test-pairing-token",
     HOST: undefined,
   });
   assert.deepEqual(Object.keys(spec.required), ["DATABASE_URL"]);

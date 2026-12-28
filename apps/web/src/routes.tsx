@@ -40,6 +40,16 @@ export const router = createBrowserRouter([
       { path: "devices", element: <DevicesPage /> },
       { path: "library", element: <LibraryPage /> },
       {
+        path: "apps/:appId/run",
+        HydrateFallback: Loading,
+        lazy: async () => ({ Component: (await import("#pages/apps.tsx")).RunAppPage }),
+      },
+      {
+        path: "apps/:appId?",
+        HydrateFallback: Loading,
+        lazy: async () => ({ Component: (await import("#pages/apps.tsx")).AppsPage }),
+      },
+      {
         path: "docs/:docId",
         HydrateFallback: Loading,
         lazy: async () => ({ Component: (await import("#pages/doc.tsx")).DocPage }),

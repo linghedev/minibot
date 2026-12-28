@@ -27,7 +27,8 @@ import { DesignIm, useDesignImHistory } from "./im.tsx";
 import { designUpload } from "./attachments.tsx";
 import { designDeliverables, designDeliverMessage, designFileText } from "./deliverables.ts";
 import { DESIGN_CONNECTIONS, designFillSecret } from "./connections.tsx";
-import { DesignDoc, designDocs } from "./docs.tsx";
+import { DesignAppProvider, DesignApps, useDesignApps } from "./apps.tsx";
+import { DesignDoc, DesignWorkspaceDocument, designDocs } from "./docs.tsx";
 import { Gallery } from "./gallery.tsx";
 import { DesignReads } from "./reads.tsx";
 import { actions, useDesign } from "./store.ts";
@@ -98,10 +99,13 @@ const renderDesignFileText = (file: FileRef) => <DesignFileText file={file} />;
 function useDir(): ConversationDirectory {
   const s = useDesign();
   const devices = useDesignTaskDevices();
+  const apps = useDesignApps();
   const meId = useDesignDeviceVariant() === "viewer" ? "li" : s.meId;
   return useMemo(
     () => ({
       meId,
+      apps,
+      Document: DesignWorkspaceDocument,
       devices,
       onRetry: actions.retry,
       refreshWorkspace: actions.refreshWorkspace,
@@ -115,7 +119,7 @@ function useDir(): ConversationDirectory {
       pi: onlinePi(s.machines),
       connections: CONNECTION_IDS,
     }),
-    [meId, devices, s.bots, s.members, s.machines, s.providers, s.defaultModel],
+    [meId, apps, devices, s.bots, s.members, s.machines, s.providers, s.defaultModel],
   );
 }
 
@@ -636,43 +640,47 @@ const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 export default function DesignApp() {
   return (
     <PathBaseProvider value={BASE}>
-      <Routes>
-        <Route path="setup" element={<DesignSetup />} />
-        <Route path="login" element={<DesignLogin mode="login" />} />
-        <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
-        <Route path="reset/:token" element={<DesignReset />} />
-        <Route index element={page(<Gallery />)} />
-        <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
-        <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
-        <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
-        <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
-        <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
-        <Route path="chats/:chatId" element={page(<DesignChat />)} />
-        <Route path="devices" element={page(<DesignDevices />)} />
-        <Route path="library" element={page(<DesignLibrary />)} />
-        <Route path="docs/:docId" element={page(<DesignDoc />)} />
-        <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
-        <Route
-          path="settings/team/skills/:skillId?"
-          element={page(<DesignTeam section="skills" />)}
-        />
-        <Route
-          path="settings/team/connections"
-          element={page(<DesignTeam section="connections" />)}
-        />
-        {movedPages.map(({ path, element }) => (
-          <Route key={path} path={path} element={element} />
-        ))}
-        {SETTINGS_SECTIONS.map((section) => (
+      <DesignAppProvider>
+        <Routes>
+          <Route path="setup" element={<DesignSetup />} />
+          <Route path="login" element={<DesignLogin mode="login" />} />
+          <Route path="invite/:token" element={<DesignLogin mode="invite" />} />
+          <Route path="reset/:token" element={<DesignReset />} />
+          <Route index element={page(<Gallery />)} />
+          <Route path="bots/:botId" element={page(<DesignBot tab="chat" />)} />
+          <Route path="bots/:botId/details" element={page(<DesignBot tab="details" />)} />
+          <Route path="bots/:botId/routines" element={page(<DesignBot tab="routines" />)} />
+          <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
+          <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
+          <Route path="chats/:chatId" element={page(<DesignChat />)} />
+          <Route path="devices" element={page(<DesignDevices />)} />
+          <Route path="apps/:appId/run" element={page(<DesignApps run />)} />
+          <Route path="apps/:appId?" element={page(<DesignApps />)} />
+          <Route path="library" element={page(<DesignLibrary />)} />
+          <Route path="docs/:docId" element={page(<DesignDoc />)} />
+          <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
           <Route
-            key={section}
-            path={settingsRoute(section)}
-            element={page(<DesignSettings key={section} section={section} />)}
+            path="settings/team/skills/:skillId?"
+            element={page(<DesignTeam section="skills" />)}
           />
-        ))}
-        <Route path="reads" element={page(<DesignReads />)} />
-        <Route path="*" element={page(<NotFound what="页面" />)} />
-      </Routes>
+          <Route
+            path="settings/team/connections"
+            element={page(<DesignTeam section="connections" />)}
+          />
+          {movedPages.map(({ path, element }) => (
+            <Route key={path} path={path} element={element} />
+          ))}
+          {SETTINGS_SECTIONS.map((section) => (
+            <Route
+              key={section}
+              path={settingsRoute(section)}
+              element={page(<DesignSettings key={section} section={section} />)}
+            />
+          ))}
+          <Route path="reads" element={page(<DesignReads />)} />
+          <Route path="*" element={page(<NotFound what="页面" />)} />
+        </Routes>
+      </DesignAppProvider>
     </PathBaseProvider>
   );
 }

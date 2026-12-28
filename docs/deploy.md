@@ -316,7 +316,10 @@ server（`minibot server`）读的：
 | `PORT` | HTTP 端口，网页、接口、三个 WebSocket 入口、webhook 都在这一个端口上 | `3000` | 3000 被占用时 |
 | `HOST` | 监听哪个地址。放在同一台机器的反向代理后面时设成 `127.0.0.1` | 不设，监听全部网络接口 | 一般不设 |
 | `MINIBOT_URL` | 公开站点根地址，如 `https://bot.example.com`。网页、配对命令和 webhook 使用同一站点，不能带账号、路径、查询或片段 | 本机可省略 | 远程配对必须配置 HTTPS |
-| `MINIBOT_HOME` | 数据目录：模型凭证在 `<数据目录>/pi/`，主机 runner 的数据也在这里 | `~/.minibot` | 想放在别处时 |
+| `MINIBOT_APPS_DOMAIN` | 应用子域后缀，例如 `apps.example.com`。同时配置 HTTPS 主站、通配符域名和证书，见 [6.3](#63-应用托管) | 使用主站提供的应用链接 | 要为每个应用分配子域名时 |
+| `MINIBOT_APPS_GATEWAY` | Cloudflare 应用网关的 HTTPS 根地址 | 仅本地可选 | 使用云端运行环境时 |
+| `MINIBOT_APPS_TOKEN` | 与网关 `MINIBOT_TOKEN` 相同的随机密钥，至少 32 个字符，只交给 Server | 无 | 必须与网关地址一起设置 |
+| `MINIBOT_HOME` | 数据目录：本地应用数据在 `<数据目录>/apps/`，模型凭证在 `<数据目录>/pi/`，主机 runner 的数据也在这里 | `~/.minibot` | 想放在别处时 |
 | `MINIBOT_JOIN_KEY` | 兼容旧配置，不授予工作环境或设备权限 | 旧库值 | 无需为新部署设置 |
 | `MINIBOT_WORKSPACE_KEY` | 部署者登记额外工作环境的独立随机密钥，不能与团队旧密钥相同。只在 Server 和待登记的 Runner 上配置 | 不开放额外登记 | 新增或首次确认远端工作环境时 |
 | 模型的环境变量 | pi 认的 provider 环境变量，例如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`OPENROUTER_API_KEY`。设了的 provider 自动算「已接入」 | 不设 | 想用环境变量而不是网页接入模型时（[3.2](#32-接入模型)） |
@@ -884,7 +887,7 @@ node /opt/minibot/apps/cli/dist/cli.mjs server --service-user minibot --install-
 
 （`/opt/minibot` 换成你的仓库目录。全局装了 `minibot` 命令的，用 `minibot server --install-service`。）
 
-安装程序会写入已提供的 `DATABASE_URL`、`PORT`、`HOST`、`MINIBOT_HOME`、`MINIBOT_URL`、`MINIBOT_WORKSPACE_KEY` 和兼容旧配置的 `MINIBOT_JOIN_KEY`。缺少数据库地址会提示 `缺少 DATABASE_URL。请先导出该变量，再执行 sudo --preserve-env=DATABASE_URL minibot server --install-service`。有旧变量时检查合并后的配置，登记密钥不要长期保留。
+安装程序会写入已提供的 `DATABASE_URL`、`PORT`、`HOST`、`MINIBOT_HOME`、`MINIBOT_URL`、`MINIBOT_APPS_DOMAIN`、`MINIBOT_APPS_GATEWAY`、`MINIBOT_APPS_TOKEN`、`MINIBOT_WORKSPACE_KEY` 和兼容旧配置的 `MINIBOT_JOIN_KEY`。缺少数据库地址会提示 `缺少 DATABASE_URL。请先导出该变量，再执行 sudo --preserve-env=DATABASE_URL minibot server --install-service`。有旧变量时检查合并后的配置，登记密钥不要长期保留。
 
 **模型的 API key 不会自动写进去**，要用环境变量接入模型的话手动加，然后重启（安装时没带上 `MINIBOT_URL` 的也可以这样补）：
 
@@ -1092,6 +1095,35 @@ server {
 
 配置后用 HTTPS 登录，检查网页实时更新、工作环境上线和设备配对。不要关闭证书校验。仅从本机测试时可用 `http://127.0.0.1:<端口>` 直连，公网不允许降级。
 
+### 6.3 应用托管
+
+**本地运行。** Linux 和 macOS 的 Server 通过 npm 安装所需的 workerd、Turso 和构建工具，保留当前平台的可选二进制包。成员无需安装运行环境。在对话或「应用」里发需求，Bot 使用内置的 `app` 工具创建应用。发起人是应用的所有者，正式版默认团队可用。
+
+1. 告诉 Bot「做一个团队活动报名页，限 20 人，我也能问你谁报了名。先给我试用」。在原对话中打开「试用草稿」，填一个测试名字，刷新后核对记录。
+2. 点「点选修改」，选中报名按钮，再说「改成确认报名」。[对话中的预览](apps/preview.png)会随修改更新。生成新草稿会重置试填数据。
+3. 说「发布给团队」，打开正式应用，确认测试名字没有带入。填一条正式记录，再[让 Bot 查询报名情况](apps/published.png)。截图里是演示数据。
+4. 在应用卡片上点「置顶」。从[侧栏的置顶区](apps/workspace.png)打开正式应用，核对报名记录。置顶跟随当前成员，同一账号在其他设备上也能看到。
+
+也可以直接要求 Bot「做好后上线，只给我自己用」，创建时就能限制访问范围。创建、修改和发布都不用指定版本。需要回退时告诉 Bot「退回上次发布的代码」，也可以打开「应用 → 设置 → 发布与历史记录」自行选择。
+
+- 同一台 Server 按需启动一个 workerd 子进程，使用私有 Unix 套接字，空闲一分钟退出。应用通过受限接口访问自己的数据。应用默认不能联网，不能访问主站登录凭证或模型密钥。额外的 HTTPS 来源、模型、Bot 与通知需要创建者逐项授权，只有已登录成员的正式请求能用。公开链接允许匿名读写应用暴露的接口，分享前检查应用自己的业务权限。
+- 本地模式适合信任应用作者的小团队。独立 workerd 使用实验性的动态加载能力，[官方说明](https://github.com/cloudflare/workerd#security)建议另加系统级隔离。多个应用共用进程，执行器超时被回收时可能中断其他请求。不要直接向陌生开发者开放代码托管。Server 需有权限执行二进制文件，写入临时目录和数据目录。
+- 在单个 Server 实例上运行。PostgreSQL 保存应用设置、源码、构建产物、版本和操作日志。本地 Turso 为每个应用和每版预览分别存储数据。备份和恢复时停止 Server，将 PostgreSQL 与同一时间的 `MINIBOT_HOME/apps/` 一起处理，默认路径为 `~/.minibot/apps/`。回退只切换代码，数据库升级要保留旧版兼容性。删除应用会清除数据。
+- 如果提示「本地应用执行器不可用」或「当前服务器无法加载 Turso 本地数据库」，检查当前平台、二进制依赖、临时目录和执行权限。环境不可用时，已有应用会保留原配置。
+
+**让每个应用使用自己的子域名。** 默认从主站打开即可。假设主站为 `bot.example.com`，为 `*.apps.example.com` 配置 DNS 和覆盖该通配符的 TLS 证书。把主站和这些子域都转发到同一个 Server，保留原始 Host 和 Origin，并拒绝无关域名。应用域只需要 HTTPS 根路径、`/_session` 和 `/_request`，不要缓存页面、登录请求或数据响应。使用 Cloudflare Tunnel 时同样将通配符入口指向 Server，保留原 Host。
+
+```sh
+MINIBOT_URL=https://bot.example.com
+MINIBOT_APPS_DOMAIN=apps.example.com
+```
+
+重启 Server 后，地址名为 `tasks` 的已发布应用链接是 `https://tasks.apps.example.com/`。非公开应用会回到主站核对登录，再用一次性票据获得只属于这个应用的短期会话。主站退出后子域登录也会失效。主站不能位于应用域名之下。看到「MINIBOT_APPS_DOMAIN 需要独立的应用域名，并配置 HTTPS 的 MINIBOT_URL」时，检查域名层级及 HTTPS 配置。
+
+**可选的 Cloudflare 运行环境。** 按[网关部署说明](../deploy/apps-cloudflare/README.md)准备独立 Worker、R2 和 Turso Cloud。给 Server 同时设置 `MINIBOT_APPS_GATEWAY` 和 `MINIBOT_APPS_TOKEN`。启动报「MINIBOT_APPS_GATEWAY 需要 HTTPS 根地址，MINIBOT_APPS_TOKEN 至少 32 个字符」时，核对网关根地址和密钥。接入后，可在「应用 → 运行环境」调整新应用的默认选项，也可以在需求里单独指定由 Cloudflare 托管。切换默认值不会影响已有应用。网关需要 Server 在线。使用 Cloudflare 做反向代理或隧道时仍可选本地运行。
+
+**更换已有应用的执行环境。** 在「应用」选择自己管理的应用，打开「更换运行环境」。有其他可用环境时才会显示入口。确认后，正式版和预览版的后端代码在目标环境执行。每次调用会把请求和当次使用的数据交给该环境处理，数据库、文件和键值仍存放在原来的位置。保留原存储的连接配置，尤其是最初建在 Cloudflare 上的应用。切换期间新的提交可能收到「应用正在更新，请稍后重试」。准备失败时保留旧环境，成功后仍可切回。如果日志提示旧代码清理失败，请检查原网关的 R2 桶，保留业务数据和数据库登记对象。
+
 ## 7. webhook
 
 例行任务只能由 Bot 在对话里创建。让 Bot 建一条用 webhook 触发的例行任务后，它会把链接发出来；之后在这个 Bot 页的「例行任务」标签里也能复制。
@@ -1136,7 +1168,7 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 
 协议 7 增加插话回执、部分完成状态、工具输出分段和请求统计。等在途任务结束，备份 PostgreSQL 和各工作环境的数据目录，再成套升级 Server、网页、各工作环境、命令行设备和作为设备使用的桌面端。旧协议连接会被拒绝。Server 重启会将仍在执行的任务标记为失败。
 
-Server 启动时按顺序运行迁移。`0019_task_device_selection` 保留任务选机范围。`0020_harness_delivery` 增加插话进度和部分完成状态，旧消息不补造回执。`0021_result_archive` 保存 MCP 原文和授权版本，`0022_context_samples` 保存请求统计，`0023_skill_drafts` 保存草案、版本和可撤销的旧文件。回退时使用升级前的配套备份。
+Server 启动时按顺序运行迁移。`0019_task_device_selection` 保留任务选机范围。`0020_harness_delivery` 增加插话进度和部分完成状态，旧消息不补造回执。`0021_result_archive` 保存 MCP 原文和授权版本，`0022_context_samples` 保存请求统计，`0023_skill_drafts` 保存草案、版本和可撤销的旧文件。`0024_hosted_apps` 新增应用目录、版本、日志和默认运行环境设置。`0025_app_pins` 新增个人置顶记录，已有应用默认不置顶。使用[应用托管](#63-应用托管)时一并备份应用数据。回退时使用升级前的配套备份。
 
 迁移 `0016` 为 Bot 记忆和新任务记录版本。已有记忆与任务历史保留。升级前应先让运行中的任务结束并完成回传。旧任务没有派发时的版本，升级后补发的记忆无法核对，不会覆盖主本。
 

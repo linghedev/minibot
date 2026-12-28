@@ -17,7 +17,7 @@ export type WebClient = { sessionId: string; member: Member };
  */
 export type BroadcastEvent = Exclude<
   ServerEvent,
-  { type: "login" } | { type: "read" } | { type: "device.request" }
+  { type: "login" } | { type: "read" } | { type: "device.request" } | { type: "app.notification" }
 >;
 
 type Handler<T extends ClientMessage["type"]> = (

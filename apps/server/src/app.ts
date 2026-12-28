@@ -17,6 +17,10 @@
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
  *   每个功能的 routes 只收自己的 service。
  */
+import type { HostingConfig } from "#features/apps/backends.ts";
+import { createAppsService, type AppsService } from "#features/apps/apps.service.ts";
+import { appLogin, createAppsRoutes } from "#features/apps/apps.routes.ts";
+import { appDomains } from "#features/apps/domains.routes.ts";
 import type { Connect } from "#features/im/adapter.ts";
 import { createImHooks, createImRoutes } from "#features/im/im.routes.ts";
 import { createImService, type ImService } from "#features/im/im.service.ts";
@@ -110,6 +114,7 @@ import { callHandlers } from "./tools.ts";
 
 /** `assemble` 的输入：`main.ts` 从环境变量和数据库里读出来，测试换成固定的值。 */
 export type AppConfig = {
+  hosting?: HostingConfig;
   imConnect?: Connect;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
@@ -136,6 +141,7 @@ export type AppConfig = {
  * 每个功能的 routes 只拿到自己的 service。
  */
 type Modules = {
+  apps: AppsService;
   im: ImService;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
@@ -211,6 +217,7 @@ export type App = Modules & {
 export function assemble(config: AppConfig): App {
   const { db, models, joinKey, serverUrl } = config;
   const events = createEvents();
+  const apps = createAppsService({ db, models, events, hosting: config.hosting ?? {} });
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
   const teamMemory = createTeamMemoryService({ db, events });
@@ -233,6 +240,9 @@ export function assemble(config: AppConfig): App {
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({
+      apps,
+      hub,
+      appBase: serverUrl ?? config.fallbackUrl,
       runs,
       routines,
       skills,
@@ -362,6 +372,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    apps,
     im,
     db,
     hub,
@@ -392,6 +403,8 @@ export function assemble(config: AppConfig): App {
   };
 
   const http = new Hono();
+  const domains = apps.domain && serverUrl ? appDomains(apps, serverUrl, apps.domain) : undefined;
+  if (domains) http.use("*", domains.route);
   http.get("/api/health", (c) => c.json({ ok: true }));
   const stream = streamHandler(models, hub.authorize, (token, call, digest, mime) => {
     const job = hub.jobByToken(token);
@@ -399,7 +412,7 @@ export function assemble(config: AppConfig): App {
   });
   http.post("/api/stream", (c) => stream(c.req.raw));
   // 其余的 /api/* 都在这里，没有匹配的也由它返回 404，不会落到 main.ts 挂的网页上。
-  http.route("/", createApi(deps));
+  http.route("/", createApi(deps, domains));
 
   return {
     ...deps,
@@ -415,6 +428,8 @@ export function assemble(config: AppConfig): App {
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
   ["GET", /^\/api\/health$/],
+  ["GET", /^\/api\/apps\/[a-f0-9-]+\/open$/],
+  ["POST", /^\/api\/apps\/[a-f0-9-]+\/request$/],
   ["POST", /^\/api\/shared\/[\w-]+(?:\/request)?$/],
   // 模型转发给 runner 用，它自己用任务令牌鉴权（`core/llm/llm.ts`）。
   ["POST", /^\/api\/stream$/],
@@ -444,7 +459,7 @@ const PUBLIC: [method: string, path: RegExp][] = [
  *   `/api/runner/` 下的是 runner 用任务令牌调的，不要求登录，处理函数第一步用 `runnerJob` 认任务。
  * @param deps 装配好的全部模块，每个功能的 routes 只从里面取自己的 service
  */
-function createApi(deps: Modules): Hono<ApiEnv> {
+function createApi(deps: Modules, domains?: ReturnType<typeof appDomains>): Hono<ApiEnv> {
   const { account, routines, serverUrl } = deps;
   const api = new Hono<ApiEnv>();
 
@@ -455,14 +470,24 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     c.set("member", session?.member);
     c.set("sessionId", session?.id);
     if (session?.renewed) setSessionCookie(c, session.token);
-    if (session && !serverUrl)
-      routines.noteServerUrl(resolveServerUrl(undefined, (name) => c.req.header(name)));
+    if (session && !serverUrl) {
+      const origin = resolveServerUrl(undefined, (name) => c.req.header(name));
+      routines.noteServerUrl(origin);
+      if (c.req.header("host") || c.req.header("x-forwarded-host"))
+        deps.apps.noteServerUrl(session.member.id, origin);
+    }
     const open = PUBLIC.some(([method, path]) => c.req.method === method && path.test(c.req.path));
-    if (!session && !open) throw new AppError("unauthenticated", "请先登录");
+    if (!session && !open) {
+      const login = appLogin(c);
+      if (login) return login;
+      throw new AppError("unauthenticated", "请先登录");
+    }
     await next();
   });
 
+  if (domains) api.get("/api/apps/:id/authorize", domains.grant);
   const routes = [
+    createAppsRoutes(deps.apps),
     createSessionRoutes(account),
     createDocsRoutes(deps.docs),
     createInvitesRoutes(account),

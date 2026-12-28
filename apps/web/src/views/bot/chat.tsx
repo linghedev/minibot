@@ -3,6 +3,7 @@
  * 消息由当前 Bot 接收，正文可以 @ 其他 Bot，请它联系同事。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
+import { ChatWorkspace } from "#components/chat/chat-workspace.tsx";
 import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
@@ -70,40 +71,42 @@ export function BotChatView({
     </div>
   );
   return (
-    <ChatPane
-      state={state}
-      footer={footer}
-      older={older}
-      firstId={messages[0]?.id}
-      ownId={lastOwnId(messages, dir.meId)}
-    >
-      {messages.length === 0 ? (
-        <EmptyState botId={bot.id} title={bot.name}>
-          <p>告诉它负责什么、要注意什么，它会自己记住。</p>
-          {workspaceStatus(bot) === "ready" && (
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map((text) => (
-                <Button
-                  key={text}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => state.draft.prepare("快捷提问", text)}
-                >
-                  {text}
-                </Button>
-              ))}
-            </div>
-          )}
-        </EmptyState>
-      ) : (
-        <Conversation
-          messages={messages}
-          variant="bot"
-          dir={dir}
-          now={now}
-          onFillSecret={onFillSecret}
-        />
-      )}
-    </ChatPane>
+    <ChatWorkspace key={state.id} messages={messages} dir={dir} draft={state.draft}>
+      <ChatPane
+        state={state}
+        footer={footer}
+        older={older}
+        firstId={messages[0]?.id}
+        ownId={lastOwnId(messages, dir.meId)}
+      >
+        {messages.length === 0 ? (
+          <EmptyState botId={bot.id} title={bot.name}>
+            <p>告诉它负责什么、要注意什么，它会自己记住。</p>
+            {workspaceStatus(bot) === "ready" && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {SUGGESTIONS.map((text) => (
+                  <Button
+                    key={text}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => state.draft.prepare("快捷提问", text)}
+                  >
+                    {text}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </EmptyState>
+        ) : (
+          <Conversation
+            messages={messages}
+            variant="bot"
+            dir={dir}
+            now={now}
+            onFillSecret={onFillSecret}
+          />
+        )}
+      </ChatPane>
+    </ChatWorkspace>
   );
 }

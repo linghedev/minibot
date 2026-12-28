@@ -66,6 +66,18 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 | Search and read web pages    | Under Settings → Team, open [Web search and page retrieval](docs/deploy.en.md#web-search-and-page-retrieval). The built-in Exa index handles search by default. Direct fetches can reach local and internal sites from the workspace. |
 | Work with files and apps     | Enable [Browser Use or Office](docs/deploy.en.md#optional-components) as needed. [Pair a device](docs/deploy.en.md#pair-a-device) to request a file or interact with a Mac app.                                                       |
 
+## Build a web app with a bot
+
+Ask a bot, “Build an event signup page for 20 people. Let me ask you who signed up in chat. Show me a preview first.” You can also send a request with a reference image from Apps (应用). The bot creates the app and writes the frontend, backend, database migrations and tools it can call from chat.
+
+Try the app in the same conversation. Use 点选修改 to select a button and ask the bot to rename it. Say “Publish it for the team” when ready, or request a live app from the start. You never need to pick a version. Preview entries stay out of the live app.
+
+Switch between apps, documents, files and code in the [chat workspace](docs/apps/workspace.png). Select text and choose 引用 to quote it in chat. Pin a published app with 置顶 to open it from the sidebar. Pins sync across your devices and stay private to your account.
+
+On Linux and macOS the server starts a shared workerd process on demand. Each app gets its own local Turso database. Team members can open the link without installing anything. Use local hosting with trusted authors and back up `MINIBOT_HOME/apps/` alongside PostgreSQL.
+
+You can [configure per-app subdomains and Cloudflare execution](docs/deploy.en.md#hosting-web-apps). Switching an existing app’s runtime keeps its link, database and files in place.
+
 ## Use your Mac as a device
 
 Sign in, then choose Devices → Connect this Mac (设备 → 接入这台 Mac…). Pick a dedicated directory and allow just the operations you need. You can also [pair from the CLI](docs/deploy.en.md#pair-a-device). Sign-in alone grants no device access.

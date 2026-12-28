@@ -3,12 +3,14 @@
  * 以及交给 view 的操作：发送、填凭证、上传附件。
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
-import type { TaskDeviceTarget } from "@minibot/protocol/api";
+import type { AppTarget, TaskDeviceTarget } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { lazy, useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
 import type { ConversationDirectory } from "#components/chat/conversation.tsx";
+import { AppPreview } from "./app-preview.tsx";
+import { appQueries } from "#lib/apps/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
@@ -26,6 +28,10 @@ import { settingsQueries } from "#lib/settings/queries.ts";
 import { onlinePi } from "#lib/skills/skills.ts";
 import { skillQueries, useDecideDraft } from "#lib/skills/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+
+const WorkspaceDocument = lazy(async () => ({
+  default: (await import("./doc.tsx")).WorkspaceDocument,
+}));
 
 /**
  * 一个对话要显示的全部东西。
@@ -64,6 +70,7 @@ export function useConversation(chatId: string) {
       replyTo: string | undefined,
       clientMessageId: string,
       deviceTargets?: TaskDeviceTarget[],
+      appTarget?: AppTarget,
     ) => {
       try {
         return await sendBody({
@@ -72,6 +79,7 @@ export function useConversation(chatId: string) {
           ...(attachments.length > 0 && { attachments }),
           ...(deviceTargets && { deviceTargets }),
           clientMessageId,
+          ...(appTarget && { appTarget }),
         });
       } catch (error) {
         // 点发送到请求到达期间，工作环境可能刚断线。重新读取 Bot 状态，草稿由输入框保留。
@@ -93,6 +101,22 @@ export function useConversation(chatId: string) {
     [messages],
   );
   const connections = useQuery({ ...connectionQueries.list(), enabled: hasVoidSecret });
+  const hasApps = useMemo(
+    () =>
+      messages.some((message) =>
+        message.parts.some(
+          (part) =>
+            part.kind === "app" ||
+            (part.kind === "text" && part.appTarget && part.appTarget !== "new"),
+        ),
+      ),
+    [messages],
+  );
+  const {
+    data: overview,
+    error: appError,
+    refetch: refetchApps,
+  } = useQuery({ ...appQueries.list(), enabled: hasApps });
 
   const [selected, setSelected] = useState("");
   const draftId =
@@ -113,6 +137,14 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      Document: WorkspaceDocument,
+      apps: {
+        Frame: AppPreview,
+        items:
+          overview && !appError ? new Map(overview.apps.map((app) => [app.id, app])) : undefined,
+        error: appError ? errorText(appError) : undefined,
+        retry: () => void refetchApps(),
+      },
       drafts: {
         id: draftId,
         open: setSelected,
@@ -147,6 +179,9 @@ export function useConversation(chatId: string) {
     };
   }, [
     meId,
+    overview,
+    appError,
+    refetchApps,
     draftId,
     draft,
     draftError,

@@ -139,6 +139,23 @@ const TOOL_ACTIONS: Record<string, { done: string; doing: string; failed: string
   source_check: { done: "已核查", doing: "正在核查", failed: "核查" },
 };
 
+const APP_ACTIONS = new Map([
+  ["create", "创建应用"],
+  ["environments", "查看运行环境"],
+  ["test", "测试应用接口"],
+  ["history", "查看应用历史"],
+  ["edit", "修改应用"],
+  ["update", "更新应用设置"],
+  ["list", "查看应用列表"],
+  ["read", "读取应用"],
+  ["preview", "生成应用预览"],
+  ["deploy", "发布应用"],
+  ["rollback", "回退应用版本"],
+  ["logs", "查看应用日志"],
+  ["invoke", "调用应用"],
+  ["delete", "删除应用"],
+]);
+
 const OFFICE_ACTIONS: Record<OfficeWorkAction, string> = {
   capabilities: "检查办公文档能力",
   read: "读取办公文档",
@@ -151,15 +168,17 @@ const OFFICE_ACTIONS: Record<OfficeWorkAction, string> = {
 
 function progressText(part: ToolPart): string {
   const action =
-    part.tool === "office" && isOfficeWorkAction(part.target)
-      ? OFFICE_ACTIONS[part.target]
-      : part.tool === "office"
-        ? "处理办公文档"
-        : part.tool === "browser"
-          ? "操作浏览器"
-          : part.tool === "computer"
-            ? "操作电脑"
-            : "操作设备";
+    part.tool === "app"
+      ? (APP_ACTIONS.get(part.target) ?? "处理应用")
+      : part.tool === "office" && isOfficeWorkAction(part.target)
+        ? OFFICE_ACTIONS[part.target]
+        : part.tool === "office"
+          ? "处理办公文档"
+          : part.tool === "browser"
+            ? "操作浏览器"
+            : part.tool === "computer"
+              ? "操作电脑"
+              : "操作设备";
   if (part.state === "running") return `正在${action}`;
   if (part.state === "error") return `${action}失败`;
   return `已${action}`;

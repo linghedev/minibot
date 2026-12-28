@@ -15,6 +15,7 @@
  * - 机器是否在线不落库，以 hub 里有没有它的连接为准。
  */
 export * from "./account.ts";
+export * from "./apps.ts";
 export * from "./machines.ts";
 export * from "./bots.ts";
 export * from "./chats.ts";

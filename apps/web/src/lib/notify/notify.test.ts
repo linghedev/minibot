@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Chat, Message, Part } from "@minibot/protocol/api";
 import {
+  appNotice,
   BURST_MAX,
   BURST_MS,
   firstParagraph,
@@ -167,4 +168,28 @@ test("任务通知和对话共用结果，失败优先给出原因，等待凭�
     ],
   });
   assert.equal(runNotice({ botName: "助手", reply: waiting })?.body, "等待你的回复 · 48 秒");
+});
+
+test("应用通知只使用站内应用标识，合并后保留去向，凭证和链接不进入去重记录", () => {
+  const event = {
+    type: "app.notification",
+    id: "n1",
+    appId: "a1",
+    name: "团队待办",
+    message: "新增任务\n整理月报",
+  } as const;
+  const notice = appNotice(event);
+  assert.deepEqual(notice, {
+    title: "应用 · 团队待办",
+    body: "新增任务 整理月报",
+    tag: "minibot-app-n1",
+    appId: "a1",
+  });
+  assert.notEqual(appNotice({ ...event, id: "n2" }).tag, notice.tag);
+  const merged = planNotice({ since: 1, shown: BURST_MAX, merged: 0 }, notice, 2);
+  assert.equal(merged.show.appId, "a1");
+  assert.equal(merged.show.chatId, undefined);
+  const invalid = appNotice({ ...event, name: "<img>", message: "https://example.com" });
+  assert.equal(invalid.title, "应用 · minibot");
+  assert.equal(invalid.body, "收到了新的应用通知。");
 });

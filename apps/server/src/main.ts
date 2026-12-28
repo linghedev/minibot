@@ -16,6 +16,7 @@ import { DatabaseSetupError, openDatabase } from "#core/db/client.ts";
 import { createModels, credentialEnvNames, settleCredentials } from "#core/llm/llm.ts";
 import { mountSockets } from "#core/ws/sockets.ts";
 import { startSweeping } from "#features/files/files.service.ts";
+import { readHostingConfig } from "#features/apps/backends.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "#features/machines/host-runner.ts";
 import { createJoinKeyService, newJoinKey } from "#features/settings/join-key.service.ts";
 import { loadSettings } from "#features/settings/settings.service.ts";
@@ -59,6 +60,13 @@ const joinKey = createJoinKeyService({
   env: process.env.MINIBOT_JOIN_KEY,
 });
 const serverUrl = readServerUrl(process.env.MINIBOT_URL);
+const hosting = (() => {
+  try {
+    return readHostingConfig(process.env, serverUrl);
+  } catch (error) {
+    configError(error instanceof Error ? error.message : "应用运行环境配置无效");
+  }
+})();
 const models = await createModels();
 // 主机 runner 不继承这些环境变量：上面的 Bot 执行的命令不应该读到模型的凭证。
 const credentialEnv = await credentialEnvNames(models);
@@ -75,6 +83,7 @@ function runnerAddress() {
   return address.includes(":") ? "[" + address + "]" : address;
 }
 const app = assemble({
+  hosting,
   db,
   models,
   joinKey,
@@ -155,5 +164,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
       connections.close(),
       app.devices.shutdown(),
       app.im.close(),
+      app.apps.close(),
     ]).finally(() => process.exit(0));
   });

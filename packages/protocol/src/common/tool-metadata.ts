@@ -18,6 +18,7 @@ const VISIBILITY = {
   routine: "public",
   deliver: "public",
   doc: "public",
+  app: "summary",
   skill: "public",
   mcp: "public",
   tool_search: "public",
@@ -58,8 +59,31 @@ export function isOfficeWorkAction(value: unknown): value is OfficeWorkAction {
   return OFFICE_ACTIONS.has(value);
 }
 
-/** 返回可共享的结构化概况。只从 Office 参数里取已知的动作名。 */
-export function toolSummaryArgs(name: string, args: unknown): { op: OfficeWorkAction } | undefined {
+/** 内置应用工具提供的动作，工作记录只允许展示这些名称。 */
+export const APP_ACTIONS = [
+  "list",
+  "environments",
+  "create",
+  "read",
+  "edit",
+  "preview",
+  "test",
+  "update",
+  "history",
+  "deploy",
+  "invoke",
+  "logs",
+  "rollback",
+  "delete",
+] as const;
+const appActions: ReadonlySet<string> = new Set(APP_ACTIONS);
+
+/** 返回可共享的结构化概况，只保留已知动作名称。 */
+export function toolSummaryArgs(name: string, args: unknown): { op: string } | undefined {
+  if (name === "app" && typeof args === "object" && args !== null) {
+    const action = "action" in args ? args.action : "op" in args ? args.op : undefined;
+    return typeof action === "string" && appActions.has(action) ? { op: action } : undefined;
+  }
   if (name !== "office" || typeof args !== "object" || args === null || !Object.hasOwn(args, "op"))
     return undefined;
   const { op } = args as { op: unknown };
