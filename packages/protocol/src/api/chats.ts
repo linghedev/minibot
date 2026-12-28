@@ -10,8 +10,17 @@ import { textField } from "./fields.ts";
  * - `readAt`：读到的那条消息的时间；从没读过时没有。
  * - `unread`：这条对话里有没有排在 `readAt` 之后、不是自己发的消息（别人发的、Bot 的回复、例行任务的指令都算；
  *   server 替 Bot 说的提示也算）。从没读过的对话，有任何不是自己发的消息就算未读。
+ * - 有未读时带条数，未读里有其他成员 @ 自己时带 mentioned。
  */
-export type ReadState = { readAt?: number; unread: boolean };
+export type ReadState = {
+  readAt?: number;
+  unread: boolean;
+  unreadCount?: number;
+  mentioned?: boolean;
+};
+
+/** 当前成员在整个对话里的未读消息，按消息显示顺序定位。没有未读时省略首条编号。 */
+export type UnreadSummary = { count: number; firstId?: string };
 
 /**
  * 对话：某个 Bot 自己的对话，或成员建的群聊。`lastMessageAt` 是最后一条消息的时间，还没有消息时没有。
@@ -84,3 +93,14 @@ export const markReadBodySchema = z.object({
 
 /** `POST /api/chats/:id/read` 的请求体，见 `markReadBodySchema`。 */
 export type MarkReadBody = z.infer<typeof markReadBodySchema>;
+
+/** 网页只上报实际进入视口的消息，读者由登录会话确定。 */
+export const receiptBodySchema = z.object({
+  messageIds: z.array(z.string().min(1).max(128)).min(1).max(100),
+});
+
+/** 一批可见消息。 */
+export type ReceiptBody = z.infer<typeof receiptBodySchema>;
+
+/** 仅原发送者收到读者名单，其他成员只收到人数。无记录的消息省略。 */
+export type MessageReceipt = { messageId: string; count: number; readerIds?: string[] };

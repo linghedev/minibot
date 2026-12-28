@@ -262,3 +262,20 @@ export const inboxMentions = pgTable(
     check("inbox_status", sql`${t.status} in ('pending','later','done')`),
   ],
 );
+
+/** 只记录成员实际看到的消息，不跟随对话的未读标记移动。 */
+export const messageReceipts = pgTable(
+  "message_receipts",
+  {
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.userId] }),
+    index("message_receipts_user_idx").on(t.userId),
+  ],
+);

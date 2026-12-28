@@ -34,13 +34,17 @@ import type {
 import type { CreateApproval, DecideApproval, TeamApproval } from "./approvals.ts";
 import type { BlueprintApi } from "./blueprints.ts";
 import type { Blocker, CreateBlocker, ResolveBlocker } from "./blockers.ts";
+import type { GlobalSearchQuery, SearchResults } from "./search.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
   ChatImpact,
   CreateChatBody,
   MarkReadBody,
+  ReceiptBody,
+  MessageReceipt,
   ReadState,
+  UnreadSummary,
   UpdateChatBody,
 } from "./chats.ts";
 import type { Connection, FillSecretBody } from "./connections.ts";
@@ -254,6 +258,7 @@ export type Api = ExtensionApi &
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
      */
+    "GET /api/chats/:id/unread": { response: UnreadSummary };
     "POST /api/chats/:id/read": { body: MarkReadBody; response: ReadState };
     /** 只返回当前成员可见的选择和名单。 */
     "GET /api/chats/:id/polls": { response: Poll[] };
@@ -261,6 +266,8 @@ export type Api = ExtensionApi &
     "POST /api/chats/:id/polls": { body: CreatePoll; response: Poll };
     /** 改票、结束或写回最终结果。 */
     "POST /api/chats/:id/polls/action": { body: PollAction; response: Poll };
+    "GET /api/chats/:id/receipts": { response: MessageReceipt[] };
+    "POST /api/chats/:id/receipts": { body: ReceiptBody; response: Ok };
     /** 建一个群聊。 */
     "POST /api/chats": { body: CreateChatBody; response: Chat };
     /** 编辑群聊名称、成员和默认负责人。没有这个对话时 404；是 Bot 自己的对话时 409。成功后发 `changed: chats`。 */
@@ -272,6 +279,8 @@ export type Api = ExtensionApi &
      * Bot 自己的对话不能删（它跟着 Bot 走），409；没有这个对话时 404。成功后发 `changed: chats`，有例行任务被删时还有 `changed: routines`。
      */
     "DELETE /api/chats/:id": { response: Ok };
+    /** 登录成员可见的跨类型搜索。 */
+    "GET /api/search": { query: GlobalSearchQuery; response: SearchResults };
     /** 全团队或单个对话中的消息正文搜索。 */
     "GET /api/inbox": { response: InboxItem[] };
     "POST /api/inbox/:id": { body: InboxUpdate; response: Ok };

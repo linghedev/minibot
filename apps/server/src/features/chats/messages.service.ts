@@ -26,7 +26,7 @@ import { listInbox, updateInbox, recordMentions } from "./inbox.repository.ts";
 import { pageInputs } from "./history.repository.ts";
 import { chatExists } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
-import { presentMessage } from "./messages.presenter.ts";
+import { presentMessage, presentSearchHit } from "./messages.presenter.ts";
 import {
   insertMessage,
   latestMessages,
@@ -189,7 +189,7 @@ export function createMessagesService(deps: {
       const limit = 20;
       const rows = await searchMessageRows(db, query, limit + 1);
       return {
-        items: rows.slice(0, limit).map((row) => ({ ...row, createdAt: row.createdAt.getTime() })),
+        items: rows.slice(0, limit).map(presentSearchHit),
         hasMore: rows.length > limit,
       };
     },

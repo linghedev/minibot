@@ -5,6 +5,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import {
+  filterConversations,
   sidebarSummary,
   sidebarItems,
   sidebarSections,
@@ -75,6 +76,7 @@ export function Sidebar({
   chats,
   side,
   search,
+  globalResults,
   me,
   now,
   error,
@@ -92,6 +94,7 @@ export function Sidebar({
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
   search: SidebarSearch;
+  globalResults?: ReactNode;
   me: Member;
   now: number;
   error?: string | undefined;
@@ -103,19 +106,27 @@ export function Sidebar({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
+  const archiveButton = useRef<HTMLButtonElement>(null);
   const [folded, setFolded] = useState(new Set<string>());
   const [reveal, setReveal] = useState(false);
   const items = sidebarItems(bots ?? [], chats ?? [], side.prefs);
+  const [onlyMuted, setOnlyMuted] = useState(false);
+  const muted = items.filter((item) => item.pref.muted);
   const byId = new Map(items.map((item) => [item.id, item]));
-  const { pinned, hidden, custom, bots: direct, groups } = sidebarSections(items);
+  const { pinned, archived, hidden, custom, bots: direct, groups } = sidebarSections(items);
   const names = [...new Set(items.flatMap((item) => (item.pref.group ? [item.pref.group] : [])))];
   const needle = side.text.trim().toLowerCase();
   const scope = side.scope && byId.get(side.scope);
-  const matches = scope
-    ? []
-    : items.filter((item) =>
-        [item.name, item.pref.group].some((value) => value?.toLowerCase().includes(needle)),
-      );
+  const matches = scope ? [] : filterConversations(items, needle);
+  const inArchive = side.archiveFilter !== undefined && !side.searching;
+  const archiveMatches = side.archiveFilter
+    ? filterConversations(archived, side.archiveFilter)
+    : archived;
+  const noGroups = chats && !chats.some((c) => c.kind === "group");
+  function closeArchive() {
+    side.setArchiveFilter(undefined);
+    requestAnimationFrame(() => archiveButton.current?.focus());
+  }
   function visit(item: SidebarItem) {
     if (item.pref.unread) side.change(item.id, { unread: false });
     side.clear();
@@ -184,6 +195,16 @@ export function Sidebar({
   const settingsLabel = zh`${me.name}的设置`;
   const renderRow = (item: SidebarItem) => {
     const { bot, name, id, lastAt, unread, preview, waiting } = item;
+    const quiet = item.pref.muted && !item.mentioned;
+    const badge =
+      unread &&
+      (item.pref.muted ? (
+        <span className="shrink-0 text-label-sm text-muted-foreground">
+          {item.unreadCount ? `${item.unreadCount} 条未读` : "未读"}
+        </span>
+      ) : (
+        <UnreadDot />
+      ));
     const look = bot && botLook(bot);
     const working = bot && look?.mood === "working";
     const status = look?.status || (waiting ? "等待你的回复" : "");
@@ -201,15 +222,25 @@ export function Sidebar({
           <NavLink
             key={id}
             to={to}
-            aria-label={name}
-            title={name + "\n" + summary}
+            aria-label={
+              (item.pref.pinned ? zh`${name}，已置顶` : name) +
+              (item.pref.muted ? "，免打扰" : "") +
+              (item.mentioned ? "，有人 @ 我" : "")
+            }
+            title={name + (item.pref.muted ? "（免打扰）" : "") + "\n" + summary}
             className={`${iconRow} relative h-13.5`}
             onClick={() => visit(item)}
           >
             {avatar}
             {unread && (
               <span className="absolute top-2 right-1.5">
-                <UnreadDot />
+                {quiet ? (
+                  <span className="rounded-full bg-background px-1 text-label-sm text-muted-foreground">
+                    {item.unreadCount || "未读"}
+                  </span>
+                ) : (
+                  <UnreadDot />
+                )}
               </span>
             )}
           </NavLink>
@@ -222,19 +253,31 @@ export function Sidebar({
           <span className="flex min-w-0 flex-1 flex-col gap-px">
             <span className="flex items-baseline gap-1.5 max-md:pr-8">
               <span className="min-w-0 flex-1 truncate text-title">{name}</span>
+              {item.pref.archived && !inArchive && (
+                <span className="shrink-0 text-label-sm text-muted-foreground">已归档</span>
+              )}
+              {item.pref.pinned && <span className="shrink-0 text-label-sm text-brand">置顶</span>}
               {lastAt !== undefined && (
                 <span
                   className={cn(
                     "shrink-0 text-label-sm",
-                    unread ? "text-foreground" : "text-faint-foreground",
+                    unread && !quiet ? "text-foreground" : "text-faint-foreground",
                   )}
                 >
                   {formatTime(lastAt, now)}
                 </span>
               )}
-              {unread && <UnreadDot />}
+              {badge}
             </span>
             <span className="flex items-center gap-1.5 pr-7 text-label-md text-muted-foreground">
+              {item.mentioned && (
+                <span className="shrink-0 text-label-sm font-medium text-brand">@我</span>
+              )}
+              {item.pref.muted && (
+                <span className="shrink-0 text-label-sm" title="仅在此浏览器生效，@ 我时仍提醒">
+                  免打扰
+                </span>
+              )}
               {working && <WorkingDots className={botTextColor(bot)} />}
               <span className={cn("truncate", waiting && !working && "text-attention")}>
                 {summary}
@@ -298,6 +341,30 @@ export function Sidebar({
           </Button>
           {createMenu}
         </div>
+      ) : inArchive ? (
+        <>
+          <div className="flex h-12 shrink-0 items-center justify-between pl-2.5">
+            <h2 className="text-title font-semibold">已归档</h2>
+            <Button variant="ghost" size="sm" onClick={closeArchive}>
+              返回主列表
+            </Button>
+          </div>
+          <Input
+            autoFocus
+            type="search"
+            aria-label="搜索已归档对话"
+            placeholder="搜索对话名称或分组"
+            value={side.archiveFilter}
+            onChange={(event) => side.setArchiveFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                closeArchive();
+              }
+            }}
+          />
+          <Hint>仅在当前浏览器对你生效，消息会保留。</Hint>
+        </>
       ) : side.searching ? (
         <>
           <div className="flex h-12 shrink-0 items-center gap-1 pl-1.5" data-action-owner>
@@ -305,8 +372,8 @@ export function Sidebar({
               ref={input}
               autoFocus
               type="search"
-              aria-label="搜索对话和消息"
-              placeholder={scope ? "搜索此对话的消息" : "搜索对话和消息"}
+              aria-label="全局搜索"
+              placeholder={scope ? "搜索此对话的消息" : "全局搜索"}
               maxLength={100}
               value={side.text}
               onKeyDown={(event) => {
@@ -344,8 +411,8 @@ export function Sidebar({
             ref={searchButton}
             variant="outline"
             size="icon"
-            aria-label="搜索对话和消息"
-            title="搜索对话和消息"
+            aria-label="全局搜索"
+            title="全局搜索"
             onClick={() => side.openSearch()}
           >
             <Icon name="search" />
@@ -365,6 +432,26 @@ export function Sidebar({
           )}
         </div>
       )}
+      {!collapsed && !side.searching && (muted.length > 0 || onlyMuted) && (
+        <div className="flex items-center gap-1 pb-1">
+          <Button
+            size="sm"
+            variant={onlyMuted ? "ghost" : "outline-muted"}
+            aria-pressed={!onlyMuted}
+            onClick={() => setOnlyMuted(false)}
+          >
+            全部
+          </Button>
+          <Button
+            size="sm"
+            variant={onlyMuted ? "outline-muted" : "ghost"}
+            aria-pressed={onlyMuted}
+            onClick={() => setOnlyMuted(true)}
+          >
+            免打扰 · {muted.length}
+          </Button>
+        </div>
+      )}
       {side.temporary && !collapsed && <Hint>浏览器无法保存，整理结果仅本次有效。</Hint>}
       {error && (
         <div className="flex items-center gap-2 px-2 text-label-sm text-destructive">
@@ -375,7 +462,14 @@ export function Sidebar({
         </div>
       )}
       <div className="min-h-24 flex-1 space-y-1 overflow-y-auto overscroll-contain">
-        {!collapsed && (scope || needle) ? (
+        {!collapsed && inArchive ? (
+          <>
+            {archiveMatches.map(renderRow)}
+            {bots && chats && !error && !archiveMatches.length && (
+              <Hint>{archived.length ? "没有匹配的归档对话" : "还没有归档对话"}</Hint>
+            )}
+          </>
+        ) : !collapsed && (scope || needle) ? (
           <>
             {!scope && matches.length > 0 && (
               <>
@@ -383,74 +477,81 @@ export function Sidebar({
                 {matches.map(renderRow)}
               </>
             )}
-            {needle && (
-              <>
-                <div className="pt-2">
-                  <Hint>消息</Hint>
-                </div>
-                {search.items.map((hit) => {
-                  const item = byId.get(hit.chatId);
-                  if (!item) return null;
-                  const at = hit.text.toLowerCase().indexOf(needle);
-                  return (
-                    <Link
-                      key={hit.id}
-                      to={
-                        item.bot
-                          ? paths.botMessage(item.bot.id, hit.id)
-                          : paths.chatMessage(hit.chatId, hit.id)
-                      }
-                      className="block rounded-lg px-2.5 py-2 hover:bg-accent"
-                      onClick={() => visit(item)}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-label-md font-medium">
-                          {item.name}
-                        </span>
-                        <span className="text-label-sm text-muted-foreground">
-                          {formatTime(hit.createdAt, now)}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 line-clamp-2 text-body-sm wrap-anywhere text-muted-foreground">
-                        {at < 0 ? (
-                          hit.text
-                        ) : (
-                          <>
-                            {hit.text.slice(0, at)}
-                            <mark className="bg-transparent font-medium text-brand">
-                              {hit.text.slice(at, at + needle.length)}
-                            </mark>
-                            {hit.text.slice(at + needle.length)}
-                          </>
-                        )}
-                      </span>
-                    </Link>
-                  );
-                })}
-                <div role="status" className="py-2">
-                  {search.loading ? (
-                    <Hint>正在搜索</Hint>
-                  ) : search.error ? (
-                    <>
-                      <Hint>{search.error}</Hint>
-                      <Button variant="outline" size="sm" onClick={search.load}>
-                        重试
-                      </Button>
-                    </>
-                  ) : search.more ? (
-                    <Button variant="ghost" size="sm" onClick={search.load}>
-                      更多结果
-                    </Button>
-                  ) : (
-                    !search.items.length && (
-                      <Hint>
-                        {matches.length || scope ? "没有匹配的消息" : "没有匹配的对话或消息"}
-                      </Hint>
-                    )
-                  )}
-                </div>
-              </>
-            )}
+            {!scope && globalResults
+              ? globalResults
+              : needle && (
+                  <>
+                    <div className="pt-2">
+                      <Hint>消息</Hint>
+                    </div>
+                    {search.items.map((hit) => {
+                      const item = byId.get(hit.chatId);
+                      if (!item) return null;
+                      const at = hit.text.toLowerCase().indexOf(needle);
+                      return (
+                        <Link
+                          key={hit.id}
+                          to={
+                            item.bot
+                              ? paths.botMessage(item.bot.id, hit.id)
+                              : paths.chatMessage(hit.chatId, hit.id)
+                          }
+                          className="block rounded-lg px-2.5 py-2 hover:bg-accent"
+                          onClick={() => visit(item)}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate text-label-md font-medium">
+                              {item.name}
+                            </span>
+                            <span className="text-label-sm text-muted-foreground">
+                              {formatTime(hit.createdAt, now)}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 text-body-sm wrap-anywhere text-muted-foreground">
+                            {at < 0 ? (
+                              hit.text
+                            ) : (
+                              <>
+                                {hit.text.slice(0, at)}
+                                <mark className="bg-transparent font-medium text-brand">
+                                  {hit.text.slice(at, at + needle.length)}
+                                </mark>
+                                {hit.text.slice(at + needle.length)}
+                              </>
+                            )}
+                          </span>
+                        </Link>
+                      );
+                    })}
+                    <div role="status" className="py-2">
+                      {search.loading ? (
+                        <Hint>正在搜索</Hint>
+                      ) : search.error ? (
+                        <>
+                          <Hint>{search.error}</Hint>
+                          <Button variant="outline" size="sm" onClick={search.load}>
+                            重试
+                          </Button>
+                        </>
+                      ) : search.more ? (
+                        <Button variant="ghost" size="sm" onClick={search.load}>
+                          更多结果
+                        </Button>
+                      ) : (
+                        !search.items.length && (
+                          <Hint>
+                            {matches.length || scope ? "没有匹配的消息" : "没有匹配的对话或消息"}
+                          </Hint>
+                        )
+                      )}
+                    </div>
+                  </>
+                )}
+          </>
+        ) : onlyMuted && !collapsed && !side.searching ? (
+          <>
+            <Hint>仅在此浏览器生效，@ 我时仍提醒。</Hint>
+            {muted.length ? muted.map(renderRow) : <Hint>没有免打扰的对话</Hint>}
           </>
         ) : (
           <>
@@ -506,22 +607,24 @@ export function Sidebar({
                 )}
               </section>
             )}
-            {pinned.length > 0 && (
-              <section>
-                {!collapsed && <Hint>置顶</Hint>}
-                {pinned.map(renderRow)}
-              </section>
-            )}
+            {!collapsed &&
+              bots &&
+              chats &&
+              items.length > 0 &&
+              archived.length === items.length && <Hint>所有对话都已归档</Hint>}
+            {pinned.length > 0 && <section aria-label="置顶对话">{pinned.map(renderRow)}</section>}
             {[...custom].map(([name, list]) => renderSection(name, list))}
-            {!collapsed && <GroupTitle>Bot</GroupTitle>}
+            {!collapsed && (direct.length > 0 || bots?.length === 0) && (
+              <GroupTitle>Bot</GroupTitle>
+            )}
             {!collapsed && bots?.length === 0 && (
               <Button variant="ghost" size="sm" onClick={onNewBot}>
                 新建第一个 Bot
               </Button>
             )}
             {direct.map(renderRow)}
-            {!collapsed && <GroupTitle>群聊</GroupTitle>}
-            {!collapsed && chats && !chats.some((c) => c.kind === "group") && (
+            {!collapsed && (groups.length > 0 || noGroups) && <GroupTitle>群聊</GroupTitle>}
+            {!collapsed && noGroups && (
               <Button variant="ghost" size="sm" onClick={onNewChat}>
                 新建第一个群聊
               </Button>
@@ -545,6 +648,20 @@ export function Sidebar({
         )}
       </div>
       <div className="mt-auto flex flex-col gap-0.5 pt-2">
+        {!collapsed && !inArchive && !side.searching && (
+          <Button
+            ref={archiveButton}
+            variant="ghost"
+            className="w-full justify-between"
+            onClick={() => side.setArchiveFilter("")}
+          >
+            <span>已归档</span>
+            <span className="flex items-center gap-1 text-muted-foreground">
+              {archived.length || null}
+              <Icon name="chevron-right" />
+            </span>
+          </Button>
+        )}
         {footer.map((link) => (
           <NavLink
             key={link.to}

@@ -8,6 +8,9 @@ import { projectQueries, useNewProject } from "#lib/projects/queries.ts";
 import { NewProjectDialog } from "#views/projects.tsx";
 import { SnippetSaveProvider } from "#components/snippet-editor.tsx";
 import { useSaveSnippet } from "#lib/snippets/queries.ts";
+import { useSearchHighlight } from "#components/search-highlight.tsx";
+import { SearchView } from "#views/search.tsx";
+import { Button } from "#components/ui/button.tsx";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { termQuery } from "#lib/glossary/queries.ts";
@@ -111,7 +114,7 @@ export function AppShell({ me }: { me: Member }) {
   const botMatch = useMatch("/bots/:botId/*");
   const currentBot = botMatch ? bots.data?.find((b) => b.id === botMatch.params.botId) : undefined;
   useFavicon(currentBot);
-  useNotifications(me, currentBot?.name);
+
   // 只在有 Bot 的头像变了时才变：`select` 的结果经过 TanStack Query 的结构共享，别的字段（如 `running`）变了时还是原来的数组，
   // 下面的 Map 也就不重建，全站的头像不跟着重画。
   const lookPairs = useQuery({
@@ -124,7 +127,10 @@ export function AppShell({ me }: { me: Member }) {
   const approvals = useQuery(approvalQueries.list(me.id));
   const inbox = useQuery(chatQueries.inbox(me.id));
   const side = useSidebar(me.id);
-  const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
+  useNotifications(me, side.prefs, currentBot?.name);
+  useSearchHighlight();
+  const global = useQuery(chatQueries.global(side.scope ? "" : side.q));
+  const hits = useInfiniteQuery(chatQueries.search(side.scope ? side.q : "", side.scope));
   const projects = useQuery(projectQueries.list());
   const createProject = useNewProject();
   const [newProject, setNewProject] = useState(false);
@@ -149,6 +155,29 @@ export function AppShell({ me }: { me: Member }) {
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}
+      globalResults={
+        global.data ? (
+          <SearchView
+            key={side.q}
+            q={side.q}
+            now={now}
+            data={global.data}
+            close={side.clear}
+            replace={side.setText}
+          />
+        ) : global.isError ? (
+          <div role="alert">
+            {errorText(global.error)}
+            <Button size="sm" variant="outline" onClick={() => void global.refetch()}>
+              重试
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="p-2 text-body-sm text-muted-foreground">
+            正在搜索
+          </p>
+        )
+      }
       search={{
         items: hits.data?.pages.flatMap((page) => page.items) ?? [],
         loading: !side.q || hits.isFetching,

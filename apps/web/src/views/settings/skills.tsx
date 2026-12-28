@@ -231,7 +231,7 @@ export function SkillDetailView({
       <Button asChild variant="ghost" size="sm" className="-ml-3 w-fit">
         <Link to={paths.team("skills")}>返回技能</Link>
       </Button>
-      <header className="flex flex-col gap-2">
+      <header data-search-source className="flex flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Icon name="skill" className="shrink-0" />
           <h2 className="min-w-0 font-mono text-headline-lg break-all">{skill.name}</h2>

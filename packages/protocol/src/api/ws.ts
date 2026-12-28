@@ -1,6 +1,7 @@
 /**
  * `/ws` 上的消息：server 推给网页的事件，和网页发给 server 的消息。一条 WebSocket 消息是一个 JSON。
  */
+import type { ReadState } from "./chats.ts";
 import type { Message, Part, Run } from "./messages.ts";
 import type { LoginStep } from "./providers.ts";
 
@@ -80,7 +81,9 @@ export type ServerEvent =
   | { type: "machine"; machineId: string; online: boolean; lastSeenAt: number }
   | { type: "changed"; resource: ChangedResource }
   | { type: "changed"; resource: "routines"; botId: string }
-  | { type: "read"; chatId: string; readAt: number; unread: boolean }
+  /** 通知团队重新取人数。事件不含读者身份，名单只在作者查询时返回。 */
+  | { type: "receipts"; chatId: string }
+  | ({ type: "read"; chatId: string; readAt: number } & ReadState)
   | { type: "login"; loginId: string; providerId: string; step: LoginStep };
 
 /** 网页对接入模型某一步的回答：`choose` 答接入方式的 `id`，`prompt` 答填的内容，`select` 答选中的那一项，`open-url` 答粘贴回来的地址。 */

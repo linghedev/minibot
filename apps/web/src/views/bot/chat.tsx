@@ -3,7 +3,8 @@
  * 消息由当前 Bot 接收，正文可以 @ 其他 Bot，请它联系同事。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
-import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
+import { ChatResources } from "#components/chat/chat-resources.tsx";
+import { ChatPane, type OlderMessages, type UnreadPosition } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
 import {
@@ -37,6 +38,7 @@ export function BotChatView({
   running,
   messages,
   older,
+  unread,
   dir,
   now,
   onSend,
@@ -48,6 +50,7 @@ export function BotChatView({
   running: boolean;
   messages: readonly Message[];
   older?: OlderMessages;
+  unread?: UnreadPosition;
   dir: ConversationDirectory;
   now: number;
   onSend: Send;
@@ -70,40 +73,54 @@ export function BotChatView({
     </div>
   );
   return (
-    <ChatPane
-      state={state}
-      footer={footer}
-      older={older}
-      firstId={messages[0]?.id}
-      ownId={lastOwnId(messages, dir.meId)}
-    >
-      {messages.length === 0 ? (
-        <EmptyState botId={bot.id} title={bot.name}>
-          <p>告诉它负责什么、要注意什么，它会自己记住。</p>
-          {workspaceStatus(bot) === "ready" && (
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map((text) => (
-                <Button
-                  key={text}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => state.draft.prepare("快捷提问", text)}
-                >
-                  {text}
-                </Button>
-              ))}
-            </div>
-          )}
-        </EmptyState>
-      ) : (
-        <Conversation
+    <>
+      <div className="flex justify-end px-3">
+        <ChatResources
+          key={bot.chatId}
+          botId={bot.id}
+          chatId={bot.chatId}
           messages={messages}
-          variant="bot"
           dir={dir}
-          now={now}
-          onFillSecret={onFillSecret}
+          history={older?.history}
         />
-      )}
-    </ChatPane>
+      </div>
+      <ChatPane
+        unread={unread}
+        state={state}
+        footer={footer}
+        older={older}
+        firstId={messages[0]?.id}
+        ownId={lastOwnId(messages, dir.meId)}
+      >
+        {messages.length === 0 ? (
+          <EmptyState botId={bot.id} title={bot.name}>
+            <p>告诉它负责什么、要注意什么，它会自己记住。</p>
+            {workspaceStatus(bot) === "ready" && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {SUGGESTIONS.map((text) => (
+                  <Button
+                    key={text}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => state.draft.prepare("快捷提问", text)}
+                  >
+                    {text}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </EmptyState>
+        ) : (
+          <Conversation
+            firstUnread={unread && "firstId" in unread ? unread.firstId : undefined}
+            messages={messages}
+            variant="bot"
+            dir={dir}
+            now={now}
+            onFillSecret={onFillSecret}
+          />
+        )}
+      </ChatPane>
+    </>
   );
 }

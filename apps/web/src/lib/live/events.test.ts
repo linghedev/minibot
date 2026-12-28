@@ -166,6 +166,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(bugQueries.list().queryKey),
     k(snippetQueries.list().queryKey),
     k(nudgeQueries.all()),
+    k(["receipts"]),
     k(accountQueries.members().queryKey),
     k(announcementQueries.list().queryKey),
     k(goalQueries.list().queryKey),
@@ -523,4 +524,12 @@ test("新提及只刷新当前会话的收件箱", () => {
   applyEvent(c.cache, { type: "message", message: said("@小周 请核对", 10) }, "zhou");
   assert.ok(c.invalidated.includes(k(chatQueries.inbox("zhou").queryKey)));
   assert.ok(!c.invalidated.includes(k(chatQueries.inbox("lin").queryKey)));
+});
+
+test("已读人数变化只刷新当前对话的阅读记录", () => {
+  const c = fakeCache();
+  const event = { type: "receipts", chatId: "a" } as const;
+  assert.deepEqual(parseEvent(JSON.stringify(event)), event);
+  applyEvent(c.cache, event);
+  assert.deepEqual(c.invalidated, [k(["receipts", "a"])]);
 });

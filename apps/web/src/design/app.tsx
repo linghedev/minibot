@@ -4,6 +4,7 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import { ChatExportDialog, ExportPreview } from "#components/chat/chat-export.tsx";
 import type { Sprint } from "@minibot/protocol/api";
 import { SprintsView } from "#views/sprints.tsx";
 import { randomId } from "#lib/id.ts";
@@ -47,7 +48,8 @@ import { botLook, BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { DesignRetros } from "./retros.tsx";
-import { useDesignSidebar } from "./sidebar.ts";
+import { ConversationSearchBar } from "#components/chat/conversation-search.tsx";
+import { designMatches, useDesignSidebar } from "./sidebar.ts";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
 import { designTeamMemory } from "./team-memory.ts";
@@ -380,6 +382,12 @@ function DesignBot({ tab }: { tab: BotTab }) {
   const mentions = new Set([...s.bots.map((b) => b.name), ...s.members.map((m) => m.name)]);
   return (
     <BotFrame
+      exportAction={
+        <ChatExportDialog title={bot.name}>
+          <ExportPreview title={bot.name} messages={messages} dir={dir} />
+        </ChatExportDialog>
+      }
+      search={<DesignSearch chatId={bot.chatId} botHeader />}
       key={bot.id}
       bot={bot}
       active={tab}
@@ -454,6 +462,20 @@ function DesignBot({ tab }: { tab: BotTab }) {
   );
 }
 
+function DesignSearch({ chatId, botHeader }: { chatId: string; botHeader?: boolean }) {
+  const s = useDesign();
+  const [q, setQ] = useState("");
+  return (
+    <ConversationSearchBar
+      botHeader={botHeader}
+      onQuery={setQ}
+      items={designMatches(s.messages, q, chatId)}
+      members={s.members}
+      bots={s.bots}
+    />
+  );
+}
+
 function DesignChat() {
   const s = useDesign();
   const dir = useDir();
@@ -466,12 +488,19 @@ function DesignChat() {
   const [impact, setImpact] = useState<ChatImpact>();
   const chat = s.chats.find((c) => c.id === chatId);
   if (chat?.kind !== "group") return <NotFound what="群聊" />;
+  const messages = [...s.messages.filter((m) => m.chatId === chat.id), ...deviceMessages];
   return (
     <GroupChatView
+      exportAction={
+        <ChatExportDialog title={chat.name}>
+          <ExportPreview title={chat.name} messages={messages} dir={dir} />
+        </ChatExportDialog>
+      }
+      search={<DesignSearch chatId={chat.id} />}
       key={chat.id}
       chat={chat}
       bots={{ data: s.bots }}
-      messages={[...s.messages.filter((m) => m.chatId === chat.id), ...deviceMessages]}
+      messages={messages}
       dir={dir}
       now={now}
       candidates={candidates}

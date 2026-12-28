@@ -7,6 +7,7 @@ import type {
   ComparisonBody,
   InboxUpdate,
   CreateChatBody,
+  MessageReceipt,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -19,7 +20,21 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
-import { insertMessage, olderCursor } from "./messages.ts";
+import { chatResources, type ChatResource } from "./resources.ts";
+import { flattenMessages, insertMessage, olderCursor } from "./messages.ts";
+
+function receiptMap(rows: MessageReceipt[]) {
+  return new Map(rows.map((row) => [row.messageId, row]));
+}
+
+/** 只提交看过的消息，不改变对话的未读标记。 */
+export function useReportSeen(chatId: string) {
+  return useMutation({
+    mutationFn: (messageIds: string[]) =>
+      api("POST /api/chats/:id/receipts", { params: { id: chatId }, body: { messageIds } }),
+    retry: 2,
+  });
+}
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
@@ -30,8 +45,26 @@ export const chatQueries = {
       enabled: !!memberId,
       staleTime: 0,
     }),
+  /** 全局结果含文件片段，离开搜索后立即释放。 */
+  global: (q: string) =>
+    queryOptions({
+      queryKey: ["globalSearch", q],
+      queryFn: () => api("GET /api/search", { query: { q } }),
+      enabled: Boolean(q),
+      gcTime: 0,
+      staleTime: 0,
+    }),
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
   list: () => queryOptions({ queryKey: ["chats"] as const, queryFn: () => api("GET /api/chats") }),
+  /** 消息或已读位置改变后重新统计，翻到更早的页不影响总数。 */
+  unread: (chatId: string, readAt: number | undefined, mark: string | undefined) =>
+    queryOptions({
+      queryKey: ["unread", chatId, readAt, mark] as const,
+      queryFn: () => api("GET /api/chats/:id/unread", { params: { id: chatId } }),
+      enabled: !!mark,
+      gcTime: 0,
+      staleTime: 0,
+    }),
   /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */
   search: (q: string, chatId?: string) =>
     infiniteQueryOptions({
@@ -43,6 +76,36 @@ export const chatQueries = {
       enabled: Boolean(q),
       gcTime: 0,
       staleTime: 0,
+    }),
+  /** 弹窗单独读取尚未显示的历史，不把所有消息插入聊天区。关闭时取消剩余请求。 */
+  resources: (chatId: string, before: string) =>
+    queryOptions({
+      queryKey: ["chatResources", chatId, before],
+      enabled: !!before,
+      gcTime: 0,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        const items: ChatResource[] = [];
+        let cursor: string | undefined = before;
+        while (cursor) {
+          const page = await api("GET /api/chats/:id/messages", {
+            params: { id: chatId },
+            query: { before: cursor },
+            signal,
+          });
+          items.push(...chatResources(page.messages));
+          cursor = olderCursor(page);
+        }
+        return items;
+      },
+    }),
+  receipts: (chatId: string, memberId: string) =>
+    queryOptions({
+      queryKey: ["receipts", chatId, memberId] as const,
+      queryFn: () => api("GET /api/chats/:id/receipts", { params: { id: chatId } }),
+      enabled: !!memberId,
+      gcTime: 0,
+      select: receiptMap,
     }),
   allMessages: () => ["messages"] as const,
   /**
@@ -61,6 +124,28 @@ export const chatQueries = {
       getNextPageParam: olderCursor,
       // 切回一个看过的对话时不重取：事件一直在改它，重取只会把翻过的页全部再取一遍。
       staleTime: Infinity,
+    }),
+  /** 导出单独读取各页，不改对话滚动位置。读取失败时整次重试，避免把部分历史当成完整对话。 */
+  exportHistory: (chatId: string) =>
+    queryOptions({
+      queryKey: ["chatExport", chatId] as const,
+      gcTime: 0,
+      staleTime: Infinity,
+      retry: false,
+      queryFn: async ({ signal }) => {
+        const pages = [];
+        let before: string | undefined;
+        do {
+          const page = await api("GET /api/chats/:id/messages", {
+            params: { id: chatId },
+            query: { before, limit: 200 },
+            signal,
+          });
+          pages.push(page);
+          before = olderCursor(page);
+        } while (before);
+        return flattenMessages({ pages, pageParams: [] });
+      },
     }),
   /** 删除一个群聊会一起删掉什么（消息条数、发到这里的例行任务），确认弹窗打开时取；每次打开都重新取。 */
   impact: (chatId: string) =>

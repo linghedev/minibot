@@ -93,6 +93,7 @@ import { createReleaseRoutes } from "#features/releases/releases.routes.ts";
 import { createReleaseService } from "#features/releases/releases.service.ts";
 import { createWeeklyService, type WeeklyService } from "#features/weekly/weekly.service.ts";
 import { createWeeklyRoutes } from "#features/weekly/weekly.routes.ts";
+import { createSearchRoutes } from "#features/search/search.routes.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
 import { createArtifactsRoutes } from "#features/files/artifacts.routes.ts";
 import { createArtifactsService } from "#features/files/artifacts.service.ts";
@@ -648,6 +649,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createIntakeRoutes(createIntakeService(deps.db)),
     createReleaseRoutes(createReleaseService(deps.db)),
     createWeeklyRoutes(deps.weekly),
+    createSearchRoutes(deps.db, deps.files),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createRolesRoutes(createRolesService(deps.db, deps.events)),

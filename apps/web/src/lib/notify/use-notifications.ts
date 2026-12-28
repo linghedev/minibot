@@ -2,7 +2,7 @@
  * 外框挂着的时候做两件事（D3）：标签页标题前面写未读对话的条数（页面名由外框给，Bot 页是 Bot 的名称）；网页不在前台时，按 `/ws` 上的事件弹系统通知（PRD C-14）。
  * 写什么、要不要合并由 `notify.ts` 的纯函数决定，这里只接浏览器：`Notification`、`localStorage`、Web Locks、焦点和可见性。
  *
- * 什么时候弹：
+ * 其他成员在正文里 @ 自己时始终允许提醒。其余事件只在对话未设为免打扰时弹：
  * - `run` 事件里任务结束（完成、失败、已停止），不论在哪个对话、谁触发的（自己触发的也弹：人已经切到别的窗口了）；
  * - Bot 名义的、带触发标记、没有任务的消息：例行任务这次没能执行（没有机器、机器离线、没有模型），也是一次结果；
  * - `part` 事件里出现一张 `waiting` 的凭证卡片。
@@ -21,6 +21,8 @@ import { subscribeLive } from "#lib/live/live.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 import { notificationsOn, setNotifyMember } from "./prefs.ts";
 import {
+  firstParagraph,
+  mentionsMe,
   type Burst,
   NO_BURST,
   type NotifyContent,
@@ -30,6 +32,7 @@ import {
   secretNotice,
   unreadTitle,
 } from "./notify.ts";
+import { zh } from "#lib/text/spacing.ts";
 import { usePaths } from "#lib/paths.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 
@@ -102,6 +105,8 @@ async function findMessage(
 async function contentFor(
   client: QueryClient,
   event: ServerEvent,
+  me: Member,
+  prefs: ReadonlyMap<string, { muted?: boolean }>,
 ): Promise<NotifyContent | undefined> {
   const chats = client.getQueryData<Chat[]>(chatQueries.list().queryKey);
   const bots = client.getQueryData<{ id: string; name: string }[]>(botQueries.list().queryKey);
@@ -128,6 +133,19 @@ async function contentFor(
     });
   };
 
+  if (event.type === "message" && mentionsMe(event.message, me)) {
+    const { chatId, id, parts } = event.message;
+    return {
+      chatId,
+      title: zh`${chatName(chatId) ?? "对话"}中有人 @ 你`,
+      body: firstParagraph(parts),
+      tag: "mention-" + id,
+      focus: { messageId: id },
+    };
+  }
+  const id =
+    event.type === "message" ? event.message.chatId : "chatId" in event ? event.chatId : undefined;
+  if (id && prefs.get(id)?.muted) return undefined;
   if (event.type === "run") {
     if (event.run.status === "running" || event.run.status === "lost") return undefined;
     const { message, around } = await findMessage(client, event.chatId, event.messageId);
@@ -157,9 +175,14 @@ async function contentFor(
 /**
  * 外框里调用一次。
  * @param me 当前成员：通知的开关按成员存
+ * @param prefs 当前成员在此浏览器里保存的对话偏好
  * @param pageTitle 标签页标题里的页面名；在 Bot 页是 Bot 的名称，不给时是 minibot
  */
-export function useNotifications(me: Member, pageTitle?: string): void {
+export function useNotifications(
+  me: Member,
+  prefs: ReadonlyMap<string, { muted?: boolean }>,
+  pageTitle?: string,
+): void {
   const client = useQueryClient();
   const chats = useQuery(chatQueries.list());
   const navigate = useNavigate();
@@ -186,7 +209,7 @@ export function useNotifications(me: Member, pageTitle?: string): void {
 
   useEffect(() => setNotifyMember(me.id), [me.id]);
 
-  const title = unreadTitle(pageTitle ?? BASE_TITLE, chats.data);
+  const title = unreadTitle(pageTitle ?? BASE_TITLE, chats.data, prefs);
   useEffect(() => {
     document.title = title;
   }, [title]);
@@ -240,10 +263,10 @@ export function useNotifications(me: Member, pageTitle?: string): void {
     return subscribeLive({
       onEvent: (event) => {
         if (!notificationsOn() || inForeground()) return;
-        contentFor(client, event)
+        contentFor(client, event, me, prefs)
           .then((content) => content && show(content))
           .catch((error: unknown) => console.error("弹通知失败：", error));
       },
     });
-  }, [client]);
+  }, [client, me, prefs]);
 }

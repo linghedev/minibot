@@ -7,7 +7,12 @@ import type { Author, FileRef, Message, Part, Run } from "@minibot/protocol/api"
 import type { MessageRow } from "./messages.repository.ts";
 
 // 消息的作者。例行任务的消息记着它所属的 Bot（`author_id`）和触发时的名称、触发方式。
-function authorOf(row: MessageRow): Author {
+type AuthorRow = Pick<
+  MessageRow,
+  "authorKind" | "authorId" | "routineId" | "routineName" | "routineVia"
+>;
+
+function authorOf(row: AuthorRow): Author {
   if (row.authorKind === "routine")
     return {
       kind: "routine",
@@ -17,6 +22,19 @@ function authorOf(row: MessageRow): Author {
       via: row.routineVia ?? "manual",
     };
   return { kind: row.authorKind, id: row.authorId };
+}
+
+/** 搜索只返回命中片段和作者，例行任务沿用触发时的名称。 */
+export function presentSearchHit(
+  row: AuthorRow & { id: string; chatId: string; text: string; createdAt: Date },
+) {
+  return {
+    id: row.id,
+    chatId: row.chatId,
+    text: row.text,
+    createdAt: row.createdAt.getTime(),
+    author: authorOf(row),
+  };
 }
 
 /** `presentMessage` 里行没有、由调用方给的部分，都可以不给。 */

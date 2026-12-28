@@ -111,6 +111,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "meeting_agendas",
         "meeting_notes",
         "message_attachments",
+        "message_receipts",
         "messages",
         "milestones",
         "nudges",

@@ -449,6 +449,13 @@
       "when": 1798380233902,
       "tag": "0063_team_weekly_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798380233903,
+      "tag": "0064_message_read_receipts",
+      "breakpoints": true
     }
   ]
 }

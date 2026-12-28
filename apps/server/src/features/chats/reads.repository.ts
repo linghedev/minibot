@@ -6,15 +6,30 @@
  * - 其余消息：`created_at`。
  * `read_at` 存的是这样算出来的时间，全程在 SQL 里比较，不经过 JS 的 `Date`（库里的时间精确到微秒，转成毫秒会丢精度）。
  */
+import { findMentions } from "@minibot/protocol/api";
+import type { UnreadSummary } from "@minibot/protocol/api";
+import type { MessageReceipt } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
-import { channels, chatReads, messages, runs } from "#core/db/schema/index.ts";
+import { channels, chatReads, messages, runs, users } from "#core/db/schema/index.ts";
+import { messageReceipts } from "#core/db/schema/index.ts";
 
 /** 一个成员在一条对话上的未读状态：读到的时间（从没读过时是 `null`），有没有未读。 */
-export type ReadStateRow = { chatId: string; readAt: Date | null; unread: boolean };
+export type ReadStateRow = {
+  chatId: string;
+  readAt: Date | null;
+  unreadCount: number;
+  mentioned: boolean;
+};
 
 // `db.execute` 不经过表定义的列类型，时间列由驱动给出，可能是 `Date` 也可能是字符串。
-type Raw = { chat_id: string; read_at: Date | string | null; unread: boolean };
+type Raw = {
+  chat_id: string;
+  read_at: Date | string | null;
+  total: number;
+  name: string;
+  candidates: string[][] | null;
+};
 
 /**
  * 一个成员在每条对话（或只在 `chatId` 这一条）上的未读状态，一条 SQL 查完，不按对话逐条查。
@@ -25,32 +40,54 @@ export async function readStateRows(
   memberId: string,
   chatId?: string,
 ): Promise<ReadStateRow[]> {
-  // 两个 exists 分开写是为了各自走索引：第一个按 (channel_id, created_at) 找读过之后才发的消息，
-  // 第二个找读过之后才做完的任务（回复发出的时间可能早于 read_at）。还在执行的任务两边都不算。
+  // 按消息计数，回复跨过已读时间才结束也只算一次。只取含 @ 的成员正文，沿用协议里的名称匹配规则。
   const rows = await db.execute<Raw>(sql`
-    select c.id as chat_id, r.read_at,
-      (
-        exists (
-          select 1 from ${messages} m left join ${runs} t on t.id = m.run_id
-          where m.channel_id = c.id
-            and (r.read_at is null or m.created_at > r.read_at)
-            and not (m.author_kind = 'member' and m.author_id = ${memberId})
-            and (t.id is null or t.status <> 'running')
-        )
-        or exists (
-          select 1 from ${runs} t
-          where t.channel_id = c.id and t.status <> 'running' and r.read_at is not null and t.ended_at > r.read_at
-        )
-      ) as unread
+    select c.id as chat_id, r.read_at, u.name, pending.total, pending.candidates
     from ${channels} c
-    left join ${chatReads} r on r.channel_id = c.id and r.user_id = ${memberId}
+    join ${users} u on u.id = ${memberId}
+    left join ${chatReads} r on r.channel_id = c.id and r.user_id = u.id
+    cross join lateral (
+      select count(*)::int as total,
+        jsonb_agg(jsonb_path_query_array(m.parts, '$[*] ? (@.kind == "text").text'))
+          filter (where m.author_kind = 'member' and m.parts::text like '%@%') as candidates
+      from ${messages} m left join ${runs} t on t.id = m.run_id
+      where m.channel_id = c.id
+        and not (m.author_kind = 'member' and m.author_id = u.id)
+        and (t.id is null or t.status <> 'running')
+        and (r.read_at is null or coalesce(t.ended_at, m.created_at) > r.read_at)
+    ) pending
     ${chatId === undefined ? sql`` : sql`where c.id = ${chatId}`}
   `);
   return rows.map((row) => ({
     chatId: row.chat_id,
     readAt: row.read_at === null ? null : new Date(row.read_at),
-    unread: row.unread,
+    unreadCount: row.total,
+    mentioned:
+      row.candidates?.some((parts) =>
+        parts.some((text) => findMentions(text, [{ id: memberId, name: row.name }]).length > 0),
+      ) ?? false,
   }));
+}
+
+/** 只为打开的对话统计全部未读。回复结束时间决定是否未读，消息创建时间决定跳到哪里。 */
+export async function unreadSummary(
+  db: Executor,
+  memberId: string,
+  chatId: string,
+): Promise<UnreadSummary> {
+  const [row] = await db.execute<{ id: string; total: number }>(sql`
+    select m.id, (count(*) over ())::int as total
+    from ${messages} m
+    left join ${chatReads} r on r.channel_id = m.channel_id and r.user_id = ${memberId}
+    left join ${runs} t on t.id = m.run_id
+    where m.channel_id = ${chatId}
+      and not (m.author_kind = 'member' and m.author_id = ${memberId})
+      and (t.id is null or t.status <> 'running')
+      and (r.read_at is null or m.created_at > r.read_at or t.ended_at > r.read_at)
+    order by m.created_at, m.id
+    limit 1
+  `);
+  return row ? { firstId: row.id, count: row.total } : { count: 0 };
 }
 
 /**
@@ -77,4 +114,33 @@ export async function upsertRead(
       set read_at = excluded.read_at, message_id = excluded.message_id
       where ${chatReads}.read_at < excluded.read_at
   `);
+}
+
+/** 只接受当前对话里其他成员的站内发言。重复上报和跨对话的消息都不会产生新记录。 */
+export async function recordSeen(db: Executor, memberId: string, chatId: string, ids: string[]) {
+  const rows = await db.execute(sql`
+ insert into ${messageReceipts} (message_id,user_id)
+ select m.id,${memberId} from ${messages} m
+ where m.channel_id = ${chatId} and m.id in ${ids}
+ and m.author_kind='member' and m.author_id <> ${memberId} and m.im_source is null
+ on conflict do nothing returning message_id`);
+  return rows.length > 0;
+}
+
+/** 所有团队成员都能查看对话。只向发言本人返回读者的账号，其他人只看到计数。 */
+export async function receiptRows(
+  db: Executor,
+  memberId: string,
+  chatId: string,
+): Promise<MessageReceipt[]> {
+  const rows = await db.execute<{ id: string; count: number; readers: string[] | null }>(sql`
+ select m.id, count(*)::int as count,
+ case when m.author_id = ${memberId} then array_agg(r.user_id) end as readers
+ from ${messages} m join ${messageReceipts} r on m.id=r.message_id
+ where m.channel_id=${chatId} group by m.id`);
+  return rows.map(({ id, count, readers }) => ({
+    messageId: id,
+    count,
+    ...(readers && { readerIds: readers }),
+  }));
 }

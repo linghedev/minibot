@@ -26,7 +26,7 @@ function useVisible(): boolean {
  * 对话页用它：条件满足时标记已读。请求发出时先在本地消掉未读标记；请求失败时重新取对话列表，下次条件满足时再试。
  * @param messages 已经取到的消息，从早到晚
  */
-export function useMarkReadWhenSeen(chatId: string, messages: readonly Message[]): void {
+export function useMarkReadWhenSeen(chatId: string, messages: readonly Message[]) {
   const client = useQueryClient();
   const chats = useQuery(chatQueries.list());
   const bottom = useAtBottom(chatId);
@@ -34,25 +34,39 @@ export function useMarkReadWhenSeen(chatId: string, messages: readonly Message[]
   const markRead = useMarkRead();
   const { mutate } = markRead;
   const sent = useRef<string>(undefined);
-  const unread = chats.data?.find((c) => c.id === chatId)?.unread ?? false;
+  const chat = chats.data?.find((c) => c.id === chatId);
+  const unread = chat?.unread ?? false;
   const last = messages.at(-1);
   // 标记里带上对话 id：同一个组件换了对话时不会把上一个对话的标记当成已经发过。
   const mark = unread && last ? `${chatId}|${readMark(last, messages)}` : undefined;
   const lastId = last?.id;
+  const summary = useQuery({
+    ...chatQueries.unread(chatId, chat?.readAt, mark),
+    placeholderData: (previous, query) => (query?.queryKey[1] === chatId ? previous : undefined),
+  });
 
   useEffect(() => {
     if (!lastId || !shouldMarkRead({ unread, atBottom: bottom, visible, mark, sent: sent.current }))
       return;
-    sent.current = mark;
-    clearUnread(client, chatId);
-    mutate(
-      { chatId, messageId: lastId },
-      {
-        onError: () => {
-          sent.current = undefined;
-          void client.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+    // 短对话打开时已经贴底，给成员留出辨认分隔线的时间。切走或上翻会取消本次标记。
+    const timer = setTimeout(() => {
+      sent.current = mark;
+      clearUnread(client, chatId);
+      mutate(
+        { chatId, messageId: lastId },
+        {
+          onError: () => {
+            sent.current = undefined;
+            void client.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+          },
         },
-      },
-    );
+      );
+    }, 3000);
+    return () => clearTimeout(timer);
   }, [client, mutate, chatId, lastId, mark, unread, bottom, visible]);
+
+  if (chats.isPending) return null;
+  if (!mark) return undefined;
+  if (summary.isError) return { error: true, retry: () => void summary.refetch() };
+  return summary.data ?? null;
 }

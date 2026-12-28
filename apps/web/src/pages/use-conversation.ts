@@ -17,6 +17,7 @@ import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
 import { useComparison, chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import { useReportSeen } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -53,6 +54,8 @@ export function useConversation(chatId: string) {
     reload,
     change,
   } = useComparison(chatId, meId, comparing === chatId);
+  const receipts = useQuery(chatQueries.receipts(chatId, meId));
+  const { mutate: reportSeen } = useReportSeen(chatId);
   const connection = useDeviceConnection();
   const connected = !!meId && connection?.memberId === meId;
   const devices = useQuery({
@@ -134,6 +137,8 @@ export function useConversation(chatId: string) {
         setOpen: (open) => setComparing(open ? chatId : ""),
         save: (question, name, text) => saveAnswer(client, question, name, text),
       },
+      receipts: receipts.data,
+      reportSeen,
       drafts: {
         id: draftId,
         open: setSelected,
@@ -176,6 +181,8 @@ export function useConversation(chatId: string) {
     client,
     chatId,
     meId,
+    receipts.data,
+    reportSeen,
     draftId,
     draft,
     draftError,
@@ -208,8 +215,22 @@ export function useConversation(chatId: string) {
     [bots.data, machines.data],
   );
 
-  useMarkReadWhenSeen(chatId, messages);
+  const unread = useMarkReadWhenSeen(chatId, messages);
+  const [archive, setArchive] = useState<{ chatId: string; before: string }>();
+  const history = useQuery(
+    chatQueries.resources(chatId, archive?.chatId === chatId ? archive.before : ""),
+  );
   const older: OlderMessages = {
+    history: {
+      open: (show) =>
+        setArchive(
+          show && query.hasNextPage && messages[0] ? { chatId, before: messages[0].id } : undefined,
+        ),
+      items: history.data ?? [],
+      loading: history.isFetching,
+      error: history.error ? errorText(history.error) : undefined,
+      retry: () => void history.refetch(),
+    },
     hasMore: query.hasNextPage,
     loading: query.isFetchingNextPage,
     error: query.isFetchNextPageError ? errorText(query.error) : undefined,
@@ -225,6 +246,7 @@ export function useConversation(chatId: string) {
     },
     messages,
     older,
+    unread,
     dir,
     candidates,
     onSend,

@@ -92,6 +92,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "changed",
   "login",
   "read",
+  "receipts",
 ]);
 
 /**
@@ -211,7 +212,6 @@ function patchParts(
 }
 
 function onMessage(cache: EventCache, message: Message) {
-  markUnread(cache, message);
   cache.setQueryData<MessagePages>(
     chatQueries.messages(message.chatId).queryKey,
     (data) => data && insertMessage(data, message),
@@ -256,8 +256,14 @@ export function docKey(event: Extract<ServerEvent, { type: "doc.changed" }>) {
 
 /**
  * 按一条事件改缓存。`login` 的每一步由接入模型的弹窗自己处理（`lib/settings/use-model-login.ts`），这里只管它完成后要重新取的数据。
+ * @param replay 翻页后重放消息时只修复消息缓存，未读已在接收事件时计数。
  */
-export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: string): void {
+export function applyEvent(
+  cache: EventCache,
+  event: ServerEvent,
+  memberId?: string,
+  replay = false,
+): void {
   switch (event.type) {
     case "device.request": {
       if (!memberId) return;
@@ -289,9 +295,13 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       return;
     }
+    case "receipts":
+      cache.invalidateQueries({ queryKey: ["receipts", event.chatId] });
+      return;
     case "changed": {
       if (memberId && ["chats", "bots", "members", "skills"].includes(event.resource))
         cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
+      if (event.resource === "members") cache.invalidateQueries({ queryKey: ["receipts"] });
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
       if (event.resource === "chats" || event.resource === "bots")
@@ -343,7 +353,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
       if (memberId && event.run.endedAt !== undefined)
         cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
-      markRunEnded(cache, event);
+      if (!replay) markRunEnded(cache, event);
       patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
       return;
     case "login":
@@ -358,6 +368,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
       if (memberId && messageText(event.message).includes("@"))
         cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
+      if (!replay) markUnread(cache, event.message);
       onMessage(cache, event.message);
       return;
     case "part.delta":

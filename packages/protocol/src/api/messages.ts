@@ -305,7 +305,7 @@ export type SearchMessagesQuery = z.infer<typeof searchMessagesQuerySchema>;
 
 /** 一页搜索结果，从新到旧，只返回命中片段和定位所需的字段。 */
 export type MessageSearchPage = {
-  items: { id: string; chatId: string; text: string; createdAt: number }[];
+  items: { id: string; chatId: string; author: Author; text: string; createdAt: number }[];
   hasMore: boolean;
 };
 

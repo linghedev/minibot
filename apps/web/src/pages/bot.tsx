@@ -2,6 +2,7 @@
  * Bot 页的对话常驻，按地址在旁边打开详情、例行任务、资料库或设置（PRD P-2）。
  * 工作环境状态来自 Bot；Runner 名称和高级设置的备选环境单独读取。
  */
+import { ChatExport } from "./chat-export.tsx";
 import { useMemo } from "react";
 import type { Bot, Machine, Owner } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
@@ -26,6 +27,7 @@ import {
 } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
+import { ConversationSearch } from "./conversation-search.tsx";
 import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot/chat.tsx";
@@ -50,6 +52,7 @@ function BotConversation({ bot }: { bot: Bot }) {
         running={c.messages.some((m) => isRunning(m, bot.id))}
         messages={c.messages}
         older={c.older}
+        unread={c.unread}
         dir={dir}
         now={now}
         onSend={c.onSend}
@@ -214,7 +217,14 @@ export function BotPage({ tab }: { tab: BotTab }) {
   if (!bot) return <NotFound what=" Bot" />;
   const machine = machines.data?.find((m) => m.id === bot.machineId);
   return (
-    <BotFrame key={bot.id} bot={bot} active={tab} chat={<BotConversation bot={bot} />}>
+    <BotFrame
+      exportAction={<ChatExport chatId={bot.chatId} title={bot.name} />}
+      search={<ConversationSearch chatId={bot.chatId} botHeader />}
+      key={bot.id}
+      bot={bot}
+      active={tab}
+      chat={<BotConversation bot={bot} />}
+    >
       {tab === "details" && <DetailsTab bot={bot} machine={machine} />}
       {tab === "routines" && <RoutinesTab bot={bot} />}
       {tab === "library" && <LibraryPage bot={bot} />}
