@@ -80,6 +80,8 @@ import {
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createIntakeRoutes } from "#features/intake/intake.routes.ts";
+import { createIntakeService } from "#features/intake/intake.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -415,6 +417,8 @@ export function assemble(config: AppConfig): App {
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
   ["GET", /^\/api\/health$/],
+  ["GET", /^\/api\/fill\/[\w-]+$/],
+  ["POST", /^\/api\/fill\/[\w-]+$/],
   ["POST", /^\/api\/shared\/[\w-]+(?:\/request)?$/],
   // 模型转发给 runner 用，它自己用任务令牌鉴权（`core/llm/llm.ts`）。
   ["POST", /^\/api\/stream$/],
@@ -465,6 +469,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
   const routes = [
     createSessionRoutes(account),
     createDocsRoutes(deps.docs),
+    createIntakeRoutes(createIntakeService(deps.db)),
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createPasswordRoutes(account),
