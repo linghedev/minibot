@@ -77,6 +77,7 @@ describe("旧消息中的设备副本", { skip: skipWithoutDatabase }, () => {
     const expected = [
       { ...copy, id: "previous:" + first.jobId + ":1", target: "" },
       { ...ordinary, id: "previous:" + first.jobId + ":2" },
+      { kind: "retry", mode: "manual" },
     ];
     const events = observer.sent as ServerEvent[];
     const start = events.find((event) => event.type === "run" && event.messageId === reply.id);
@@ -86,7 +87,7 @@ describe("旧消息中的设备副本", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(app.hub.job(second.jobId)?.parts, expected);
     assert.deepEqual((await history()).parts, expected);
     await fail(second.jobId);
-    assert.deepEqual((await saved()).slice(0, 2), expected);
+    assert.deepEqual((await saved()).slice(0, 3), expected);
     const shell = { ...copy, tool: "bash" as const };
     await database.db
       .update(messages)

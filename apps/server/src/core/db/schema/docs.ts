@@ -2,6 +2,7 @@
  * 团队文档和版本。Bot 只作为署名或可更换的维护者，删除 Bot 不级联删除文档。
  * 每次变更写受影响的对象和一行提交日志，完整快照只在创建文档和显式发布时保存。
  */
+import { projects } from "./projects.ts";
 import {
   boolean,
   index,
@@ -24,6 +25,7 @@ import type {
   Values,
   Columns,
 } from "@minibot/doc/schema";
+import type { DocComment } from "@minibot/protocol/api";
 import type { Receipt } from "@minibot/doc";
 import type { DocAccess } from "@minibot/protocol";
 import { id, createdAt, time } from "./columns.ts";
@@ -37,6 +39,7 @@ const updated = () => time("updated_at").notNull().defaultNow();
 export const documents = pgTable(
   "documents",
   {
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     id: id(),
     ...author(),
     maintainer: text("maintainer"),
@@ -56,6 +59,20 @@ const docRef = () =>
   text("doc_id")
     .notNull()
     .references(() => documents.id, { onDelete: "cascade" });
+
+/** 批注独立于发布快照和版本恢复，彻底删除文档时一起移除。 */
+export const docComments = pgTable(
+  "doc_comments",
+  {
+    docId: docRef(),
+    id: id(),
+    anchor: jsonb("anchor").$type<DocComment["anchor"]>().notNull(),
+    resolved: boolean("resolved").notNull().default(false),
+    messages: jsonb("messages").$type<DocComment["messages"]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("doc_comments_document_idx").on(t.docId, t.createdAt)],
+);
 
 /** 从首次保存的内容向前应用增量。与文档清单分开，单行读写不加载这份快照。 */
 export const docOrigins = pgTable("doc_origins", {

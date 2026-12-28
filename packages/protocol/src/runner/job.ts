@@ -84,6 +84,7 @@ export type JobAttachment = z.infer<typeof jobAttachmentSchema>;
  */
 export const jobSchema = looseObject({
   type: z.literal("job"),
+  answerOnly: z.boolean().optional(),
   jobId: z.string(),
   sessionId: z.string(),
   token: z.string(),
@@ -100,6 +101,7 @@ export const jobSchema = looseObject({
   computer: z.boolean().optional(),
   thinking: thinkingSchema.optional(),
   teamMemory: z.string(),
+  decisions: z.string().optional(),
   botMemory: z.string(),
   skills: z.array(jobSkillSchema),
   mcpTools: z.array(jobMcpToolSchema),

@@ -22,7 +22,13 @@ import { Share } from "#views/docs/share.tsx";
 import { HistoryView } from "#views/docs/history.tsx";
 import { useHistoryPanel } from "#lib/docs/history.ts";
 import { LoginView } from "#views/auth/onboarding.tsx";
+import { useCanvas } from "#lib/docs/canvas.ts";
+import { botQueries } from "#lib/bots/queries.ts";
+import { useSendMessage } from "#lib/chats/queries.ts";
+import { accountQueries } from "#lib/account/queries.ts";
 import { useLogin } from "#lib/account/queries.ts";
+
+const emptyThreads: never[] = [];
 
 /** 团队内文档可通过 seq 固定在一次发布。 */
 export function DocPage() {
@@ -92,7 +98,24 @@ function HistoryPage({
 function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
   const client = useQueryClient();
   const result = useQuery(docQueries.read(id, seq));
+  const canvas = useCanvas(id, !seq);
   const panel = useHistoryPanel();
+  const comments = useQuery({ ...docQueries.comments(id), enabled: !seq });
+  const session = useQuery(accountQueries.session()).data;
+  const members = useQuery({ ...accountQueries.members(), enabled: !seq });
+  const bots = useQuery({ ...botQueries.list(), enabled: !seq });
+  const [choice, choose] = useState("");
+  const mentioned = new Set(
+    comments.data
+      ?.filter((t) => !t.resolved)
+      .flatMap((t) => t.messages.flatMap((m) => m.mentions?.bots ?? [])),
+  );
+  const bot =
+    bots.data?.find((b) => b.id === choice) ??
+    bots.data?.find((b) => mentioned.size === 1 && mentioned.has(b.id)) ??
+    bots.data?.find((b) => b.id === result.data?.info.maintainer) ??
+    bots.data?.[0];
+  const send = useSendMessage(bot?.chatId ?? "");
   const readTable = useMemo(() => tableReader(client, id), [client, id]);
   const [sharing, show] = useState(false);
   const links = useQuery({ ...docQueries.shares(id), enabled: sharing });
@@ -119,7 +142,29 @@ function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
     );
   return (
     <DocumentView
+      canvas={seq ? undefined : canvas}
       page={result.data}
+      review={
+        seq
+          ? undefined
+          : {
+              threads: comments.data ?? emptyThreads,
+              me: session?.state === "signedIn" ? session.member.id : undefined,
+              loading: comments.isPending,
+              error: comments.error ? errorText(comments.error) : undefined,
+              retry: () => void comments.refetch(),
+              members: members.data ?? [],
+              bots: bots.data ?? [],
+              bot,
+              choose,
+              write: actions.comment,
+              send: async (text) => (await send.mutateAsync({ text })).id,
+              previous: async (anchor) =>
+                (await client.fetchQuery(docQueries.revision(id, anchor.seq))).snapshot.nodes[
+                  anchor.nodeId
+                ]?.props.text,
+            }
+      }
       history={{
         ...panel,
         content: (

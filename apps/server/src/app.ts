@@ -17,6 +17,8 @@
  * - 接口最后建（`createApi`）：每个请求先按 cookie 认登录会话（`features/account/account.service.ts`），出错统一由 `handleError` 转成响应。
  *   每个功能的 routes 只收自己的 service。
  */
+import { createDraftRoutes } from "#features/im/drafts.routes.ts";
+import { createDraftsService, type DraftsService } from "#features/im/drafts.service.ts";
 import type { Connect } from "#features/im/adapter.ts";
 import { createImHooks, createImRoutes } from "#features/im/im.routes.ts";
 import { createImService, type ImService } from "#features/im/im.service.ts";
@@ -34,17 +36,43 @@ import { createEvents, type Events } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
 import { type AccountService, createAccountService } from "#features/account/account.service.ts";
 import { createInvitesRoutes } from "#features/account/invites.routes.ts";
+import { createRolesRoutes } from "#features/roles/roles.routes.ts";
+import { createRolesService } from "#features/roles/roles.service.ts";
+import { createApprovalsRoutes } from "#features/approvals/approvals.routes.ts";
+import { createApprovalsService } from "#features/approvals/approvals.service.ts";
+import { createStandupsRoutes } from "#features/standups/standups.routes.ts";
+import {
+  createStandupsService,
+  type StandupsService,
+} from "#features/standups/standups.service.ts";
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
+import { createBlueprintRoutes } from "#features/blueprints/blueprints.routes.ts";
+import { createBlueprintService } from "#features/blueprints/blueprints.service.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
+import { createProjectsRoutes } from "#features/projects/projects.routes.ts";
+import { createProjectsService } from "#features/projects/projects.service.ts";
+import { createTagsService } from "#features/tags/tags.service.ts";
+import { createTagsRoutes } from "#features/tags/tags.routes.ts";
+import { createWorkflows } from "#features/chats/workflows.service.ts";
+import { createWorkflowRoutes } from "#features/chats/workflows.routes.ts";
+import { createChatTaskTodosRoutes } from "#features/chatTaskTodos/chatTaskTodos.routes.ts";
+import { createChatTaskTodosService } from "#features/chatTaskTodos/chatTaskTodos.service.ts";
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
+import { createTeamSkillsService } from "#features/team-skills/team-skills.service.ts";
+import { createTeamSkillsRoutes } from "#features/team-skills/team-skills.routes.ts";
+import { createScheduledService } from "#features/chats/scheduled.service.ts";
 import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
+import { createPollsRoutes } from "#features/chats/polls.routes.ts";
+import { createPollsService } from "#features/chats/polls.service.ts";
+import { createReminderRoutes } from "#features/chats/reminders.routes.ts";
+import { createReminderService } from "#features/chats/reminders.service.ts";
 import { createReadsRoutes } from "#features/chats/reads.routes.ts";
 import { createReadsService, type ReadsService } from "#features/chats/reads.service.ts";
 import { createRunsService, type RunsService } from "#features/chats/runs.service.ts";
@@ -64,7 +92,18 @@ import {
   type DeliverablesService,
 } from "#features/files/deliverables.service.ts";
 import { createDocsService, type DocsService } from "#features/docs/docs.service.ts";
+import { createHandoffsRoutes } from "#features/handoffs/handoffs.routes.ts";
+import { createHandoffsService } from "#features/handoffs/handoffs.service.ts";
+import { createReleaseRoutes } from "#features/releases/releases.routes.ts";
+import { createReleaseService } from "#features/releases/releases.service.ts";
+import { createWeeklyService, type WeeklyService } from "#features/weekly/weekly.service.ts";
+import { createWeeklyRoutes } from "#features/weekly/weekly.routes.ts";
+import { createSearchRoutes } from "#features/search/search.routes.ts";
+import { createSavedRoutes } from "#features/saved/saved.routes.ts";
+import { createSavedService } from "#features/saved/saved.service.ts";
 import { createDocsRoutes } from "#features/docs/docs.routes.ts";
+import { createArtifactsRoutes } from "#features/files/artifacts.routes.ts";
+import { createArtifactsService } from "#features/files/artifacts.service.ts";
 import { createFilesRoutes } from "#features/files/files.routes.ts";
 import { createFilesService, type FilesService } from "#features/files/files.service.ts";
 import { createUploadsRoutes } from "#features/files/uploads.routes.ts";
@@ -74,12 +113,26 @@ import {
 } from "#features/devices/operations.service.ts";
 import { createDeviceRoutes } from "#features/devices/devices.routes.ts";
 import { createMachineAuthService } from "#features/machines/machine-auth.service.ts";
+import { createRetrosRoutes } from "#features/retros/retros.routes.ts";
+import { createRetrosService } from "#features/retros/retros.service.ts";
 import { createMachinesRoutes } from "#features/machines/machines.routes.ts";
 import {
   createMachinesService,
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createCalendarRoutes } from "#features/calendar/calendar.routes.ts";
+import { createCalendarService } from "#features/calendar/calendar.service.ts";
+import { createIntakeRoutes } from "#features/intake/intake.routes.ts";
+import { createIntakeService } from "#features/intake/intake.service.ts";
+import { createOncallRoutes } from "#features/oncall/oncall.routes.ts";
+import { createOncallService, type OncallService } from "#features/oncall/oncall.service.ts";
+import { createSprintsService } from "#features/sprints/sprints.service.ts";
+import { createSprintsRoutes } from "#features/sprints/sprints.routes.ts";
+import { createTimeLogRoutes } from "#features/time-logs/time-logs.routes.ts";
+import { createTimeLogService } from "#features/time-logs/time-logs.service.ts";
+import { createKanbanTodosRoutes } from "#features/kanbanTodos/kanbanTodos.routes.ts";
+import { createKanbanTodosService } from "#features/kanbanTodos/kanbanTodos.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -98,13 +151,65 @@ import {
   readSettings,
   type SettingsService,
 } from "#features/settings/settings.service.ts";
+import { createBlockersRoutes } from "#features/blockers/blockers.routes.ts";
+import { createBlockersService } from "#features/blockers/blockers.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createBookmarksRoutes } from "#features/bookmarks/bookmarks.routes.ts";
+import { createBookmarksService } from "#features/bookmarks/bookmarks.service.ts";
+import { createGlossaryRoutes } from "#features/glossary/glossary.routes.ts";
+import {
+  createGlossaryService,
+  type GlossaryService,
+} from "#features/glossary/glossary.service.ts";
+import { createAnnouncementRoutes } from "#features/announcements/announcements.routes.ts";
+import { createAnnouncementService } from "#features/announcements/announcements.service.ts";
+import { createGoalRoutes } from "#features/goals/goals.routes.ts";
+import { createGoalService } from "#features/goals/goals.service.ts";
+import { createDecisionsRoutes } from "#features/decisions/decisions.routes.ts";
+import {
+  createDecisionsService,
+  type DecisionsService,
+} from "#features/decisions/decisions.service.ts";
+import { createTablesRoutes } from "#features/tables/tables.routes.ts";
+import { createTablesService, type TablesService } from "#features/tables/tables.service.ts";
+import { createBugRoutes } from "#features/bugs/bugs.routes.ts";
+import { createBugService } from "#features/bugs/bugs.service.ts";
+import { createIncidentsRoutes } from "#features/incidents/incidents.routes.ts";
+import { createIncidentsService } from "#features/incidents/incidents.service.ts";
+import { createMilestonesRoutes } from "#features/milestones/milestones.routes.ts";
+import {
+  createMilestonesService,
+  type MilestonesService,
+} from "#features/milestones/milestones.service.ts";
+import { createReleaseRoutes as createReleaseCheckRoutes } from "#features/release-checks/release-checks.routes.ts";
+import { createRequestsRoutes } from "#features/requests/requests.routes.ts";
+import { createRequestsService } from "#features/requests/requests.service.ts";
+import { createSnippetsRoutes } from "#features/snippets/snippets.routes.ts";
+import {
+  createSnippetsService,
+  type SnippetsService,
+} from "#features/snippets/snippets.service.ts";
+import { createNudgesRoutes } from "#features/nudges/nudges.routes.ts";
+import { createNudgesService, type NudgesService } from "#features/nudges/nudges.service.ts";
+import { createAgendaRoutes } from "#features/agendas/agendas.routes.ts";
+import { createAgendaService } from "#features/agendas/agendas.service.ts";
+import { createMeetingsRoutes } from "#features/meetings/meetings.routes.ts";
+import { createMeetingsService } from "#features/meetings/meetings.service.ts";
+import { createCannedReplyRoutes } from "#features/canned-replies/canned-replies.routes.ts";
+import { createCannedReplyService } from "#features/canned-replies/canned-replies.service.ts";
+import { createTodosService } from "#features/todos/todos.service.ts";
+import { createTodosRoutes } from "#features/todos/todos.routes.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
   type TeamMemoryService,
 } from "#features/team-memory/team-memory.service.ts";
+import { createKnowledgeRoutes } from "#features/knowledge/knowledge.routes.ts";
+import {
+  createKnowledgeService,
+  type KnowledgeService,
+} from "#features/knowledge/knowledge.service.ts";
 import { jobContext } from "./job-context.ts";
 import { callHandlers } from "./tools.ts";
 
@@ -136,22 +241,32 @@ export type AppConfig = {
  * 每个功能的 routes 只拿到自己的 service。
  */
 type Modules = {
+  handoffs: ReturnType<typeof createHandoffsService>;
+  drafts: DraftsService;
   im: ImService;
   /** 已经检查过、迁移完的数据库。 */
   db: Db;
   /** runner 的连接和执行中的任务。 */
   hub: Hub;
+  /** 团队成员发起和处理审批。 */
+  approvals: ReturnType<typeof createApprovalsService>;
   /** 往网页发事件（`/ws`）。 */
   events: Events;
   /** 环境变量 `MINIBOT_URL` 的值（已去掉结尾的 `/`）；没设时是 `undefined`，按网页的请求推断。 */
   serverUrl: string | undefined;
   /** 消息和任务：派发并唤醒 Bot、插话、停止、重启后收拾、等被停掉的任务存完（chats）。 */
   runs: RunsService;
+  weekly: WeeklyService;
+  scheduled: ReturnType<typeof createScheduledService>;
   docs: DocsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
+  /** 项目成员、资料归属和任务背景。 */
+  projects: ReturnType<typeof createProjectsService>;
   /** 对话的列出、新建群聊、删除（chats）。 */
   chats: ChatsService;
+  workflows: ReturnType<typeof createWorkflows>;
+  chatTaskTodos: ReturnType<typeof createChatTaskTodosService>;
   /** 未读和标记已读（chats）。 */
   reads: ReadsService;
   /** 成果和附件的文件存储（files）：存、取、删、定期清理。 */
@@ -160,18 +275,23 @@ type Modules = {
   attachments: AttachmentsService;
   /** 成果的列出、删除和交付（files）。 */
   deliverables: DeliverablesService;
+  artifacts: ReturnType<typeof createArtifactsService>;
   /** Bot 的增删改查（bots）。 */
   bots: BotsService;
+  blueprints: ReturnType<typeof createBlueprintService>;
   /** 首次初始化时建主机 Bot（bots）。 */
   hostBot: HostBotService;
   /** 登录会话、成员、邀请、密码（account）。 */
   account: AccountService;
+  standups: StandupsService;
   /** 全团队的设置（settings）。 */
   settings: SettingsService;
   /** 实际生效的加入密钥和更换它（settings）。由 `main.ts` 建好放在 `AppConfig` 里交进来。 */
   joinKey: JoinKeyService;
   /** 模型接入（settings）。 */
   providers: ProvidersService;
+  /** 团队回顾的收集、整理与确认。 */
+  retros: ReturnType<typeof createRetrosService>;
   /** 机器的列表、改名、移除（machines）。 */
   machines: MachinesService;
   devices: DeviceOperations;
@@ -180,12 +300,37 @@ type Modules = {
   persist: PersistService;
   /** 例行任务（routines）：增删改查、webhook、定时器的开始和停止。 */
   routines: RoutinesService;
+  /** 团队值班与交接。 */
+  oncall: OncallService;
+  /** 团队迭代计划和事项进度。 */
+  sprints: ReturnType<typeof createSprintsService>;
+  timeLogs: ReturnType<typeof createTimeLogService>;
   /** 技能（skills，D4）。 */
   skills: SkillsService;
+  blockers: ReturnType<typeof createBlockersService>;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
   connections: ConnectionsService;
+  tables: TablesService;
+  /** 只向参与的成员发送站内催办。 */
+  nudges: NudgesService;
+  agendas: ReturnType<typeof createAgendaService>;
+  cannedReplies: ReturnType<typeof createCannedReplyService>;
+  todos: ReturnType<typeof createTodosService>;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
+  knowledge: KnowledgeService;
+  bookmarks: ReturnType<typeof createBookmarksService>;
+  /** 成员维护的团队术语和任务用词。 */
+  glossary: GlossaryService;
+  /** 团队目标。 */
+  goals: ReturnType<typeof createGoalService>;
+  decisions: DecisionsService;
+  tags: ReturnType<typeof createTagsService>;
+  bugs: ReturnType<typeof createBugService>;
+  milestones: MilestonesService;
+  requests: ReturnType<typeof createRequestsService>;
+  snippets: SnippetsService;
+  meetings: ReturnType<typeof createMeetingsService>;
 };
 
 /**
@@ -213,6 +358,10 @@ export function assemble(config: AppConfig): App {
   const events = createEvents();
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
+  const knowledge = createKnowledgeService({ db, events });
+  const glossary = createGlossaryService(db);
+  const decisions = createDecisionsService(db);
+  const tables = createTablesService(db, events);
   const teamMemory = createTeamMemoryService({ db, events });
   const machineAuth = createMachineAuthService({
     db,
@@ -233,10 +382,12 @@ export function assemble(config: AppConfig): App {
     onMemory: persist.memory,
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({
+      drafts,
       runs,
       routines,
       skills,
       connections,
+      tables,
       teamMemory,
       docs,
       devices,
@@ -248,6 +399,7 @@ export function assemble(config: AppConfig): App {
   const attachments = createAttachmentsService({ db, hub, files });
   const live = createLiveRuns(hub);
   const messages = createMessagesService({ db, events, live, attachments });
+  const projects = createProjectsService(db, events);
   const reads = createReadsService({ db, events, settled: live.settled });
   const runs = createRunsService({
     routing,
@@ -263,7 +415,11 @@ export function assemble(config: AppConfig): App {
     invalidateComputer: devices.invalidateComputer,
     computerAvailable: devices.identity.computerAvailable,
     checkDevices: devices.identity.checkDevices,
-    jobContext: (input) => jobContext({ skills, connections, attachments }, input),
+    jobContext: (input) =>
+      jobContext(
+        { skills, connections, attachments, knowledge, glossary, projects, decisions },
+        input,
+      ),
   });
   const im: ImService = createImService({
     db,
@@ -275,6 +431,7 @@ export function assemble(config: AppConfig): App {
   });
   const deliverables = createDeliverablesService({ db, hub, events, files });
   const docs = createDocsService({
+    models,
     db,
     events,
     runs,
@@ -313,6 +470,7 @@ export function assemble(config: AppConfig): App {
     fallbackUrl: config.fallbackUrl,
   });
   const chats = createChatsService({
+    forProject: projects.forChat,
     db,
     hub,
     events,
@@ -361,7 +519,26 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     exclusive: runs.exclusive,
   });
+  const drafts = createDraftsService(db, runs, docs, messages);
+  const standups = createStandupsService({
+    db,
+    events,
+    defaultTimezone,
+    now: () => config.clock?.now() ?? Date.now(),
+  });
   const deps: Modules = {
+    approvals: createApprovalsService(db, events),
+    decisions,
+    handoffs: createHandoffsService(db),
+    workflows: createWorkflows(db, chats, runs, live),
+    drafts,
+    oncall: createOncallService({ db, events, defaultTimezone }),
+    sprints: createSprintsService(db, events),
+    standups,
+    timeLogs: createTimeLogService(db, events),
+    weekly: createWeeklyService(db),
+    scheduled: createScheduledService(db, runs, attachments),
+    chatTaskTodos: createChatTaskTodosService(db, runs),
     im,
     db,
     hub,
@@ -372,23 +549,43 @@ export function assemble(config: AppConfig): App {
     connections,
     serverUrl,
     messages,
+    projects,
     chats,
     reads,
     files,
     attachments,
     deliverables,
+    artifacts: createArtifactsService(db, events, live.all),
     bots,
+    blueprints: createBlueprintService({ db, bots, events, models, scheduler, defaultTimezone }),
     hostBot,
     account,
     settings,
     joinKey,
     providers,
+    retros: createRetrosService(db, events),
     machines,
     devices,
     deviceIdentity: devices.identity,
     persist,
+    blockers: createBlockersService({ db, events }),
+    cannedReplies: createCannedReplyService(db, events),
     skills,
+    glossary,
+    goals: createGoalService(db, events),
+    tables,
+    tags: createTagsService(db, events),
+    milestones: createMilestonesService({ db, events }),
+    requests: createRequestsService(db, events),
+    nudges: createNudgesService({ db, events }),
+    agendas: createAgendaService({ db, events, account }),
+    todos: createTodosService({ db, events }),
     teamMemory,
+    knowledge,
+    bookmarks: createBookmarksService({ db, events }),
+    bugs: createBugService(db, events),
+    snippets: createSnippetsService({ db, events }),
+    meetings: createMeetingsService(db),
   };
 
   const http = new Hono();
@@ -415,6 +612,8 @@ export function assemble(config: AppConfig): App {
 // 不用登录就能调的接口，只有这几个；其余的 /api/* 没登录一律 401。
 const PUBLIC: [method: string, path: RegExp][] = [
   ["GET", /^\/api\/health$/],
+  ["GET", /^\/api\/fill\/[\w-]+$/],
+  ["POST", /^\/api\/fill\/[\w-]+$/],
   ["POST", /^\/api\/shared\/[\w-]+(?:\/request)?$/],
   // 模型转发给 runner 用，它自己用任务令牌鉴权（`core/llm/llm.ts`）。
   ["POST", /^\/api\/stream$/],
@@ -464,25 +663,76 @@ function createApi(deps: Modules): Hono<ApiEnv> {
 
   const routes = [
     createSessionRoutes(account),
+    createCalendarRoutes(createCalendarService(deps.db)),
+    createTimeLogRoutes(deps.timeLogs),
     createDocsRoutes(deps.docs),
+    createHandoffsRoutes(deps.handoffs),
+    createIntakeRoutes(createIntakeService(deps.db)),
+    createReleaseRoutes(createReleaseService(deps.db)),
+    createWeeklyRoutes(deps.weekly),
+    createSearchRoutes(deps.db, deps.files),
+    createSavedRoutes(createSavedService(deps.db, deps.docs)),
     createInvitesRoutes(account),
     createMembersRoutes(account),
+    createRolesRoutes(createRolesService(deps.db, deps.events)),
+    createApprovalsRoutes(deps.approvals),
     createPasswordRoutes(account),
+    createRetrosRoutes(deps.retros),
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
+    createProjectsRoutes(deps.projects),
+    createBlueprintRoutes(deps.blueprints),
     createChatsRoutes(deps.chats),
-    createMessagesRoutes(deps.messages, deps.runs),
+    createChatTaskTodosRoutes(deps.chatTaskTodos),
+    createKanbanTodosRoutes(
+      createKanbanTodosService({
+        db: deps.db,
+        events: deps.events,
+        dispatch: deps.runs.dispatch,
+        markSent: deps.reads.markSent,
+      }),
+    ),
+    createTeamSkillsRoutes(createTeamSkillsService(deps.db, deps.runs, deps.reads)),
+    createTagsRoutes(deps.tags),
+    createWorkflowRoutes(deps.workflows),
+    createMessagesRoutes(deps.messages, deps.runs, deps.scheduled),
+    createBookmarksRoutes(deps.bookmarks),
+    createAnnouncementRoutes(createAnnouncementService(deps)),
+    createGoalRoutes(deps.goals),
+    createTablesRoutes(deps.tables),
+    createIncidentsRoutes(createIncidentsService(deps)),
+    createMilestonesRoutes(deps.milestones),
+    createReleaseCheckRoutes(deps.db),
+    createNudgesRoutes(deps.nudges),
+    createAgendaRoutes(deps.agendas),
+    createCannedReplyRoutes(deps.cannedReplies),
+    createTodosRoutes(deps.todos),
     createTeamMemoryRoutes(deps.teamMemory),
+    createKnowledgeRoutes(deps.knowledge),
+    createGlossaryRoutes(deps.glossary),
+    createDecisionsRoutes(deps.decisions),
+    createBugRoutes(deps.bugs),
+    createOncallRoutes(deps.oncall),
+    createRequestsRoutes(deps.requests),
+    createSnippetsRoutes(deps.snippets),
+    createStandupsRoutes(deps.standups),
+    createMeetingsRoutes(deps.meetings),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
+    createSprintsRoutes(deps.sprints),
     createRoutinesRoutes(deps.routines, deps.serverUrl),
     createDeliverablesRoutes(deps.deliverables, deps.hub),
     createFilesRoutes(deps.files),
+    createArtifactsRoutes(deps.artifacts),
     createReadsRoutes(deps.reads),
+    createPollsRoutes(createPollsService(deps.db, deps.messages)),
+    createBlockersRoutes(deps.blockers),
+    createReminderRoutes(createReminderService(deps.db)),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),
+    createDraftRoutes(deps.drafts),
     createUploadsRoutes(deps.attachments, deps.hub),
   ];
   for (const route of routes) api.route("/api", route);

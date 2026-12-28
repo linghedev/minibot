@@ -61,8 +61,75 @@ export function paths(base: string) {
     /** 群聊，打开后滚到这条消息。 */
     chatMessage: (chatId: string, messageId: string) =>
       `${base}/chats/${chatId}${messageSearch(messageId)}`,
+    announcements: `${base}/announcements`,
+    goals: `${base}/goals`,
+    board: `${base}/board`,
+    blueprints: `${base}/blueprints`,
+    triggers: `${base}/triggers`,
+    milestones: `${base}/milestones`,
+    oncall: `${base}/oncall`,
+    retros: `${base}/retros`,
+    retro: (id: string) => `${base}/retros/${id}`,
+    nudges: `${base}/nudges`,
+    agendas: `${base}/agendas`,
+    inbox: `${base}/inbox`,
     devices: `${base}/devices`,
+    knowledge: `${base}/knowledge`,
+    calendar: `${base}/calendar`,
+    bookmarks: `${base}/bookmarks`,
+    glossary: `${base}/glossary`,
+    roles: `${base}/roles`,
+    teamSkills: `${base}/team-skills`,
+    approvals: `${base}/approvals`,
+    decisions: `${base}/decisions`,
+    decisionDraft: (id: string) => `${base}/decisions?from=${encodeURIComponent(id)}`,
+    artifacts: `${base}/artifacts`,
+    projects: `${base}/projects`,
+    project: (id: string) => `${base}/projects/${id}`,
+    handoffs: `${base}/library/handoffs`,
+    handoff: (id: string) => `${base}/library/handoffs/${id}`,
+    tables: `${base}/tables`,
+    drafts: `${base}/drafts`,
+    forms: base + "/forms",
+    results: (id: string) => base + "/forms/" + id,
+    fill: (id: string) => base + "/fill/" + id,
+    blockers: `${base}/blockers`,
+    incidents: `${base}/incidents`,
+    releaseChecks: `${base}/release-checks`,
+    requests: `${base}/requests`,
+    sprints: `${base}/sprints`,
+    snippets: `${base}/snippets`,
+    standups: `${base}/standups`,
+    meetings: `${base}/meetings`,
+    meeting: (id: string) => `${base}/meetings/${id}`,
+    timeLogs: `${base}/time-logs`,
+    weekly: `${base}/weekly`,
+    report: (id: string) => `${base}/weekly/${encodeURIComponent(id)}`,
+    saved: base + "/saved",
+    task: ({
+      id,
+      seq,
+      dataset,
+      row,
+    }: {
+      id: string;
+      seq?: number | undefined;
+      dataset: string;
+      row: string;
+    }) =>
+      base +
+      "/docs/" +
+      encodeURIComponent(id) +
+      "?" +
+      new URLSearchParams({ ...(seq && { seq: String(seq) }), dataset, row }),
+    chatTaskTodos: `${base}/chat-todos`,
+    taskBoard: `${base}/todo-board`,
+    todos: `${base}/todos`,
     library: `${base}/library`,
+    bugs: `${base}/bugs`,
+    releases: `${base}/releases`,
+    release: (id: string, version?: number) =>
+      `${base}/releases/${id}${version ? "?version=" + version : ""}`,
     doc: (id: string, seq?: number) =>
       `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,
     share: (token: string) => `${base}/share/${encodeURIComponent(token)}`,

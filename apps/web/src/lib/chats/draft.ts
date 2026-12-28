@@ -2,7 +2,12 @@
  * 一条对话尚未发送的内容。上传和发送由草稿持有，切走时输入框只取消订阅，切回来能看见最终结果。
  * 原文件只留到上传成功，图片预览留到移除或发送成功。退出登录、删除对话时由外框统一释放。
  */
-import type { MessageReference, TaskDeviceTarget } from "@minibot/protocol/api";
+import {
+  messageReference,
+  type Message,
+  type MessageReference,
+  type TaskDeviceTarget,
+} from "@minibot/protocol/api";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { randomId } from "#lib/id.ts";
 import {
@@ -25,7 +30,7 @@ type Snapshot = {
   attempt?: { id: string; payload: string } | undefined;
   reference?: MessageReference | undefined;
   action?: string | undefined;
-  review?: boolean | undefined;
+  review?: boolean | string | undefined;
   autoMention?: string | undefined;
   deviceTargets?: TaskDeviceTarget[] | undefined;
 };
@@ -39,9 +44,9 @@ export type Send = (
   deviceTargets?: TaskDeviceTarget[],
 ) => Promise<unknown> | void;
 
-/** 建一个只在当前页面内存里保存的草稿。设计稿可以传入几份示例附件。 */
-export function createDraft(initial: readonly PendingAttachment[] = []) {
-  let state: Snapshot = { value: "", attached: initial, notices: [], pending: false };
+/** 从保存的文字恢复普通草稿。设计稿可以传入几份示例附件。 */
+export function createDraft(initial: readonly PendingAttachment[] = [], initialText = "") {
+  let state: Snapshot = { value: initialText, attached: initial, notices: [], pending: false };
   const previous: Snapshot[] = [];
   let focus = false;
   let nextKey = 0;
@@ -114,6 +119,12 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       if (state.pending) return;
       update({ deviceTargets });
     },
+    reviseQuote(message: Message) {
+      const reference = message.recalled ? undefined : messageReference(message);
+      for (const saved of previous)
+        if (saved.reference?.id === message.id) saved.reference = reference;
+      if (state.reference?.id === message.id) update({ reference });
+    },
     quote(reference?: MessageReference, mention = "") {
       focus = true;
       const autoMention =
@@ -123,7 +134,12 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       update({ reference, value, autoMention });
     },
     // 预填内容由成员确认后发送，不能混入旧草稿的文字、附件或群聊提及。
-    prepare(action: string, value: string, reference?: MessageReference, review = false) {
+    prepare(
+      action: string,
+      value: string,
+      reference?: MessageReference,
+      review: boolean | string = false,
+    ) {
       if (state.pending) return false;
       if (
         state.value ||
@@ -171,8 +187,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       dispatch({ type: "retry", key: item.key });
       void start(item.key, source.file, upload);
     },
-    async send(onSend: Send) {
-      const text = state.value.trim();
+    async send(onSend: Send, text = state.value.trim()) {
       const sent = state.attached;
       if (state.pending || !canSend(text, sent)) return;
       const reference = state.reference;
@@ -217,6 +232,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       });
     },
     dispose() {
+      listeners.clear();
       for (const draft of [state, ...previous]) for (const item of draft.attached) release(item);
       previous.length = 0;
       state = { value: "", attached: [], notices: [], pending: false };

@@ -313,6 +313,7 @@ function toolTarget(tool: ToolName, args: unknown): string {
       .map((key) => pick(key))
       .filter(Boolean)
       .join(" ");
+  if (tool === "shared_table") return storable(joined("action", "table").slice(0, TOOL_ARGS_MAX));
   if (tool === "doc") return storable(joined("op", "docId").slice(0, TOOL_ARGS_MAX));
   if (tool === "delegate_task") return storable(joined("bot").slice(0, TOOL_ARGS_MAX));
   if (tool === "skill" && a.action === "reference") return storable(joined("action", "path"));
@@ -465,6 +466,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       return;
     }
     const retryAt = event.kind === "text" && !event.text ? event.retryAt : undefined;
+    if (retryAt !== undefined && retryAt === job.retryAt) return;
     if (job.retryAt !== retryAt) {
       job.retryAt = retryAt;
       notify((listener) => listener.onRetryChange?.(job));
@@ -482,6 +484,14 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     } else if (event.kind === "text") {
       const part: Part = { kind: "text", text: storable(event.text) };
       const index = job.partial ? job.parts.length - 1 : job.parts.length;
+      if (retryAt !== undefined) {
+        // 直接替换被撤回的增量，后续正文从下一段开始。
+        const retry: Part = { kind: "retry", mode: "auto", retryAt };
+        job.parts[index] = retry;
+        job.partial = false;
+        changed(job, { index, part: retry });
+        return;
+      }
       if (event.text === "") {
         if (!job.partial) return;
         // 网页用空文字覆盖已显示的增量。下一段复用这个位置，入库时不留空段。

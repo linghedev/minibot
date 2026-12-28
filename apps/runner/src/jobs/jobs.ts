@@ -200,6 +200,7 @@ export function createJobs(options: JobsOptions) {
       machineName: job.machineName ?? machineName,
       bot: job.bot,
       teamMemory: job.teamMemory,
+      decisions: job.decisions,
       botMemory: memoryAtStart.text,
       contextWindow: job.model.contextWindow,
       skills: job.skills,
@@ -218,8 +219,9 @@ export function createJobs(options: JobsOptions) {
       ...(job.thinking && { thinking: job.thinking }),
       systemPrompt,
       session,
-      tools: jobTools(ctx),
-      nextTools: () => changedTools(ctx),
+      ...(job.answerOnly
+        ? { tools: [], answerOnly: true }
+        : { tools: jobTools(ctx), nextTools: () => changedTools(ctx) }),
       prompt: prepared.text ? `${job.prompt}\n\n${prepared.text}` : job.prompt,
       images: prepared.images,
       onContext: (sample) => emit(job.jobId, { type: "event", event: { kind: "context", sample } }),

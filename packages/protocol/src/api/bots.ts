@@ -30,7 +30,7 @@ export type BotAvatarLook = z.infer<typeof botAvatarSchema>;
  * 团队里的一个 Bot（D1：Bot 先是团队的成员，机器是它的工作环境）。`model` 是 `provider/id`，没有时用团队的默认模型。
  * `machineId` 保留已选机器的关联。只有 `workspace.status` 为 `ready` 时才能执行任务。
  * `memory` 是 Bot 记忆全文（Markdown），主本在 server 上：任务下发时带给 runner，任务结束时有变化就报回来存下（PRD 6.4）。
- * 网页只读；`memoryUpdatedAt` 是最近一次被 Bot 改动的时间，从没改过时没有。
+ * `memoryUpdatedAt` 是最近一次被成员或 Bot 改动的时间，从没改过时没有。
  * `thinking` 是思考强度，新建的 Bot 是 `high`。它实际用的模型不支持思考时，值照旧保留，只是任务里不带。
  */
 export type Bot = {
@@ -93,6 +93,11 @@ export const updateBotBodySchema = z.object({
   machineId: workspaceRef.optional(),
   name: botName.optional(),
   prompt: botPrompt.optional(),
+  memory: z
+    .string()
+    .max(1000000, "记忆不能超过 100 万字符")
+    .refine((value) => !value.includes("\0"), "记忆中含有无效字符")
+    .optional(),
   model: modelRef.nullable().optional(),
   thinking: z
     .enum(THINKING_LEVELS, { error: "思考强度只能是 off、low、medium、high 之一" })

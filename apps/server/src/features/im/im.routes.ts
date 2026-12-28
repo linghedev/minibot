@@ -82,7 +82,7 @@ export function createImRoutes(im: ImService) {
       return c.json({ ok: true });
     })
     .post("/im/deliveries/:id/retry", async (c) => {
-      await im.retry(c.req.param("id"));
+      await im.retry(c.req.param("id"), currentMember(c));
       return c.json({ ok: true });
     });
 }

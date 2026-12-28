@@ -2,6 +2,7 @@
  * 对话的消息区和固定输入框。往上读时记住视口顶部那条消息，切回来、加载更早的消息、展开详情改变行宽时仍看同一处。
  * 贴底时跟随新消息，自己刚发消息也回到底部。成果「跳到消息」优先于记住的位置，定位后只去掉地址里的 message 参数。
  */
+import type { UnreadSummary } from "@minibot/protocol/api";
 import {
   createContext,
   type ReactNode,
@@ -20,6 +21,13 @@ import type { ChatState, ReadingPosition } from "#lib/chats/session.ts";
 
 /** 更早的消息。`loading` 是正在取，`error` 是上一次没取到的原因。 */
 export type OlderMessages = {
+  history?: {
+    open: (show: boolean) => void;
+    items: readonly import("#lib/chats/resources.ts").ChatResource[];
+    loading: boolean;
+    error: string | undefined;
+    retry: () => void;
+  };
   hasMore: boolean;
   loading: boolean;
   error?: string | undefined;
@@ -28,6 +36,13 @@ export type OlderMessages = {
 
 /** 窄屏详情抽屉盖住对话时仍然接收消息，但不能把新消息标成已读。 */
 export const ChatCovered = createContext(false);
+
+/** null 表示首次定位还在查询，undefined 表示没有未读。 */
+export type UnreadPosition =
+  | UnreadSummary
+  | { error: boolean; retry: () => void }
+  | null
+  | undefined;
 
 const LOAD_AT = 240;
 
@@ -68,16 +83,20 @@ function restore(el: HTMLElement, saved: ReadingPosition | undefined) {
  */
 export function ChatPane({
   children,
+  header,
   state,
   footer,
   older,
+  unread,
   firstId,
   ownId,
 }: {
   children: ReactNode;
+  header?: ReactNode;
   state: ChatState;
   footer: ReactNode;
   older?: OlderMessages | undefined;
+  unread?: UnreadPosition;
   firstId?: string | undefined;
   ownId?: string | undefined;
 }) {
@@ -85,11 +104,15 @@ export function ChatPane({
   const covered = useContext(ChatCovered);
   const atBottom = useAtBottom(state.id);
   const [params] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, state: locationState } = useLocation();
   const navigate = useNavigate();
   const focusId = params.get(MESSAGE_PARAM);
+  const firstUnread = unread && "firstId" in unread ? unread.firstId : undefined;
+  const canReport = !covered && !(unread && "error" in unread);
   const previous = useRef({ firstId, ownId });
   const restoring = useRef(true);
+  const clearHighlight = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => clearHighlight.current?.(), []);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -98,7 +121,13 @@ export function ChatPane({
     if (!prepended && ownId !== previous.current.ownId) state.remember(undefined);
     previous.current = { firstId, ownId };
 
-    const target = focusId ? { anchor: messageAnchor(focusId), offset: 0 } : state.position;
+    // 明确指定的消息和上次阅读位置优先。初次打开时等首条未读返回，避免默认贴底清掉未读。
+    if (restoring.current && !focusId && !state.position && unread === null) return;
+    const initialId = restoring.current && !state.position ? firstUnread : undefined;
+    const targetId = focusId ?? initialId;
+    const target = targetId
+      ? { anchor: messageAnchor(targetId), offset: targetId === firstUnread ? 80 : 0 }
+      : state.position;
     if (focusId || restoring.current || prepended || !target) {
       const found = restore(el, target);
       // 消息缓存过期后可能只剩最新一页。等更早的页回来再定位，期间不把对话标成已读。
@@ -110,24 +139,31 @@ export function ChatPane({
         } else if (found) state.remember(position(el));
       }
     }
-    reportAtBottom(!covered && !restoring.current && !state.position ? state.id : undefined);
+    reportAtBottom(canReport && !restoring.current && !state.position ? state.id : undefined);
   });
   useEffect(() => {
     if (restoring.current) {
-      if (older && !older.loading && !older.error) older.onLoad();
+      if (unread !== null && older && !older.loading && !older.error) older.onLoad();
       return;
     }
     if (!focusId) return;
     const message = document.getElementById(messageAnchor(focusId));
     // 靠近底部的消息滚不到视口顶部，用短暂的底色指明命中的是哪一条。
     if (message) {
+      clearHighlight.current?.();
       message.setAttribute("data-located", "");
-      setTimeout(() => message.removeAttribute("data-located"), 2200);
+      const clear = () => {
+        clearTimeout(timer);
+        message.removeAttribute("data-located");
+        clearHighlight.current = undefined;
+      };
+      const timer = setTimeout(clear, 2200);
+      clearHighlight.current = clear;
     }
     const rest = new URLSearchParams(params);
     rest.delete(MESSAGE_PARAM);
     // 保留凭证卡片的锚点，让卡片继续处理焦点。
-    void navigate({ search: rest.toString(), hash }, { replace: true });
+    void navigate({ search: rest.toString(), hash }, { replace: true, state: locationState });
   });
 
   useLayoutEffect(() => {
@@ -149,12 +185,13 @@ export function ChatPane({
     const el = scroller.current;
     if (!el || restoring.current) return;
     state.remember(position(el));
-    reportAtBottom(!covered && !state.position ? state.id : undefined);
+    reportAtBottom(canReport && !state.position ? state.id : undefined);
     if (older?.hasMore && !older.loading && !older.error && el.scrollTop < LOAD_AT) older.onLoad();
   };
   return (
     // `data-drop-zone`：输入框把拖到这里的文件当附件，提示也盖在这一层上（composer.tsx）。
     <div data-drop-zone className="relative flex min-h-0 flex-1 flex-col">
+      {header}
       <div
         ref={scroller}
         onScroll={onScroll}
@@ -185,19 +222,41 @@ export function ChatPane({
       </div>
       <div className="px-4 pb-4">
         <div className="mx-auto max-w-content">
-          {!atBottom && !covered && !focusId && state.position && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mb-1.5 ml-auto flex"
-              onClick={() => {
-                const el = scroller.current;
-                if (el) el.scrollTop = el.scrollHeight;
-              }}
-            >
-              回到最新
-            </Button>
-          )}
+          <div className="flex items-center justify-end gap-2 empty:hidden mb-1.5">
+            {!covered && !focusId && unread && "error" in unread && (
+              <Button variant="outline" size="sm" onClick={unread.retry}>
+                未读消息没取到，重试
+              </Button>
+            )}
+            {!covered && !focusId && unread && "count" in unread && firstUnread && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.set(MESSAGE_PARAM, firstUnread);
+                  void navigate({ search: next.toString(), hash }, { replace: true });
+                }}
+              >
+                跳到未读 · {unread.count} 条
+              </Button>
+            )}
+            {!atBottom && !covered && !focusId && (state.position || firstUnread) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const el = scroller.current;
+                  if (el) {
+                    el.scrollTop = el.scrollHeight;
+                    onScroll();
+                  }
+                }}
+              >
+                回到最新
+              </Button>
+            )}
+          </div>
           {footer}
         </div>
       </div>

@@ -3,8 +3,11 @@
  * 以及交给 view 的操作：发送、填凭证、上传附件。
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
+import { useCreateBlocker } from "#lib/blockers/queries.ts";
 import type { TaskDeviceTarget } from "@minibot/protocol/api";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useCreateChatTaskTodos } from "#lib/chatTaskTodos/queries.ts";
+import { saveAnswer } from "#lib/docs/queries.ts";
+import { useQueryClient, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
 import type { MentionCandidate } from "#components/chat/composer.tsx";
@@ -14,7 +17,13 @@ import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
-import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import { useComparison, chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import { useReportSeen } from "#lib/chats/queries.ts";
+import { useScheduledMessages } from "#lib/chats/queries.ts";
+import { useReviseMessage } from "#lib/chats/queries.ts";
+import { useForwardMessage } from "#lib/chats/queries.ts";
+import { useReactToMessage } from "#lib/chats/queries.ts";
+import { useSetPin } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -43,6 +52,16 @@ export function useConversation(chatId: string) {
   const providers = useQuery(settingsQueries.providers());
   const session = useQuery(accountQueries.session());
   const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
+  const client = useQueryClient();
+  const [comparing, setComparing] = useState("");
+  const {
+    round,
+    error: compareError,
+    reload,
+    change,
+  } = useComparison(chatId, meId, comparing === chatId);
+  const receipts = useQuery(chatQueries.receipts(chatId, meId));
+  const { mutate: reportSeen } = useReportSeen(chatId);
   const connection = useDeviceConnection();
   const connected = !!meId && connection?.memberId === meId;
   const devices = useQuery({
@@ -50,7 +69,16 @@ export function useConversation(chatId: string) {
     enabled: connected,
     select: deviceChoices,
   });
+  const scheduled = useScheduledMessages(chatId, meId);
+  const chats = useQuery(chatQueries.list());
+  const { mutateAsync: onForward } = useForwardMessage();
+  const { mutateAsync: createChatTaskTodos } = useCreateChatTaskTodos();
   const send = useSendMessage(chatId);
+  const { mutateAsync: onBlock } = useCreateBlocker();
+  const { mutateAsync: onRevise } = useReviseMessage();
+  const { mutateAsync: onReact } = useReactToMessage(chatId, meId);
+  const { data: pins, error: pinError, refetch: reloadPins } = useQuery(chatQueries.pins(chatId));
+  const { mutateAsync: setPin } = useSetPin(chatId);
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
@@ -113,6 +141,27 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      comparison: {
+        round,
+        error: compareError,
+        reload,
+        change,
+        chatId,
+        open: comparing === chatId,
+        setOpen: (open) => setComparing(open ? chatId : ""),
+        save: (question, name, text) => saveAnswer(client, question, name, text),
+      },
+      receipts: receipts.data,
+      reportSeen,
+      scheduled,
+      pins: {
+        items: pins,
+        ids: new Set(pins?.map((pin) => pin.id)),
+        set: setPin,
+        error: pinError ? errorText(pinError) : undefined,
+        retry: () => void reloadPins(),
+      },
+      createChatTaskTodos,
       drafts: {
         id: draftId,
         open: setSelected,
@@ -128,6 +177,15 @@ export function useConversation(chatId: string) {
             onRetry: () => void refetchDevices(),
           }
         : { data: undefined, error: "连接恢复后才能选择设备。" },
+      onBlock,
+      onRevise,
+      forwarding: {
+        chats: chats.data,
+        error: chats.error ? errorText(chats.error) : undefined,
+        retry: chats.refetch,
+        send: onForward,
+      },
+      onReact,
       onRetry,
       refreshWorkspace,
       providers: providers.data ?? [],
@@ -146,16 +204,38 @@ export function useConversation(chatId: string) {
       connections: connections.data && new Set(connections.data.map((c) => c.id)),
     };
   }, [
+    round,
+    compareError,
+    reload,
+    change,
+    comparing,
+    client,
+    chatId,
     meId,
+    receipts.data,
+    reportSeen,
+    scheduled,
+    pins,
+    setPin,
+    pinError,
+    reloadPins,
+    createChatTaskTodos,
     draftId,
     draft,
     draftError,
     refetchDraft,
+    chats.data,
+    chats.error,
+    chats.refetch,
+    onForward,
     decideDraft,
     connected,
     devices.data,
     devices.error,
     refetchDevices,
+    onBlock,
+    onRevise,
+    onReact,
     onRetry,
     refreshWorkspace,
     bots.data,
@@ -178,8 +258,22 @@ export function useConversation(chatId: string) {
     [bots.data, machines.data],
   );
 
-  useMarkReadWhenSeen(chatId, messages);
+  const unread = useMarkReadWhenSeen(chatId, messages);
+  const [archive, setArchive] = useState<{ chatId: string; before: string }>();
+  const history = useQuery(
+    chatQueries.resources(chatId, archive?.chatId === chatId ? archive.before : ""),
+  );
   const older: OlderMessages = {
+    history: {
+      open: (show) =>
+        setArchive(
+          show && query.hasNextPage && messages[0] ? { chatId, before: messages[0].id } : undefined,
+        ),
+      items: history.data ?? [],
+      loading: history.isFetching,
+      error: history.error ? errorText(history.error) : undefined,
+      retry: () => void history.refetch(),
+    },
     hasMore: query.hasNextPage,
     loading: query.isFetchingNextPage,
     error: query.isFetchNextPageError ? errorText(query.error) : undefined,
@@ -195,6 +289,7 @@ export function useConversation(chatId: string) {
     },
     messages,
     older,
+    unread,
     dir,
     candidates,
     onSend,

@@ -11,13 +11,19 @@ import {
   messageText,
   findMentions,
   retryMode,
+  type Availability,
+  type ReactionBody,
   type RetryMessageBody,
+  type ChatTaskTodo,
+  type ChatTaskTodoDraft,
+  type ChatTaskTodoEdit,
 } from "@minibot/protocol/api";
 import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
 import { useSyncExternalStore } from "react";
 import { type DesignState, seed } from "./fixtures.ts";
 import { withMachineFixtures } from "./machine-fixtures.ts";
 import { canMoveWorkspace, workspaceProblem, workspaceStatus } from "#lib/bots/workspace.ts";
+import { updateReactions } from "#lib/chats/messages.ts";
 import { ApiFailure } from "#lib/errors.ts";
 
 import type {
@@ -39,6 +45,7 @@ import type {
 type LoginState = { providerId: string; step: LoginStep; via?: AuthMethod | undefined };
 
 type State = DesignState & {
+  chatTaskTodos: ChatTaskTodo[];
   login: LoginState | undefined;
   removedDeliverables: ReadonlySet<string>;
 };
@@ -86,6 +93,25 @@ function derive(s: State): State {
 const fixtures = withMachineFixtures(seed());
 let state: State = derive({
   ...fixtures,
+  chatTaskTodos: [
+    {
+      id: "invitation",
+      title: "起草读书会邀请短信",
+      ownerId: "zhao",
+      due: null,
+      status: "pending",
+      link: null,
+      chatId: "g-ops",
+      messageId:
+        fixtures.messages.find((m) => m.chatId === "g-ops" && messageText(m).includes("起草"))
+          ?.id ?? null,
+      sourceBotId: null,
+      botId: null,
+      replyId: null,
+      running: false,
+      result: null,
+    },
+  ],
   chats: fixtures.chats.map((chat) =>
     chat.kind === "group" && chat.id === "g-ops"
       ? { ...chat, memberBotIds: ["bot-db-4", "bot-web-10"], leadBotId: "bot-db-4" }
@@ -302,7 +328,7 @@ function targets(chatId: string, text: string) {
   return findMentions(text, state.bots);
 }
 
-function memberTargets(chatId: string, text: string, replyTo?: string) {
+function memberTargets(chatId: string, text: string) {
   const chat = state.chats.find((candidate) => candidate.id === chatId);
   if (chat?.kind !== "group") return targets(chatId, text);
   const allowed = (id: string) => chat.memberBotIds === undefined || chat.memberBotIds.includes(id);
@@ -313,13 +339,7 @@ function memberTargets(chatId: string, text: string, replyTo?: string) {
     throw new Error(`Bot「${name}」不在这个群聊里`);
   }
   if (mentioned.length || /(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return mentioned;
-  const quoted = state.messages.find(
-    (message) => message.chatId === chatId && message.id === replyTo,
-  )?.author;
-  const fallback =
-    quoted?.kind === "bot" && allowed(quoted.id) && state.bots.some((bot) => bot.id === quoted.id)
-      ? quoted.id
-      : chat.leadBotId;
+  const fallback = chat.leadBotId;
   return fallback ? [fallback] : [];
 }
 
@@ -411,15 +431,57 @@ async function finishLogin(providerId: string) {
 
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
+  async createChatTaskTodos(items: ChatTaskTodoDraft[]) {
+    set((s) => ({
+      chatTaskTodos: [
+        ...items.map((item): ChatTaskTodo => {
+          const chatId = s.messages.find((m) => m.id === item.messageId)?.chatId ?? null;
+          return {
+            ...item,
+            id: newId("todo"),
+            status: "pending",
+            link: null,
+            chatId,
+            sourceBotId: s.bots.find((b) => b.chatId === chatId)?.id ?? null,
+            botId: null,
+            replyId: null,
+            running: false,
+            result: null,
+          };
+        }),
+        ...s.chatTaskTodos,
+      ],
+    }));
+  },
+  async changeChatTaskTodo(id: string, body: ChatTaskTodoEdit | { botId: string }) {
+    const patch = (changes: Partial<ChatTaskTodo>) =>
+      set((s) => ({
+        chatTaskTodos: s.chatTaskTodos.map((t) => (t.id === id ? { ...t, ...changes } : t)),
+      }));
+    if (!("botId" in body)) return patch(body);
+    patch({ ...body, running: true, status: "doing" });
+    setTimeout(
+      () => patch({ running: false, status: "done", result: "已完成，等待团队核对。" }),
+      1500,
+    );
+  },
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
   send(chatId: string, text: string, replyTo?: string) {
-    const recipients = memberTargets(chatId, text, replyTo);
+    const recipients = memberTargets(chatId, text);
     const blocked = state.bots.find(
       (bot) => recipients.includes(bot.id) && workspaceStatus(bot) !== "ready",
     );
     if (blocked) throw new ApiFailure(409, workspaceProblem(blocked) ?? "工作环境暂不可用");
     const request = post(chatId, { kind: "member", id: state.meId }, text, undefined, replyTo);
     for (const botId of recipients) wake(botId, chatId, text, undefined, undefined, request);
+  },
+  react(memberId: string, { id, body }: { id: string; body: ReactionBody }) {
+    set((s) => ({
+      reactions: new Map(s.reactions).set(
+        id,
+        updateReactions(s.reactions.get(id) ?? [], { ...body, memberId }),
+      ),
+    }));
   },
   async retry({ id, body }: { id: string; body: RetryMessageBody }) {
     await sleep(400);
@@ -494,6 +556,13 @@ export const actions = {
       chats: [...s.chats, { id: chatId, kind: "bot", botId: id, unread: false }],
     }));
     return id;
+  },
+  saveMemory(id: string, memory: string) {
+    set((s) => ({
+      bots: s.bots.map((bot) =>
+        bot.id === id ? { ...bot, memory, memoryUpdatedAt: Date.now() } : bot,
+      ),
+    }));
   },
   updateBot(
     botId: string,
@@ -644,6 +713,18 @@ export const actions = {
         ...s.resets.filter((r) => r.memberId !== memberId),
         { memberId, link, expiresAt: Date.now() + 24 * 3600_000 },
       ],
+    }));
+  },
+  /** 设计稿里的状态只保留到刷新页面。 */
+  async updateAvailability(value: Availability) {
+    set((s) => ({
+      members: s.members.map((m) =>
+        m.id !== s.meId
+          ? m
+          : value.status === "available"
+            ? { id: m.id, name: m.name, email: m.email }
+            : { ...m, availability: value },
+      ),
     }));
   },
   /** 移除一个成员：他说过的话留着，按查不到的成员显示成「已离开的成员」。 */

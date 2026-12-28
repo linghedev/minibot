@@ -7,7 +7,13 @@
  * 合并的办法：每 `BURST_MS` 里最多单独弹 `BURST_MAX` 条；超出的不再单独弹，合成一条「还有 N 条」的通知，
  * 用同一个 `tag` 不断替换（系统只留一条、不重复响），窗口过去后计数清零。
  */
-import type { Chat, Message, Part } from "@minibot/protocol/api";
+import {
+  findMentions,
+  type Member,
+  type Chat,
+  type Message,
+  type Part,
+} from "@minibot/protocol/api";
 import { runResult, RUN_STATUS_TEXT } from "#lib/chats/run-result.ts";
 import { secretAnchor } from "#lib/connections/connections.ts";
 import { formatDuration } from "#lib/text/format.ts";
@@ -43,9 +49,22 @@ export function notifySupport(env: {
   return env.permission ?? "default";
 }
 
+/** 只识别其他成员在正文里写的 @，引用、附件和工具结果不触发。 */
+export function mentionsMe(message: Message, me: Member): boolean {
+  return (
+    message.author.kind === "member" &&
+    message.author.id !== me.id &&
+    message.parts.some((part) => part.kind === "text" && findMentions(part.text, [me]).length > 0)
+  );
+}
+
 /** 标签页的标题：有未读的对话时在前面加上条数，如「(2) minibot」；没有时原样。 */
-export function unreadTitle(base: string, chats: readonly Chat[] | undefined): string {
-  const n = chats?.filter((c) => c.unread).length ?? 0;
+export function unreadTitle(
+  base: string,
+  chats: readonly Chat[] | undefined,
+  prefs?: ReadonlyMap<string, { muted?: boolean }>,
+): string {
+  const n = chats?.filter((c) => c.unread && (!prefs?.get(c.id)?.muted || c.mentioned)).length ?? 0;
   return n > 0 ? `(${n}) ${base}` : base;
 }
 

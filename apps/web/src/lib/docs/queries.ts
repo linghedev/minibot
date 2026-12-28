@@ -3,6 +3,7 @@
  * 缺页时回到当前快照。分享页用单独的访问者身份、缓存和错误处理。
  */
 import {
+  compileDoc,
   replayChanges,
   windowable,
   type Change,
@@ -30,6 +31,12 @@ export const docQueries = {
           query: { botId, q, trash: trash ? "1" : undefined, limit: 50, offset: pageParam },
         }),
       getNextPageParam: (page, pages) => (page.length === 50 ? pages.length * 50 : undefined),
+    }),
+  comments: (id: string) =>
+    queryOptions({
+      queryKey: ["docs", "read", id, "live", "comments"],
+      staleTime: 0,
+      queryFn: () => api("GET /api/docs/:id/comments", { params: { id } }),
     }),
   history: (id: string) =>
     infiniteQueryOptions({
@@ -199,6 +206,11 @@ export function submitShared(token: string, credentials: Visitor, intent: DocInt
 /** 团队操作在成功后作废对应资料库或授权列表。 */
 export function docMutations(client: QueryClient, id: string) {
   return {
+    async comment(body: ApiBody<"POST /api/docs/:id/comments">) {
+      const thread = await api("POST /api/docs/:id/comments", { params: { id }, body });
+      await client.invalidateQueries({ queryKey: docQueries.comments(id).queryKey });
+      return thread;
+    },
     async restore(input: ApiBody<"POST /api/docs/:id/restore">) {
       const result = await api("POST /api/docs/:id/restore", { params: { id }, body: input });
       await Promise.all([
@@ -253,4 +265,21 @@ export async function importDoc(client: QueryClient, file: File) {
   });
   await client.invalidateQueries({ queryKey: fileQueries.allDeliverables() });
   return response;
+}
+
+/** 直接填入 Markdown 节点，避免把回答里的示例标签编译成文档组件。 */
+export async function saveAnswer(
+  client: QueryClient,
+  question: string,
+  name: string,
+  text: string,
+) {
+  const snapshot = compileDoc({
+    title: question.replace(/\s+/g, " ").slice(0, 60),
+    source: '<Markdown id="answer" text="正文"/>',
+  });
+  snapshot.nodes.answer!.props.text = question + "\n\n**" + name + "**\n\n" + text;
+  const result = await api("POST /api/docs/import", { body: { snapshot } });
+  await client.invalidateQueries({ queryKey: fileQueries.allDeliverables() });
+  return result.id;
 }

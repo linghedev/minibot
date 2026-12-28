@@ -14,6 +14,7 @@ import { Bubble, EventLine } from "./parts.tsx";
 import { SecretCard, type SecretFill, SecretFilledLine } from "./secret-card.tsx";
 import { SkillDraftCard } from "./skill-draft.tsx";
 import { SkillEventLine } from "./skill-event.tsx";
+import { SnippetEditor } from "#components/snippet-editor.tsx";
 import { MarkdownBlock } from "#components/markdown.tsx";
 import { deliverableOfFile, placeDeliverables } from "#lib/chats/deliverables.ts";
 import { stepText } from "#lib/chats/work-log.ts";
@@ -47,7 +48,8 @@ type PartView<K extends Part["kind"]> = (
 // 一段文字按 Markdown 分块，每块一个气泡：代码块和表格可以撑满整行。
 // 单独一行、指向 server 上文件的图片不放进气泡，直接显示图片；别的地址的图片留在气泡里按原文显示。
 const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
-  text: (part, key, { self, mentions, message: { parts } }) =>
+  retry: () => null,
+  text: (part, key, { self, mentions, message: { parts, id } }) =>
     parseBlocks(part.text).map((block, b) => {
       const image = block.kind === "image" ? block : undefined;
       const fileId = image && fileIdOfImageSrc(image.src);
@@ -68,6 +70,17 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
           wide={block.kind === "code" || block.kind === "table"}
         >
           <MarkdownBlock block={block} mentions={mentions} onPrimary={self} />
+          {block.kind === "code" && block.text.trim() && (
+            <div className="mt-2 flex justify-end">
+              <SnippetEditor
+                origin={{
+                  messageId: id,
+                  content: block.text,
+                  ...(block.language ? { language: block.language } : {}),
+                }}
+              />
+            </div>
+          )}
         </Bubble>
       );
     }),
@@ -109,6 +122,17 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
     // `deliver` 成功了：这一行换成它交付的卡片；交付的图片写进了正文时是空的，这一行什么都不画。
     const cards = placeDeliverables(message.parts).byCall.get(part.id);
     if (cards) return cards.map((card) => <DeliverableCard key={card.deliverableId} part={card} />);
+    if (
+      part.tool === "shared_table" &&
+      part.state === "ok" &&
+      part.output &&
+      /^(add|update) /.test(part.target)
+    )
+      return (
+        <EventLine key={part.id} icon="board">
+          {part.output.split("\n")[0]}
+        </EventLine>
+      );
     if (
       part.tool === "team_memory" &&
       part.state === "ok" &&

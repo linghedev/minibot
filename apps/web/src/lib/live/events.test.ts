@@ -8,13 +8,34 @@ import {
   parseEvent,
   refreshAfterConnect,
 } from "./events.ts";
+import { announcementQueries } from "#lib/announcements/queries.ts";
+import { oncallQueries } from "#lib/oncall/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
+import { fileQueries } from "#lib/files/queries.ts";
+import { retroQueries } from "#lib/retros/queries.ts";
+import { standupQueries } from "#lib/standups/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+import { sprintQueries } from "#lib/sprints/queries.ts";
+import { kanbanTodoQueries } from "#lib/kanbanTodos/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
+import { knowledgeQueries } from "#lib/knowledge/queries.ts";
+import { bookmarkQueries } from "#lib/bookmarks/queries.ts";
+import { goalQueries } from "#lib/goals/queries.ts";
+import { tableQueries } from "#lib/tables/queries.ts";
+import { bugQueries } from "#lib/bugs/queries.ts";
+import { incidentQueries } from "#lib/incidents/queries.ts";
+import { milestoneQueries } from "#lib/milestones/queries.ts";
+import { requestList } from "#lib/requests/queries.ts";
+import { snippetQueries } from "#lib/snippets/queries.ts";
+import { nudgeQueries } from "#lib/nudges/queries.ts";
+import { agendaQueries } from "#lib/agendas/queries.ts";
+import { timeLogQueries } from "#lib/time-logs/queries.ts";
+import { cannedRepliesQuery } from "#lib/canned-replies/queries.ts";
+import { todoQueries } from "#lib/todos/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -103,26 +124,99 @@ test("machine：机器列表还没取过时不凭空造出数据", () => {
 test("changed：每种资源作废各自的缓存，例行任务只作废那个 Bot 的", () => {
   const c = fakeCache();
   const events: ServerEvent[] = [
+    { type: "changed", resource: "oncall" },
+    { type: "changed", resource: "sprints" },
+    { type: "changed", resource: "retros" },
+    { type: "changed", resource: "kanbanTodos" },
     { type: "changed", resource: "machines" },
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
+    { type: "changed", resource: "blockers" },
+    { type: "changed", resource: "nudges" },
     { type: "changed", resource: "members" },
+    { type: "changed", resource: "approvals" },
     { type: "changed", resource: "settings" },
+    { type: "changed", resource: "knowledge" },
+    { type: "changed", resource: "bookmarks" },
+    { type: "changed", resource: "announcements" },
+    { type: "changed", resource: "goals" },
+    { type: "changed", resource: "tables" },
+    { type: "changed", resource: "incidents" },
+    { type: "changed", resource: "milestones" },
+    { type: "changed", resource: "requests" },
+    { type: "changed", resource: "snippets" },
+    { type: "changed", resource: "standups" },
+    { type: "changed", resource: "agendas" },
+    { type: "changed", resource: "time-logs" },
+    { type: "changed", resource: "canned-replies" },
+    { type: "changed", resource: "todos" },
     { type: "changed", resource: "memory" },
+    { type: "changed", resource: "bugs" },
     { type: "changed", resource: "providers" },
     { type: "changed", resource: "routines", botId: "b1" },
   ];
   for (const event of events) applyEvent(c.cache, event);
   assert.deepEqual(c.invalidated, [
+    k(oncallQueries.list().queryKey),
+    k(sprintQueries.list().queryKey),
+    k(retroQueries.list().queryKey),
+    k(kanbanTodoQueries.list().queryKey),
+    k(todoQueries.list().queryKey),
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
+    k(bookmarkQueries.list().queryKey),
+    k(["roles"]),
     k(chatQueries.list().queryKey),
+    k(bookmarkQueries.list().queryKey),
+    k(["approvals"]),
+    k(["blockers"]),
+    k(bugQueries.list().queryKey),
+    k(snippetQueries.list().queryKey),
+    k(["blockers"]),
+    k(nudgeQueries.all()),
+    k(["receipts"]),
     k(accountQueries.members().queryKey),
+    k(announcementQueries.list().queryKey),
+    k(goalQueries.list().queryKey),
+    k(["roles"]),
+    k(["roleHandoffs"]),
+    k(["blockers"]),
+    k(bugQueries.list().queryKey),
+    k(milestoneQueries.list().queryKey),
+    k(oncallQueries.list().queryKey),
+    k(todoQueries.list().queryKey),
+    k(["approvals"]),
     k(settingsQueries.settings().queryKey),
+    k(oncallQueries.list().queryKey),
+    k(standupQueries.all()),
+    k(knowledgeQueries.list().queryKey),
+    k(bookmarkQueries.list().queryKey),
+    k(announcementQueries.list().queryKey),
+    k(goalQueries.list().queryKey),
+    k(tableQueries.list().queryKey),
+    k(incidentQueries.list().queryKey),
+    k(milestoneQueries.list().queryKey),
+    k(requestList.queryKey),
+    k(snippetQueries.list().queryKey),
+    k(standupQueries.all()),
+    k(agendaQueries.list().queryKey),
+    k(timeLogQueries.list().queryKey),
+    k(cannedRepliesQuery.queryKey),
+    k(todoQueries.list().queryKey),
+    k(kanbanTodoQueries.list().queryKey),
     k(teamMemoryQueries.memory().queryKey),
+    k(bugQueries.list().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),
   ]);
+});
+
+test("成员或 Bot 被移除后刷新当前成员的催办和原文链接", () => {
+  for (const resource of ["members", "bots"] as const) {
+    const c = fakeCache();
+    applyEvent(c.cache, { type: "changed", resource }, "me");
+    assert.ok(c.invalidated.includes(k(nudgeQueries.list("me").queryKey)));
+  }
 });
 
 test("run：恢复成执行中时直接标上这个 Bot，并重新取机器列表", () => {
@@ -381,14 +475,28 @@ test("parseEvent：认识的事件原样返回，其余的都忽略", () => {
   assert.equal(parseEvent(new ArrayBuffer(2)), undefined);
 });
 
-test("文档通知只让被修改的阅读位置补拉，组件停用可以通知所有已打开的文档", () => {
+test("新附件消息会刷新团队产物库", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, {
+    type: "message",
+    message: {
+      ...said("m1", 1),
+      attachments: [{ id: "file", name: "报名.csv", mime: "text/csv", size: 10 }],
+    },
+  });
+  assert.ok(c.invalidated.includes(k(fileQueries.artifacts().queryKey)));
+});
+test("文档通知刷新目录和被修改的阅读位置，组件停用可以通知所有已打开的文档", () => {
   const c = fakeCache();
   applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5 });
   applyEvent(c.cache, { type: "doc.changed", docId: "weekly", seq: 5, allVersions: true });
   applyEvent(c.cache, { type: "doc.changed", docId: "*", seq: 0 });
   assert.deepEqual(c.invalidated, [
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read", "weekly", "live"]),
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read", "weekly"]),
+    k(fileQueries.artifacts().queryKey),
     k(["docs", "read"]),
   ]);
 });
@@ -415,4 +523,101 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   const c = fakeCache();
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
+});
+
+test("其他成员修改标签后刷新团队索引", () => {
+  const { cache, invalidated } = fakeCache();
+  applyEvent(cache, { type: "changed", resource: "tags" });
+  assert.deepEqual(invalidated, [k(["tags"])]);
+});
+
+test("新提及只刷新当前会话的收件箱", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, { type: "message", message: said("@小周 请核对", 10) }, "zhou");
+  assert.ok(c.invalidated.includes(k(chatQueries.inbox("zhou").queryKey)));
+  assert.ok(!c.invalidated.includes(k(chatQueries.inbox("lin").queryKey)));
+});
+
+test("已读人数变化只刷新当前对话的阅读记录", () => {
+  const c = fakeCache();
+  const event = { type: "receipts", chatId: "a" } as const;
+  assert.deepEqual(parseEvent(JSON.stringify(event)), event);
+  applyEvent(c.cache, event);
+  assert.deepEqual(c.invalidated, [k(["receipts", "a"])]);
+});
+
+test("撤回事件原位替换跨页引用，重放先前的编辑不能恢复正文", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const original: Message = {
+    id: "a",
+    chatId: "c",
+    createdAt: 1,
+    author: { kind: "member", id: "u" },
+    parts: [{ kind: "text", text: "原文" }],
+  };
+  const quotedReply = {
+    ...original,
+    id: "b",
+    reference: { id: "a", author: original.author, text: "原文" },
+  };
+  const c = fakeCache({
+    [k(key)]: {
+      pages: [{ messages: [quotedReply] }, { messages: [original] }],
+      pageParams: [undefined, "b"],
+    },
+  });
+  const event: ServerEvent = {
+    type: "message.updated",
+    message: { ...original, editVersion: 2, parts: [], recalled: true },
+  };
+  assert.equal(chatOfEvent(event), "c");
+  applyEvent(c.cache, event);
+  applyEvent(c.cache, { type: "message.updated", message: { ...original, editVersion: 1 } });
+  const rows = flattenMessages(c.get<MessagePages>(key));
+  assert.deepEqual(
+    rows.map((m) => m.id),
+    ["a", "b"],
+  );
+  assert.equal(rows[0]?.recalled, true);
+  assert.equal(rows[1]?.reference?.text, "已撤回");
+  assert.ok(c.invalidated.includes(k(chatQueries.allSearches())));
+});
+
+test("分支里的回复刷新分支摘要，不顶替主对话的最后一条消息", () => {
+  const key = chatQueries.list().queryKey;
+  const c = fakeCache({ [k(key)]: [chat("main", 1)] });
+  applyEvent(c.cache, { type: "message", message: said("reply", 2) });
+  assert.deepEqual(c.get(key), [chat("main", 1)]);
+  assert.deepEqual(c.invalidated, [k(["chats", "branches"])]);
+});
+
+test("回应重放不重复计数，不新增消息或作废旧页", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const c = fakeCache({ [k(key)]: loaded(reply("m", 1)) });
+  const event = {
+    type: "reaction",
+    chatId: "c",
+    messageId: "m",
+    memberId: "a",
+    kind: "seen",
+    active: true,
+  } as const;
+  assert.deepEqual(parseEvent(JSON.stringify(event)), event);
+  assert.equal(chatOfEvent(event), "c");
+  applyEvent(c.cache, event);
+  applyEvent(c.cache, event);
+  applyEvent(c.cache, { ...event, memberId: "b" });
+  applyEvent(c.cache, { ...event, messageId: "older" });
+  const read = () => flattenMessages(c.get(key));
+  assert.equal(read().length, 1);
+  assert.equal(read()[0]?.reactions?.length, 2);
+  applyEvent(c.cache, { ...event, active: false });
+  assert.deepEqual(read()[0]?.reactions, [{ kind: "seen", memberId: "b" }]);
+  assert.deepEqual(c.invalidated, []);
+});
+
+test("消息置顶只刷新对应对话的置顶列表", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, { type: "changed", resource: "pins", chatId: "c1" });
+  assert.deepEqual(c.invalidated, [k(chatQueries.pins("c1").queryKey)]);
 });

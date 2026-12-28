@@ -7,7 +7,12 @@ import type { Author, FileRef, Message, Part, Run } from "@minibot/protocol/api"
 import type { MessageRow } from "./messages.repository.ts";
 
 // 消息的作者。例行任务的消息记着它所属的 Bot（`author_id`）和触发时的名称、触发方式。
-function authorOf(row: MessageRow): Author {
+type AuthorRow = Pick<
+  MessageRow,
+  "authorKind" | "authorId" | "routineId" | "routineName" | "routineVia"
+>;
+
+function authorOf(row: AuthorRow): Author {
   if (row.authorKind === "routine")
     return {
       kind: "routine",
@@ -17,6 +22,19 @@ function authorOf(row: MessageRow): Author {
       via: row.routineVia ?? "manual",
     };
   return { kind: row.authorKind, id: row.authorId };
+}
+
+/** 搜索只返回命中片段和作者，例行任务沿用触发时的名称。 */
+export function presentSearchHit(
+  row: AuthorRow & { id: string; chatId: string; text: string; createdAt: Date },
+) {
+  return {
+    id: row.id,
+    chatId: row.chatId,
+    text: row.text,
+    createdAt: row.createdAt.getTime(),
+    author: authorOf(row),
+  };
 }
 
 /** `presentMessage` 里行没有、由调用方给的部分，都可以不给。 */
@@ -35,16 +53,25 @@ export function presentPart(part: Part): Part {
   return { kind: part.kind, id: part.id, tool: part.tool, target: "", state: part.state };
 }
 
-/** 重试只保留原回复的工具步骤。新任务可能复用工具调用编号，旧步骤按原任务和段落位置重新编号。 */
+/** 重试保留工具步骤和历次重试，正文由新回复替换。新任务可能复用工具调用编号，旧步骤按原任务和段落位置重新编号。 */
 export function retryParts(reply: MessageRow): Part[] {
-  return reply.parts.flatMap((source, index) => {
+  const parts = reply.parts.flatMap<Part>((source, index) => {
     const part = presentPart(source);
+    if (part.kind === "retry") return [part];
     return part.kind === "tool" ? [{ ...part, id: `previous:${reply.runId}:${index}` }] : [];
   });
+  const last = reply.parts.at(-1);
+  parts.push({
+    kind: "retry",
+    mode: "manual",
+    ...(last?.kind === "notice" && { reason: last.text }),
+  });
+  return parts;
 }
 
 /** 把一行消息转成接口里的 `Message`。`Date` 在这里转成毫秒。 */
 export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Message {
+  const attachments = row.reference?.forward?.files ?? extra.attachments;
   return {
     id: row.id,
     chatId: row.channelId,
@@ -52,9 +79,12 @@ export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Messa
     author: authorOf(row),
     ...(row.source && { source: row.source }),
     createdAt: row.createdAt.getTime(),
+    ...(row.editVersion && { editVersion: row.editVersion }),
+    ...(row.recalled && { recalled: true }),
     parts: (extra.parts ?? row.parts).map(presentPart),
+    ...(row.revision && { revision: row.revision }),
     ...(row.reference && { reference: row.reference }),
-    ...(extra.attachments && extra.attachments.length > 0 && { attachments: extra.attachments }),
+    ...(!row.recalled && attachments?.length && { attachments }),
     ...(extra.run && { run: extra.run }),
   };
 }

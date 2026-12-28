@@ -9,7 +9,9 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { FieldHint } from "#components/ui/input.tsx";
 import { WorkingDots } from "#components/status.tsx";
-import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
+import { PinnedMessages } from "#components/chat/message-actions.tsx";
+import { ChatResources } from "#components/chat/chat-resources.tsx";
+import { ChatPane, type OlderMessages, type UnreadPosition } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
 import {
@@ -21,6 +23,7 @@ import { findMentions, type Chat, type Message, type UpdateChatBody } from "@min
 import type { Send } from "#lib/chats/draft.ts";
 import type { Uploader } from "#lib/chats/attachments.ts";
 import { useChatState } from "#components/chat/session.tsx";
+import { PollDialog, type PollPanel } from "./poll-dialog.tsx";
 import { zh } from "#lib/text/spacing.ts";
 import { type ChatMenu, ChatTitleMenu } from "./chat-menu.tsx";
 
@@ -28,19 +31,27 @@ type GroupChat = Extract<Chat, { kind: "group" }>;
 type SaveGroupChat = (body: UpdateChatBody) => Promise<unknown> | void;
 
 function GroupChatHeader({
+  resources,
   chat,
   bots,
+  search,
   members,
   lead,
   active,
+  polls,
   menu,
+  exportAction,
   onSave,
 }: {
+  resources: ReactNode;
   chat: GroupChat;
   bots: GroupChatBots;
+  search?: ReactNode;
   members: readonly MentionCandidate[];
   lead: MentionCandidate | undefined;
   active: ReadonlySet<string>;
+  polls: PollPanel | undefined;
+  exportAction: ReactNode;
   menu: ChatMenu | undefined;
   onSave: SaveGroupChat;
 }) {
@@ -48,7 +59,7 @@ function GroupChatHeader({
   const priority = (id: string) => Number(id === lead?.botId) * 2 + Number(active.has(id));
   const avatars = members.toSorted((a, b) => priority(b.botId) - priority(a.botId)).slice(0, 3);
   return (
-    <header className="flex min-h-14 shrink-0 items-center gap-2.5 border-b px-3 py-1.5 sm:px-4 md:px-5">
+    <header className="relative flex min-h-14 shrink-0 items-center gap-2.5 border-b px-3 py-1.5 sm:px-4 md:px-5">
       <span
         aria-hidden="true"
         className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-title text-muted-foreground"
@@ -72,6 +83,10 @@ function GroupChatHeader({
           </span>
         </div>
       </div>
+      {polls && <PollDialog panel={polls} />}
+      {exportAction}
+      {resources}
+      {search}
       <GroupChatSettingsDialog
         open={managing}
         onOpenChange={setManaging}
@@ -163,8 +178,10 @@ export function GroupChatView({
   chat,
   bots,
   messages,
+  search,
   messageStatus,
   older,
+  unread,
   dir,
   now,
   candidates,
@@ -172,13 +189,17 @@ export function GroupChatView({
   onSave,
   onFillSecret,
   upload,
+  polls,
   menu,
+  exportAction,
 }: {
   chat: GroupChat;
   bots: GroupChatBots;
   messages: readonly Message[];
+  search?: ReactNode;
   messageStatus?: ReactNode;
   older?: OlderMessages;
+  unread?: UnreadPosition;
   dir: ConversationDirectory;
   now: number;
   candidates: readonly MentionCandidate[];
@@ -186,6 +207,8 @@ export function GroupChatView({
   onSave: SaveGroupChat;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
   upload: Uploader;
+  polls?: PollPanel;
+  exportAction: ReactNode;
   menu?: ChatMenu;
 }) {
   const state = useChatState(chat.id);
@@ -218,23 +241,40 @@ export function GroupChatView({
   return (
     <div className="flex h-full flex-col">
       <GroupChatHeader
+        exportAction={exportAction}
+        resources={
+          !messageStatus && (
+            <ChatResources
+              key={chat.id}
+              chatId={chat.id}
+              messages={messages}
+              dir={dir}
+              history={older?.history}
+            />
+          )
+        }
+        search={search}
         chat={chat}
         bots={bots}
         members={members}
         lead={lead}
         active={active}
+        polls={polls}
         menu={menu}
         onSave={onSave}
       />
       {messageStatus ?? (
         <ChatPane
+          header={<PinnedMessages dir={dir} chatId={chat.id} />}
           state={state}
           older={older}
+          unread={unread}
           firstId={messages[0]?.id}
           ownId={lastOwnId(messages, dir.meId)}
           footer={
             "data" in bots ? (
               <Composer
+                messages={messages}
                 placeholder={
                   members.length
                     ? "发消息，输入 @ 指定 Bot"
@@ -273,6 +313,7 @@ export function GroupChatView({
         >
           {messages.length ? (
             <Conversation
+              firstUnread={unread && "firstId" in unread ? unread.firstId : undefined}
               messages={messages}
               variant="group"
               groupBotIds={memberIds}

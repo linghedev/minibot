@@ -1,16 +1,57 @@
 /** 路由表：全站有哪些页面、地址是什么，只在这一个文件里定义（页面结构见 PRD 4.8 节）。 */
+import { SavedView } from "#views/saved.tsx";
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { Loading, NotFound } from "#components/layout/layout.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
 import { SETTINGS_SECTIONS, settingsRoute } from "#lib/paths.ts";
+import { KnowledgePage } from "#pages/knowledge.tsx";
+import { CalendarPage } from "#pages/calendar.tsx";
+import { BookmarksPage } from "#pages/bookmarks.tsx";
+import { GlossaryPage } from "#pages/glossary.tsx";
+import { AnnouncementsPage } from "#pages/announcements.tsx";
+import { RolesPage } from "#pages/roles.tsx";
+import { TeamSkillsPage } from "#pages/team-skills.tsx";
+import { ApprovalsPage } from "#pages/approvals.tsx";
+import { DecisionsPage } from "#pages/decisions.tsx";
+import { ArtifactsPage } from "#pages/artifacts.tsx";
+import { ProjectPage, ProjectsPage } from "#pages/projects.tsx";
+import { HandoffsPage } from "#pages/handoffs.tsx";
+import { TablesPage } from "#pages/tables.tsx";
+import { BoardPage } from "#pages/board.tsx";
+import { DraftsPage } from "#pages/drafts.tsx";
+import { BlockersPage } from "#pages/blockers.tsx";
+import { BugsPage } from "#pages/bugs.tsx";
+import { IncidentsPage } from "#pages/incidents.tsx";
+import { ReleaseChecksPage } from "#pages/release-checks.tsx";
+import { ReleasesPage } from "#pages/releases.tsx";
+import { RequestsPage } from "#pages/requests.tsx";
+import { SprintsPage } from "#pages/sprints.tsx";
+import { SnippetsPage } from "#pages/snippets.tsx";
+import { StandupsPage } from "#pages/standups.tsx";
+import { MeetingsPage } from "#pages/meetings.tsx";
+import { InboxPage } from "#pages/inbox.tsx";
+import { TimeLogsPage } from "#pages/time-logs.tsx";
+import { WeeklyPage } from "#pages/weekly.tsx";
+import { ChatTaskTodosPage } from "#pages/chatTaskTodos.tsx";
+import { TaskBoardPage } from "#pages/taskBoard.tsx";
+import { TodosPage } from "#pages/todos.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
 import { ChatPage } from "#pages/chat.tsx";
 import { Gate } from "#pages/auth/gate.tsx";
+import { FormsPage, FillPage, ResultsPage } from "#pages/intake.tsx";
 import { HomePage } from "#pages/home.tsx";
 import { InvitePage } from "#pages/auth/invite.tsx";
+import { GoalsPage } from "#pages/goals.tsx";
+import { BlueprintsPage } from "#pages/blueprints.tsx";
+import { TriggersPage } from "#pages/triggers.tsx";
+import { MilestonesPage } from "#pages/milestones.tsx";
+import { OncallPage } from "#pages/oncall.tsx";
+import { RetrosPage } from "#pages/retros.tsx";
+import { NudgesPage } from "#pages/nudges.tsx";
+import { AgendasPage } from "#pages/agendas.tsx";
 import { DevicesPage } from "#pages/devices.tsx";
 import { ResetPage } from "#pages/auth/reset.tsx";
 import { SettingsPage } from "#pages/settings.tsx";
@@ -37,8 +78,51 @@ export const router = createBrowserRouter([
       { path: "bots/:botId/library", element: <BotPage tab="library" /> },
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
+      { path: "announcements", element: <AnnouncementsPage /> },
+      { path: "goals", element: <GoalsPage /> },
+      { path: "blueprints", element: <BlueprintsPage /> },
+      { path: "triggers", element: <TriggersPage /> },
+      { path: "milestones", element: <MilestonesPage /> },
+      { path: "oncall", element: <OncallPage /> },
+      { path: "retros/:retroId?", element: <RetrosPage /> },
+      { path: "nudges", element: <NudgesPage /> },
+      { path: "agendas", element: <AgendasPage /> },
+      { path: "inbox", element: <InboxPage /> },
       { path: "devices", element: <DevicesPage /> },
+      { path: "knowledge", element: <KnowledgePage /> },
+      { path: "calendar", element: <CalendarPage /> },
+      { path: "bookmarks", element: <BookmarksPage /> },
+      { path: "glossary", element: <GlossaryPage /> },
+      { path: "roles", element: <RolesPage /> },
+      { path: "team-skills", element: <TeamSkillsPage /> },
+      { path: "approvals", element: <ApprovalsPage /> },
+      { path: "decisions", element: <DecisionsPage /> },
+      { path: "artifacts", element: <ArtifactsPage /> },
+      { path: "projects", element: <ProjectsPage /> },
+      { path: "projects/:id", element: <ProjectPage /> },
+      { path: "library/handoffs/:id?", element: <HandoffsPage /> },
+      { path: "tables", element: <TablesPage /> },
+      { path: "board", element: <BoardPage /> },
+      { path: "drafts", element: <DraftsPage /> },
+      { path: "forms", element: <FormsPage /> },
+      { path: "forms/:id", element: <ResultsPage /> },
+      { path: "blockers", element: <BlockersPage /> },
+      { path: "incidents", element: <IncidentsPage /> },
+      { path: "release-checks", element: <ReleaseChecksPage /> },
+      { path: "requests", element: <RequestsPage /> },
+      { path: "sprints", element: <SprintsPage /> },
+      { path: "snippets", element: <SnippetsPage /> },
+      { path: "standups", element: <StandupsPage /> },
+      { path: "meetings/:id?", element: <MeetingsPage /> },
+      { path: "time-logs", element: <TimeLogsPage /> },
+      { path: "weekly/:reportId?", element: <WeeklyPage /> },
+      { path: "saved", element: <SavedView /> },
+      { path: "chat-todos", element: <ChatTaskTodosPage /> },
+      { path: "todo-board", element: <TaskBoardPage /> },
+      { path: "todos", element: <TodosPage /> },
       { path: "library", element: <LibraryPage /> },
+      { path: "bugs", element: <BugsPage /> },
+      { path: "releases/:releaseId?", element: <ReleasesPage /> },
       {
         path: "docs/:docId",
         HydrateFallback: Loading,
@@ -60,6 +144,7 @@ export const router = createBrowserRouter([
     HydrateFallback: Loading,
     lazy: async () => ({ Component: (await import("#pages/doc.tsx")).SharedDocPage }),
   },
+  { path: "fill/:id", element: <FillPage /> },
   { path: "setup", element: <SetupPage /> },
   { path: "invite/:token", element: <InvitePage /> },
   { path: "reset/:token", element: <ResetPage /> },

@@ -16,6 +16,7 @@
  * - 建好第一个账号后顺带检查要不要建主机 Bot（`features/bots/host-bot.service.ts`）：主机 runner 这时一般已经连上了。
  */
 import type {
+  Availability,
   AccountBody,
   ChangePasswordBody,
   Invite,
@@ -58,6 +59,7 @@ import {
   insertReset,
   insertSession,
   insertUser,
+  setAvailability,
   listUsers,
   lockSetup,
   revokeResets,
@@ -256,7 +258,18 @@ export function createAccountService(deps: AccountServiceDeps) {
 
     /** 全部成员，按注册的先后。 */
     async listMembers(): Promise<Member[]> {
-      return (await listUsers(db)).map(presentMember);
+      const rows = await listUsers(db);
+      const now = Date.now();
+      return rows.map(({ availability, ...member }) =>
+        availability && (availability.until === undefined || availability.until > now)
+          ? { ...member, availability }
+          : member,
+      );
+    },
+    /** 只更新当前登录成员，写入成功后让团队重新读取列表。 */
+    async updateAvailability(id: string, value: Availability) {
+      if (!(await setAvailability(db, id, value))) throw new AppError("not-found", "没有这个成员");
+      events.publish({ type: "changed", resource: "members" });
     },
 
     /**

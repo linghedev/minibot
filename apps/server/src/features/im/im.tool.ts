@@ -6,6 +6,7 @@ import type { ImService } from "./im.service.ts";
 export function imTool(service: ImService): NonNullable<CallHandlers["im"]> {
   return async (source, args) => {
     const targets = await service.outbound(source.jobId, source.botId, source.callId, args);
+    if (targets === "pending") return "已进入待确认，尚未发送，请勿重复提交。";
     return targets ? JSON.stringify(targets) : "已加入发送队列，请到网页查看送达状态。";
   };
 }

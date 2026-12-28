@@ -5,14 +5,17 @@
  * 结束时那一次写失败的话，退一步只写任务状态，不让它在库里一直是 `running`。
  * Bot 或机器已经被删时这两行可能都不在了（级联删除），更新不到任何行，不算出错；监听函数照样收到通知。
  */
+import { finishRewrite } from "#features/im/drafts.service.ts";
 import type { RunStatus } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import type { LiveRun, LiveRuns } from "./live-runs.ts";
+import { recordMentions } from "./inbox.repository.ts";
 import { updateMessageParts } from "./messages.repository.ts";
 import { finishRun, type RunEnding } from "./runs.repository.ts";
 
 /** 一次已经结束并且写完库的任务，`onEnded` 的监听函数收到它。 */
 export type EndedRun = {
+  workflow?: true;
   id: string;
   chatId: string;
   botId: string;
@@ -53,7 +56,20 @@ export function createRunFinish(deps: {
       try {
         await db.transaction(async (tx) => {
           await updateMessageParts(tx, run.messageId, job.parts);
+          await recordMentions(
+            tx,
+            run.messageId,
+            job.parts.flatMap((p) => (p.kind === "text" ? [p.text] : [])).join("\n"),
+          );
           await finishRun(tx, run.id, ending);
+          if (job.sessionId.startsWith("rewrite-")) {
+            const text = job.parts
+              .slice(job.parts.findLastIndex((p) => p.kind === "tool") + 1)
+              .flatMap((p) => (p.kind === "text" ? [p.text] : []))
+              .join("\n")
+              .trim();
+            await finishRewrite(tx, job.sessionId, job.status === "succeeded" ? text : undefined);
+          }
           await deps.routing.finish(tx, run.id, run.messageId, job.parts, job.status);
         });
       } catch (error) {
@@ -64,6 +80,7 @@ export function createRunFinish(deps: {
       }
       if (job.status === "running") return;
       const done: EndedRun = {
+        ...(run.workflow && { workflow: true }),
         id: run.id,
         chatId: run.chatId,
         botId: run.botId,

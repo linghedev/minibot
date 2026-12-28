@@ -250,7 +250,11 @@ export function Repeat({
   rows,
   focusRow,
   render,
-}: RecordsProps & { render: (row: Values) => ReactNode }) {
+  action,
+}: RecordsProps & {
+  action?: ((id: string) => ReactNode) | undefined;
+  render: (row: Values) => ReactNode;
+}) {
   const pick = selection(view, props, props.group ?? "_id");
   const cap = Number(props.limit) || Infinity;
   const [[start, limit], range] = useState(() => {
@@ -296,7 +300,14 @@ export function Repeat({
             if (e.target === e.currentTarget && e.key === "Enter") pick.select(item);
           }}
         >
-          {render(item.values)}
+          {action ? (
+            <div className="mdoc-row-actions">
+              <div>{render(item.values)}</div>
+              {action(item.id)}
+            </div>
+          ) : (
+            render(item.values)
+          )}
         </div>
       ))}
       {!rows.length && <p className="mdoc-empty">没有符合条件的记录</p>}

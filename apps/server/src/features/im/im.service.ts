@@ -2,6 +2,8 @@
  * 安装和连接生命周期。每个接入独立接收、消费收件箱和投递结果，断开时取消旧实例。
  * 只返回脱敏配置，校验失败不替换现有账号。
  */
+import { trace } from "./drafts.repository.ts";
+import { reviewMessage } from "./drafts.service.ts";
 import { randomUUID } from "node:crypto";
 import type { CallArgs } from "@minibot/protocol";
 import {
@@ -289,7 +291,8 @@ export function createImService(deps: {
             throw new AppError("invalid", "该平台只支持发送文字，请到 minibot 网页查看成果文件");
           const base = { messageId, runId, kind: "explicit" as const };
           const key = "tool:" + runId + ":" + callId;
-          await enqueueReply(tx, { place, app, event }, { ...base, text: args.text, key });
+          const batch: queue.Draft[] = [];
+          await enqueueReply(tx, { place, app, event }, { ...base, text: args.text, key }, batch);
           if (args.fileId) {
             const file = await queue.artifact(tx, runId, args.fileId);
             if (!file) throw new AppError("invalid", "只能发送本次任务已交付的成果");
@@ -297,9 +300,10 @@ export function createImService(deps: {
               tx,
               { place, app, event },
               { ...base, text: "", fileId: file.id, fileName: file.name, key: key + ":file" },
+              batch,
             );
           }
-          return;
+          return (await reviewMessage(tx, botId, batch)) ? "pending" : undefined;
         }
         if (args.action === "send")
           throw new AppError("invalid", "目标无效或未授权，请用 list 检查可用会话");
@@ -324,9 +328,15 @@ export function createImService(deps: {
         });
       });
     },
-    retry: (id: string) =>
+    retry: (id: string, member: import("@minibot/protocol/api").Member) =>
       db.transaction(async (tx) => {
         const row = await queue.retry(tx, id);
+        await trace(tx, row, {
+          actor: member.name,
+          actorId: member.id,
+          at: Date.now(),
+          action: "补发",
+        });
         await repo.installation(tx, row.appId, row.version);
         const target = await repo.place(tx, row.placeId);
         if (

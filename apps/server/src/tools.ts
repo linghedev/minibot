@@ -21,11 +21,14 @@ import { skillTool } from "#features/skills/skill.tool.ts";
 import type { SkillsService } from "#features/skills/skills.service.ts";
 import type { ImService } from "#features/im/im.service.ts";
 import { imTool } from "#features/im/im.tool.ts";
+import { tableTool } from "#features/tables/tables.tool.ts";
+import type { TablesService } from "#features/tables/tables.service.ts";
 import { teamMemoryTool } from "#features/team-memory/team-memory.tool.ts";
 import type { TeamMemoryService } from "#features/team-memory/team-memory.service.ts";
 
 /** 处理函数用到的各功能的 service。 */
 export type CallDeps = {
+  drafts: import("#features/im/drafts.service.ts").DraftsService;
   runs: RunsService;
   devices: DeviceOperations;
   im: ImService;
@@ -33,6 +36,7 @@ export type CallDeps = {
   routines: RoutinesService;
   skills: SkillsService;
   connections: ConnectionsService;
+  tables: TablesService;
   teamMemory: TeamMemoryService;
 };
 
@@ -44,8 +48,23 @@ export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
     device: (source, args) => deps().devices.call(source, args),
     delegate_task: (source, args) => deps().runs.delegate(source, args),
-    im: (source, args) => imTool(deps().im)(source, args),
-    doc: (source, args) => docTool(deps().docs)(source, args),
+    im: async (source, args) => {
+      if (source.sessionId.startsWith("rewrite-")) return "重写时请直接回复正文";
+      return imTool(deps().im)(source, args);
+    },
+    doc: async (source, args) => {
+      if (source.sessionId.startsWith("rewrite-")) return "重写时请直接回复正文";
+      if (
+        await deps().drafts.reviewDoc(
+          source.botId,
+          source.jobId,
+          source.callId ?? crypto.randomUUID(),
+          args,
+        )
+      )
+        return JSON.stringify({ pending: true, message: "已进入待确认，尚未发布，请勿重复提交。" });
+      return docTool(deps().docs)(source, args);
+    },
     routine: (source, args) => routineTool(deps().routines)(source, args),
     skill: (source, args) => skillTool(deps().skills)(source, args),
     mcp: (source, args) => mcpTool(deps().connections)(source, args),
@@ -53,6 +72,7 @@ export function callHandlers(deps: () => CallDeps): CallHandlers {
     read_result: (source, args) => deps().connections.readResult(source, args),
     mcp_discover: (source) => deps().connections.discover(source),
     mcp_tool: (source, args) => mcpToolTool(deps().connections)(source, args),
+    shared_table: (source, args) => tableTool(deps().tables, source, args),
     team_memory: (source, args) => teamMemoryTool(deps().teamMemory)(source, args),
   };
 }

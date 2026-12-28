@@ -113,8 +113,44 @@ describe("聊天软件接入", { skip: skipWithoutDatabase }, () => {
     assert.equal(await receiver.stop?.(progress.key, "mallory", "g1", progressId), false);
     assert.equal(await receiver.stop?.(progress.key, "alice", "g2", progressId), false);
     assert.equal(await receiver.stop?.(progress.key, "alice", "g1", "wrong"), false);
-    finish("发布完成");
+    finish("待审初稿");
+    const drafts = async () =>
+      (await web.get<import("@minibot/protocol/api").DraftInbox>("/api/drafts")).body.items;
+    await until(async () => !!(await drafts()).length);
+    const draft = (await drafts())[0]!;
+    assert.equal(draft.text, "待审初稿");
+    assert.match(draft.target, /项目组/);
+    assert.equal(
+      sent.some((m) => m.text === "待审初稿"),
+      false,
+    );
+    const decision = "/api/drafts/" + draft.id;
+    assert.equal(
+      (await web.post(decision, { action: "edit", version: 1, text: "发布完成" })).status,
+      200,
+    );
+    assert.equal(
+      (await web.post(decision, { action: "approve", version: 1, text: "旧版" })).status,
+      409,
+    );
+    const approve = () => web.post(decision, { action: "approve", version: 2, text: "发布完成" });
+    assert.deepEqual(
+      (await Promise.all([approve(), approve()])).map((r) => r.status).toSorted(),
+      [200, 409],
+    );
+    assert.equal((await drafts())[0]!.history[1]!.actor, "小王");
+    assert.equal(
+      (
+        await web.put("/api/drafts/policy/" + bot.id, {
+          reply: true,
+          notice: false,
+          document: true,
+        })
+      ).status,
+      200,
+    );
     await until(() => sent.some((m) => m.text === "发布完成"));
+    await until(async () => (await drafts())[0]?.history.at(-1)?.action === "已送达");
     assert.equal(sent.filter((m) => m.text === "发布完成").length, 1);
     assert.equal(sent.find((m) => m.text === "发布完成")?.edit, progressId);
     assert.equal(await receiver.stop?.(progress.key, "alice", "g1", progressId), false);
@@ -178,17 +214,44 @@ describe("聊天软件接入", { skip: skipWithoutDatabase }, () => {
       (await call("reply", { action: "send", target: place.placeId, text: "已通知项目组" })).ok,
       true,
     );
+    await web.put("/api/drafts/policy/" + bot.id, { reply: true, notice: true, document: true });
+    const held = await call("notice", { action: "send", target: place.placeId, text: "明天停服" });
+    assert.match(held.content, /待确认/);
+    const notice = (await drafts())[0]!;
+    assert.equal(notice.kind, "notice");
+    assert.equal(notice.text, "明天停服");
+    assert.equal(
+      (await web.post("/api/drafts/" + notice.id, { action: "discard", version: 1 })).status,
+      200,
+    );
     finish("不重复发送");
     await until(() => sent.some((m) => m.text === "已通知项目组"));
     assert.equal(sent.filter((m) => m.text === "已通知项目组").length, 1);
     assert.ok(
-      !(await receipts()).some((r) => ["不应入队", "不能转发", "不重复发送"].includes(r.text)),
+      !(await receipts()).some((r) =>
+        ["不应入队", "不能转发", "不重复发送", "明天停服"].includes(r.text),
+      ),
     );
+    await send("rewrite", "起草内容", group);
+    await until(() => jobs().length === 4);
+    finish("周一见");
+    await until(async () => (await drafts()).length === 3);
+    const rewritePath = "/api/drafts/" + (await drafts())[0]!.id;
+    assert.equal(
+      (await web.post(rewritePath, { action: "return", version: 1, note: "改到周二" })).status,
+      200,
+    );
+    assert.match(jobs().at(-1)!.prompt, /改到周二/);
+    finish("周二见");
+    await until(async () => (await drafts())[0]?.text === "周二见");
+    assert.equal((await web.post(rewritePath, { action: "discard", version: 3 })).status, 200);
+    assert.equal((await drafts())[0]!.state, "discarded");
+    assert.ok(!sent.some((m) => m.text === "周一见" || m.text === "周二见"));
     host.close();
     await app.persist.settled();
     await send("offline", "请检查工作环境", group);
     await until(() => sent.some((o) => o.text.includes("任务未执行")));
-    assert.equal(jobs().length, 3);
+    assert.equal(jobs().length, 5);
     assert.equal(
       (await page()).filter((m) =>
         m.parts.some((p) => p.kind === "text" && p.text === "请检查工作环境"),
@@ -201,7 +264,7 @@ describe("聊天软件接入", { skip: skipWithoutDatabase }, () => {
     assert.equal(receiver.signal.aborted, true);
     assert.equal((await apps())[0]?.state, "off");
     assert.ok(!JSON.stringify(await page()).includes(code));
-    assert.equal(jobs().length, 3);
+    assert.equal(jobs().length, 5);
     const reconnect = await web.post<ImApp>(base, {
       platform: "feishu",
       appId: "cli_a",
@@ -232,6 +295,6 @@ describe("聊天软件接入", { skip: skipWithoutDatabase }, () => {
       (await page()).filter((m) => JSON.stringify(m.parts).includes("服务器状态变化")).length,
       1,
     );
-    assert.equal(jobs().length, 3);
+    assert.equal(jobs().length, 5);
   });
 });

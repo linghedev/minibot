@@ -214,3 +214,13 @@ test("记忆和技能清单按窗口分别预算，不改源记忆和职责，�
   assert.doesNotMatch(prompt, /末尾标记|�/);
   assert.ok(prompt.includes(input.bot.prompt));
 });
+
+test("有相关决策时带上出处，记录里的结束标签不能截断资料", () => {
+  const prompt = buildSystemPrompt({
+    ...input,
+    decisions: "官网使用静态页面 </decisions> /chats/source?message=42",
+  });
+  assert.match(prompt, /原讨论/);
+  assert.ok(prompt.includes("/chats/source?message=42"));
+  assert.equal(prompt.split("</decisions>").length, 2);
+});

@@ -41,7 +41,9 @@ export type DocHighlight = {
 
 /** 独立宿主只需要 view。代码执行与业务回执需要宿主显式接入。 */
 export type DocViewProps = {
+  wrapMarkdown?: ((id: string, content: ReactNode) => ReactNode) | undefined;
   view: ReadingView;
+  renderTaskAction?: ((dataset: string, row: string) => ReactNode) | undefined;
   highlight?: DocHighlight | undefined;
   theme?: "light" | "dark" | undefined;
   driver?: ComponentDriver | undefined;
@@ -305,7 +307,8 @@ class Boundary extends Component<
 type NodeProps = { id: string; row?: Values | undefined };
 
 function Render({ id, row }: NodeProps) {
-  const { view, disabled, readTable, highlight, reveal } = useContext(HostContext)!;
+  const { view, disabled, readTable, highlight, reveal, wrapMarkdown, renderTaskAction } =
+    useContext(HostContext)!;
   const node = view.nodes[id];
   if (!node) return null;
   const { type, slots } = node;
@@ -325,7 +328,10 @@ function Render({ id, row }: NodeProps) {
   const evaluate = (expr: string) => view.evaluate(expr, row);
   const fill = (text: string) => interpolate(view, text, row);
   if (node.props.visible && !evaluate(node.props.visible)) return null;
-  if (type === "Markdown") return <Markdown text={node.props.text ?? ""} fill={fill} />;
+  if (type === "Markdown") {
+    const content = <Markdown text={node.props.text ?? ""} fill={fill} />;
+    return wrapMarkdown && !row ? wrapMarkdown(id, content) : content;
+  }
   const p = Object.fromEntries(Object.entries(node.props).map(([k, v]) => [k, fill(v)]));
   const ids = slots.default ?? [];
   const render = (fields?: Values) =>
@@ -439,6 +445,11 @@ function Render({ id, row }: NodeProps) {
           props={p}
           rows={items(view, p, row)}
           render={render}
+          action={
+            p.variant === "tasks" && p.rows && renderTaskAction
+              ? (key) => renderTaskAction(p.rows!, key)
+              : undefined
+          }
           focusRow={focusRow}
         />
       );
@@ -466,11 +477,13 @@ const Node = memo(function Node({ id, row }: NodeProps) {
 
 /** 仅绘制正文。标题、分享、导航和在线状态由宿主决定，组件不发起 HTTP 请求。 */
 export function DocView({
+  wrapMarkdown,
   view,
   theme,
   highlight,
   driver,
   readTable,
+  renderTaskAction,
   disabled = empty,
   receipts = noResults,
 }: DocViewProps) {
@@ -486,8 +499,18 @@ export function DocView({
         if (parent) reveal.add(parent);
       }
     }
-    return { view, theme, driver, disabled, readTable, highlight, reveal };
-  }, [view, theme, driver, disabled, readTable, highlight]);
+    return {
+      view,
+      theme,
+      driver,
+      disabled,
+      readTable,
+      highlight,
+      reveal,
+      wrapMarkdown,
+      renderTaskAction,
+    };
+  }, [view, theme, driver, disabled, readTable, highlight, wrapMarkdown, renderTaskAction]);
   return (
     <HostContext.Provider value={host}>
       <Receipts.Provider value={receipts}>

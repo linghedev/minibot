@@ -1,7 +1,8 @@
 /**
  * `/ws` 上的消息：server 推给网页的事件，和网页发给 server 的消息。一条 WebSocket 消息是一个 JSON。
  */
-import type { Message, Part, Run } from "./messages.ts";
+import type { ReadState } from "./chats.ts";
+import type { Message, Part, Run, ReactionBody } from "./messages.ts";
 import type { LoginStep } from "./providers.ts";
 
 /**
@@ -10,14 +11,40 @@ import type { LoginStep } from "./providers.ts";
  * `deliverables` 是成果（全团队的和每个 Bot 的都重新取，D2）；`skills`（D4）、`connections`（D5，含状态和工具清单）。
  */
 export type ChangedResource =
+  | "oncall"
+  | "time-logs"
+  | "kanbanTodos"
   | "devices"
+  | "sprints"
+  | "retros"
   | "machines"
   | "bots"
+  | "projects"
   | "chats"
+  | "roles"
+  | "roleHandoffs"
+  | "approvals"
+  | "blockers"
+  | "standups"
+  | "nudges"
   | "members"
+  | "todos"
   | "settings"
+  | "knowledge"
+  | "bookmarks"
+  | "announcements"
+  | "goals"
+  | "tables"
+  | "incidents"
+  | "milestones"
+  | "requests"
+  | "agendas"
+  | "canned-replies"
   | "memory"
+  | "bugs"
+  | "snippets"
   | "providers"
+  | "tags"
   | "deliverables"
   | "skills"
   | "connections";
@@ -42,7 +69,10 @@ export type ChangedResource =
 export type ServerEvent =
   | { type: "device.request"; id: string; status: import("./devices.ts").DeviceStatus }
   | { type: "doc.changed"; docId: string; seq: number; allVersions?: boolean }
+  | ({ type: "reaction"; chatId: string; messageId: string; memberId: string } & ReactionBody)
   | { type: "message"; message: Message }
+  | { type: "message.revised"; message: Message }
+  | { type: "message.updated"; message: Message }
   | { type: "part.delta"; chatId: string; messageId: string; index: number; text: string }
   | { type: "part"; chatId: string; messageId: string; index: number; part: Part }
   | {
@@ -56,8 +86,11 @@ export type ServerEvent =
     }
   | { type: "machine"; machineId: string; online: boolean; lastSeenAt: number }
   | { type: "changed"; resource: ChangedResource }
+  | { type: "changed"; resource: "pins"; chatId: string }
   | { type: "changed"; resource: "routines"; botId: string }
-  | { type: "read"; chatId: string; readAt: number; unread: boolean }
+  /** 通知团队重新取人数。事件不含读者身份，名单只在作者查询时返回。 */
+  | { type: "receipts"; chatId: string }
+  | ({ type: "read"; chatId: string; readAt: number } & ReadState)
   | { type: "login"; loginId: string; providerId: string; step: LoginStep };
 
 /** 网页对接入模型某一步的回答：`choose` 答接入方式的 `id`，`prompt` 答填的内容，`select` 答选中的那一项，`open-url` 答粘贴回来的地址。 */

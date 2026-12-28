@@ -12,8 +12,15 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { Poll, CreatePoll, PollAction } from "./polls.ts";
+import type { TeamRole, RoleHandoff, RoleBody, HandoffBody } from "./roles.ts";
+import type { Project, NewProject, ProjectChange, ProjectDetail } from "./projects.ts";
+import type { Handoff, HandoffSummary, PublishHandoff } from "./handoffs.ts";
+import type { CreateIncident, Incident, IncidentAction } from "./incidents.ts";
+import type { SaveInput, SavedItem } from "./saved.ts";
 import type {
   AccountBody,
+  Availability,
   ChangePasswordBody,
   Invite,
   InviteStatus,
@@ -25,31 +32,78 @@ import type {
   SessionState,
   SignedIn,
 } from "./account.ts";
+import type { CreateApproval, DecideApproval, TeamApproval } from "./approvals.ts";
+import type { BlueprintApi } from "./blueprints.ts";
+import type { Blocker, CreateBlocker, ResolveBlocker } from "./blockers.ts";
+import type { GlobalSearchQuery, SearchResults } from "./search.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
   ChatImpact,
+  Branch,
+  OpenBranch,
+  ResolveBranch,
   CreateChatBody,
   MarkReadBody,
+  ReceiptBody,
+  MessageReceipt,
+  ReminderList,
+  ReminderBody,
   ReadState,
+  UnreadSummary,
   UpdateChatBody,
 } from "./chats.ts";
 import type { Connection, FillSecretBody } from "./connections.ts";
 import type { DeviceApi } from "./devices.ts";
+import type { ReleaseApi } from "./releases.ts";
 import type { DocApi } from "./docs.ts";
-import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
+import type { WeeklyDraft, WeeklyReport, WeeklySummary } from "./weekly.ts";
+import type {
+  Artifact,
+  ArtifactProject,
+  Deliverable,
+  DeliverablesQuery,
+  FileRef,
+  FileUsage,
+} from "./files.ts";
+import type { Retro, NewRetro, RetroChange } from "./retros.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
   Message,
   MessagePage,
+  MessageReference,
+  SetPinBody,
   MessagesQuery,
+  InboxItem,
+  InboxUpdate,
   MessageSearchPage,
+  ReviseMessageBody,
+  EditMessageBody,
+  ForwardMessageBody,
+  ReactionBody,
   RetryMessageBody,
   SearchMessagesQuery,
+  ScheduledMessage,
   SendMessageBody,
+  Comparison,
+  ComparisonBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
-import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
+import type { KanbanTodo, KanbanTodoBody } from "./kanbanTodos.ts";
+import type { TimeLog, TimeLogBody } from "./time-logs.ts";
+import type { OncallChange, OncallRoster } from "./oncall.ts";
+import type { Sprint, SprintInput, SprintItemInput, SprintStatusChange } from "./sprints.ts";
+import type { CalendarBody, CalendarRecord } from "./calendar.ts";
+import type {
+  Routine,
+  TriggerResult,
+  UpdateRoutineBody,
+  CreateHook,
+  HookFilter,
+  HookEvent,
+  HookResult,
+} from "./routines.ts";
+import type { StandupBody, StandupDay, StandupQuery } from "./standups.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
   DraftDecision,
@@ -59,7 +113,26 @@ import type {
   SkillFileContent,
   SkillFileQuery,
 } from "./skills.ts";
+import type { KnowledgeApi } from "./knowledge.ts";
+import type { IntakeApi } from "./intake.ts";
 import type { ImApi } from "./im.ts";
+import type { Bookmark, BookmarkBody, CreateBookmarkBody } from "./bookmarks.ts";
+import type { Term, TermInput } from "./glossary.ts";
+import type { Announcement, AnnouncementDraft } from "./announcements.ts";
+import type { Goal, GoalBody } from "./goals.ts";
+import type { TeamSkill, TeamSkillBody, RunTeamSkillBody } from "./team-skills.ts";
+import type { Decision, DecisionInput, DecisionDraft } from "./decisions.ts";
+import type { SharedTable, TableChange, TableRecord } from "#common/tables.ts";
+import type { Bug, CreateBug, UpdateBug } from "./bugs.ts";
+import type { Milestone, MilestoneBody } from "./milestones.ts";
+import type { ReleaseChange, ReleaseCheck } from "./release-checks.ts";
+import type { PoolRequest, CreateRequest, UpdateRequest } from "./requests.ts";
+import type { Snippet, CreateSnippetBody } from "./snippets.ts";
+import type { Nudge, CreateNudgeBody } from "./nudges.ts";
+import type { Agenda, AgendaChange, CreateAgenda } from "./agendas.ts";
+import type { CreateMeeting, Meeting, MeetingSummary, ReviewMeeting } from "./meetings.ts";
+import type { CannedReply, CannedReplyBody } from "./canned-replies.ts";
+import type { TeamTodo, SubtaskBody, SubtaskPatch } from "./todos.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -68,7 +141,19 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = ImApi & DocApi;
+type ExtensionApi = import("./chatTaskTodos.ts").ChatTaskTodoApi &
+  ReleaseApi &
+  BlueprintApi &
+  import("./drafts.ts").DraftApi &
+  IntakeApi & {
+    "GET /api/tags": { response: import("./tags.ts").TagLibrary };
+    "POST /api/tags": { body: import("./tags.ts").TagChange; response: Ok };
+  } & KnowledgeApi & {
+    "GET /api/calendar": { response: CalendarRecord[] };
+    "POST /api/calendar": { body: CalendarBody; response: CalendarRecord };
+    "PATCH /api/calendar/:id": { body: Pick<CalendarRecord, "done">; response: CalendarRecord };
+  } & ImApi &
+  DocApi;
 
 /**
  * v1 的全部 HTTP 接口：键是「方法 路径」，`body` 是请求体（没有这个字段就是不带请求体），`query` 是查询参数，
@@ -76,7 +161,26 @@ type ExtensionApi = ImApi & DocApi;
  * 除注明「不用登录」的以外都要登录。模型转发 `POST /api/stream` 给 runner 用，格式由 pi 决定，不在这里。
  */
 export type Api = ExtensionApi &
+  import("./workflows.ts").WorkflowApi &
   DeviceApi & {
+    "GET /api/team-skills": { response: TeamSkill[] };
+    "POST /api/team-skills": { body: TeamSkillBody; response: { id: string } };
+    "PUT /api/team-skills/:id": { body: TeamSkillBody; response: { id: string } };
+    "POST /api/team-skills/:id/run": { body: RunTeamSkillBody; response: { messageId: string } };
+    /** 只列出当前成员发起或负责处理的审批。 */
+    "GET /api/approvals": { response: TeamApproval[] };
+    /** 发起后由指定成员决定。 */
+    "POST /api/approvals": { body: CreateApproval; response: Ok };
+    /** 只接受待审批事项。 */
+    "POST /api/approvals/:id/decision": { body: DecideApproval; response: Ok };
+    "GET /api/sprints": { response: Sprint[] };
+    "POST /api/sprints": { body: SprintInput; response: { id: string } };
+    "POST /api/sprint-items": { body: SprintItemInput; response: Ok };
+    "PATCH /api/sprint-items": { body: SprintStatusChange; response: Ok };
+    "GET /api/saved": { response: SavedItem[] };
+    "POST /api/saved": { body: SaveInput; response: Ok };
+    "PATCH /api/saved/:id": { body: { done: boolean }; response: Ok };
+    "DELETE /api/saved/:id": { response: Ok };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 
@@ -88,8 +192,44 @@ export type Api = ExtensionApi &
     "POST /api/login": { body: LoginBody; response: SignedIn };
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
+    /** 分工目录包含未填写的成员和 Bot。 */
+    "GET /api/roles": { response: TeamRole[] };
+    "PUT /api/roles/:kind/:id": { body: RoleBody; response: Ok };
+    "GET /api/role-handoffs": { response: RoleHandoff[] };
+    "POST /api/role-handoffs": { body: HandoffBody; response: Ok };
+    "DELETE /api/role-handoffs/:id": { response: Ok };
+    "GET /api/standups": { query: StandupQuery; response: StandupDay };
+    "PUT /api/standups": { body: StandupBody; response: Ok };
+    "GET /api/nudges": { response: Nudge[] };
+    "POST /api/nudges": { body: CreateNudgeBody; response: Ok };
+    "POST /api/nudges/:id/handle": { response: Ok };
+    "DELETE /api/nudges/:id": { response: Ok };
+    /** 团队看板按建立时间倒序。 */
+    "GET /api/kanban-todos": { response: KanbanTodo[] };
+    "POST /api/kanban-todos": { body: KanbanTodoBody; response: KanbanTodo };
+    "PATCH /api/kanban-todos/:id": { body: Pick<KanbanTodoBody, "status">; response: KanbanTodo };
+    "PUT /api/kanban-todos/:id": { body: KanbanTodoBody; response: KanbanTodo };
+    "POST /api/kanban-todos/:id/dispatch": { body: { botId: string }; response: KanbanTodo };
+    /** 团队共用，写入后广播 changed: todos。 */
+    "GET /api/todos": { response: TeamTodo[] };
+    "POST /api/todos": { body: Pick<TeamTodo, "title">; response: { id: string } };
+    "POST /api/todos/:id/subtasks": { body: SubtaskBody; response: { id: string } };
+    "PATCH /api/subtasks/:id": { body: SubtaskPatch; response: Ok };
+    "DELETE /api/subtasks/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
+    "GET /api/blockers": { response: Blocker[] };
+    "POST /api/blockers": { body: CreateBlocker; response: Ok };
+    "POST /api/blockers/:id/resolve": { body: ResolveBlocker; response: Ok };
     "GET /api/members": { response: Member[] };
+    "PUT /api/members/me/availability": { body: Availability; response: Ok };
+    /** 全团队工时，日期倒序。 */
+    "GET /api/time-logs": { response: TimeLog[] };
+    /** 以当前成员身份记录工时。 */
+    "POST /api/time-logs": { body: TimeLogBody; response: Ok };
+    /** 只能修改自己的工时。 */
+    "PUT /api/time-logs/:id": { body: TimeLogBody; response: Ok };
+    /** 只能删除自己的工时。 */
+    "DELETE /api/time-logs/:id": { response: Ok };
     /** 生成一条邀请。 */
     "POST /api/invites": { response: Invite };
     /** 不用登录。邀请页打开时调它；邀请不存在、用过、过期都是 200 加 `valid: false`。 */
@@ -116,6 +256,9 @@ export type Api = ExtensionApi &
      */
     "POST /api/resets/:token/accept": { body: ResetPasswordBody; response: SignedIn };
 
+    "GET /api/retros": { response: Retro[] };
+    "POST /api/retros": { body: NewRetro; response: Retro };
+    "PATCH /api/retros/:id": { body: RetroChange; response: Retro };
     /** 工作环境及待确认的旧机器，主机排第一。个人和共享设备不在此列。 */
     "GET /api/machines": { response: Machine[] };
     /** 改名。 */
@@ -139,12 +282,35 @@ export type Api = ExtensionApi &
     "DELETE /api/bots/:id": { response: Ok };
 
     /** 对话列表：每个 Bot 自己的对话和全部群聊，带当前成员的未读状态（D3）。 */
+    "GET /api/projects": { response: Project[] };
+    "POST /api/projects": { body: NewProject; response: Project };
+    "GET /api/projects/:id": { response: ProjectDetail };
+    "PATCH /api/projects/:id": { body: ProjectChange; response: Ok };
+    "GET /api/chats/:id/branches": { response: Branch[] };
+    "POST /api/chats/:id/branches": { body: OpenBranch; response: Branch };
+    "PATCH /api/branches/:id": { body: ResolveBranch; response: Ok };
+    "POST /api/branches/:id/conclusion": { body: MarkReadBody; response: Message };
     "GET /api/chats": { response: Chat[] };
+    /** 当前成员的提醒，包括已到期但还没确认的消息。 */
+    "GET /api/reminders": { response: ReminderList };
+    /** 设置或更改本人对这条消息的提醒。 */
+    "PUT /api/reminders/:id": { body: ReminderBody; response: Ok };
+    /** 取消或确认本人对这条消息的提醒。 */
+    "DELETE /api/reminders/:id": { response: Ok };
     /**
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
      */
+    "GET /api/chats/:id/unread": { response: UnreadSummary };
     "POST /api/chats/:id/read": { body: MarkReadBody; response: ReadState };
+    /** 只返回当前成员可见的选择和名单。 */
+    "GET /api/chats/:id/polls": { response: Poll[] };
+    /** 在群聊里同时发布通知。 */
+    "POST /api/chats/:id/polls": { body: CreatePoll; response: Poll };
+    /** 改票、结束或写回最终结果。 */
+    "POST /api/chats/:id/polls/action": { body: PollAction; response: Poll };
+    "GET /api/chats/:id/receipts": { response: MessageReceipt[] };
+    "POST /api/chats/:id/receipts": { body: ReceiptBody; response: Ok };
     /** 建一个群聊。 */
     "POST /api/chats": { body: CreateChatBody; response: Chat };
     /** 编辑群聊名称、成员和默认负责人。没有这个对话时 404；是 Bot 自己的对话时 409。成功后发 `changed: chats`。 */
@@ -156,23 +322,45 @@ export type Api = ExtensionApi &
      * Bot 自己的对话不能删（它跟着 Bot 走），409；没有这个对话时 404。成功后发 `changed: chats`，有例行任务被删时还有 `changed: routines`。
      */
     "DELETE /api/chats/:id": { response: Ok };
+    /** 登录成员可见的跨类型搜索。 */
+    "GET /api/search": { query: GlobalSearchQuery; response: SearchResults };
     /** 全团队或单个对话中的消息正文搜索。 */
+    "GET /api/inbox": { response: InboxItem[] };
+    "POST /api/inbox/:id": { body: InboxUpdate; response: Ok };
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */
+    "GET /api/chats/:id/pins": { response: MessageReference[] };
+    "POST /api/chats/:id/pins": { body: SetPinBody; response: Ok };
     "GET /api/chats/:id/messages": { query: MessagesQuery; response: MessagePage };
+    "GET /api/chats/:id/comparison": { response: Comparison | null };
+    "POST /api/chats/:id/comparison": { body: ComparisonBody; response: Comparison };
     /**
      * 发一条消息，返回存下来的这条消息。被唤醒的 Bot 的回复随后从 `/ws` 来；
      * Bot 正在这个对话里执行时，这条消息算插话，不会有新的回复（PRD C-4）。
      * 附件（D7）：超过 10 个、有不认识的 id、某个 id 已经用在别的消息里时 400，消息不存。发消息的人自己读到了这条（D3）。
      */
+    "GET /api/scheduled-messages": { response: ScheduledMessage[] };
+    "POST /api/chats/:id/scheduled-messages": {
+      body: Pick<ScheduledMessage, "sendAt" | "body">;
+      response: Ok;
+    };
+    "PATCH /api/scheduled-messages/:id": { body: Pick<ScheduledMessage, "sendAt">; response: Ok };
+    "DELETE /api/scheduled-messages/:id": { response: Ok };
     "POST /api/chats/:id/messages": { body: SendMessageBody; response: Message };
 
     /** 在原回复上重试。任务已更换、正在执行或需要核对操作结果时返回 409。 */
+    "PATCH /api/messages/:id": { body: ReviseMessageBody | EditMessageBody; response: Message };
+    "DELETE /api/messages/:id": { response: Message };
+    "POST /api/messages/:id/forward": { body: ForwardMessageBody; response: Message[] };
+    "POST /api/messages/:id/reaction": { body: ReactionBody; response: Ok };
     "POST /api/messages/:id/retry": { body: RetryMessageBody; response: Ok };
 
     /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */
     "POST /api/runs/:id/stop": { response: Ok };
 
+    /** 按团队日期列出全部班次。 */
+    "GET /api/oncall": { response: OncallRoster };
+    "POST /api/oncall": { body: OncallChange; response: Ok };
     /** 一个 Bot 名下的例行任务，按创建的先后排。 */
     "GET /api/bots/:id/routines": { response: Routine[] };
     /** 启用或停用。 */
@@ -181,15 +369,93 @@ export type Api = ExtensionApi &
     "DELETE /api/routines/:id": { response: Ok };
     /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
     "POST /api/routines/:id/trigger": { response: TriggerResult };
+    "GET /api/triggers": { response: Routine[] };
+    "POST /api/triggers": { body: CreateHook; response: Routine };
+    "PATCH /api/triggers/:id": { body: { filter: HookFilter }; response: Routine };
+    "GET /api/triggers/:id/events": { response: HookEvent[] };
+    "POST /api/trigger-events/:id/replay": { response: HookResult };
+
+    "GET /api/bookmarks": { response: Bookmark[] };
+    "POST /api/bookmarks": { body: CreateBookmarkBody; response: { id: string } };
+    "PUT /api/bookmarks/:id": { body: BookmarkBody; response: Ok };
+    "DELETE /api/bookmarks/:id": { response: Ok };
+    "GET /api/glossary": { response: Term[] };
+    "POST /api/glossary": { body: TermInput; response: Term };
+    "PATCH /api/glossary/:id": { body: TermInput; response: Term };
+    "DELETE /api/glossary/:id": { response: Ok };
+    "GET /api/announcements": { response: Announcement[] };
+    "POST /api/announcements": { body: AnnouncementDraft; response: Ok };
+    "PATCH /api/announcements/:id": { body: AnnouncementDraft; response: Ok };
+    "POST /api/announcements/:id/read": { body: { version: number }; response: Ok };
+    "POST /api/announcements/:id/archive": { response: Ok };
+    "GET /api/goals": { response: Goal[] };
+    "POST /api/goals": { body: GoalBody; response: Goal };
+    "PATCH /api/goals/:id": { body: GoalBody & { version: number }; response: Goal };
+    "DELETE /api/goals/:id": { response: Ok };
+    /** 全团队共享表和记录。 */
+    "GET /api/tables": { response: SharedTable[] };
+    /** 仅返回本次写入的行，建表和添加列时为空数组。 */
+    "POST /api/tables": { body: TableChange; response: TableRecord[] };
+
+    /** 团队共享，按目标日期升序返回。 */
+    "GET /api/milestones": { response: Milestone[] };
+    "POST /api/milestones": { body: MilestoneBody; response: Milestone };
+    "PUT /api/milestones/:id": { body: MilestoneBody; response: Milestone };
+    "DELETE /api/milestones/:id": { response: Ok };
+    "GET /api/release-checks": { response: ReleaseCheck[] };
+    "POST /api/release-checks": { body: ReleaseChange; response: ReleaseCheck };
+    "GET /api/requests": { response: PoolRequest[] };
+    "POST /api/requests": { body: CreateRequest; response: PoolRequest };
+    "PATCH /api/requests/:id": { body: UpdateRequest; response: PoolRequest };
+    "GET /api/snippets": { response: Snippet[] };
+    "POST /api/snippets": { body: CreateSnippetBody; response: Ok };
+    "PUT /api/snippets/:id": { body: Omit<CreateSnippetBody, "messageId">; response: Ok };
+    "DELETE /api/snippets/:id": { response: Ok };
+
+    "GET /api/agendas": { response: Agenda[] };
+    "POST /api/agendas": { body: CreateAgenda; response: Agenda };
+    "PATCH /api/agendas/:id": { body: AgendaChange; response: Agenda };
+    /** 全团队的会议历史和已确认的决定、待办。 */
+    "GET /api/meetings": { response: MeetingSummary[] };
+    "POST /api/meetings": { body: CreateMeeting; response: Meeting };
+    "GET /api/meetings/:id": { response: Meeting };
+    "PATCH /api/meetings/:id": { body: ReviewMeeting; response: Meeting };
+
+    /** 常用回复由团队成员共同维护。 */
+    "GET /api/canned-replies": { response: CannedReply[] };
+    "POST /api/canned-replies": { body: CannedReplyBody; response: CannedReply };
+    "PUT /api/canned-replies/:id": { body: CannedReplyBody; response: CannedReply };
+    "DELETE /api/canned-replies/:id": { response: Ok };
 
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
+    "GET /api/incidents": { response: Incident[] };
+    "POST /api/incidents": { body: CreateIncident; response: Incident };
+    "POST /api/incidents/:id/actions": { body: IncidentAction; response: Incident };
     "GET /api/memory": { response: TeamMemory };
+    "GET /api/decisions": { response: Decision[] };
+    "GET /api/decisions/draft/:id": { response: DecisionDraft };
+    "POST /api/decisions": { body: DecisionInput; response: Ok };
+    "POST /api/decisions/:id/replace": { body: { replacedBy: string }; response: Ok };
+    "GET /api/bugs": { response: Bug[] };
+    "POST /api/bugs": { body: CreateBug; response: Ok };
+    "PATCH /api/bugs/:id": { body: UpdateBug; response: Ok };
 
+    "GET /api/artifacts": { response: Artifact[] };
+    "PUT /api/artifacts/project": { body: ArtifactProject; response: Ok };
+    /** 交接包详情按新到旧返回最近两版。 */
+    "GET /api/handoffs": { response: HandoffSummary[] };
+    "GET /api/handoffs/:id": { response: Handoff[] };
+    "POST /api/handoffs": { body: PublishHandoff; response: Handoff };
     /**
      * D2：全团队的成果，最新的在前。分页见 `DeliverablesQuery`：写了 `limit` 时最多返回这么多，返回的不足 `limit` 份就是取完了。
      * `before` 不是现有成果的 id 时 400。
      */
     "GET /api/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
+    "GET /api/weekly": { response: WeeklySummary[] };
+    "GET /api/weekly/:id": { response: WeeklyReport };
+    "POST /api/weekly/draft": { body: Pick<WeeklyDraft, "start">; response: WeeklyDraft };
+    "POST /api/weekly": { body: WeeklyDraft; response: WeeklyReport };
+
     /** D2：一个 Bot 交付过的成果。只搜索文件名和说明，分页同团队资料库，没有这个 Bot 时 404。 */
     "GET /api/bots/:id/deliverables": { query: DeliverablesQuery; response: Deliverable[] };
     /**

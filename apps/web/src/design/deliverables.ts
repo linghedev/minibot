@@ -165,7 +165,7 @@ export function designDeliverMessage(chatId: string, botId: string, now: number)
       ok("t5", "~/.minibot/bots/b/outputs/cpu-24h.png"),
       {
         kind: "text",
-        text: "磁盘 /data 用了 87%，内存正常。详情见报告。\n\n近 24 小时的 CPU：\n![近 24 小时 CPU](/api/files/f-cpu?inline=1)",
+        text: "磁盘 /data 用了 87%，内存正常。详情见报告。日志轮转可参考 [logrotate 使用说明](https://github.com/logrotate/logrotate)。\n\n近 24 小时的 CPU：\n![近 24 小时 CPU](/api/files/f-cpu?inline=1)",
       },
       {
         kind: "deliverable",

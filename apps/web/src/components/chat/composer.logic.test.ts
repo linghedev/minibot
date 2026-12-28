@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { findMentions } from "@minibot/protocol/api";
 import {
   activeMention,
+  unavailableRecipients,
   applyMention,
   activeSkill,
   applySkill,
@@ -77,21 +78,17 @@ test("全选有数量上限且须显式启用；按选单候选原样插入真�
   assert.equal(next.value, "@研发 @DB\n 二组请看看");
 });
 
-test("群聊收件人依次按点名、群内引用和负责人，单聊始终交给当前 Bot", () => {
+test("群聊收件人依次按点名和负责人，单聊始终交给当前 Bot", () => {
   const fallback = {
     botId: undefined,
     leadBotId: "dev",
-    quotedBotId: "db",
     members: new Set(["db", "dev"]),
   };
   assert.deepEqual(composerRecipients("@研发 看看", bots, fallback), { targets: ["dev"] });
   assert.deepEqual(composerRecipients("@研发 @DB 看看", bots, fallback), {
     targets: ["dev", "db"],
   });
-  assert.deepEqual(composerRecipients("再看看", bots, fallback), { targets: ["db"] });
-  assert.deepEqual(composerRecipients("再看看", bots, { ...fallback, quotedBotId: undefined }), {
-    targets: ["dev"],
-  });
+  assert.deepEqual(composerRecipients("再看看", bots, fallback), { targets: ["dev"] });
   assert.deepEqual(composerRecipients("@DB 二组 看看", bots, { ...fallback, botId: "dev" }), {
     targets: ["dev"],
   });
@@ -99,15 +96,13 @@ test("群聊收件人依次按点名、群内引用和负责人，单聊始终�
     targets: [],
     outside: "db2",
   });
-  assert.deepEqual(composerRecipients("再看看", bots, { ...fallback, quotedBotId: "db2" }), {
-    targets: [],
-    issue: "former",
-  });
   assert.deepEqual(composerRecipients("@旧名称 看看", bots, fallback), {
     targets: [],
     issue: "unmatched",
   });
-  assert.deepEqual(composerRecipients("发给 ops@example.org", bots, fallback), { targets: ["db"] });
+  assert.deepEqual(composerRecipients("发给 ops@example.org", bots, fallback), {
+    targets: ["dev"],
+  });
 });
 
 test("/ 技能选择器支持中文搜索、显式命令、多位 Bot 和含空格的名称", () => {
@@ -159,4 +154,13 @@ test("单聊只列出目标 Bot 可见的技能。群聊先列内置和团队技
   assert.deepEqual(list(a), ["grill-me-内置", "ops-工作环境", "pdf-Bot 专属"]);
   assert.deepEqual(list(b), ["grill-me-内置", "pdf-团队", "docs-Bot 专属"]);
   assert.deepEqual(list(a, b), ["grill-me-内置", "pdf-多个 Bot"]);
+});
+
+test("指派、全角点名和引用都提醒，排除可联系成员和邮箱，按人去重", () => {
+  const a = { id: "a", name: "小刘", email: "a", availability: { status: "busy" as const } };
+  const b = { id: "b", name: "Lin", email: "b", availability: { status: "leave" as const } };
+  const people = [a, b, { id: "c", name: "小刘同学", email: "c" }];
+  assert.deepEqual(unavailableRecipients("指派给 @小刘 ＠Lin @小刘", people, "a"), [a, b]);
+  assert.deepEqual(unavailableRecipients("@小刘同学 hi@Lin.com", people), []);
+  assert.deepEqual(unavailableRecipients("", people, "b"), [b]);
 });

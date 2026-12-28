@@ -50,6 +50,9 @@ export type SecretCardState = "waiting" | "filled" | "void";
 
 /** 消息里的一段。Bot 的一条回复由文字和工具调用交替组成；成员的消息只有一段文字。 */
 export type Part =
+  /** 重试在原消息里的位置。自动重试只知道预计时间，手动重试保留上一次公开的失败提示。 */
+  | { kind: "retry"; mode: "auto"; retryAt: number }
+  | { kind: "retry"; mode: "manual"; reason?: string }
   | { kind: "text"; text: string }
   | {
       kind: "tool";
@@ -173,12 +176,17 @@ export type Author =
       via: "schedule" | "webhook" | "manual";
     };
 
-/** 成员引用的原文或触发 Bot 的请求。只保留当时的文字和文件名，不能借引用再使用附件。 */
+/** 成员引用的原文或触发 Bot 的请求。原文修改时同步摘要和状态，不能借引用再使用附件。 */
 export type MessageReference = {
+  revision?: "edited" | "recalled";
+  /** 只有写回的结论带此编号，重名的分支也能回到正确的讨论。 */
+  branchId?: string;
   id: string;
   author: Author;
   text: string;
   hasAttachments?: true;
+  /** 转发保留来源名称和文件链接。正文放在新消息的段落里，原对话删除后仍可读。 */
+  forward?: { chatId: string; botId: string | null; files: FileRef[]; hasNote: boolean };
 };
 
 /** 复制、引用和摘要允许使用的内容，不收集工作记录、凭证卡片或机器事件。 */
@@ -199,21 +207,29 @@ export function messageText(message: Pick<Message, "parts" | "attachments">): st
 
 /** 引用只取第一层，最多保留 1000 个字符。较长的原文可按 id 跳回查看。 */
 export function messageReference(message: Message): MessageReference {
-  const text = messageText(message);
+  // 只有技能草案的回复也可以引用，引用里不带私有草案内容。
+  const text =
+    messageText(message) ||
+    (message.parts.some((p) => p.kind === "tool" && p.draft) ? "技能草案" : "");
   return {
     id: message.id,
     author: message.author,
+    ...(message.revision && { revision: message.revision }),
     text: text.length > 1000 ? text.slice(0, 1000).replace(/[\uD800-\uDBFF]$/, "") + "…" : text,
     ...(message.attachments?.length && { hasAttachments: true }),
   };
 }
 
 /**
- * 对话里的一条消息。对话是一条按时间排列的消息流，没有线程（PRD C-1）。
+ * 对话里的一条消息。对话是一条按时间排列的消息流，分支使用独立的对话 id。
  * Bot 的回复在任务开始时就建好（`parts` 为空、`run.status` 是 `running`），执行中由 `/ws` 的事件往里追加；
  * 这时从接口取到的 `parts` 是到当时为止的内容。
  */
 export type Message = {
+  revision?: "edited" | "recalled";
+  editVersion?: number;
+  recalled?: true;
+  reactions?: Reaction[];
   /** 外部输入的来源，由 server 从已验证的接入账号生成。 */
   source?: import("./im.ts").ImSource;
   id: string;
@@ -234,6 +250,52 @@ export type Message = {
 const messageKey = (label: string) =>
   textField(label, { max: 100 }).refine((id) => !id.includes("\0"), label + "包含无效字符");
 
+/** 转发只接收内部对话编号。原文、作者和文件都从原消息读取。 */
+export const forwardMessageBodySchema = z.strictObject({
+  chatIds: z
+    .array(messageKey("对话编号"))
+    .min(1, "请选择转发目标")
+    .max(50, "一次最多转发到 50 个对话")
+    .refine((ids) => new Set(ids).size === ids.length, "转发目标不能重复"),
+  note: z
+    .string()
+    .trim()
+    .max(500, "说明不能超过 500 个字符")
+    .refine((value) => !value.includes("\0"), "说明包含无效字符"),
+});
+
+/** 一个请求里的目标一起发送或一起失败。 */
+export type ForwardMessageBody = z.infer<typeof forwardMessageBodySchema>;
+
+/** 预览和落库取同一份可分享内容，排除工具记录、凭证和任务状态。 */
+export function forwardContent(message: Message) {
+  const parts: Part[] = [];
+  const files = new Map(message.attachments?.map((file) => [file.id, file]));
+  for (const part of message.parts) {
+    if ((part.kind === "text" && part.text.trim()) || part.kind === "doc") parts.push(part);
+    if (part.kind === "deliverable" && !part.removed) {
+      files.set(part.file.id, part.file);
+      if (part.note) parts.push({ kind: "text", text: part.note });
+    }
+  }
+  return { parts, attachments: [...files.values()] };
+}
+
+/** 仅能修改本人在网页发送的消息。撤回保留原消息的位置。 */
+export const reviseMessageBodySchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("edit"),
+    text: textField("消息", { max: 20000 }).refine(
+      (text) => !text.includes("\0"),
+      "消息包含无效字符",
+    ),
+  }),
+  z.strictObject({ action: z.literal("recall") }),
+]);
+
+/** 编辑正文或撤回整条消息。 */
+export type ReviseMessageBody = z.infer<typeof reviseMessageBodySchema>;
+
 /** 重试只指定原回复和看到的任务。没有派发过的提示用 null，临时模型只对这次重试生效。 */
 export const retryMessageBodySchema = z.strictObject({
   runId: messageKey("任务编号").nullable(),
@@ -251,6 +313,7 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
   const author = message.reference?.author;
   if (
     message.author.kind !== "bot" ||
+    message.reference?.revision === "recalled" ||
     message.fireId ||
     author?.kind !== "member" ||
     author.id !== memberId
@@ -266,6 +329,7 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
     return undefined;
   return message.parts.every(
     (part) =>
+      part.kind === "retry" ||
       part.kind === "text" ||
       part.kind === "notice" ||
       (part.kind === "tool" &&
@@ -298,7 +362,7 @@ export type SearchMessagesQuery = z.infer<typeof searchMessagesQuerySchema>;
 
 /** 一页搜索结果，从新到旧，只返回命中片段和定位所需的字段。 */
 export type MessageSearchPage = {
-  items: { id: string; chatId: string; text: string; createdAt: number }[];
+  items: { id: string; chatId: string; author: Author; text: string; createdAt: number }[];
   hasMore: boolean;
 };
 
@@ -326,7 +390,7 @@ const attachmentId = z
 
 /**
  * `POST /api/chats/:id/messages` 的请求体。Bot 的对话里这条消息直接交给那个 Bot；群聊里用 `@Bot名` 指定，
- * 可以同时 @ 多个，没有 @ 任何 Bot 的消息不触发任务（PRD C-1、C-2）。
+ * 可以同时 @ 多个，没有点名时按群负责人设置派发，引用不改变收件人（PRD C-1、C-2）。
  * `attachments`（D7）是先用 `POST /api/uploads` 上传得到的文件 id，按显示的顺序，最多 10 个，不能重复；每个只能用在一条消息里。
  * 带附件时 `text` 可以是空字符串（0～20000 个字符），不带时 1～20000 个；去掉首尾空白后再数。
  * 附件先检查、文字后检查，报第一个不合格的原因。文件存不存在、是不是自己上传的、用过没有，由 server 查库判断。
@@ -388,3 +452,107 @@ export function findMentions(
   }
   return found;
 }
+
+/** 每轮只允许选用一次。重试和选用都带轮次，避免旧页面操作新问题。 */
+export const comparisonBodySchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("start"),
+    question: z.string().trim().min(1, "请填写问题").max(20000, "问题不能超过 20000 个字符"),
+    botIds: z
+      .array(z.string().min(1))
+      .min(2, "至少选择两个 Bot")
+      .max(3, "最多选择三个 Bot")
+      .refine((ids) => new Set(ids).size === ids.length, "请选择不同的 Bot"),
+  }),
+  z.strictObject({ action: z.enum(["retry", "choose"]), id: z.uuid(), botId: z.string().min(1) }),
+]);
+/** 选用时只传 Bot 编号，正文由服务端取。 */
+export type ComparisonBody = z.infer<typeof comparisonBodySchema>;
+/** 候选只对发起成员可见，选用后问题和该回答成为共享消息。 */
+export type Comparison = {
+  id: string;
+  question: string;
+  chosen?: string;
+  answers: {
+    botId: string;
+    name: string;
+    model: string;
+    status: "running" | "failed" | "done";
+    text: string;
+    error?: string;
+  }[];
+};
+
+/** 标记只影响收件箱，不会批准或放弃草案。 */
+export const inboxUpdateSchema = z.strictObject({
+  kind: z.enum(["mention", "draft"]),
+  status: z.enum(["pending", "later", "done"]),
+});
+/** 当前成员对一条事项的处理结果。 */
+export type InboxUpdate = z.infer<typeof inboxUpdateSchema>;
+/** 草案用自己的编号区分同一条回复里的多个提案，跳转和引用始终用原消息编号。 */
+export type InboxItem = InboxUpdate & {
+  id: string;
+  messageId: string;
+  chatId: string;
+  botId: string | null;
+  chatName: string;
+  author: string;
+  createdAt: number;
+  summary: string;
+  resolved: boolean;
+};
+
+/** 只接受未来的绝对时间，网页按本地时区输入。 */
+export const scheduleTimeSchema = z.object({
+  sendAt: z
+    .int({ error: "请选择发送日期和时间" })
+    .max(8640000000000000, "日期超出范围")
+    .refine((at) => at > Date.now(), "请选择未来的时间"),
+});
+
+/** 定时发送沿用普通消息的正文、引用和附件规则。 */
+export const scheduleMessageSchema = scheduleTimeSchema.extend({ body: sendMessageBodySchema });
+
+/** 个人列表只保留待发送和失败的消息。 */
+export type ScheduledMessage = z.infer<typeof scheduleMessageSchema> & {
+  id: string;
+  chatId: string;
+  target: string;
+  failure: string | null;
+};
+
+/** 编辑只接受非空正文，附件、作者和引用都不能由客户端改写。 */
+export const editMessageBodySchema = z.strictObject({
+  text: textField("消息", { max: 20_000 }).refine(
+    (text) => !text.includes("\0"),
+    "消息包含无效字符",
+  ),
+});
+
+/** 保存编辑后的文字，沿用原消息的位置。 */
+export type EditMessageBody = z.infer<typeof editMessageBodySchema>;
+
+/** 指定目标状态，重复提交同一请求不会反转回应。 */
+export const reactionBodySchema = z.strictObject(
+  {
+    kind: z.enum(["seen", "agree", "done", "question"], { error: "请选择有效的回应" }),
+    active: z.boolean({ error: "请指定是否添加回应" }),
+  },
+  { error: "回应参数不正确" },
+);
+
+/** 成员身份只取自登录会话。 */
+export type ReactionBody = z.infer<typeof reactionBodySchema>;
+
+/** 一位成员的一种回应，名称从团队成员列表取。 */
+export type Reaction = { kind: ReactionBody["kind"]; memberId: string };
+
+/** 明确指定目标状态，重复提交同一请求不会反转置顶。 */
+export const setPinBodySchema = z.strictObject({
+  messageId: messageKey("消息编号"),
+  pinned: z.boolean(),
+});
+
+/** 对话成员共享的消息置顶操作。 */
+export type SetPinBody = z.infer<typeof setPinBodySchema>;

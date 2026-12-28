@@ -20,24 +20,50 @@ import type {
   Message,
   ServerEvent,
 } from "@minibot/protocol/api";
+import { announcementQueries } from "#lib/announcements/queries.ts";
+import { approvalQueries } from "#lib/approvals/queries.ts";
+import { oncallQueries } from "#lib/oncall/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
+import { roleQueries } from "#lib/roles/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
+import { retroQueries } from "#lib/retros/queries.ts";
+import { standupQueries } from "#lib/standups/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+import { sprintQueries } from "#lib/sprints/queries.ts";
+import { kanbanTodoQueries } from "#lib/kanbanTodos/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
+import { blockerQueries } from "#lib/blockers/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
+import { knowledgeQueries } from "#lib/knowledge/queries.ts";
+import { bookmarkQueries } from "#lib/bookmarks/queries.ts";
+import { goalQueries } from "#lib/goals/queries.ts";
+import { tableQueries } from "#lib/tables/queries.ts";
+import { tagLibrary } from "#lib/tags/queries.ts";
+import { bugQueries } from "#lib/bugs/queries.ts";
+import { incidentQueries } from "#lib/incidents/queries.ts";
+import { milestoneQueries } from "#lib/milestones/queries.ts";
+import { requestList } from "#lib/requests/queries.ts";
+import { snippetQueries } from "#lib/snippets/queries.ts";
+import { nudgeQueries } from "#lib/nudges/queries.ts";
+import { agendaQueries } from "#lib/agendas/queries.ts";
+import { timeLogQueries } from "#lib/time-logs/queries.ts";
+import { cannedRepliesQuery } from "#lib/canned-replies/queries.ts";
+import { todoQueries } from "#lib/todos/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
   appendDelta,
+  reviseMessage,
   insertMessage,
   type MessagePages,
   type PartsChange,
   replacePart,
+  withReaction,
   updateMessage,
 } from "#lib/chats/messages.ts";
 
@@ -61,7 +87,10 @@ export type EventCache = {
 };
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
+  "message.updated",
+  "reaction",
   "message",
+  "message.revised",
   "device.request",
   "doc.changed",
   "part.delta",
@@ -71,6 +100,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "changed",
   "login",
   "read",
+  "receipts",
 ]);
 
 /**
@@ -94,20 +124,47 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 
 // `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
+  oncall: oncallQueries.list().queryKey,
+  kanbanTodos: kanbanTodoQueries.list().queryKey,
   devices: deviceQueries.all(),
+  sprints: sprintQueries.list().queryKey,
+  retros: retroQueries.list().queryKey,
+  standups: standupQueries.all(),
   machines: machineQueries.list().queryKey,
+  roles: roleQueries.list().queryKey,
+  roleHandoffs: roleQueries.pending().queryKey,
   bots: botQueries.list().queryKey,
+  projects: ["projects"],
   chats: chatQueries.list().queryKey,
+  approvals: approvalQueries.all(),
+  nudges: nudgeQueries.all(),
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,
+  knowledge: knowledgeQueries.list().queryKey,
+  bookmarks: bookmarkQueries.list().queryKey,
+  announcements: announcementQueries.list().queryKey,
+  goals: goalQueries.list().queryKey,
+  tables: tableQueries.list().queryKey,
+  tags: tagLibrary.queryKey,
+  incidents: incidentQueries.list().queryKey,
+  milestones: milestoneQueries.list().queryKey,
+  requests: requestList.queryKey,
+  snippets: snippetQueries.list().queryKey,
+  agendas: agendaQueries.list().queryKey,
+  "time-logs": timeLogQueries.list().queryKey,
+  "canned-replies": cannedRepliesQuery.queryKey,
+  todos: todoQueries.list().queryKey,
   memory: teamMemoryQueries.memory().queryKey,
+  bugs: bugQueries.list().queryKey,
   providers: settingsQueries.providers().queryKey,
   deliverables: fileQueries.allDeliverables(),
+  blockers: blockerQueries.list().queryKey,
   skills: skillQueries.all(),
   connections: connectionQueries.list().queryKey,
 };
 
 function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly unknown[] {
+  if (event.resource === "pins") return chatQueries.pins(event.chatId).queryKey;
   return event.resource === "routines"
     ? routineQueries.list(event.botId).queryKey
     : CHANGED_KEYS[event.resource];
@@ -116,8 +173,11 @@ function changedKey(event: Extract<ServerEvent, { type: "changed" }>): readonly 
 /** 对话里的消息相关的事件（`message`、`part.delta`、`part`、`run`）属于哪个对话；别的事件返回 `undefined`。 */
 export function chatOfEvent(event: ServerEvent): string | undefined {
   switch (event.type) {
+    case "message.revised":
+    case "message.updated":
     case "message":
       return event.message.chatId;
+    case "reaction":
     case "part.delta":
     case "part":
     case "run":
@@ -167,13 +227,15 @@ function patchParts(
 }
 
 function onMessage(cache: EventCache, message: Message) {
-  markUnread(cache, message);
+  let outsideList = false;
   cache.setQueryData<MessagePages>(
     chatQueries.messages(message.chatId).queryKey,
     (data) => data && insertMessage(data, message),
   );
-  cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) =>
-    chats?.map((c) =>
+  cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) => {
+    outsideList = !!chats && !chats.some((chat) => chat.id === message.chatId);
+    if (outsideList) return chats;
+    return chats?.map((c) =>
       c.id === message.chatId && (c.lastMessageAt ?? 0) < message.createdAt
         ? {
             ...c,
@@ -183,8 +245,9 @@ function onMessage(cache: EventCache, message: Message) {
             waiting: message.parts.some((p) => p.kind === "secret" && p.state === "waiting"),
           }
         : c,
-    ),
-  );
+    );
+  });
+  if (outsideList) cache.invalidateQueries({ queryKey: ["chats", "branches"] });
   // Bot 的回复在任务开始时发出：这个 Bot 从现在起在执行。
   const author = message.author;
   if (author.kind === "bot" && message.run?.status === "running")
@@ -212,9 +275,21 @@ export function docKey(event: Extract<ServerEvent, { type: "doc.changed" }>) {
 
 /**
  * 按一条事件改缓存。`login` 的每一步由接入模型的弹窗自己处理（`lib/settings/use-model-login.ts`），这里只管它完成后要重新取的数据。
+ * @param replay 翻页后重放消息时只修复消息缓存，未读已在接收事件时计数。
  */
-export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: string): void {
+export function applyEvent(
+  cache: EventCache,
+  event: ServerEvent,
+  memberId?: string,
+  replay = false,
+): void {
   switch (event.type) {
+    case "reaction":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.chatId).queryKey,
+        (data) => data && updateMessage(data, event.messageId, (m) => withReaction(m, event)),
+      );
+      return;
     case "device.request": {
       if (!memberId) return;
       const queryKey = deviceQueries.requests(memberId).queryKey;
@@ -226,6 +301,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       return;
     }
     case "doc.changed":
+      cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
       cache.invalidateQueries({
         queryKey: docKey(event),
       });
@@ -244,9 +320,47 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       return;
     }
+    case "receipts":
+      cache.invalidateQueries({ queryKey: ["receipts", event.chatId] });
+      return;
     case "changed": {
+      if (memberId && ["chats", "bots", "members", "skills"].includes(event.resource))
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
+      if (event.resource === "members") cache.invalidateQueries({ queryKey: ["receipts"] });
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
+      if (event.resource === "chats" || event.resource === "bots")
+        cache.invalidateQueries({ queryKey: bookmarkQueries.list().queryKey });
+      if (event.resource === "members")
+        cache.invalidateQueries({ queryKey: announcementQueries.list().queryKey });
+      if (event.resource === "members")
+        cache.invalidateQueries({ queryKey: goalQueries.list().queryKey });
+      if (event.resource === "members" || event.resource === "bots")
+        cache.invalidateQueries({ queryKey: roleQueries.list().queryKey });
+      if (event.resource === "members")
+        cache.invalidateQueries({ queryKey: roleQueries.pending().queryKey });
+      // 对话删除后，审批记录保留，原消息链接随之失效。
+      if (event.resource === "chats") cache.invalidateQueries({ queryKey: approvalQueries.all() });
+      // 删除对话或成员会清空阻塞上的来源或跟进人。
+      if (event.resource === "chats" || event.resource === "members")
+        cache.invalidateQueries({ queryKey: blockerQueries.list().queryKey });
+      if (event.resource === "members" || event.resource === "chats")
+        cache.invalidateQueries({ queryKey: bugQueries.list().queryKey });
+      if (event.resource === "members")
+        cache.invalidateQueries({ queryKey: milestoneQueries.list().queryKey });
+      if (event.resource === "members" || event.resource === "settings")
+        cache.invalidateQueries({ queryKey: oncallQueries.list().queryKey });
+      // 删除对话会清除片段上的来源链接。
+      if (event.resource === "chats")
+        cache.invalidateQueries({ queryKey: snippetQueries.list().queryKey });
+      if (event.resource === "settings")
+        cache.invalidateQueries({ queryKey: standupQueries.all() });
+      if (memberId && (event.resource === "members" || event.resource === "bots"))
+        cache.invalidateQueries({ queryKey: nudgeQueries.list(memberId).queryKey });
+      if (event.resource === "todos")
+        cache.invalidateQueries({ queryKey: kanbanTodoQueries.list().queryKey });
+      if (event.resource === "members" || event.resource === "kanbanTodos")
+        cache.invalidateQueries({ queryKey: todoQueries.list().queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
@@ -266,7 +380,9 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       if (event.retry || event.run.endedAt !== undefined)
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
-      markRunEnded(cache, event);
+      if (memberId && event.run.endedAt !== undefined)
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
+      if (!replay) markRunEnded(cache, event);
       patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
       return;
     case "login":
@@ -276,13 +392,36 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: settingsQueries.settings().queryKey });
       }
       return;
+    case "message.revised":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.message.chatId).queryKey,
+        (data) => data && reviseMessage(data, event.message),
+      );
+      cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      cache.invalidateQueries({ queryKey: ["messageSearch"] });
+      return;
     case "message":
+      if (event.message.attachments?.length)
+        cache.invalidateQueries({ queryKey: fileQueries.artifacts().queryKey });
+      if (memberId && messageText(event.message).includes("@"))
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
+      if (!replay) markUnread(cache, event.message);
       onMessage(cache, event.message);
+      return;
+    case "message.updated":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.message.chatId).queryKey,
+        (data) => data && reviseMessage(data, event.message),
+      );
+      cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      cache.invalidateQueries({ queryKey: chatQueries.allSearches() });
       return;
     case "part.delta":
       patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
       return;
     case "part":
+      if (memberId && event.part.kind === "tool" && event.part.draft?.memberId === memberId)
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       if (event.part.kind === "secret" && event.part.state !== "waiting")
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
       patchParts(cache, event, (m) => replacePart(m.parts, event.index, event.part));

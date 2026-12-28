@@ -278,10 +278,12 @@ export async function result(
   id: string,
   values: Partial<Pick<Delivery, "state" | "reason" | "externalId" | "nextAt">>,
 ) {
-  await db
+  const [updated] = await db
     .update(outbox)
     .set(values)
-    .where(and(eq(outbox.id, id), eq(outbox.state, "sending")));
+    .where(and(eq(outbox.id, id), eq(outbox.state, "sending")))
+    .returning();
+  return updated;
 }
 /** 任务已结束时不再发送等候中的进度。 */
 export async function endProgress(db: Executor, runId: string) {

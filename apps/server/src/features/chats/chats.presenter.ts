@@ -33,7 +33,9 @@ export function presentChat(row: ChatListRow, read: ReadState): Chat {
 export function presentReadState(row: ReadStateRow): ReadState {
   return {
     ...(row.readAt !== null && { readAt: row.readAt.getTime() }),
-    unread: row.unread,
+    unread: row.unreadCount > 0,
+    ...(row.unreadCount && { unreadCount: row.unreadCount }),
+    ...(row.mentioned && { mentioned: true }),
   };
 }
 

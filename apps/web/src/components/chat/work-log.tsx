@@ -31,6 +31,7 @@ const TOOL_ICONS: Partial<Record<string, IconName>> = {
   routine: "clock",
   skill: "skill",
   mcp: "plug",
+  shared_table: "board",
   team_memory: "memory",
   im: "plug",
   doc: "file",

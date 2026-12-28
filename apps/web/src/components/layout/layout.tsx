@@ -131,7 +131,7 @@ export function Shell({
         {notice && (
           <p
             role="status"
-            className="shrink-0 bg-attention-container px-4 py-1.5 text-center text-label-sm text-attention"
+            className="empty:hidden shrink-0 bg-attention-container px-4 py-1.5 text-center text-label-sm text-attention"
           >
             {notice}
           </p>

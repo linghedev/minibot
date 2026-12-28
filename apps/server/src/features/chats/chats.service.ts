@@ -33,6 +33,7 @@ import { runningRunIds } from "./runs.repository.ts";
 /** 对话这一层要用的东西。最后一项是例行任务的 `routines.remove`，由 `app.ts` 交进来。 */
 export type ChatsServiceDeps = {
   db: Db;
+  forProject: (tx: Executor, user: string, id: string) => Promise<void>;
   /** 停掉在群聊里执行的任务。 */
   hub: Hub;
   /** 往网页发 `changed: chats`。 */
@@ -85,7 +86,7 @@ export function createChatsService(deps: ChatsServiceDeps) {
   // 确认这是一个群聊：不存在、是 Bot 自己的对话时抛错。
   async function groupChat(id: string): Promise<void> {
     const chat = await findChat(db, id);
-    if (!chat) throw new AppError("not-found", "没有这个群聊");
+    if (!chat || chat.parentId) throw new AppError("not-found", "没有这个群聊");
     if (chat.botId !== null)
       throw new AppError(
         "conflict",
@@ -127,6 +128,7 @@ export function createChatsService(deps: ChatsServiceDeps) {
       const memberBotIds = body.memberBotIds ?? [];
       const leadBotId = body.leadBotId ?? null;
       const id = await db.transaction(async (tx) => {
+        if (body.projectId) await deps.forProject(tx, memberId, body.projectId);
         const found = await lockSettingsBots(tx, body);
         validateGroupSettings(
           body,
@@ -136,6 +138,7 @@ export function createChatsService(deps: ChatsServiceDeps) {
         );
         const chatId = await insertGroupChat(tx, {
           name: body.name,
+          projectId: body.projectId,
           createdBy: memberId,
           leadBotId,
         });
@@ -171,7 +174,7 @@ export function createChatsService(deps: ChatsServiceDeps) {
             const found = await lockSettingsBots(tx, body, replacingMembers ? id : undefined);
             await lockChat(tx, id);
             const current = await findChat(tx, id);
-            if (!current) throw new AppError("not-found", "没有这个群聊");
+            if (!current || current.parentId) throw new AppError("not-found", "没有这个群聊");
             if (current.botId !== null)
               throw new AppError("conflict", "Bot 自己的对话不能编辑群聊设置");
             // 等对话锁时另一请求换了负责人，重新按 Bot、对话的顺序加锁。

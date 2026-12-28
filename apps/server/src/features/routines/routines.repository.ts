@@ -6,6 +6,7 @@ import type { Part, RunStatus } from "@minibot/protocol/api";
 import { and, asc, desc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import {
+  hookEvents,
   bots,
   channels,
   docRoutines,
@@ -14,6 +15,9 @@ import {
   routines,
   runs,
 } from "#core/db/schema/index.ts";
+
+/** 每条记录对应一次调用或重放。 */
+export type HookEventRow = typeof hookEvents.$inferSelect;
 
 /** `routines` 表的一行。 */
 export type RoutineRow = typeof routines.$inferSelect;
@@ -74,9 +78,9 @@ export async function listBotRoutines(db: Executor, botId: string) {
   }));
 }
 
-/** 全部例行任务，不排序。 */
+/** 全部例行任务，新建的排在前面。 */
 export async function listAllRoutines(db: Executor): Promise<RoutineRow[]> {
-  return db.select().from(routines);
+  return db.select().from(routines).orderBy(desc(routines.createdAt), desc(routines.id));
 }
 
 /** 有没有这个 Bot。 */
@@ -202,6 +206,7 @@ export async function setLastStatus(
 
 /** server 启动时：上次进程退出时结果还是执行中的，改成失败。 */
 export async function failRunning(db: Executor): Promise<void> {
+  await db.update(hookEvents).set({ status: "failed" }).where(eq(hookEvents.status, "running"));
   await db.update(routines).set({ lastStatus: "failed" }).where(eq(routines.lastStatus, "running"));
 }
 
@@ -217,14 +222,8 @@ export async function disableExpired(db: Executor, now: Date): Promise<void> {
  * webhook 链接里的随机串对应的例行任务。
  * @returns 没有时是 `undefined`
  */
-export async function findHookTarget(
-  db: Executor,
-  token: string,
-): Promise<{ id: string; enabled: boolean } | undefined> {
-  const [row] = await db
-    .select({ id: routines.id, enabled: routines.enabled })
-    .from(routines)
-    .where(eq(routines.webhookToken, token));
+export async function findHookTarget(db: Executor, token: string): Promise<RoutineRow | undefined> {
+  const [row] = await db.select().from(routines).where(eq(routines.webhookToken, token));
   return row;
 }
 
@@ -261,6 +260,47 @@ export async function findChat(db: Executor, chatId: string): Promise<RoutineCha
     .select({ botId: channels.botId, name: channels.name, owner: bots.name })
     .from(channels)
     .leftJoin(bots, eq(bots.id, channels.botId))
-    .where(eq(channels.id, chatId));
+    .where(and(eq(channels.id, chatId), isNull(channels.parentId)));
   return chat;
+}
+
+/** 直接给 Bot 创建入口时使用它自己的对话。 */
+export async function botChannel(db: Executor, botId: string) {
+  const [row] = await db
+    .select({ id: channels.id })
+    .from(channels)
+    .where(eq(channels.botId, botId));
+  return row?.id;
+}
+/** 先写请求再派发，避免快速结束时找不到对应记录。 */
+export async function recordHook(db: Executor, event: typeof hookEvents.$inferInsert) {
+  const [row] = await db.insert(hookEvents).values(event).returning({ id: hookEvents.id });
+  return row!.id;
+}
+/** 按触发标记更新，同一任务的并发请求互不覆盖。 */
+export async function finishHook(
+  db: Executor,
+  id: string,
+  status: typeof hookEvents.$inferSelect.status,
+  reply: string | null,
+) {
+  await db.update(hookEvents).set({ status, reply }).where(eq(hookEvents.id, id));
+}
+/** 最近五十次调用，包含被过滤的请求。 */
+export async function recentHooks(db: Executor, id: string) {
+  return db
+    .select()
+    .from(hookEvents)
+    .where(eq(hookEvents.routineId, id))
+    .orderBy(desc(hookEvents.createdAt))
+    .limit(50);
+}
+/** 重放始终使用原任务的当前配置。 */
+export async function replaySource(db: Executor, id: string) {
+  const [row] = await db
+    .select({ request: hookEvents.request, target: routines })
+    .from(hookEvents)
+    .innerJoin(routines, eq(routines.id, hookEvents.routineId))
+    .where(eq(hookEvents.id, id));
+  return row;
 }

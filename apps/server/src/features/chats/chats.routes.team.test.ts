@@ -162,7 +162,15 @@ describe("群成员、负责人和成员消息的路由", { skip: skipWithoutDat
     });
   });
 
-  test("点名优先于引用与负责人，群外点名整条拒绝，移出的 Bot 不会被引用或重试唤醒", async () => {
+  test("没有负责人时引用 Bot 不派发，正文点名仍派发", async () => {
+    const group = await createGroup({ name: "讨论" });
+    await sendAndFinish(group, "@团队助手二 看一下", [second]);
+    const quote = (await messagesIn(group)).at(-1)!;
+    await sendAndFinish(group, "收到", [], quote.id);
+    await sendAndFinish(group, "@团队助手 你也看看", [lead], quote.id);
+  });
+
+  test("引用不改变点名和负责人规则，群外点名整条拒绝，移出的 Bot 不会被引用或重试唤醒", async () => {
     const group = await createGroup({
       name: "巡检",
       memberBotIds: [lead.id, second.id],
@@ -173,7 +181,7 @@ describe("群成员、负责人和成员消息的路由", { skip: skipWithoutDat
     assert.equal(jobs[0]?.skillCommand, "inspect");
     const quote = (await messagesIn(group)).at(-1)!;
 
-    await sendAndFinish(group, "再查一下", [second], quote.id);
+    await sendAndFinish(group, "再查一下", [lead], quote.id);
     await sendAndFinish(group, "@团队助手 你再看一下", [lead], quote.id);
     await sendAndFinish(group, "@团队助手二 @团队助手 对一下", [second, lead]);
 
@@ -201,7 +209,7 @@ describe("群成员、负责人和成员消息的路由", { skip: skipWithoutDat
       (await web.patch(`/api/chats/${group.id}`, { memberBotIds: [lead.id] })).status,
       200,
     );
-    await sendAndFinish(group, "还有吗", [], quote.id);
+    await sendAndFinish(group, "还有吗", [lead], quote.id);
     assert.equal((await send(group, "@团队助手二 再查一次")).status, 400);
     const retry = await web.post(`/api/messages/${failed.id}/retry`, { runId: failed.run!.id });
     assert.deepEqual(
@@ -210,7 +218,7 @@ describe("群成员、负责人和成员消息的路由", { skip: skipWithoutDat
     );
   });
 
-  test("删除 Bot 会清理群成员和负责人，旧引用和点名不会唤醒新负责人", async () => {
+  test("删除 Bot 会清理群成员和负责人，旧引用仍按新负责人派发，失效的点名不改派", async () => {
     const group = await createGroup({
       name: "移除成员",
       memberBotIds: [lead.id, third.id],
@@ -229,7 +237,7 @@ describe("群成员、负责人和成员消息的路由", { skip: skipWithoutDat
     ]);
     assert.equal(await deps.chats.eligibleBots("nope"), undefined);
     assert.equal((await web.patch(`/api/chats/${group.id}`, { leadBotId: lead.id })).status, 200);
-    await sendAndFinish(group, "还有吗", [], quote.id);
+    await sendAndFinish(group, "还有吗", [lead], quote.id);
     await sendAndFinish(group, "@值班 Bot 再查一下", []);
     await sendAndFinish(group, "发到 ops@example.com", [lead]);
   });

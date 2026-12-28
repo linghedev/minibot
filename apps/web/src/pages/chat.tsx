@@ -2,6 +2,7 @@
  * 群聊页从对话列表读取群聊设置，取团队 Bot 和消息交给群聊界面。
  * 群聊关闭或被其他成员删除后，当前成员回到首页。
  */
+import { ChatExport } from "./chat-export.tsx";
 import type { Chat } from "@minibot/protocol/api";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -11,7 +12,9 @@ import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries, useDeleteChat, useUpdateChat } from "#lib/chats/queries.ts";
-import { useConversation } from "./use-conversation.ts";
+import { usePolls } from "#lib/chats/polls.ts";
+import { ConversationSearch } from "./conversation-search.tsx";
+import { useBranchConversation } from "./branch.tsx";
 import { useNow } from "#lib/use-now.ts";
 import type { ChatMenu } from "#views/chat/chat-menu.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
@@ -45,7 +48,8 @@ function useChatMenu(chatId: string, botName: ChatMenu["botName"]): ChatMenu {
 
 function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
   const now = useNow(false);
-  const c = useConversation(chat.id);
+  const c = useBranchConversation(chat.id, chat.memberBotIds);
+  const polls = usePolls(chat.id, c.dir.meId);
   const menu = useChatMenu(chat.id, (id) => c.dir.bots.get(id)?.name);
   const bots = useQuery(botQueries.list());
   const save = useUpdateChat(chat.id);
@@ -58,6 +62,8 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
   ) : undefined;
   return (
     <GroupChatView
+      exportAction={<ChatExport chatId={chat.id} title={chat.name} />}
+      search={<ConversationSearch chatId={chat.id} />}
       chat={chat}
       bots={
         bots.data
@@ -70,6 +76,7 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
       messages={c.messages}
       messageStatus={messageStatus}
       older={c.older}
+      unread={c.unread}
       dir={c.dir}
       now={now}
       candidates={c.candidates}
@@ -77,6 +84,7 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
       onSave={save.mutateAsync}
       onFillSecret={c.onFillSecret}
       upload={c.upload}
+      polls={polls}
       menu={menu}
     />
   );

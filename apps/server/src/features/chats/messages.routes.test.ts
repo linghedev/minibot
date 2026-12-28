@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { REJECT_REASON } from "@minibot/protocol";
 import type {
   Bot,
+  Branch,
   Chat,
   Machine,
   Message,
@@ -722,6 +723,45 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     await deps.runs.settled();
   });
 
+  test("编辑和撤回限发送者本人，引用随原文更新，不发新消息", async () => {
+    const chat = (await web.post<Chat>("/api/chats", { name: "消息修改" })).body;
+    const other = testClient(deps.http);
+    const invite = (await web.post<{ token: string }>("/api/invites")).body;
+    await other.post(`/api/invites/${invite.token}/accept`, {
+      name: "小林",
+      email: "lin161@example.com",
+      password: "correct horse",
+    });
+    const sent = (await send(chat.id, "原稿161")).body;
+    const list = `/api/chats/${chat.id}/messages`;
+    const item = `/api/messages/${sent.id}`;
+    assert.equal((await other.post(list, { text: "收到", replyTo: sent.id })).status, 200);
+    events.length = 0;
+    assert.equal((await other.patch(item, { text: "冒名" })).status, 404);
+    assert.equal((await other.delete(item)).status, 404);
+    assert.equal((await web.patch(item, { text: " " })).status, 400);
+    const edited = await web.patch<Message>(item, { text: " 修订161 " });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.editVersion, 1);
+    assert.equal(edited.body.createdAt, sent.createdAt);
+    assert.deepEqual(edited.body.parts, [{ kind: "text", text: "修订161" }]);
+    const read = async () => (await other.get<MessagePage>(list)).body.messages;
+    assert.equal((await read())[1]?.reference?.text, "修订161");
+    assert.equal((await web.delete(item)).status, 200);
+    assert.equal((await web.patch(item, { text: "恢复" })).status, 404);
+    const rows = await read();
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]?.id, sent.id);
+    assert.equal(rows[0]?.recalled, true);
+    assert.deepEqual(rows[0]?.parts, []);
+    assert.equal(rows[1]?.reference?.text, "已撤回");
+    assert.deepEqual(typesOf(events), ["message.updated", "message.updated"]);
+    const search = await other.get<{ items: unknown[] }>(
+      `/api/chats/search?q=修订161&chatId=${chat.id}`,
+    );
+    assert.deepEqual(search.body.items, []);
+  });
+
   test("分页：从早到晚，before 往上翻，同一时刻的消息顺序稳定", async () => {
     const chat = (await web.post<Chat>("/api/chats", { name: "分页" })).body;
     assert.deepEqual(await page(chat.id), { messages: [], hasMore: false });
@@ -1060,5 +1100,127 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
         },
       },
     ]);
+  });
+});
+
+describe("分支讨论", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("同一原消息的多个分支分别派发、写回和收起，删除群聊一并清理", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(deps.http);
+    const runner = await joinRunner(deps.hub);
+    await deps.persist.settled();
+    await web.post("/api/setup", boss);
+    await web.patch("/api/settings", { defaultModel: "faux/m" });
+    const group = (await web.post<Chat>("/api/chats", { name: "发布" })).body;
+    const send = async (id: string, text: string) =>
+      (await web.post<Message>(`/api/chats/${id}/messages`, { text })).body;
+    const page = async (id: string) =>
+      (await web.get<MessagePage>(`/api/chats/${id}/messages`)).body.messages;
+    const root = await send(group.id, "周五发布");
+    const path = `/api/chats/${group.id}/branches`;
+    const open = async (name: string) =>
+      (await web.post<Branch>(path, { messageId: root.id, name })).body;
+    const a = await open("时间");
+    const b = await open("公告");
+    assert.equal(a.root.text, "周五发布");
+    assert.equal(
+      (await web.get<Chat[]>("/api/chats")).body.some((c) => c.id === a.id),
+      false,
+    );
+    const reply = await send(a.id, "@老板 上午十点");
+    assert.equal(jobsSent(runner).length, 0);
+    assert.equal((await page(group.id)).length, 1);
+    assert.deepEqual(await page(b.id), []);
+    assert.equal(
+      (await web.post(`/api/chats/${b.id}/branches`, { messageId: root.id, name: "错误" })).status,
+      400,
+    );
+    await send(a.id, "@团队助手 核对时间");
+    const job = lastJob(runner);
+    assert.equal(job.sessionId, a.id);
+    assert.match(job.prompt, /周五发布/);
+    speaker(() => runner).say(job.jobId, "可以发布");
+    await deps.runs.settled();
+    const list = async () => (await web.get<Branch[]>(path)).body;
+    const branches = await list();
+    assert.equal(branches.length, 2);
+    assert.equal(branches[0]?.preview, "可以发布");
+    const write = async (id: string) =>
+      web.post<Message>(`/api/branches/${id}/conclusion`, { messageId: reply.id });
+    assert.equal((await write(b.id)).status, 400);
+    const result = (await write(a.id)).body;
+    assert.equal(result.reference?.id, root.id);
+    assert.equal(result.chatId, group.id);
+    assert.equal(result.reference?.branchId, a.id);
+    assert.match(texts(result.parts)[0]!, /时间.*[\s\S]*上午十点/);
+    assert.equal(jobsSent(runner).length, 1);
+    for (const resolved of [true, false]) {
+      await web.patch(`/api/branches/${a.id}`, { resolved });
+      assert.equal((await list())[0]?.resolved, resolved);
+      if (resolved)
+        assert.equal((await web.post(`/api/chats/${a.id}/messages`, { text: "继续" })).status, 409);
+    }
+    assert.equal(
+      (await web.get<{ messages: number }>(`/api/chats/${group.id}/impact`)).body.messages,
+      5,
+    );
+    await web.delete(`/api/chats/${group.id}`);
+    assert.equal((await web.get(`/api/chats/${a.id}/messages`)).status, 404);
+  });
+});
+
+describe("消息回应", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("两人并发回应、重发和取消只改变各自的回应", async () => {
+    const deps = await testDeps(t.db);
+    const a = testClient(deps.http),
+      b = testClient(deps.http);
+    await a.post("/api/setup", boss);
+    const invite = await a.post<{ token: string }>("/api/invites");
+    await b.post("/api/invites/" + invite.body.token + "/accept", {
+      ...boss,
+      name: "小周",
+      email: "zhou@example.org",
+    });
+    const group = (await a.post<Chat>("/api/chats", { name: "交接" })).body;
+    const url = "/api/chats/" + group.id + "/messages";
+    const m = (await a.post<Message>(url, { text: "请确认" })).body;
+    const path = "/api/messages/" + m.id + "/reaction";
+    const seen = { kind: "seen", active: true };
+    const before = (await b.get<Chat[]>("/api/chats")).body;
+    const events: ServerEvent[] = [];
+    const socket = new FakeSocket();
+    deps.events.attach(socket.asWebSocket(), { sessionId: "a", member: { ...boss, id: "a" } });
+    socket.send = (text) => void events.push(JSON.parse(text));
+    assert.equal((await testClient(deps.http).post(path, seen)).status, 401);
+    assert.equal((await a.post(path, { ...seen, kind: "unknown" })).status, 400);
+    assert.equal((await a.post(path, { ...seen, memberId: "other" })).status, 400);
+    assert.equal((await a.post("/api/messages/missing/reaction", seen)).status, 404);
+    for (const response of await Promise.all([
+      a.post(path, seen),
+      b.post(path, seen),
+      a.post(path, seen),
+    ]))
+      assert.equal(response.status, 200);
+    const read = async () => (await b.get<MessagePage>(url)).body.messages;
+    const rows = await read();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.reactions?.length, 2);
+    assert.equal(new Set(rows[0]?.reactions?.map((r) => r.memberId)).size, 2);
+    await a.post(path, { kind: "done", active: true });
+    await a.post(path, { ...seen, active: false });
+    await a.post(path, { ...seen, active: false });
+    assert.deepEqual((await read())[0]?.reactions?.map((r) => r.kind).toSorted(), ["done", "seen"]);
+    assert.deepEqual(
+      events.map((e) => e.type === "reaction" && [e.messageId, e.kind, e.active]),
+      [
+        [m.id, "seen", true],
+        [m.id, "seen", true],
+        [m.id, "done", true],
+        [m.id, "seen", false],
+      ],
+    );
+    assert.deepEqual((await b.get<Chat[]>("/api/chats")).body, before);
   });
 });

@@ -18,6 +18,7 @@ import {
   type DocSnapshot,
   type DocInput,
 } from "@minibot/doc";
+import type { ApiBody } from "@minibot/protocol/api";
 import type { DocArgs } from "@minibot/protocol";
 import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
@@ -38,6 +39,7 @@ import {
 } from "./validation.ts";
 
 type Patch =
+  | (ApiBody<"POST /api/docs/:id/canvas"> & { op: "canvas"; docId: string })
   | Extract<DocArgs, { op: "patch" | "undo" | "bind" | "promote" }>
   | (Extract<DocArgs, { op: "restoreVersion" }> & { localOnly?: true });
 type ExternalPlan = {
@@ -111,6 +113,30 @@ async function makePlan(
 ) {
   if ("expectedSeq" in args && args.expectedSeq !== undefined && args.expectedSeq !== row.seq)
     throw new AppError("conflict", `文档当前版本 ${row.seq}，请核对结构变化`);
+  if (args.op === "canvas") {
+    const doc = await docRepo.snapshot(tx, row, undefined, "structure");
+    const { nodeId, version, text, idempotencyKey } = args;
+    if (nodeId && doc.nodes[nodeId]?.type !== "Markdown")
+      throw new AppError("conflict", "正文已移除或改为其他组件");
+    const plan = validate(() =>
+      planPatch(
+        doc,
+        nodeId
+          ? {
+              idempotencyKey,
+              ops: [{ op: "updateNode", nodeId, expectedVersion: version, set: { text } }],
+            }
+          : {
+              idempotencyKey,
+              expectedSeq: version,
+              ops: [{ op: "insert", slot: "default", source: text }],
+            },
+      ),
+    );
+    if (Object.values(plan.delta.nodes).some((node) => node?.type !== "Markdown"))
+      throw new AppError("invalid", "只能插入 Markdown 正文");
+    return { delta: plan.delta, inverse: plan.inverse };
+  }
   if (args.op === "patch" && args.ops.every(isRowOp)) {
     const datasets: Record<string, Dataset> = {};
     for (const { alias, data } of bindings) {
@@ -274,7 +300,12 @@ export function createChangesService(db: Db, events: Events, hooks: ChangeHooks)
     return result.info;
   }
 
-  async function write(author: Author, args: Patch | ExternalPlan, runId?: string) {
+  async function write(
+    author: Author,
+    args: Patch | ExternalPlan,
+    runId?: string,
+    approve?: (tx: Executor, seq: number) => Promise<void>,
+  ) {
     const { docId } = args;
     const hash = digest(args);
     const key = digest([author.botId, "idempotencyKey" in args ? args.idempotencyKey : hash]);
@@ -297,6 +328,7 @@ export function createChangesService(db: Db, events: Events, hooks: ChangeHooks)
       if (!row) throw new AppError("not-found", "找不到这份文档");
       active(row);
       canWrite(row.access, author.botId);
+      await approve?.(tx, row.seq);
       const original = await docRepo.byKey(tx, docId, key);
       if (original) {
         if (original.digest !== hash) throw new AppError("conflict", "幂等键已用于不同操作");

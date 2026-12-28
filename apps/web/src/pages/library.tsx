@@ -4,6 +4,8 @@
  */
 import type { Bot } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { tagLibrary, useTagChange } from "#lib/tags/queries.ts";
+import { TagsView } from "#views/tags.tsx";
 import { useNavigate } from "react-router";
 import { docEntry } from "#lib/docs/history.ts";
 import { docMutations, docQueries, importDoc } from "#lib/docs/queries.ts";
@@ -16,6 +18,21 @@ import { fileQueries, useDeleteDeliverable } from "#lib/files/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { useNow } from "#lib/use-now.ts";
 import { type LibraryFilter, LibraryResults, LibraryView } from "#views/library.tsx";
+
+function Tags() {
+  const result = useQuery(tagLibrary);
+  const change = useTagChange();
+  if (result.isError)
+    return (
+      <LoadError
+        what="标签"
+        error={errorText(result.error)}
+        onRetry={() => void result.refetch()}
+      />
+    );
+  if (!result.data) return <Loading />;
+  return <TagsView library={result.data} onChange={change.mutateAsync} />;
+}
 
 function Results({ bot, filter }: { bot: Bot | undefined; filter: LibraryFilter }) {
   const now = useNow(false);
@@ -106,6 +123,7 @@ export function LibraryPage({ bot }: { bot?: Bot }) {
   const client = useQueryClient();
   return (
     <LibraryView
+      tags={bot ? undefined : <Tags />}
       bot={bot}
       onImport={async (file) => {
         const { id } = await importDoc(client, file);

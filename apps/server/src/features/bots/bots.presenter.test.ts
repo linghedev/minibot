@@ -6,6 +6,7 @@ import type { BotRow } from "./bots.repository.ts";
 const row: BotRow = {
   id: "b1",
   name: "备份助手",
+  role: null,
   machineId: null,
   workspaceAssignment: "pending",
   prompt: "",

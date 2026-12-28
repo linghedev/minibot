@@ -3,6 +3,7 @@
  * 文件的内容存在 `<数据目录>/files/` 下，表里只有元数据（存取经 `features/files/files.service.ts`）。
  * 没有被成果或消息附件引用的文件由 `sweepOrphans` 清掉（连同磁盘上的内容）。
  */
+import { projects } from "./projects.ts";
 import { index, integer, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 import { users } from "./account.ts";
 import { channels, messages, runs } from "./chats.ts";
@@ -29,6 +30,7 @@ export const files = pgTable("files", {
 export const deliverables = pgTable(
   "deliverables",
   {
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     id: id(),
     fileId: text("file_id")
       .notNull()
@@ -63,3 +65,9 @@ export const messageAttachments = pgTable(
   },
   (t) => [primaryKey({ columns: [t.messageId, t.position] })],
 );
+
+/** 产物按稳定分组键归入团队项目，历史版本共用一条归档记录。 */
+export const artifactProjects = pgTable("artifact_projects", {
+  key: text("key").primaryKey(),
+  project: text("project").notNull(),
+});

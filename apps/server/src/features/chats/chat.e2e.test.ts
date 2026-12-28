@@ -16,7 +16,14 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai";
-import type { Bot, Machine, Message, MessagePage, ServerEvent } from "@minibot/protocol/api";
+import type {
+  Bot,
+  Comparison,
+  Machine,
+  Message,
+  MessagePage,
+  ServerEvent,
+} from "@minibot/protocol/api";
 import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
@@ -35,12 +42,15 @@ const textOf = (m: PiMessage) =>
 // 第一条消息先跑一条命令再回答；之后的消息回答「这段上下文里收到过几条消息、上一条说的是什么」，用来确认会话接上了。
 function respond(messages: PiMessage[]): AssistantMessage {
   const asks = messages.filter((m) => m.role === "user").map(textOf);
+  if (asks.at(-1)?.includes("并排试答")) return fauxAssistantMessage(fauxText("独立回答"));
   const last = messages.at(-1)!;
   if (asks.length === 1 && last.role === "user")
     return fauxAssistantMessage(fauxToolCall("bash", { command: "echo disk-ok" }), {
       stopReason: "toolUse",
     });
   if (asks.length === 1) return fauxAssistantMessage(fauxText(`磁盘正常：${textOf(last).trim()}`));
+  if (asks.at(-1)?.includes("发布窗口为周三下午"))
+    return fauxAssistantMessage(fauxText("周三下午发布。"));
   const previous = asks.at(-2)!.split("\n").at(-1);
   return fauxAssistantMessage(fauxText(`这是第 ${asks.length} 条，上一条是「${previous}」`));
 }
@@ -72,11 +82,13 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     models.registerNativeProvider(faux.provider);
     // 每次请求模型时的系统提示词，按先后。
     const systemPrompts: string[] = [];
+    let lastRequest = "";
     faux.setResponses(
       Array.from({ length: 20 }, () => (context) => {
         // runner 的 pi 把系统提示词规范化成了 `messages` 里的第一条 `system` 消息。
         const system = context.messages.find((m) => (m.role as string) === "system");
         systemPrompts.push(system ? textOf(system as PiMessage) : "");
+        lastRequest = textOf(context.messages.findLast((m) => m.role === "user")!);
         return respond(context.messages);
       }),
     );
@@ -172,15 +184,75 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     const [machine] = (await web.get<Machine[]>("/api/machines")).body as [Machine];
     assert.equal((await web.patch(`/api/machines/${machine.id}`, { name: "web-01" })).status, 200);
     assert.match(systemPrompts.at(-1)!, /工作环境为「主机」/);
+    await web.post("/api/glossary", {
+      name: "北斗",
+      definition: "团队发布平台",
+      category: "产品",
+      aliases: ["BD"],
+      avoided: ["旧后台"],
+    });
     events.length = 0;
-    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "刚才你说了什么" });
+    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "刚才你说了什么？再介绍 BD" });
     await until(runEnded);
     await deps.runs.settled();
     assert.match(systemPrompts.at(-1)!, /工作环境为「web-01」/);
+    assert.match(lastRequest, /团队术语表/);
+    assert.match(lastRequest, /北斗/);
+    assert.match(lastRequest, /旧后台/);
     const next = (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
+    assert.deepEqual(next.at(-2)!.parts, [{ kind: "text", text: "刚才你说了什么？再介绍 BD" }]);
     assert.deepEqual(next.at(-1)!.parts, [
       { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },
     ]);
+
+    const base = (await web.post<{ id: string }>("/api/knowledge", { name: "项目手册" })).body;
+    const path = `/api/knowledge/${base.id}`;
+    await web.post(path + "/documents", {
+      kind: "text",
+      name: "流程.md",
+      text: "发布窗口为周三下午",
+    });
+    await web.patch(path + "/bindings", { botId: bot.id, bound: true });
+    events.length = 0;
+    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "发布窗口是什么时候？" });
+    await until(runEnded);
+    await deps.runs.settled();
+    const beforeComparison = (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body
+      .messages;
+    const result = beforeComparison.at(-1)!;
+    assert.deepEqual(result.parts[0], { kind: "text", text: "周三下午发布。" });
+    assert.match(JSON.stringify(result.parts[1]), /流程.md.*发布窗口为周三下午/);
+    assert.ok(
+      events.some(
+        (e) => e.type === "part" && e.part.kind === "text" && e.part.text.includes("流程.md"),
+      ),
+    );
+
+    const other = await web.post<Bot>("/api/bots", {
+      name: "同事",
+      machineId: machine.id,
+      prompt: "",
+    });
+    assert.equal(other.status, 200);
+    const comparison = "/api/chats/" + bot.chatId + "/comparison";
+    const started = await web.post<Comparison>(comparison, {
+      action: "start",
+      question: "并排试答",
+      botIds: [bot.id, other.body.id],
+    });
+    assert.equal(started.status, 200);
+    const read = async () => (await web.get<Comparison>(comparison)).body.answers;
+    await until(async () => (await read()).every((a) => a.status !== "running"));
+    const answers = await read();
+    assert.deepEqual(
+      answers.map((a) => a.text),
+      ["独立回答", "独立回答"],
+      JSON.stringify(answers),
+    );
+    assert.deepEqual(
+      (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages,
+      beforeComparison,
+    );
 
     // 在临时库删掉之前结束 runner，让它断开的记录写完。
     runner.kill();

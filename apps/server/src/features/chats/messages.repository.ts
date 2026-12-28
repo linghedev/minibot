@@ -6,10 +6,26 @@
  * 消息的先后按 `(created_at, id)` 排，在 SQL 里比较，不把时间取到 JS 里：数据库的时间精确到微秒，`Date` 只到毫秒，
  * 取出来再比会把同一毫秒里的消息排错。
  */
-import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
-import { and, desc, eq, inArray, isNull, gte, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import type { MessageReference, Part, SearchMessagesQuery } from "@minibot/protocol/api";
+import type { ReactionBody, Reaction } from "@minibot/protocol/api";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  gte,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
-import { imInputs, messages, runs } from "#core/db/schema/index.ts";
+import { messageAttachments, imInputs, messages, runs } from "#core/db/schema/index.ts";
+import { channels } from "#core/db/schema/index.ts";
+import { messageReactions } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 import type { RunRow } from "./runs.repository.ts";
 
@@ -190,13 +206,23 @@ export function searchMessageRows(
       id: messages.id,
       chatId: messages.channelId,
       createdAt: messages.createdAt,
+      authorKind: messages.authorKind,
+      authorId: messages.authorId,
+      routineId: messages.routineId,
+      routineName: messages.routineName,
+      routineVia: messages.routineVia,
       text: hit.as("excerpt"),
     })
     .from(messages)
     .where(
       and(
         permitted,
-        query.chatId ? eq(messages.channelId, query.chatId) : undefined,
+        query.chatId
+          ? eq(messages.channelId, query.chatId)
+          : inArray(
+              messages.channelId,
+              db.select({ id: channels.id }).from(channels).where(isNull(channels.parentId)),
+            ),
         before
           ? sql`(${messages.createdAt},${messages.id}) < ${before}`
           : query.before
@@ -211,6 +237,65 @@ export function searchMessageRows(
     .where(sql`${matches.text} is not null`)
     .orderBy(desc(matches.createdAt), desc(matches.id))
     .limit(limit);
+}
+
+/** 在写入引用前锁住原文，避免编辑或撤回漏掉尚未提交的回复。 */
+export async function quoteSource(tx: Executor, id: string, chatId: string) {
+  const [source] = await tx
+    .select({ message: messages, run: runs })
+    .from(messages)
+    .leftJoin(runs, eq(runs.id, messages.runId))
+    .where(and(eq(messages.id, id), eq(messages.channelId, chatId)))
+    .for("share", { of: messages });
+  return source;
+}
+
+/** 仅修改本人在网页发送且尚未撤回的消息。撤回后保留位置，解除附件关联。 */
+export async function reviseMemberMessage(
+  tx: Executor,
+  id: string,
+  memberId: string,
+  text: string | undefined,
+  legacy: boolean,
+) {
+  const [row] = await tx
+    .update(messages)
+    .set({
+      editVersion: sql`${messages.editVersion} + 1`,
+      ...(text === undefined
+        ? {
+            revision: "recalled" as const,
+            recalled: true,
+            parts: legacy ? [] : [{ kind: "notice" as const, text: "消息已撤回" }],
+            reference: null,
+          }
+        : { revision: "edited" as const, parts: [{ kind: "text" as const, text }] }),
+    })
+    .where(
+      and(
+        eq(messages.id, id),
+        eq(messages.authorKind, "member"),
+        eq(messages.authorId, memberId),
+        isNull(messages.source),
+        sql`${messages.revision} is distinct from 'recalled'`,
+      ),
+    )
+    .returning();
+  if (!row && legacy) throw new AppError("not-found", "消息已撤回或不是你发送的可修改消息");
+  if (!row) throw new AppError("conflict", "只能修改自己在网页发送且尚未撤回的消息");
+  if (text === undefined)
+    await tx.delete(messageAttachments).where(eq(messageAttachments.messageId, id));
+  return row;
+}
+
+/** 同一事务里替换一层摘要，包括 Bot 重试所用的原请求。 */
+export async function refreshReferences(tx: Executor, chatId: string, reference: MessageReference) {
+  await tx
+    .update(messages)
+    .set({ reference })
+    .where(
+      and(eq(messages.channelId, chatId), sql`${messages.reference}->>'id' = ${reference.id}`),
+    );
 }
 
 /** 按 id 取几条消息，连同它们的任务；不存在的不在结果里，顺序不定。 */
@@ -234,4 +319,92 @@ export async function repliesOfRuns(
     .select({ id: messages.id, runId: messages.runId, parts: messages.parts })
     .from(messages)
     .where(inArray(messages.runId, [...runIds]));
+}
+
+/** 同一事务的默认时间相同，回答用实际写入时间，保证问题在回答之前。 */
+export async function insertChosenAnswer(
+  db: Executor,
+  channelId: string,
+  authorId: string,
+  text: string,
+) {
+  const [row] = await db
+    .insert(messages)
+    .values({
+      channelId,
+      authorKind: "bot",
+      authorId,
+      parts: [{ kind: "text", text }],
+      createdAt: sql`clock_timestamp()`,
+    })
+    .returning();
+  return row!;
+}
+
+/** 锁住目标消息直到事务结束，避免检查和写入之间消息被删除。 */
+export async function setReaction(
+  db: Executor,
+  messageId: string,
+  memberId: string,
+  { kind, active }: ReactionBody,
+) {
+  const [target] = await db
+    .select({ chatId: messages.channelId })
+    .from(messages)
+    .where(eq(messages.id, messageId))
+    .for("key share");
+  if (!target) throw new AppError("not-found", "没有这条消息");
+  const rows = active
+    ? await db
+        .insert(messageReactions)
+        .values({ messageId, memberId, kind })
+        .onConflictDoNothing()
+        .returning()
+    : await db
+        .delete(messageReactions)
+        .where(
+          and(
+            eq(messageReactions.messageId, messageId),
+            eq(messageReactions.memberId, memberId),
+            eq(messageReactions.kind, kind),
+          ),
+        )
+        .returning();
+  return rows.length ? target.chatId : undefined;
+}
+
+/** 一页只查一次，没回应的消息省略该字段。 */
+export async function pageReactions(db: Executor, ids: string[]) {
+  const result = new Map<string, Reaction[]>();
+  if (!ids.length) return result;
+  const rows = await db
+    .select()
+    .from(messageReactions)
+    .where(inArray(messageReactions.messageId, ids))
+    .orderBy(messageReactions.memberId);
+  for (const { messageId, ...reaction } of rows) {
+    const list = result.get(messageId) ?? [];
+    list.push(reaction);
+    result.set(messageId, list);
+  }
+  return result;
+}
+
+/** 置顶列表独立于消息分页，最近置顶的排在前面。 */
+export function pinnedMessages(db: Executor, chatId: string) {
+  return db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.channelId, chatId), isNotNull(messages.pinnedAt)))
+    .orderBy(desc(messages.pinnedAt), desc(messages.id));
+}
+
+/** 只更新指定对话里的原消息，重复置顶保留第一次的时间。 */
+export async function setMessagePin(db: Executor, chatId: string, id: string, pinned: boolean) {
+  const [row] = await db
+    .update(messages)
+    .set({ pinnedAt: pinned ? sql`coalesce(${messages.pinnedAt}, now())` : null })
+    .where(and(eq(messages.channelId, chatId), eq(messages.id, id)))
+    .returning({ id: messages.id });
+  return !!row;
 }

@@ -7,6 +7,8 @@ const at = new Date("2026-12-19T08:00:00Z");
 const row: MessageRow = {
   id: "m1",
   channelId: "c1",
+  editVersion: 0,
+  recalled: false,
   clientMessageId: null,
   deviceTargets: null,
   authorKind: "bot",
@@ -17,8 +19,10 @@ const row: MessageRow = {
   fireId: null,
   parts: [{ kind: "notice", text: "还没有安排机器" }],
   runId: null,
+  revision: null,
   reference: null,
   source: null,
+  pinnedAt: null,
   createdAt: at,
 };
 
@@ -62,10 +66,10 @@ test("历史消息和实时回复都隐藏直接访问设备副本时的路径�
   ];
   assert.deepEqual(presentMessage({ ...row, parts }).parts, expected);
   assert.deepEqual(presentMessage(row, { parts }).parts, expected);
-  assert.deepEqual(
-    retryParts({ ...row, parts, runId: "r1" }),
-    expected.map((part, index) => ({ ...part, id: `previous:r1:${index}` })),
-  );
+  assert.deepEqual(retryParts({ ...row, parts, runId: "r1" }), [
+    ...expected.map((part, index) => ({ ...part, id: `previous:r1:${index}` })),
+    { kind: "retry", mode: "manual" },
+  ]);
   assert.equal(parts[0]!.output, "个人资料");
 });
 

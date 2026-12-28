@@ -21,6 +21,7 @@ import type { RunRow } from "./runs.repository.ts";
  * `flush` 是下一次把写完的段落存库的定时器。
  */
 export type LiveRun = {
+  workflow?: true;
   id: string;
   messageId: string;
   chatId: string;
@@ -29,6 +30,7 @@ export type LiveRun = {
   fireId: string | null;
   startedAt: Date;
   job: JobState;
+  sources?: { name: string; position: number; content: string }[];
   origin?: RunOrigin;
   /** 由触发消息确定的名单。派发时还要再检查群聊最新设置。 */
   teammates?: Job["teammates"];

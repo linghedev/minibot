@@ -12,6 +12,7 @@
  * - 转发不做协议转换：上游返回的是 pi 的统一事件，这里只去掉每条事件里的 `partial`（runner 会自己拼），
  *   按 `data: <JSON>` 一行一条写回。模型以 server 的目录为准，runner 传来的模型对象只取 `provider` 和 `id`。
  */
+import { AppError } from "#core/errors.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -820,4 +821,37 @@ function toProxyEvent(event: AssistantMessageEvent): object | undefined {
         usage: event.error.usage,
       };
   }
+}
+
+/** 独立的单轮文本建议不带工具和对话历史。上游中断时不返回半截建议。 */
+export async function suggestText(
+  models: Models,
+  ref: string,
+  systemPrompt: string,
+  content: string,
+) {
+  const problem = await modelProblem(models, ref);
+  if (problem) throw new AppError("invalid", problem);
+  const slash = ref.indexOf("/");
+  const model = models.getModel(ref.slice(0, slash), ref.slice(slash + 1));
+  if (!model) throw new AppError("invalid", "找不到 Bot 选用的模型");
+  try {
+    const stream = models.streamSimple(
+      model,
+      { systemPrompt, messages: [{ role: "user", content, timestamp: Date.now() }] },
+      { signal: AbortSignal.timeout(90000), maxRetries: 0 },
+    );
+    for await (const event of stream) {
+      if (event.type === "done" && event.reason === "stop") {
+        const result = event.message.content
+          .flatMap((item) => (item.type === "text" ? [item.text] : []))
+          .join("")
+          .trim();
+        if (result) return result;
+      }
+    }
+  } catch {
+    throw new AppError("invalid", "模型请求失败，请检查模型接入后重试");
+  }
+  throw new AppError("invalid", "没有收到完整建议，请缩小选区后重试");
 }

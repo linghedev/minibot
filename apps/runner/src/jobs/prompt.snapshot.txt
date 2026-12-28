@@ -1052,6 +1052,54 @@
   }
 }
 
+### shared_table
+
+读写团队数据表。list 查看表名和列，read 按表名查行，可用 query 搜索。add 用 rows 新增，update 用 read 查到的 id 和 cells 局部修改。只在成员要求时写入，目标不明确先询问。成功后在对话中按回执逐行说明表名、#行号和改动。
+
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "list",
+        "read",
+        "add",
+        "update"
+      ]
+    },
+    "table": {
+      "type": "string"
+    },
+    "query": {
+      "type": "string"
+    },
+    "id": {
+      "type": "integer"
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "description": "每项按列名填写字符串，日期 YYYY-MM-DD，成员用姓名或邮箱"
+    },
+    "cells": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "只填要修改的列，字符串值，空串清空"
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+
 ### memory_search
 
 按关键词查这个 Bot 或团队的完整记忆，返回来源、行号和摘录。每个来源最多十条。默认查两处。

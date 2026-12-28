@@ -18,6 +18,7 @@ import { updateMessageParts } from "./messages.repository.ts";
 
 // 执行中的回复每隔这么久存一次库。
 const FLUSH_MS = 2000;
+const quote = (s: string) => s.replace(/\s+/g, " ").replace(/([\\`*_{}[\]<>#|!~])/g, "\\$1");
 
 // 要入库的回复：末尾那段还没写完的文字不算。
 const settledParts = (job: JobState) => (job.partial ? job.parts.slice(0, -1) : [...job.parts]);
@@ -68,6 +69,24 @@ export function createRunStreaming(deps: {
     if (!run || run.endedAt) return;
     clearTimeout(run.flush);
     run.endedAt = new Date();
+    if (
+      job.status === "succeeded" &&
+      run.sources?.length &&
+      job.parts.some((p) => p.kind === "text" && p.text.trim())
+    ) {
+      const lines = run.sources.map(
+        ({ name, position, content }) => `- ${quote(name)} · 片段 ${position}\n  ${quote(content)}`,
+      );
+      const part: Part = { kind: "text", text: `\n\n**知识库检索出处**\n\n${lines.join("\n")}` };
+      job.parts.push(part);
+      events.publish({
+        type: "part",
+        chatId: run.chatId,
+        messageId: run.messageId,
+        index: job.parts.length - 1,
+        part,
+      });
+    }
     if (job.status === "failed" || job.status === "partial") {
       const part: Part = {
         kind: "notice",

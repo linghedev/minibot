@@ -64,6 +64,10 @@ function RoutineDevices({ devices }: { devices: NonNullable<Routine["devices"]> 
   );
 }
 
+function scrollToRoutine(node: HTMLDivElement | null) {
+  if (node && location.hash === "#" + node.id) node.scrollIntoView({ block: "center" });
+}
+
 function RoutineCard({
   routine,
   workspaceBlocked,
@@ -90,7 +94,7 @@ function RoutineCard({
   const error = toggle.error ?? trigger.error;
   const dim = !routine.enabled && "opacity-55";
   return (
-    <Card>
+    <Card id={routine.id} className="target:ring-2 target:ring-ring" ref={scrollToRoutine}>
       <CardHeader>
         {/* DESIGN.md「卡片」：启用时定时的是时钟、只有 webhook 的是链接，用 success 色；停用时换成暂停图标、灰色。
             两种触发方式都有时显示时钟，webhook 由旁边的小标签表示。 */}
