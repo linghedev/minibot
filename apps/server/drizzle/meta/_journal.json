@@ -169,6 +169,13 @@
       "when": 1798380233862,
       "tag": "0023_skill_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1798415182581,
+      "tag": "0203_sprint_plan",
+      "breakpoints": true
     }
   ]
 }

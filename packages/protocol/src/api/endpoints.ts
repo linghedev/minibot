@@ -49,6 +49,7 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { Sprint, SprintInput, SprintItemInput, SprintStatusChange } from "./sprints.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
@@ -77,6 +78,10 @@ type ExtensionApi = ImApi & DocApi;
  */
 export type Api = ExtensionApi &
   DeviceApi & {
+    "GET /api/sprints": { response: Sprint[] };
+    "POST /api/sprints": { body: SprintInput; response: { id: string } };
+    "POST /api/sprint-items": { body: SprintItemInput; response: Ok };
+    "PATCH /api/sprint-items": { body: SprintStatusChange; response: Ok };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 
