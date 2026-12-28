@@ -169,3 +169,10 @@ test("夹在文字、列表里的图片，带标题的、地址有空格的，�
     { kind: "list", ordered: false, items: [{ text: "![图](/api/files/f1)" }] },
   ]);
 });
+
+test("每个代码块分别保留语言和缩进", () => {
+  assert.deepEqual(parseBlocks("```yaml config.yml\n  port: 80\n```\n```sh\npwd\n```"), [
+    { kind: "code", language: "yaml", text: "  port: 80" },
+    { kind: "code", language: "sh", text: "pwd" },
+  ]);
+});

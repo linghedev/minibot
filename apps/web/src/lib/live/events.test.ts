@@ -15,6 +15,7 @@ import { deviceQueries } from "#lib/devices/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
+import { snippetQueries } from "#lib/snippets/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -108,6 +109,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "chats" },
     { type: "changed", resource: "members" },
     { type: "changed", resource: "settings" },
+    { type: "changed", resource: "snippets" },
     { type: "changed", resource: "memory" },
     { type: "changed", resource: "providers" },
     { type: "changed", resource: "routines", botId: "b1" },
@@ -117,8 +119,10 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),
+    k(snippetQueries.list().queryKey),
     k(accountQueries.members().queryKey),
     k(settingsQueries.settings().queryKey),
+    k(snippetQueries.list().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),

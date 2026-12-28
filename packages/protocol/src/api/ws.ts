@@ -17,6 +17,7 @@ export type ChangedResource =
   | "members"
   | "settings"
   | "memory"
+  | "snippets"
   | "providers"
   | "deliverables"
   | "skills"
