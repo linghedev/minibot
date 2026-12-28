@@ -42,6 +42,7 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { MeetingsView } from "#views/meetings.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -649,6 +650,17 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route
+          path="meetings"
+          element={page(
+            <MeetingsView
+              history={[]}
+              onCreate={async () => {
+                throw new Error("请在团队页面整理会议记录");
+              }}
+            />,
+          )}
+        />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
