@@ -5,6 +5,7 @@
  */
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
+import { announcementQueries } from "#lib/announcements/queries.ts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate } from "react-router";
@@ -105,6 +106,7 @@ export function AppShell({ me }: { me: Member }) {
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
+  const announcements = useQuery(announcementQueries.list());
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
@@ -117,6 +119,7 @@ export function AppShell({ me }: { me: Member }) {
   const ready = bots.data && chats.data;
   const sidebar = (
     <Sidebar
+      unreadAnnouncements={announcements.data?.filter((p) => !p.read && !p.archived).length ?? 0}
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}

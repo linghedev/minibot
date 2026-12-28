@@ -4,7 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { AnnouncementsView } from "#views/announcements.tsx";
+import { type Announcement, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -630,6 +631,58 @@ function DesignReset() {
   );
 }
 
+function DesignAnnouncements() {
+  const { members, meId } = useDesign();
+  const [posts, setPosts] = useState<Announcement[]>(() => [
+    {
+      id: "demo",
+      title: "周五发布前请更新变更记录",
+      body: "请在周四下班前补齐本周合并的功能和修复，周五上午一起核对。",
+      author: members.find((m) => m.id !== meId)?.name ?? "小周",
+      createdAt: Date.now(),
+      updatedAt: null,
+      deadline: null,
+      pinned: true,
+      archived: false,
+      read: false,
+      receipts: null,
+      version: 1,
+    },
+  ]);
+  return (
+    <AnnouncementsView
+      posts={posts}
+      onRead={async (post) =>
+        setPosts(posts.map((p) => (p.id === post.id ? { ...p, read: true } : p)))
+      }
+      onArchive={async (id) =>
+        setPosts(posts.map((p) => (p.id === id ? { ...p, archived: true } : p)))
+      }
+      onSave={async (draft, id) => {
+        const next: Announcement[] = id
+          ? posts.map((p) => (p.id === id ? { ...p, ...draft, updatedAt: Date.now() } : p))
+          : [
+              {
+                ...draft,
+                id: crypto.randomUUID(),
+                createdAt: Date.now(),
+                updatedAt: null,
+                author: members.find((m) => m.id === meId)!.name,
+                read: true,
+                receipts: members.filter((m) => m.id !== meId).map((m) => ({ ...m, read: false })),
+                archived: false,
+                version: 1,
+              },
+              ...posts,
+            ];
+        setPosts(
+          next.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt),
+        );
+      }}
+    />
+  );
+}
+
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -648,6 +701,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="announcements" element={page(<DesignAnnouncements />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
