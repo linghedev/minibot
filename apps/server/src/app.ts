@@ -80,6 +80,8 @@ import {
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createSprintsService } from "#features/sprints/sprints.service.ts";
+import { createSprintsRoutes } from "#features/sprints/sprints.routes.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -180,6 +182,8 @@ type Modules = {
   persist: PersistService;
   /** 例行任务（routines）：增删改查、webhook、定时器的开始和停止。 */
   routines: RoutinesService;
+  /** 团队迭代计划和事项进度。 */
+  sprints: ReturnType<typeof createSprintsService>;
   /** 技能（skills，D4）。 */
   skills: SkillsService;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
@@ -362,6 +366,7 @@ export function assemble(config: AppConfig): App {
     exclusive: runs.exclusive,
   });
   const deps: Modules = {
+    sprints: createSprintsService(db, events),
     im,
     db,
     hub,
@@ -476,6 +481,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
+    createSprintsRoutes(deps.sprints),
     createRoutinesRoutes(deps.routines, deps.serverUrl),
     createDeliverablesRoutes(deps.deliverables, deps.hub),
     createFilesRoutes(deps.files),

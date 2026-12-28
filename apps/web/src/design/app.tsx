@@ -4,6 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import type { Sprint } from "@minibot/protocol/api";
+import { SprintsView } from "#views/sprints.tsx";
 import { defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
@@ -365,6 +367,44 @@ function DesignSkills({
   );
 }
 
+function DesignSprints() {
+  const s = useDesign();
+  const [members] = useState(() => s.members.map((m) => ({ ...m, id: crypto.randomUUID() })));
+  const [plans, setPlans] = useState<Sprint[]>([]);
+  return (
+    <SprintsView
+      plans={plans}
+      members={members}
+      timezone={s.timezone}
+      create={async (input) => {
+        const id = crypto.randomUUID();
+        setPlans((prev) =>
+          [{ ...input, id, items: [] }, ...prev].toSorted((a, b) => b.start.localeCompare(a.start)),
+        );
+        return { id };
+      }}
+      add={async (input) => {
+        const id = crypto.randomUUID();
+        setPlans((prev) =>
+          prev.map((p) =>
+            p.id === input.sprintId
+              ? { ...p, items: [...p.items, { ...input, id, status: "todo" }] }
+              : p,
+          ),
+        );
+      }}
+      update={async ({ id, status }) =>
+        setPlans((prev) =>
+          prev.map((p) => ({
+            ...p,
+            items: p.items.map((i) => (i.id === id ? { ...i, status } : i)),
+          })),
+        )
+      }
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +689,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="sprints" element={page(<DesignSprints />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
