@@ -13,6 +13,7 @@ export type ChangedResource =
   | "devices"
   | "machines"
   | "bots"
+  | "projects"
   | "chats"
   | "members"
   | "settings"

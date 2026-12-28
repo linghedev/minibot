@@ -40,6 +40,8 @@ import { createSessionRoutes } from "#features/account/session.routes.ts";
 import { createBotsRoutes } from "#features/bots/bots.routes.ts";
 import { type BotsService, createBotsService } from "#features/bots/bots.service.ts";
 import { createHostBotService, type HostBotService } from "#features/bots/host-bot.service.ts";
+import { createProjectsRoutes } from "#features/projects/projects.routes.ts";
+import { createProjectsService } from "#features/projects/projects.service.ts";
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
@@ -150,6 +152,8 @@ type Modules = {
   docs: DocsService;
   /** 存消息、取消息、替 Bot 发消息（chats）。 */
   messages: MessagesService;
+  /** 项目成员、资料归属和任务背景。 */
+  projects: ReturnType<typeof createProjectsService>;
   /** 对话的列出、新建群聊、删除（chats）。 */
   chats: ChatsService;
   /** 未读和标记已读（chats）。 */
@@ -248,6 +252,7 @@ export function assemble(config: AppConfig): App {
   const attachments = createAttachmentsService({ db, hub, files });
   const live = createLiveRuns(hub);
   const messages = createMessagesService({ db, events, live, attachments });
+  const projects = createProjectsService(db, events);
   const reads = createReadsService({ db, events, settled: live.settled });
   const runs = createRunsService({
     routing,
@@ -263,7 +268,7 @@ export function assemble(config: AppConfig): App {
     invalidateComputer: devices.invalidateComputer,
     computerAvailable: devices.identity.computerAvailable,
     checkDevices: devices.identity.checkDevices,
-    jobContext: (input) => jobContext({ skills, connections, attachments }, input),
+    jobContext: (input) => jobContext({ projects, skills, connections, attachments }, input),
   });
   const im: ImService = createImService({
     db,
@@ -313,6 +318,7 @@ export function assemble(config: AppConfig): App {
     fallbackUrl: config.fallbackUrl,
   });
   const chats = createChatsService({
+    forProject: projects.forChat,
     db,
     hub,
     events,
@@ -372,6 +378,7 @@ export function assemble(config: AppConfig): App {
     connections,
     serverUrl,
     messages,
+    projects,
     chats,
     reads,
     files,
@@ -471,6 +478,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
+    createProjectsRoutes(deps.projects),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),

@@ -33,6 +33,7 @@ import { runningRunIds } from "./runs.repository.ts";
 /** 对话这一层要用的东西。最后一项是例行任务的 `routines.remove`，由 `app.ts` 交进来。 */
 export type ChatsServiceDeps = {
   db: Db;
+  forProject: (tx: Executor, user: string, id: string) => Promise<void>;
   /** 停掉在群聊里执行的任务。 */
   hub: Hub;
   /** 往网页发 `changed: chats`。 */
@@ -127,6 +128,7 @@ export function createChatsService(deps: ChatsServiceDeps) {
       const memberBotIds = body.memberBotIds ?? [];
       const leadBotId = body.leadBotId ?? null;
       const id = await db.transaction(async (tx) => {
+        if (body.projectId) await deps.forProject(tx, memberId, body.projectId);
         const found = await lockSettingsBots(tx, body);
         validateGroupSettings(
           body,
@@ -136,6 +138,7 @@ export function createChatsService(deps: ChatsServiceDeps) {
         );
         const chatId = await insertGroupChat(tx, {
           name: body.name,
+          projectId: body.projectId,
           createdBy: memberId,
           leadBotId,
         });

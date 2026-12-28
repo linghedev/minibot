@@ -10,10 +10,14 @@ import type { AttachmentsService } from "#features/files/attachments.service.ts"
 import type { SkillsService } from "#features/skills/skills.service.ts";
 
 /** `jobContext` 给出的字段。 */
-export type JobContext = Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments">;
+export type JobContext = { background: string } & Pick<
+  Job,
+  "botMemory" | "skills" | "mcpTools" | "attachments"
+>;
 
 /** 提供这些字段的功能的 service。 */
 export type JobContextSources = {
+  projects: { background: (chatId: string) => Promise<string> };
   skills: Pick<SkillsService, "jobSkills">;
   connections: Pick<ConnectionsService, "jobTools">;
   attachments: Pick<AttachmentsService, "forJob">;
@@ -26,12 +30,13 @@ export type JobContextSources = {
  */
 export async function jobContext(
   sources: JobContextSources,
-  input: { bot: { id: string; memory: string }; triggerId: string },
+  input: { bot: { id: string; memory: string }; chatId: string; triggerId: string },
 ): Promise<JobContext> {
-  const [skills, mcpTools, attachments] = await Promise.all([
+  const [skills, mcpTools, attachments, background] = await Promise.all([
     sources.skills.jobSkills(input.bot.id),
     sources.connections.jobTools(input.bot.id),
     sources.attachments.forJob(input.triggerId),
+    sources.projects.background(input.chatId),
   ]);
-  return { botMemory: input.bot.memory, skills, mcpTools, attachments };
+  return { background, botMemory: input.bot.memory, skills, mcpTools, attachments };
 }

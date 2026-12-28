@@ -97,6 +97,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   devices: deviceQueries.all(),
   machines: machineQueries.list().queryKey,
   bots: botQueries.list().queryKey,
+  projects: ["projects"],
   chats: chatQueries.list().queryKey,
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,

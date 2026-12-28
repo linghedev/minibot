@@ -3,6 +3,8 @@
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数、Bot 页的标题和图标、浏览器通知（D3）也由它挂着。
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
+import { projectQueries, useNewProject } from "#lib/projects/queries.ts";
+import { NewProjectDialog } from "#views/projects.tsx";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -107,6 +109,9 @@ export function AppShell({ me }: { me: Member }) {
   const chats = useQuery(chatQueries.list());
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
+  const projects = useQuery(projectQueries.list());
+  const createProject = useNewProject();
+  const [newProject, setNewProject] = useState(false);
   const createChat = useCreateChat();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
@@ -117,6 +122,8 @@ export function AppShell({ me }: { me: Member }) {
   const ready = bots.data && chats.data;
   const sidebar = (
     <Sidebar
+      projects={projects.data}
+      onNewProject={() => setNewProject(true)}
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}
@@ -161,6 +168,15 @@ export function AppShell({ me }: { me: Member }) {
               <Outlet />
             </DeviceApprovalsShell>
           </ChatSession>
+          {newProject && (
+            <NewProjectDialog
+              close={() => setNewProject(false)}
+              create={async (body) => {
+                const p = await createProject.mutateAsync(body);
+                await navigate(paths.project(p.id));
+              }}
+            />
+          )}
           <NewBot open={newBot} onOpenChange={setNewBot} />
           <NewChatDialog
             open={newChat}

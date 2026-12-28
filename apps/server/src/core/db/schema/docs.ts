@@ -2,6 +2,7 @@
  * 团队文档和版本。Bot 只作为署名或可更换的维护者，删除 Bot 不级联删除文档。
  * 每次变更写受影响的对象和一行提交日志，完整快照只在创建文档和显式发布时保存。
  */
+import { projects } from "./projects.ts";
 import {
   boolean,
   index,
@@ -37,6 +38,7 @@ const updated = () => time("updated_at").notNull().defaultNow();
 export const documents = pgTable(
   "documents",
   {
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     id: id(),
     ...author(),
     maintainer: text("maintainer"),

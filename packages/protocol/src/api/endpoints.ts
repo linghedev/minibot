@@ -12,6 +12,7 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { Project, NewProject, ProjectChange, ProjectDetail } from "./projects.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -139,6 +140,10 @@ export type Api = ExtensionApi &
     "DELETE /api/bots/:id": { response: Ok };
 
     /** 对话列表：每个 Bot 自己的对话和全部群聊，带当前成员的未读状态（D3）。 */
+    "GET /api/projects": { response: Project[] };
+    "POST /api/projects": { body: NewProject; response: Project };
+    "GET /api/projects/:id": { response: ProjectDetail };
+    "PATCH /api/projects/:id": { body: ProjectChange; response: Ok };
     "GET /api/chats": { response: Chat[] };
     /**
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。

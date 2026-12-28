@@ -113,6 +113,7 @@
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
 | 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 | 2026-12-27 | 协议 7 增加插话回执和部分完成状态。支持公开工具原文回读、按需查找连接工具、查看上下文用量、查历史消息和记忆，以及在对话里确认或撤销技能草案。见 C-3、C-4、L-7 至 L-9、K-4、S-10、X-6 和 6.1 至 6.5 节。 |
+| 2026-12-28 | 项目空间原型支持邀请团队成员、归档和恢复、移动对话与资料、记录待办和决策。项目对话优先使用项目背景。 |
 
 ## 产品原则
 
@@ -491,6 +492,7 @@ apps/
       features/           一个功能一个目录，文件按层分后缀：*.routes.ts、*.service.ts、*.repository.ts、*.presenter.ts、*.tool.ts
         account/          账号：登录会话、首个账号、邀请、成员、改密码和重置链接
         bots/             Bot 管理、首次团队助手、默认工作环境分配与高级更换
+        projects/         项目成员、归档、资源归属、待办、决策和任务背景
         chats/            对话、群聊、消息、引用、搜索、未读，以及任务：唤醒和派发、首轮工具选择（initial-tools.ts）、背景、流式推送、结束时落库、提示词
         im/               聊天软件、绑定、收发队列与 im 工具。飞书、钉钉、企微智能机器人、QQ 分别使用 @larksuiteoapi/node-sdk、dingtalk-stream、@wecom/aibot-node-sdk、@tencent-connect/qqbot-nodejs。Discord 用 discord.js。Slack、WhatsApp Cloud 用 chat 和 @chat-adapter 的平台包、state-memory。企微回调用 @wecom/crypto 和 fast-xml-parser。网页用 qrcode.react 画授权二维码
         machines/         工作环境身份、登记和列表、主机 Runner 启动参数
@@ -577,6 +579,7 @@ apps/
       components/layout/sidebar-menu.tsx   对话的置顶、分组、隐藏和搜索入口
       components/chat/part-kinds.tsx  消息里每种段落画成什么，一种一行
       lib/                不含界面的代码：api.ts 是唯一发 HTTP 请求的地方；按领域分目录（和 server 的 features 同名），各自的 queries.ts 是查询和修改；live/ 是 /ws；text/ 是文字处理
+      lib/projects/       项目目录、详情和归属修改，页面与界面在 pages/projects.tsx、views/projects.tsx
       lib/chats/          消息和已读状态、草稿与附件（draft.ts）、对话状态（session.ts）、工作记录和任务结果（run-result.ts）、侧栏偏好与排序（sidebar.ts）、模型可用性（availability.ts）
       design.tsx          静态演示入口。运行 pnpm --filter @minibot/web build --mode design，输出到仓库根目录的 dist/design/
       design/             设计稿（地址 /design）：假数据、侧栏搜索（sidebar.ts）、模拟 Bot 执行的假后端、组件一览
