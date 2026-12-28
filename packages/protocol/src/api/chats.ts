@@ -13,6 +13,9 @@ import { textField } from "./fields.ts";
  */
 export type ReadState = { readAt?: number; unread: boolean };
 
+/** 当前成员在整个对话里的未读消息，按消息显示顺序定位。没有未读时省略首条编号。 */
+export type UnreadSummary = { count: number; firstId?: string };
+
 /**
  * 对话：某个 Bot 自己的对话，或成员建的群聊。`lastMessageAt` 是最后一条消息的时间，还没有消息时没有。
  * 未读状态（D3）是发请求的成员自己的。

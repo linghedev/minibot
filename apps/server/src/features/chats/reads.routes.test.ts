@@ -83,6 +83,11 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
     aEvents.length = 0;
     const sent = (await a.post<Message>(`/api/chats/${group.id}/messages`, { text: "大家好" }))
       .body;
+    assert.deepEqual((await a.get(`/api/chats/${group.id}/unread`)).body, { count: 0 });
+    assert.deepEqual((await b.get(`/api/chats/${group.id}/unread`)).body, {
+      count: 1,
+      firstId: sent.id,
+    });
     const forA = await chatOf(a, group.id);
     assert.equal(forA.unread, false);
     assert.equal(forA.readAt, sent.createdAt);
@@ -110,6 +115,19 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
       ]);
     assert.deepEqual(reads(aEvents), []);
     assert.equal((await chatOf(b, group.id)).unread, false);
+  });
+
+  test("首条未读在最新一页之前，部分已读后定位和数量一起更新", async () => {
+    const chat = (await a.post<Chat>("/api/chats", { name: "交接" })).body;
+    const path = `/api/chats/${chat.id}`;
+    const ids: string[] = [];
+    for (let i = 0; i < 52; i++)
+      ids.push((await a.post<Message>(path + "/messages", { text: String(i) })).body.id);
+    assert.deepEqual((await b.get(path + "/unread")).body, { count: 52, firstId: ids[0] });
+    await b.post(path + "/read", { messageId: ids[49] });
+    assert.deepEqual((await b.get(path + "/unread")).body, { count: 2, firstId: ids[50] });
+    await b.post(path + "/read", { messageId: ids[51] });
+    assert.deepEqual((await b.get(path + "/unread")).body, { count: 0 });
   });
 
   test("只往后推：A 再发一条，B 读到更早的那条时 readAt 不变、仍然未读", async () => {
@@ -152,6 +170,10 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
       .messages;
     const reply = list.at(-1)!;
     assert.equal(reply.run?.status, "running");
+    assert.deepEqual((await a.get(`/api/chats/${bot.chatId}/unread`)).body, {
+      count: 1,
+      firstId: sent.id,
+    });
     await a.post(`/api/chats/${bot.chatId}/read`, { messageId: reply.id });
     assert.equal((await chatOf(a, bot.chatId)).unread, false);
 
@@ -159,6 +181,10 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
     await deps.runs.settled();
     assert.equal((await chatOf(a, bot.chatId)).unread, true);
     assert.equal((await chatOf(b, bot.chatId)).unread, true);
+    assert.deepEqual((await a.get(`/api/chats/${bot.chatId}/unread`)).body, {
+      count: 1,
+      firstId: reply.id,
+    });
     // 读到 B 自己那条（排在回复前面）不够；读到回复，做完的时间也算进去。
     await b.post(`/api/chats/${bot.chatId}/read`, { messageId: sent.id });
     assert.equal((await chatOf(b, bot.chatId)).unread, true);

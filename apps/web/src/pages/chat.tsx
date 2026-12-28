@@ -70,6 +70,7 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
       messages={c.messages}
       messageStatus={messageStatus}
       older={c.older}
+      unread={c.unread}
       dir={c.dir}
       now={now}
       candidates={c.candidates}

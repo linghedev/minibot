@@ -13,7 +13,7 @@ import type { Events } from "#core/ws/events.ts";
 import { presentReadState } from "./chats.presenter.ts";
 import { chatExists } from "./chats.repository.ts";
 import { messageInChat } from "./messages.repository.ts";
-import { readStateRows, upsertRead } from "./reads.repository.ts";
+import { readStateRows, unreadSummary, upsertRead } from "./reads.repository.ts";
 
 /** 未读这一层，见 `createReadsService`。 */
 export type ReadsService = ReturnType<typeof createReadsService>;
@@ -50,6 +50,13 @@ export function createReadsService(deps: { db: Db; events: Events; settled: () =
      * @returns 对话 id 到未读状态；不存在的对话不在里面
      */
     states,
+
+    /** 等待任务结束时间落库后再统计，避免刚收到结束事件时漏掉回复。 */
+    async summary(memberId: string, chatId: string) {
+      if (!(await chatExists(db, chatId))) throw new AppError("not-found", "没有这个对话");
+      await deps.settled();
+      return unreadSummary(db, memberId, chatId);
+    },
 
     /**
      * 成员打开对话时标记已读：读到这个对话里的 `messageId` 那条（含），只往后推。成功后发 `read` 事件。

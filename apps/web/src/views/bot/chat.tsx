@@ -3,7 +3,7 @@
  * 消息由当前 Bot 接收，正文可以 @ 其他 Bot，请它联系同事。它执行时再发一条等于插话。
  * 和 GrokBot 一样是一条连续的长对话，没有「新话题」；上下文怎么带由 server 决定。
  */
-import { ChatPane, type OlderMessages } from "#components/chat/chat-pane.tsx";
+import { ChatPane, type OlderMessages, type UnreadPosition } from "#components/chat/chat-pane.tsx";
 import { Composer, type MentionCandidate } from "#components/chat/composer.tsx";
 import type { SecretFill } from "#components/chat/secret-card.tsx";
 import {
@@ -37,6 +37,7 @@ export function BotChatView({
   running,
   messages,
   older,
+  unread,
   dir,
   now,
   onSend,
@@ -48,6 +49,7 @@ export function BotChatView({
   running: boolean;
   messages: readonly Message[];
   older?: OlderMessages;
+  unread?: UnreadPosition;
   dir: ConversationDirectory;
   now: number;
   onSend: Send;
@@ -74,6 +76,7 @@ export function BotChatView({
       state={state}
       footer={footer}
       older={older}
+      unread={unread}
       firstId={messages[0]?.id}
       ownId={lastOwnId(messages, dir.meId)}
     >
@@ -97,6 +100,7 @@ export function BotChatView({
         </EmptyState>
       ) : (
         <Conversation
+          firstUnread={unread && "firstId" in unread ? unread.firstId : undefined}
           messages={messages}
           variant="bot"
           dir={dir}
