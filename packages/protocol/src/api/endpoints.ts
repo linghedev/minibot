@@ -60,6 +60,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
+import type { Term, TermInput } from "./glossary.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -182,6 +183,10 @@ export type Api = ExtensionApi &
     /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
     "POST /api/routines/:id/trigger": { response: TriggerResult };
 
+    "GET /api/glossary": { response: Term[] };
+    "POST /api/glossary": { body: TermInput; response: Term };
+    "PATCH /api/glossary/:id": { body: TermInput; response: Term };
+    "DELETE /api/glossary/:id": { response: Ok };
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };
 

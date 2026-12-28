@@ -4,7 +4,9 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { randomId } from "#lib/id.ts";
+import { GlossaryView } from "#views/glossary.tsx";
+import { type Term, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -365,6 +367,28 @@ function DesignSkills({
   );
 }
 
+function DesignGlossary() {
+  const [terms, setTerms] = useState<Term[]>([
+    {
+      id: "demo",
+      name: "北斗",
+      category: "产品",
+      definition: "团队的发布平台。",
+      aliases: ["BD"],
+      avoided: ["旧控制台"],
+    },
+  ]);
+  return (
+    <GlossaryView
+      terms={terms}
+      save={async (body, id) =>
+        setTerms((last) => [...last.filter((t) => t.id !== id), { ...body, id: id ?? randomId() }])
+      }
+      remove={async (id) => setTerms((last) => last.filter((t) => t.id !== id))}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +673,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="glossary" element={page(<DesignGlossary />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

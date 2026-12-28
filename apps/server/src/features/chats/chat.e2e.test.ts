@@ -72,11 +72,13 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     models.registerNativeProvider(faux.provider);
     // 每次请求模型时的系统提示词，按先后。
     const systemPrompts: string[] = [];
+    let lastRequest = "";
     faux.setResponses(
       Array.from({ length: 20 }, () => (context) => {
         // runner 的 pi 把系统提示词规范化成了 `messages` 里的第一条 `system` 消息。
         const system = context.messages.find((m) => (m.role as string) === "system");
         systemPrompts.push(system ? textOf(system as PiMessage) : "");
+        lastRequest = textOf(context.messages.findLast((m) => m.role === "user")!);
         return respond(context.messages);
       }),
     );
@@ -172,12 +174,23 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     const [machine] = (await web.get<Machine[]>("/api/machines")).body as [Machine];
     assert.equal((await web.patch(`/api/machines/${machine.id}`, { name: "web-01" })).status, 200);
     assert.match(systemPrompts.at(-1)!, /工作环境为「主机」/);
+    await web.post("/api/glossary", {
+      name: "北斗",
+      definition: "团队发布平台",
+      category: "产品",
+      aliases: ["BD"],
+      avoided: ["旧后台"],
+    });
     events.length = 0;
-    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "刚才你说了什么" });
+    await web.post(`/api/chats/${bot.chatId}/messages`, { text: "刚才你说了什么？再介绍 BD" });
     await until(runEnded);
     await deps.runs.settled();
     assert.match(systemPrompts.at(-1)!, /工作环境为「web-01」/);
+    assert.match(lastRequest, /团队术语表/);
+    assert.match(lastRequest, /北斗/);
+    assert.match(lastRequest, /旧后台/);
     const next = (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
+    assert.deepEqual(next.at(-2)!.parts, [{ kind: "text", text: "刚才你说了什么？再介绍 BD" }]);
     assert.deepEqual(next.at(-1)!.parts, [
       { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },
     ]);
