@@ -4,6 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
+import type { TeamTodo } from "@minibot/protocol/api";
+import { TodosView } from "#views/todos.tsx";
 import { defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
@@ -365,6 +367,62 @@ function DesignSkills({
   );
 }
 
+function DesignTodos() {
+  const { members } = useDesign();
+  const [todos, setTodos] = useState<TeamTodo[]>([
+    {
+      id: "release",
+      title: "发布新版本",
+      subtasks: [
+        { id: "notes", title: "整理更新说明", assigneeId: members[0]!.id, done: true },
+        { id: "verify", title: "验证安装步骤", assigneeId: members[1]?.id ?? null, done: false },
+      ],
+    },
+  ]);
+  return (
+    <TodosView
+      todos={todos}
+      members={members}
+      actions={{
+        async create(title) {
+          const id = crypto.randomUUID();
+          setTodos((old) => [{ id, title, subtasks: [] }, ...old]);
+          return { id };
+        },
+        async add(id, body) {
+          const task = { id: crypto.randomUUID(), ...body, done: false };
+          setTodos((old) =>
+            old.map((t) => (t.id === id ? { ...t, subtasks: [...t.subtasks, task] } : t)),
+          );
+        },
+        async edit(id, patch) {
+          setTodos((old) =>
+            old.map((t) => ({
+              ...t,
+              subtasks: t.subtasks.map((task) =>
+                task.id === id
+                  ? {
+                      ...task,
+                      title: patch.title ?? task.title,
+                      done: patch.done ?? task.done,
+                      assigneeId:
+                        patch.assigneeId === undefined ? task.assigneeId : patch.assigneeId,
+                    }
+                  : task,
+              ),
+            })),
+          );
+        },
+        async remove(id) {
+          setTodos((old) =>
+            old.map((t) => ({ ...t, subtasks: t.subtasks.filter((task) => task.id !== id) })),
+          );
+        },
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +707,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="todos" element={page(<DesignTodos />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
