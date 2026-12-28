@@ -14,6 +14,7 @@ import type { CallOutcome } from "#connection/calls.ts";
 import type { ToolDef } from "#tools/shared.ts";
 import { workspaceTools } from "#tools/tools.ts";
 import { attachmentsFeature } from "./attachments.ts";
+import { briefingFeature } from "./briefing.ts";
 import { browserFeature } from "./browser.ts";
 import { computerFeature } from "./computer.ts";
 import { delegateFeature } from "./delegate.ts";
@@ -23,6 +24,7 @@ import { docFeature } from "./doc.ts";
 import { mcpFeature } from "./mcp.ts";
 import { officeFeature } from "./office.ts";
 import { routineFeature } from "./routine.ts";
+import { sourceReadFeature } from "./source-read.ts";
 import { skillFeature } from "./skill.ts";
 import { imFeature } from "./im.ts";
 import { teamMemoryFeature } from "./team-memory.ts";
@@ -60,12 +62,14 @@ const FEATURES: Feature[] = [
   officeFeature,
   browserFeature,
   routineFeature,
+  sourceReadFeature,
   deliverFeature,
   docFeature,
   skillFeature,
   mcpFeature,
   resultsFeature,
   historyFeature,
+  briefingFeature,
   teamMemoryFeature,
   imFeature,
   attachmentsFeature,

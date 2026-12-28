@@ -27,6 +27,8 @@ const job: Job = {
   mcpTools: [],
   devices: true,
   computer: true,
+  groupCollaboration: true,
+  im: true,
   teammates: [{ id: "b2", name: "校对" }],
   attachments: [],
   prompt: "hi",
@@ -102,6 +104,27 @@ test("普通工作环境不声明可选工具，已启用时才向模型公开",
   }
   const plain = jobTools({ ...ctx, job: { ...job, computer: false } });
   assert.ok(plain.every((t) => !names.has(t.name)));
+});
+
+test("同事独立执行和回报只用自己的资源，不能再次分派、接手设备、翻历史或对外联系", () => {
+  const own = jobTools(ctx).map((tool) => tool.name);
+  const independent = jobTools({ ...ctx, job: { ...job, independent: true } }).map(
+    (tool) => tool.name,
+  );
+  for (const name of [
+    "device",
+    "computer",
+    "im",
+    "team_brief",
+    "session_search",
+    "routine",
+    "delegate_task",
+    "message_bot",
+  ]) {
+    assert.ok(own.includes(name), name);
+    assert.ok(!independent.includes(name), name);
+  }
+  assert.ok(independent.includes("source_read"));
 });
 
 test("固定的说明不超过长度预算：要加规则先看能不能删，不要直接调高", () => {

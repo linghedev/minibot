@@ -6,7 +6,12 @@
  * （缺必填的字段、`cron` 和 `at` 同时写）直接抛给模型，不发给 server。cron 是否合法、id 是否存在由 server 判断。
  * 参数里没有「发到哪个对话」：server 按这次任务所在的对话决定（PRD R-2）。
  */
-import type { RoutineArgs, RoutineSchedule } from "@minibot/protocol";
+import {
+  businessSourceParameter,
+  type RoutineArgs,
+  type RoutineSchedule,
+  watchRuleSchema,
+} from "@minibot/protocol";
 import type { Feature } from "./features.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
@@ -53,6 +58,31 @@ const parameters = {
       type: "boolean",
       description: "只在 update 时用：写 true 表示去掉定时触发，只保留 webhook",
     },
+    watch: {
+      type: ["object", "null"],
+      additionalProperties: false,
+      required: ["source", "condition"],
+      properties: {
+        source: businessSourceParameter,
+        condition: {
+          type: "object",
+          additionalProperties: false,
+          required: ["kind"],
+          properties: {
+            kind: {
+              type: "string",
+              enum: watchRuleSchema.shape.condition.options.map((s) => s.shape.kind.value),
+            },
+            field: { type: "string" },
+            text: { type: "string" },
+            value: { type: ["string", "number"] },
+            percent: { type: "number" },
+          },
+        },
+      },
+      description:
+        "周期监控，只配合 cron。先用 source_read 核对 source 和字段。首次成功只建基准，之后有变化或条件从不满足变成满足才提醒。changed 监控内容或字段，added 监控新条目，contains 查文字，equals 匹配字段，gte、lte 比较数字，drop 按初始正数比较降幅（percent 为 10 即降一成）。表格满 30 条用 gte、field 为 count、value 为 30。github_checks 失败用 equals、field 为 conclusion、value 为 failure。update 写 null 取消监控。",
+    },
   },
   required: ["action"],
 };
@@ -79,6 +109,9 @@ function toArgs(p: Record<string, unknown>): RoutineArgs {
     if (!id) throw new Error(`${p.action} 需要 id，先用 list 查到它`);
     if (p.action === "delete") return { action: "delete", id };
     const when = schedule(p);
+    const watch = parseWatch(p.watch);
+    if (watch && (when?.at || p.removeSchedule === true || p.webhook === true))
+      throw new Error("监控只能配合周期 cron，不能去掉定时或使用 at、webhook");
     if (when && p.removeSchedule === true)
       throw new Error("removeSchedule 不能和 cron、at 一起写：要换时间直接写新的 cron 或 at");
     const name = text(p.name);
@@ -88,6 +121,7 @@ function toArgs(p: Record<string, unknown>): RoutineArgs {
       ...(instruction ? { instruction } : {}),
       ...(when ? { schedule: when } : p.removeSchedule === true ? { schedule: null } : {}),
       ...(typeof p.webhook === "boolean" ? { webhook: p.webhook } : {}),
+      ...(watch !== undefined ? { watch } : {}),
     };
     if (Object.keys(changes).length === 0) throw new Error("update 至少要写一个要改的字段");
     return { action: "update", id, ...changes };
@@ -98,11 +132,30 @@ function toArgs(p: Record<string, unknown>): RoutineArgs {
     if (!name || !instruction) throw new Error("create 需要 name 和 instruction");
     const when = schedule(p);
     const webhook = p.webhook === true;
+    const watch = parseWatch(p.watch);
+    if (watch === null) throw new Error("只有 update 可以用 watch: null 取消监控");
+    if (watch && (!when?.cron || webhook))
+      throw new Error("监控需要周期 cron，不能使用 at 或 webhook");
     if (!when && !webhook)
       throw new Error("至少要有一种触发方式：写 cron 或 at，或者把 webhook 设为 true");
-    return { action: "create", name, instruction, ...(when ? { schedule: when } : {}), webhook };
+    return {
+      action: "create",
+      name,
+      instruction,
+      ...(when ? { schedule: when } : {}),
+      webhook,
+      ...(watch ? { watch } : {}),
+    };
   }
   throw new Error("action 只能是 create、list、update、delete");
+}
+
+function parseWatch(value: unknown) {
+  if (value === undefined || value === null) return value;
+  const parsed = watchRuleSchema.safeParse(value);
+  if (!parsed.success)
+    throw new Error("请用 source_read 核对监控来源和字段，检查条件参数，去掉链接和凭证。");
+  return parsed.data;
 }
 
 /**
@@ -123,9 +176,12 @@ export function routineTool(
 
 /** `routine` 这条功能：每个任务一个 `routine` 工具，经 `call` 请 server 执行。 */
 export const routineFeature: Feature = {
-  tools: (ctx) => [
-    routineTool((args, signal) =>
-      ctx.call("routine", args, signal).then((outcome) => outcome.content),
-    ),
-  ],
+  tools: (ctx) =>
+    ctx.job.independent
+      ? []
+      : [
+          routineTool((args, signal) =>
+            ctx.call("routine", args, signal).then((outcome) => outcome.content),
+          ),
+        ],
 };

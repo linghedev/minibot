@@ -103,6 +103,7 @@ async function receiveScreenshot(ctx: FeatureContext, reply: CallOutcome, signal
 export const computerFeature: Feature = {
   tools(ctx) {
     if (
+      ctx.job.independent ||
       !ctx.job.devices ||
       !ctx.job.computer ||
       !ctx.job.model.input?.includes("image") ||

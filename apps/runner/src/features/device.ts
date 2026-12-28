@@ -99,7 +99,7 @@ async function receiveFile(
 /** 没有明确成员或例行任务来源的任务不声明此工具。权限始终由服务端和设备分别校验。 */
 export const deviceFeature: Feature = {
   tools(ctx) {
-    if (!ctx.job.devices) return [];
+    if (ctx.job.independent || !ctx.job.devices) return [];
     const targets = ctx.job.deviceTargets;
     const actions = deviceCapabilitySchema.options
       .filter((action) => action !== "computer")
