@@ -471,3 +471,11 @@
     transform: none !important;
   }
 }
+
+::highlight(doc-comments) {
+  background-color: var(--brand-container);
+  text-decoration: underline var(--brand);
+}
+::highlight(doc-current) {
+  background-color: color-mix(in srgb, var(--brand) 25%, transparent);
+}

@@ -31,6 +31,12 @@ export const docQueries = {
         }),
       getNextPageParam: (page, pages) => (page.length === 50 ? pages.length * 50 : undefined),
     }),
+  comments: (id: string) =>
+    queryOptions({
+      queryKey: ["docs", "read", id, "live", "comments"],
+      staleTime: 0,
+      queryFn: () => api("GET /api/docs/:id/comments", { params: { id } }),
+    }),
   history: (id: string) =>
     infiniteQueryOptions({
       queryKey: ["docs", "read", id, "live", "history"],
@@ -199,6 +205,11 @@ export function submitShared(token: string, credentials: Visitor, intent: DocInt
 /** 团队操作在成功后作废对应资料库或授权列表。 */
 export function docMutations(client: QueryClient, id: string) {
   return {
+    async comment(body: ApiBody<"POST /api/docs/:id/comments">) {
+      const thread = await api("POST /api/docs/:id/comments", { params: { id }, body });
+      await client.invalidateQueries({ queryKey: docQueries.comments(id).queryKey });
+      return thread;
+    },
     async restore(input: ApiBody<"POST /api/docs/:id/restore">) {
       const result = await api("POST /api/docs/:id/restore", { params: { id }, body: input });
       await Promise.all([

@@ -64,6 +64,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "devices",
         "doc_assets",
         "doc_bindings",
+        "doc_comments",
         "doc_commits",
         "doc_datasets",
         "doc_nodes",
