@@ -87,6 +87,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "machines",
         "mcp_results",
         "message_attachments",
+        "message_reminders",
         "messages",
         "password_resets",
         "routines",

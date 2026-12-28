@@ -2,7 +2,8 @@
  * 登录成员的对话列表。置顶、自定义分组、Bot 和群聊按最近活动展示。搜索可跨对话，也可从行菜单限定到一条对话。
  * 宽屏收起后只显示 Bot 头像，窄屏抽屉和宽屏共用同一份搜索结果与显示偏好。
  */
-import { type ReactNode, useRef, useState } from "react";
+import { ReminderContext } from "#components/chat/reminders.tsx";
+import { useContext, type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
 import {
   sidebarSummary,
@@ -115,6 +116,7 @@ export function Sidebar({
     requestAnimationFrame(() => searchButton.current?.focus());
   }
   const paths = usePaths();
+  const remind = useContext(ReminderContext);
   const { collapsed, onToggle } = useSidebarMode();
   const createMenu = (
     <DropdownMenu>
@@ -445,6 +447,20 @@ export function Sidebar({
         )}
       </div>
       <div className="mt-auto flex flex-col gap-0.5 pt-2">
+        {remind && (
+          <button
+            type="button"
+            title="我的提醒"
+            aria-label="我的提醒"
+            className={collapsed ? iconRow + " h-10" : row + " h-10 text-body-sm"}
+            onClick={() => remind()}
+          >
+            <Round>
+              <Icon name="bell" />
+            </Round>
+            {!collapsed && "我的提醒"}
+          </button>
+        )}
         {footer.map((link) => (
           <NavLink
             key={link.to}

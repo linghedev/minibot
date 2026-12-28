@@ -3,6 +3,8 @@
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数、Bot 页的标题和图标、浏览器通知（D3）也由它挂着。
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
+import { ReminderContext, ReminderDialog } from "#components/chat/reminders.tsx";
+import { reminderQuery, useChangeReminder } from "#lib/chats/queries.ts";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -105,6 +107,13 @@ export function AppShell({ me }: { me: Member }) {
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
+  const reminders = useQuery(reminderQuery(me.id));
+  const changeReminder = useChangeReminder(me.id);
+  const [dialog, setDialog] = useState<{ messageId: string; preview: string } | null | undefined>(
+    undefined,
+  );
+  const list = reminders.data;
+  const due = list ? list.items.filter((item) => item.dueAt <= list.now) : [];
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
@@ -141,45 +150,83 @@ export function AppShell({ me }: { me: Member }) {
     />
   );
   return (
-    <BotLooksProvider value={looks}>
-      <FileTextProvider value={renderServerFile}>
-        <Shell
-          sidebar={sidebar}
-          notice={
-            live === "reconnecting" &&
-            "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
-          }
-        >
-          <ChatSession
-            key={me.id}
-            chats={chats.data}
-            bots={bots.data}
-            upload={uploadFile}
-            onNewBot={() => setNewBot(true)}
-          >
-            <DeviceApprovalsShell memberId={me.id}>
-              <Outlet />
-            </DeviceApprovalsShell>
-          </ChatSession>
-          <NewBot open={newBot} onOpenChange={setNewBot} />
-          <NewChatDialog
-            open={newChat}
-            onOpenChange={setNewChat}
-            bots={
-              bots.data
-                ? { data: bots.data }
-                : {
-                    error: bots.isError ? errorText(bots.error) : undefined,
-                    onRetry: () => void bots.refetch(),
-                  }
+    <ReminderContext value={(target) => setDialog(target ?? null)}>
+      {dialog !== undefined && (
+        <ReminderDialog
+          initial={dialog}
+          data={reminders.data}
+          error={reminders.isError ? errorText(reminders.error) : undefined}
+          retry={() => void reminders.refetch()}
+          change={async (id, dueAt) => {
+            await changeReminder.mutateAsync(dueAt === undefined ? { id } : { id, dueAt });
+          }}
+          jump={(item) => {
+            setDialog(undefined);
+            void navigate(
+              item.botId
+                ? paths.botMessage(item.botId, item.messageId)
+                : paths.chatMessage(item.chatId, item.messageId),
+            );
+          }}
+          close={() => setDialog(undefined)}
+        />
+      )}
+      <BotLooksProvider value={looks}>
+        <FileTextProvider value={renderServerFile}>
+          <Shell
+            sidebar={sidebar}
+            notice={
+              (due.length > 0 || live === "reconnecting") && (
+                <>
+                  {live === "reconnecting" && (
+                    <span className="block">
+                      和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。
+                    </span>
+                  )}
+                  {due.length > 0 && (
+                    <button
+                      type="button"
+                      className="max-w-full truncate font-medium hover:underline"
+                      onClick={() => setDialog(null)}
+                    >
+                      有 {due.length} 条提醒到期 · {due[0]?.preview} · 查看提醒
+                    </button>
+                  )}
+                </>
+              )
             }
-            onCreate={async (body) => {
-              const chat = await createChat.mutateAsync(body);
-              await navigate(paths.chat(chat.id));
-            }}
-          />
-        </Shell>
-      </FileTextProvider>
-    </BotLooksProvider>
+          >
+            <ChatSession
+              key={me.id}
+              chats={chats.data}
+              bots={bots.data}
+              upload={uploadFile}
+              onNewBot={() => setNewBot(true)}
+            >
+              <DeviceApprovalsShell memberId={me.id}>
+                <Outlet />
+              </DeviceApprovalsShell>
+            </ChatSession>
+            <NewBot open={newBot} onOpenChange={setNewBot} />
+            <NewChatDialog
+              open={newChat}
+              onOpenChange={setNewChat}
+              bots={
+                bots.data
+                  ? { data: bots.data }
+                  : {
+                      error: bots.isError ? errorText(bots.error) : undefined,
+                      onRetry: () => void bots.refetch(),
+                    }
+              }
+              onCreate={async (body) => {
+                const chat = await createChat.mutateAsync(body);
+                await navigate(paths.chat(chat.id));
+              }}
+            />
+          </Shell>
+        </FileTextProvider>
+      </BotLooksProvider>
+    </ReminderContext>
   );
 }

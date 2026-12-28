@@ -31,6 +31,8 @@ import type {
   ChatImpact,
   CreateChatBody,
   MarkReadBody,
+  ReminderList,
+  ReminderBody,
   ReadState,
   UpdateChatBody,
 } from "./chats.ts";
@@ -140,6 +142,12 @@ export type Api = ExtensionApi &
 
     /** 对话列表：每个 Bot 自己的对话和全部群聊，带当前成员的未读状态（D3）。 */
     "GET /api/chats": { response: Chat[] };
+    /** 当前成员的提醒，包括已到期但还没确认的消息。 */
+    "GET /api/reminders": { response: ReminderList };
+    /** 设置或更改本人对这条消息的提醒。 */
+    "PUT /api/reminders/:id": { body: ReminderBody; response: Ok };
+    /** 取消或确认本人对这条消息的提醒。 */
+    "DELETE /api/reminders/:id": { response: Ok };
     /**
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。

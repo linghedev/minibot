@@ -7,7 +7,8 @@ import {
   type Message,
   type MessageReference,
 } from "@minibot/protocol/api";
-import { useState } from "react";
+import { ReminderContext } from "./reminders.tsx";
+import { useContext, useState } from "react";
 import { Link } from "react-router";
 import { writeClipboard } from "#components/copy-field.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
@@ -139,6 +140,7 @@ export function MessageActions({
   self: boolean;
   dir: ConversationDirectory;
 }) {
+  const remind = useContext(ReminderContext);
   const { draft } = useChatState(message.chatId);
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
@@ -227,6 +229,13 @@ export function MessageActions({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align={self ? "end" : "start"}>
+              {remind && (
+                <DropdownMenuItem
+                  onSelect={() => remind({ messageId: message.id, preview: text.slice(0, 120) })}
+                >
+                  稍后提醒
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >

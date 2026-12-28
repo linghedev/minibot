@@ -158,3 +158,30 @@ export function useMarkRead() {
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
   });
 }
+
+/** 按服务端时间在下一条到期时刷新，定期同步其他设备的改期和取消。 */
+export function reminderQuery(memberId: string) {
+  return queryOptions({
+    queryKey: ["reminders", memberId] as const,
+    queryFn: () => api("GET /api/reminders"),
+    gcTime: 0,
+    staleTime: 0,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const next = data?.items.find((item) => item.dueAt > data.now);
+      return next && data ? Math.min(60000, Math.max(100, next.dueAt - data.now)) : 60000;
+    },
+  });
+}
+
+/** 改期和确认后立即同步当前成员的提示和列表。 */
+export function useChangeReminder(memberId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, dueAt }: { id: string; dueAt?: number }) =>
+      dueAt === undefined
+        ? api("DELETE /api/reminders/:id", { params: { id } })
+        : api("PUT /api/reminders/:id", { params: { id }, body: { dueAt } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: reminderQuery(memberId).queryKey }),
+  });
+}
