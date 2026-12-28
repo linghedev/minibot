@@ -96,6 +96,8 @@ export type DispatchInput = {
    * 只在指令里找，免得请求里碰巧写了 `@Bot名` 就唤醒别的 Bot。
    */
   mentionsIn?: string;
+  /** 流水线按定义绑定的编号派发，忽略目标和上游回复里的点名。 */
+  workflowBotId?: string;
   /**
    * D7：成员这条消息带的附件，`POST /api/uploads` 得到的文件 id，按显示的顺序。调用方已经校验过（附件这一层的 `check`）；
    * 和消息存在同一个事务里，期间被别的消息抢先用掉或者被清掉时整条消息不存，抛附件这一层的 `AppError`。
@@ -669,8 +671,15 @@ export function createDispatcher(deps: {
       if (prior) return { message: prior, woken: [] };
     }
     const allBots = await listWakeBots(db);
-    const mentioned =
-      author.kind === "member" && chat.botId === null
+    if (
+      input.workflowBotId &&
+      (!chatAllowsBot(chat, input.workflowBotId) ||
+        !allBots.some((b) => b.id === input.workflowBotId))
+    )
+      throw new AppError("conflict", "流水线指定的 Bot 已不在群聊中");
+    const mentioned = input.workflowBotId
+      ? [input.workflowBotId]
+      : author.kind === "member" && chat.botId === null
         ? memberMentions(chat, mentionText, allBots)
         : undefined;
     const fileIds = input.attachments ?? [];

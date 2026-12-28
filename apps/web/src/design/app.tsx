@@ -42,6 +42,8 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import type { BoardTask } from "@minibot/protocol/api";
+import { BoardView } from "#views/board.tsx";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -365,6 +367,37 @@ function DesignSkills({
   );
 }
 
+function DesignBoard() {
+  const { bots } = useDesign();
+  const [tasks, setTasks] = useState<BoardTask[]>([]);
+  return (
+    <BoardView
+      bots={bots}
+      tasks={tasks}
+      saved={[]}
+      start={async ({ goal, definition }) => {
+        const id = crypto.randomUUID();
+        const task: BoardTask = {
+          id,
+          chatId: id,
+          title: definition.name,
+          goal,
+          direct: false,
+          createdAt: Date.now(),
+          status: "running",
+          nodes: definition.steps.map((step) => ({
+            ...step,
+            status: step.dependsOn.length ? "queued" : "running",
+            outputs: [],
+          })),
+        };
+        setTasks([task, ...tasks]);
+        return id;
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +682,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="board" element={page(<DesignBoard />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
