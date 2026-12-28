@@ -100,6 +100,8 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createAgendaRoutes } from "#features/agendas/agendas.routes.ts";
+import { createAgendaService } from "#features/agendas/agendas.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -184,6 +186,7 @@ type Modules = {
   skills: SkillsService;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
   connections: ConnectionsService;
+  agendas: ReturnType<typeof createAgendaService>;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
 };
@@ -388,6 +391,7 @@ export function assemble(config: AppConfig): App {
     deviceIdentity: devices.identity,
     persist,
     skills,
+    agendas: createAgendaService({ db, events, account }),
     teamMemory,
   };
 
@@ -473,6 +477,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
+    createAgendaRoutes(deps.agendas),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
