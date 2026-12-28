@@ -34,6 +34,8 @@ import { createEvents, type Events } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
 import { type AccountService, createAccountService } from "#features/account/account.service.ts";
 import { createInvitesRoutes } from "#features/account/invites.routes.ts";
+import { createRolesRoutes } from "#features/roles/roles.routes.ts";
+import { createRolesService } from "#features/roles/roles.service.ts";
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
@@ -43,8 +45,12 @@ import { createHostBotService, type HostBotService } from "#features/bots/host-b
 import { createChatsRoutes } from "#features/chats/chats.routes.ts";
 import { type ChatsService, createChatsService } from "#features/chats/chats.service.ts";
 import { createLiveRuns } from "#features/chats/live-runs.ts";
+import { createTeamSkillsService } from "#features/team-skills/team-skills.service.ts";
+import { createTeamSkillsRoutes } from "#features/team-skills/team-skills.routes.ts";
 import { createMessagesRoutes } from "#features/chats/messages.routes.ts";
 import { createMessagesService, type MessagesService } from "#features/chats/messages.service.ts";
+import { createPollsRoutes } from "#features/chats/polls.routes.ts";
+import { createPollsService } from "#features/chats/polls.service.ts";
 import { createReadsRoutes } from "#features/chats/reads.routes.ts";
 import { createReadsService, type ReadsService } from "#features/chats/reads.service.ts";
 import { createRunsService, type RunsService } from "#features/chats/runs.service.ts";
@@ -80,6 +86,8 @@ import {
   type MachinesService,
 } from "#features/machines/machines.service.ts";
 import { createPersistService, type PersistService } from "#features/machines/persist.service.ts";
+import { createCalendarRoutes } from "#features/calendar/calendar.routes.ts";
+import { createCalendarService } from "#features/calendar/calendar.service.ts";
 import { createHookRoutes, createRoutinesRoutes } from "#features/routines/routines.routes.ts";
 import {
   createRoutinesService,
@@ -100,11 +108,27 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createBookmarksRoutes } from "#features/bookmarks/bookmarks.routes.ts";
+import { createBookmarksService } from "#features/bookmarks/bookmarks.service.ts";
+import { createGlossaryRoutes } from "#features/glossary/glossary.routes.ts";
+import {
+  createGlossaryService,
+  type GlossaryService,
+} from "#features/glossary/glossary.service.ts";
+import { createAnnouncementRoutes } from "#features/announcements/announcements.routes.ts";
+import { createAnnouncementService } from "#features/announcements/announcements.service.ts";
+import { createGoalRoutes } from "#features/goals/goals.routes.ts";
+import { createGoalService } from "#features/goals/goals.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
   type TeamMemoryService,
 } from "#features/team-memory/team-memory.service.ts";
+import { createKnowledgeRoutes } from "#features/knowledge/knowledge.routes.ts";
+import {
+  createKnowledgeService,
+  type KnowledgeService,
+} from "#features/knowledge/knowledge.service.ts";
 import { jobContext } from "./job-context.ts";
 import { callHandlers } from "./tools.ts";
 
@@ -186,6 +210,12 @@ type Modules = {
   connections: ConnectionsService;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
+  knowledge: KnowledgeService;
+  bookmarks: ReturnType<typeof createBookmarksService>;
+  /** 成员维护的团队术语和任务用词。 */
+  glossary: GlossaryService;
+  /** 团队目标。 */
+  goals: ReturnType<typeof createGoalService>;
 };
 
 /**
@@ -213,6 +243,8 @@ export function assemble(config: AppConfig): App {
   const events = createEvents();
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
+  const knowledge = createKnowledgeService({ db, events });
+  const glossary = createGlossaryService(db);
   const teamMemory = createTeamMemoryService({ db, events });
   const machineAuth = createMachineAuthService({
     db,
@@ -263,7 +295,8 @@ export function assemble(config: AppConfig): App {
     invalidateComputer: devices.invalidateComputer,
     computerAvailable: devices.identity.computerAvailable,
     checkDevices: devices.identity.checkDevices,
-    jobContext: (input) => jobContext({ skills, connections, attachments }, input),
+    jobContext: (input) =>
+      jobContext({ skills, connections, attachments, knowledge, glossary }, input),
   });
   const im: ImService = createImService({
     db,
@@ -388,7 +421,11 @@ export function assemble(config: AppConfig): App {
     deviceIdentity: devices.identity,
     persist,
     skills,
+    glossary,
+    goals: createGoalService(db, events),
     teamMemory,
+    knowledge,
+    bookmarks: createBookmarksService({ db, events }),
   };
 
   const http = new Hono();
@@ -464,22 +501,31 @@ function createApi(deps: Modules): Hono<ApiEnv> {
 
   const routes = [
     createSessionRoutes(account),
+    createCalendarRoutes(createCalendarService(deps.db)),
     createDocsRoutes(deps.docs),
     createInvitesRoutes(account),
     createMembersRoutes(account),
+    createRolesRoutes(createRolesService(deps.db, deps.events)),
     createPasswordRoutes(account),
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
+    createTeamSkillsRoutes(createTeamSkillsService(deps.db, deps.runs, deps.reads)),
     createMessagesRoutes(deps.messages, deps.runs),
+    createBookmarksRoutes(deps.bookmarks),
+    createAnnouncementRoutes(createAnnouncementService(deps)),
+    createGoalRoutes(deps.goals),
     createTeamMemoryRoutes(deps.teamMemory),
+    createKnowledgeRoutes(deps.knowledge),
+    createGlossaryRoutes(deps.glossary),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
     createRoutinesRoutes(deps.routines, deps.serverUrl),
     createDeliverablesRoutes(deps.deliverables, deps.hub),
     createFilesRoutes(deps.files),
     createReadsRoutes(deps.reads),
+    createPollsRoutes(createPollsService(deps.db, deps.messages)),
     createSkillsRoutes(deps.skills, deps.hub),
     createConnectionsRoutes(deps.connections),
     createImRoutes(deps.im),

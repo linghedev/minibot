@@ -9,6 +9,7 @@
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
+import { MessageTerms } from "./terms.tsx";
 import { memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
@@ -194,6 +195,7 @@ const MessageBody = memo(function MessageBody({
       )}
     >
       {out}
+      <MessageTerms text={message.parts.map((p) => (p.kind === "text" ? p.text : "")).join("\n")} />
       {dir.im && <ImReceipts id={message.id} im={dir.im} />}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}

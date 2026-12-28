@@ -4,7 +4,13 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { randomId } from "#lib/id.ts";
+import { GlossaryView } from "#views/glossary.tsx";
+import { type Term, defaultWebSettings } from "@minibot/protocol/api";
+import { AnnouncementsView } from "#views/announcements.tsx";
+import { type Announcement } from "@minibot/protocol/api";
+import { SkillLibraryView } from "#views/team-skills.tsx";
+import { teamSkillExamples } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -42,11 +48,20 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { DesignKnowledge } from "./knowledge.tsx";
+import type { CalendarRecord } from "@minibot/protocol/api";
+import { CalendarView } from "#views/calendar.tsx";
+import { BookmarksView } from "#views/bookmarks.tsx";
+import type { Bookmark } from "@minibot/protocol/api";
+import { RolesView } from "#views/roles.tsx";
+import type { TeamRole, Handoff } from "@minibot/protocol/api";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
+import { GoalsView } from "#views/goals.tsx";
+import type { Goal } from "@minibot/protocol/api";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
@@ -239,6 +254,8 @@ function DesignBot({ tab }: { tab: BotTab }) {
     >
       {tab === "details" && (
         <BotDetailsView
+          key={bot.id}
+          onSaveMemory={async (memory) => actions.saveMemory(bot.id, memory)}
           bot={bot}
           machine={machine}
           now={now}
@@ -365,7 +382,155 @@ function DesignSkills({
   );
 }
 
+function DesignCalendar() {
+  const s = useDesign();
+  const [records, setRecords] = useState<CalendarRecord[]>([]);
+  return (
+    <CalendarView
+      members={s.members}
+      bots={s.bots}
+      records={records}
+      routines={s.routines}
+      onSave={async (input) => {
+        const item =
+          "id" in input
+            ? { ...records.find((r) => r.id === input.id)!, done: input.done }
+            : { ...input, id: crypto.randomUUID(), done: false };
+        setRecords((old) => [...old.filter((r) => r.id !== item.id), item]);
+        return item;
+      }}
+    />
+  );
+}
+
+function DesignBookmarks() {
+  const [items, setItems] = useState<Bookmark[]>([
+    {
+      id: "repo",
+      title: "项目仓库",
+      url: "https://github.com/linghedev/minibot",
+      category: "开发",
+      description: "提需求、查版本和看代码",
+      source: null,
+    },
+    {
+      id: "guide",
+      title: "部署手册",
+      url: "https://github.com/linghedev/minibot/blob/main/docs/deploy.md",
+      category: "文档",
+      description: "新成员搭建本地环境时用",
+      source: null,
+    },
+  ]);
+  return (
+    <BookmarksView
+      items={items}
+      onSave={async (body, id) => {
+        const row = { ...body, id: id ?? crypto.randomUUID(), source: null };
+        setItems(id ? items.map((item) => (item.id === id ? row : item)) : [row, ...items]);
+      }}
+      onRemove={async (id) => setItems(items.filter((item) => item.id !== id))}
+    />
+  );
+}
+
+function DesignGlossary() {
+  const [terms, setTerms] = useState<Term[]>([
+    {
+      id: "demo",
+      name: "北斗",
+      category: "产品",
+      definition: "团队的发布平台。",
+      aliases: ["BD"],
+      avoided: ["旧控制台"],
+    },
+  ]);
+  return (
+    <GlossaryView
+      terms={terms}
+      save={async (body, id) =>
+        setTerms((last) => [...last.filter((t) => t.id !== id), { ...body, id: id ?? randomId() }])
+      }
+      remove={async (id) => setTerms((last) => last.filter((t) => t.id !== id))}
+    />
+  );
+}
+
+function DesignRoles() {
+  const s = useDesign();
+  const editor = s.members.find((m) => m.id === s.meId)!.name;
+  const [entries, setEntries] = useState<TeamRole[]>(() => [
+    ...s.members.map(({ id, name }, i) => ({
+      id,
+      name,
+      kind: "member" as const,
+      role:
+        i === 0
+          ? {
+              owns: "版本发布",
+              skills: "更新日志",
+              avoid: "竞品整理",
+              editor,
+              updatedAt: Date.now(),
+            }
+          : null,
+    })),
+    ...s.bots.map(({ id, name }, i) => ({
+      id,
+      name,
+      kind: "bot" as const,
+      role:
+        i === 0
+          ? {
+              owns: "竞品整理",
+              skills: "行业研究",
+              avoid: "版本发布",
+              editor,
+              updatedAt: Date.now(),
+            }
+          : null,
+    })),
+  ]);
+  const [pending, setPending] = useState<Handoff[]>([]);
+  return (
+    <RolesView
+      entries={entries}
+      pending={pending}
+      save={async (entry, body) =>
+        setEntries(
+          entries.map((item) =>
+            item === entry ? { ...entry, role: { ...body, editor, updatedAt: Date.now() } } : item,
+          ),
+        )
+      }
+      assign={async (body) =>
+        setPending([{ ...body, id: crypto.randomUUID(), sender: editor }, ...pending])
+      }
+      finish={async (id) => setPending(pending.filter((item) => item.id !== id))}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
+function DesignSkillLibrary() {
+  const { bots } = useDesign();
+  const [skills, set] = useState(teamSkillExamples);
+  return (
+    <SkillLibraryView
+      skills={skills}
+      bots={bots}
+      onSave={async (body, id) => {
+        const key = id ?? crypto.randomUUID();
+        set([{ ...body, id: key, history: [] }, ...skills.filter((s) => s.id !== key)]);
+        return key;
+      }}
+      onRun={async () => {
+        throw new Error("请在团队站点运行技能");
+      }}
+    />
+  );
+}
+
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
   const now = useNow(false);
@@ -630,6 +795,88 @@ function DesignReset() {
   );
 }
 
+function DesignAnnouncements() {
+  const { members, meId } = useDesign();
+  const [posts, setPosts] = useState<Announcement[]>(() => [
+    {
+      id: "demo",
+      title: "周五发布前请更新变更记录",
+      body: "请在周四下班前补齐本周合并的功能和修复，周五上午一起核对。",
+      author: members.find((m) => m.id !== meId)?.name ?? "小周",
+      createdAt: Date.now(),
+      updatedAt: null,
+      deadline: null,
+      pinned: true,
+      archived: false,
+      read: false,
+      receipts: null,
+      version: 1,
+    },
+  ]);
+  return (
+    <AnnouncementsView
+      posts={posts}
+      onRead={async (post) =>
+        setPosts(posts.map((p) => (p.id === post.id ? { ...p, read: true } : p)))
+      }
+      onArchive={async (id) =>
+        setPosts(posts.map((p) => (p.id === id ? { ...p, archived: true } : p)))
+      }
+      onSave={async (draft, id) => {
+        const next: Announcement[] = id
+          ? posts.map((p) => (p.id === id ? { ...p, ...draft, updatedAt: Date.now() } : p))
+          : [
+              {
+                ...draft,
+                id: crypto.randomUUID(),
+                createdAt: Date.now(),
+                updatedAt: null,
+                author: members.find((m) => m.id === meId)!.name,
+                read: true,
+                receipts: members.filter((m) => m.id !== meId).map((m) => ({ ...m, read: false })),
+                archived: false,
+                version: 1,
+              },
+              ...posts,
+            ];
+        setPosts(
+          next.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt),
+        );
+      }}
+    />
+  );
+}
+
+function DesignGoals() {
+  const { members, meId } = useDesign();
+  const [goals, setGoals] = useState<Goal[]>([
+    {
+      id: "demo",
+      ownerId: meId,
+      creatorId: meId,
+      name: "让新成员能独立部署项目",
+      description: "跟进首次部署体验",
+      deadline: "2026-12-01",
+      version: 1,
+      results: [
+        { name: "独立部署人数", current: 3, target: 5 },
+        { name: "发布部署示例", current: 2, target: 2 },
+      ],
+    },
+  ]);
+  return (
+    <GoalsView
+      goals={goals}
+      members={members}
+      me={meId}
+      save={async (body, goal) => {
+        const next = { ...body, id: goal?.id ?? crypto.randomUUID(), creatorId: meId, version: 1 };
+        setGoals((old) => [next, ...old.filter((g) => g.id !== next.id)]);
+      }}
+      remove={async (id) => setGoals((old) => old.filter((g) => g.id !== id))}
+    />
+  );
+}
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -648,7 +895,15 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="announcements" element={page(<DesignAnnouncements />)} />
+        <Route path="goals" element={page(<DesignGoals />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="knowledge" element={page(<DesignKnowledge />)} />
+        <Route path="calendar" element={page(<DesignCalendar />)} />
+        <Route path="bookmarks" element={page(<DesignBookmarks />)} />
+        <Route path="glossary" element={page(<DesignGlossary />)} />
+        <Route path="roles" element={page(<DesignRoles />)} />
+        <Route path="team-skills" element={page(<DesignSkillLibrary />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />

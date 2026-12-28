@@ -2,6 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
+| 2026-12-28 | 团队技能库原型：从已完成的回复提取任务模板，填写参数后在 Bot 对话执行，保存运行记录。 |
 | 版本 | 0.2（0.1.0 之后的下一版；文件名沿用 v1） |
 | 状态 | 0.2 已发布（0.2.1，2026-12-19，在 GitHub 的发布页上；npm 上还是 0.1.0） |
 | 日期 | 2026-12-18 |
@@ -11,6 +12,8 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-28 | 侧栏增加团队术语表，支持分类搜索、从文本提取候选词、Markdown 导入导出和对话释义。新任务附带命中的已确认术语。 |
+| 2026-12-28 | 团队目标原型：成员手动录入可衡量的结果，等权汇总进度，支持负责人筛选、逾期提示和实时同步 |
 | 2026-12-12 | 去掉审批与容器隔离；模型认证改为每个 Bot 一个独立账号；部署支持 npm 与 Docker；数据库只用 PostgreSQL 16+；核心记忆放 server，工作日志与机器台账放机器本地 |
 | 2026-12-12 | 按极简重写：定位改为微小企业的本地机器运维与巡检；不考虑安全；去掉调度器、模型代理、角色权限、审计、kernel 子进程 |
 | 2026-12-12 | 一台机器可以有多个 Bot，任务并发执行，不排队；新增机器上的操作日志，所有 Bot 共用，回滚靠 Bot 读日志自己判断，不设计护栏 |
@@ -113,18 +116,24 @@
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
 | 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 | 2026-12-27 | 协议 7 增加插话回执和部分完成状态。支持公开工具原文回读、按需查找连接工具、查看上下文用量、查历史消息和记忆，以及在对话里确认或撤销技能草案。见 C-3、C-4、L-7 至 L-9、K-4、S-10、X-6 和 6.1 至 6.5 节。 |
+| 2026-12-28 | 新增团队知识库和跨 Bot 检索，支持在详情里编辑 Bot 记忆（K-3、K-5、6.1 节）。 |
+| 2026-12-28 | 团队日历原型支持周月视图、负责人筛选和共享事项，网页用 croner 展开例行任务计划。 |
+| 2026-12-28 | 团队书签支持从消息收藏链接、按分类和关键词查找、跳回原消息。 |
+| 2026-12-28 | 侧栏加入团队公告和未读数。成员可发布、置顶、设置截止时间并确认已读，发布者可查看名单、编辑和归档（6.1 节）。 |
+| 2026-12-28 | 群聊增加团队投票，支持改票、截止和写回结果（C-20、6.1 节）。 |
+| 2026-12-28 | 侧栏增加分工，可按事项查成员和 Bot，查看最近编辑人和时间。对话按分工推荐，交接时只提示不匹配。 |
 
 ## 产品原则
 
 从 0.2 开始，下面五条是取舍的依据：需求、设计取舍和界面规范里拿不准的地方，按这五条定。
 
-1. **用户不用自己管理上下文和记忆。** 这是 Bot 区别于别的智能体软件的地方。上下文过长由 Bot 自己压缩，要记的由它自己记。不提供「重开对话」「清空上下文」「编辑记忆」这类把管理推回给用户的入口。
+1. **用户不用自己管理上下文和记忆。** 这是 Bot 区别于别的智能体软件的地方。上下文过长由 Bot 自己压缩，要记的由它自己记。成员也可以在 Bot 详情中自行纠正记忆。
 2. **每个 Bot 只有一条对话，全团队共用同一条上下文，全团队可见。** 不做每人一条的私聊。
 3. **所有成员都可以与团队 Bot 协作。** 操作设备和带回数据受设备所有者授权及本机策略限制。团队聊天和成果仍然共享，设备的私有确认内容只给所有者。
 4. **Bot 的职责由团队决定。** 默认提供通用帮助。专业领域的做法通过职责说明和技能提供。日常工作在 Bot 的独立工作区执行，有需要才请求另一台设备上的具体操作。
 5. **面向 Bot，通用指令通过对话下达。** 记忆、技能、连接和例行任务都由成员在对话里交代，Bot 负责修改。记忆、技能和连接在设置页只读。流程草案在原对话里确认。空列表的快捷操作把指令填进对话，成员可以编辑、发送或取消。
 
-**原则 5 的边界。** 账号、成员、Bot 的名称和职责、模型、思考强度、工作环境、群聊成员和负责人、模型凭证、通知与删除等由网页管理。配对还需所有者在本机核对，授权、拒绝和撤销由网页或本机控制。连接聊天软件的计划见 4.13。成员还可启停、触发、删除例行任务及删除成果。
+**原则 5 的边界。** 账号、成员、Bot 的名称和职责、模型、思考强度、工作环境、群聊成员和负责人、模型凭证、通知与删除等由网页管理。配对还需所有者在本机核对，授权、拒绝和撤销由网页或本机控制。连接聊天软件的计划见 4.13。成员还可启停、触发、删除例行任务及删除成果，在知识库中管理文档和 Bot 绑定。
 
 **[Minibot Doc](../architecture/11-minibot-doc.md) 的操作。** 文档页顶栏以「分享」为主，更多菜单可打开历史记录，不提供「重新生成」。AI 为每份文档生成正文中的控件和双向交互逻辑。成员在原处操作，宿主校验后直接将事件交给相应的 Bot，Bot 将进度和执行结果写回相关节点，无需成员回到对话发送。筛选和展开只改变当前视图。
 
@@ -238,6 +247,7 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 | C-17 | 原请求的发送者可在失败、停止或未派发的回复上点「重试」，也可临时换模型。仅唤醒该 Bot，使用原请求全文、引用和附件，新任务沿用原回复和只读步骤，不增加消息或改动草稿。同一回复只能对当前任务重试一次。可能产生写入或外部操作时仅开放记录核对。例行任务和找不到原请求的旧回复不提供重试。重新生成等快捷操作仍先填入输入框，发送成功或取消后恢复原草稿 | P1 |
 | C-18 | 侧栏可以搜索对话名称、分组和历史消息正文，也可以只搜一个对话。点结果定位并短暂标出原消息，阅读历史时可回到最新。消息搜索 `GET /api/chats/search` 接受 1～100 字的 `q`，可用 `chatId` 限定对话、用 `before` 向前翻页，每页 20 条。只搜正文，不搜工具输出、凭证或文件内容 | P1 |
 | C-19 | 群负责人可用 `delegate_task` 给当前群成员分派独立子任务，已直接点名其他成员时不重复分派。Bot 自己的对话中只能分派给本次点名的同事。每位同事使用自己的模型和工作环境，不继承设备权限，不能再分派。子任务结果返回发起方核对，父任务停止时取消仍在执行的子任务 | P0 |
+| C-20 | 群聊顶栏可发起单选或多选投票，设 2～20 个选项，可匿名、可设截止时间。成员能回看投票、在结束前改票。按参与人数计算每项比例，公开投票显示名单。发起人可提前结束，结束后可将统计发回群聊一次。 | P1 |
 
 ### 4.4 工作环境、设备与 Bot
 
@@ -295,8 +305,9 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 |---|---|---|
 | K-1 | **团队记忆**：一份存在 server 的 Markdown，任务下发全文，按预算放进提示词，写对所有 Bot 都成立的约定（例如「对外通知注明日期」）、工作时间、联系人。由 Bot 用 `team_memory` 工具维护（K-2）；网页上只能看，在「设置」→「团队」→「团队记忆」里渲染成 Markdown，显示大小和最后是哪个 Bot 在什么时候改的（那个 Bot 已经被删掉时只显示时间）。要改，在对话里告诉任何一个 Bot。不限制大小 | P0 |
 | K-2 | **`team_memory` 工具**：每个 Bot 都有，由 server 执行（`call` / `result`）。三个动作：`read` 返回全文；`append` 在末尾追加一段（和原文之间空一行，重复段落不写入）；`replace` 把其中一段原文换成新的，原文必须恰好出现一次（和 `edit` 工具同一个规则：没找到或出现不止一次都报错并说明是哪一种，不改），新的为空就是删掉那一段。每次修改记下是哪个 Bot、什么时候；`append`、`replace` 成功后工具结果里带回改完的全文（系统提示词里的那份是任务开始时的，已经旧了）。改动对之后开始的任务生效，正在执行的任务不受影响。成员说「以后所有 Bot 写报销指南都要注明截止日期」，Bot 就把它记进团队记忆。系统提示词说明团队记忆和 Bot 记忆的分工：对所有 Bot 都成立的约定记到团队记忆，只和自己这份工作有关的记到自己的记忆；两者都只记事实和约定，不记工作流水（做过什么在工作日志里），不记密码、密钥 | P0 |
-| K-3 | **Bot 记忆**：每个 Bot 一份 Markdown，主本存在 server，跟着 Bot 走（换工作环境不丢）。任务下发时带上全文；Runner 把它写成工作环境里的 `~/.minibot/bots/<botId>/memory.md`，Bot 用 `write`、`edit` 改这个文件；任务结束时内容有变化就把全文报回，server 存下作为新的主本。同一个 Bot 在这台机器上还有别的任务在执行时，runner 不用下发的内容覆盖本地文件（本地的更新）；同一工作环境中并发的任务正常结束时，后报回的为准。任务结束后才补报的记忆，只有自派发以来工作环境和记忆版本都没有变化时才保存。每次任务都放进它的提示词；提示词里告诉它什么值得记、记在这里，规则同 K-2。Bot 在自己的对话、群聊和例行任务里用的是同一份。成员在 Bot 页的「详情」里查看这份记忆。要纠正它记错的东西，在对话里告诉它。文件不限制大小，放进提示词的最多 200 行，另受字节预算约束，超出的写明还有几行、请 Bot 精简 | P0 |
+| K-3 | **Bot 记忆**：每个 Bot 一份 Markdown，主本存在 server，跟着 Bot 走（换工作环境不丢）。任务下发时带上全文；Runner 把它写成工作环境里的 `~/.minibot/bots/<botId>/memory.md`，Bot 用 `write`、`edit` 改这个文件；任务结束时内容有变化就把全文报回，server 存下作为新的主本。同一个 Bot 在这台机器上还有别的任务在执行时，runner 不用下发的内容覆盖本地文件（本地的更新）；同一工作环境中并发的任务正常结束时，后报回的为准。任务结束后才补报的记忆，只有自派发以来工作环境和记忆版本都没有变化时才保存。每次任务都放进它的提示词；提示词里告诉它什么值得记、记在这里，规则同 K-2。Bot 在自己的对话、群聊和例行任务里用的是同一份。成员在 Bot 页的「详情」里查看这份记忆，空闲时可直接编辑 Markdown，保存后从下一次任务生效。文件不限制大小，放进提示词的最多 200 行，另受字节预算约束，超出的写明还有几行、请 Bot 精简 | P0 |
 | K-4 | `memory_search` 可查当前 Bot 或团队的完整记忆，按来源分别返回行号和匹配片段，每处最多 10 条。提示词里放不下的内容仍保留在原处。写入同样内容不更新团队记忆的修改时间或修改人 | P0 |
+| K-5 | **知识库**由团队成员共同管理。侧栏进入后可新建库、添加 Markdown、纯文本、带文字层的 PDF 或公开网页，查看和删除文档、展开片段、绑定多个 Bot。每次派发任务时从已绑定的库检索最多三个片段，成功回复附文档名、片段序号和原文。解绑不删除历史消息。 | 原型 |
 
 ### 4.8 页面结构（以 Bot 为核心）
 
@@ -447,9 +458,9 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
 | 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 7 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
-| `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
+| `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`unpdf`（提取 PDF 文字）、`htmlparser2`（提取网页正文）、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `@minibot/doc` | 独立 ESM 包，在其他应用使用时运行 `pnpm --filter @minibot/doc pack:local` 生成本地安装包 | Zod、marked、fflate、@noble/hashes，阅读器按需使用 React 19 |
-| `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
+| `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、croner、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
 | `desktop` | macOS 单团队客户端，加载已选 HTTPS 站点，支持独立配对本机设备。`pnpm dev:desktop` 运行开发版，`pnpm build:desktop` 独立生成 .app 和 DMG | Electron、Zod、`@minibot/protocol`、`@minibot/runner` 的设备入口及组件清单、esbuild、@electron/packager、@electron/fuses |
 | `runner` | 工作环境用 Pi Durable 处理模型循环与恢复，按 Bot 和会话管理压缩与日志。设备模式独立启动，不加载 Pi。可用 Node 或 Bun 独立文件 | `@earendil-works/pi-durable`、`chord`、`pi-agent-core`、`pi-ai`、`pi-coding-agent`、`typebox`。版本见 `pnpm-workspace.yaml` |
 | Runner 可选组件 | `minibot runner components` 管理，在工作环境或指定设备分别安装，基础发布包不带这些引擎 | 直接使用开源 `browser-use` 和本机 Chromium。Office 编辑采用 `python-docx`、`openpyxl`、`python-pptx`，转换、渲染及重算用 `@deepseek-ai/libreoffice-kit` |
@@ -491,15 +502,23 @@ apps/
       features/           一个功能一个目录，文件按层分后缀：*.routes.ts、*.service.ts、*.repository.ts、*.presenter.ts、*.tool.ts
         account/          账号：登录会话、首个账号、邀请、成员、改密码和重置链接
         bots/             Bot 管理、首次团队助手、默认工作环境分配与高级更换
-        chats/            对话、群聊、消息、引用、搜索、未读，以及任务：唤醒和派发、首轮工具选择（initial-tools.ts）、背景、流式推送、结束时落库、提示词
+        chats/            对话、群聊、投票、消息、引用、搜索、未读，以及任务：唤醒和派发、首轮工具选择（initial-tools.ts）、背景、流式推送、结束时落库、提示词
         im/               聊天软件、绑定、收发队列与 im 工具。飞书、钉钉、企微智能机器人、QQ 分别使用 @larksuiteoapi/node-sdk、dingtalk-stream、@wecom/aibot-node-sdk、@tencent-connect/qqbot-nodejs。Discord 用 discord.js。Slack、WhatsApp Cloud 用 chat 和 @chat-adapter 的平台包、state-memory。企微回调用 @wecom/crypto 和 fast-xml-parser。网页用 qrcode.react 画授权二维码
         machines/         工作环境身份、登记和列表、主机 Runner 启动参数
         devices/          设备配对、鉴权、策略、授权、操作记录、确认及文件中转
         docs/             团队文档、共享数据、增量读写、版本、模板与组件、分享、动作及回执
         files/            文件存储（成果和附件共用）、成果（D2）、附件（D7）
+        team-skills/      团队技能库：任务模板、运行参数和对话结果
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
+        calendar/         团队日历待办和内容排期的查询、新建与完成状态
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        knowledge/        团队知识库、文档解析、Bot 绑定和片段检索，网页入口为 pages/knowledge.tsx
+        bookmarks/        团队书签的读写和来源消息查询
+        glossary/         团队术语的读写与任务上下文匹配
+        announcements/    团队公告与按内容版本记录的已读回执
+        goals/            团队目标、负责人和结果，写入后广播变更
+        roles/            成员与 Bot 分工、团队待办、对话中的分工依据
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用
       cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
@@ -553,15 +572,19 @@ apps/
       main.tsx            入口：请求缓存和路由
       routes.tsx          路由表，地址只在这里定义
       index.css           设计 token，取值来自 DESIGN.md
+      lib/roles/          分工目录和待办查询，对话输入框的分工提示
       pages/              路由组件：取数据、处理跳转；auth/ 是登录前的几页，shell.tsx 是登录后的外框和侧栏
       views/              每个页面的界面，只接收数据和回调；pages/ 和 design/ 共用
       components/         共用的零件，不取数据：ui/（从 shadcn/ui 拷进来的）、graphics/（图标、logo、Bot 头像，全站只有这里写 <svg>）、layout/（外框、侧栏），以及 chat、files、models、bots 几个领域
+      pages/goals.tsx     团队目标页，按负责人筛选和更新进度
       pages/library.tsx   按团队或 Bot 范围、关键词和类型分页取已交付的文件和文档
       pages/doc.tsx       团队阅读页与外部分享页
       lib/docs/           文档请求、同步、离线导出、代码组件的 Worker
       views/docs/         正文容器、分享、资料库管理和写入权限
       offline.tsx         reader-plugin.ts 构建的单文件 HTML 阅读入口
+      pages/announcements.tsx  团队公告列表、筛选和发布者回执，界面在 views/announcements.tsx
       pages/team.tsx      取团队记忆、技能和连接
+      views/bookmarks.tsx 团队书签列表、搜索和分类筛选
       views/library.tsx   侧栏和 Bot 页共用的资料库
       views/settings/     通用、账号与安全、模型提供方、网页搜索与获取、团队配置、成员与邀请、团队记忆、技能和连接
       components/layout/settings-nav.tsx  设置页内的分组导航、搜索和内容区
@@ -577,7 +600,7 @@ apps/
       components/layout/sidebar-menu.tsx   对话的置顶、分组、隐藏和搜索入口
       components/chat/part-kinds.tsx  消息里每种段落画成什么，一种一行
       lib/                不含界面的代码：api.ts 是唯一发 HTTP 请求的地方；按领域分目录（和 server 的 features 同名），各自的 queries.ts 是查询和修改；live/ 是 /ws；text/ 是文字处理
-      lib/chats/          消息和已读状态、草稿与附件（draft.ts）、对话状态（session.ts）、工作记录和任务结果（run-result.ts）、侧栏偏好与排序（sidebar.ts）、模型可用性（availability.ts）
+      lib/chats/          投票、消息和已读状态、草稿与附件（draft.ts）、对话状态（session.ts）、工作记录和任务结果（run-result.ts）、侧栏偏好与排序（sidebar.ts）、模型可用性（availability.ts）
       design.tsx          静态演示入口。运行 pnpm --filter @minibot/web build --mode design，输出到仓库根目录的 dist/design/
       design/             设计稿（地址 /design）：假数据、侧栏搜索（sidebar.ts）、模拟 Bot 执行的假后端、组件一览
 packages/
@@ -784,6 +807,7 @@ sequenceDiagram
 | `mcp_results` | 按 Bot、会话、连接、授权版本和原工具名保存已抹掉凭证的完整结果 |
 | `skill_drafts` | 发起人、待确认内容、版本、归属、状态与可撤销时所需的原文件。`skills` 另存版本标识和修订号 |
 | `routines` | 所属 Bot、版本 `revision`、名称、指令、cron 与它的中文说法或一次性时间、时区（空表示用团队默认时区）、webhook 随机串、目标对话、是否启用、下次与上次触发时间、上次结果、累计次数 |
+| `bookmarks` | 团队共享的标题、网址、说明和分类。原消息删除时清空消息编号，保留书签。 |
 | `settings` | 团队记忆、模型、时区、旧加入密钥和团队助手一次性创建标记。部署者登记密钥不写入团队设置 |
 | `device_pairs`、`devices` | 配对码摘要和过期时间。设备绑定所有者、身份摘要和本机策略，另存共享、暂停、已启用能力、版本与撤销时间 |
 | `device_grants` | 绑定设备版本、成员或例行任务、指定工作环境、Bot、对话和资源范围，记录过期与撤销时间 |

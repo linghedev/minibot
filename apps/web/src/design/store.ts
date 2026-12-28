@@ -495,6 +495,13 @@ export const actions = {
     }));
     return id;
   },
+  saveMemory(id: string, memory: string) {
+    set((s) => ({
+      bots: s.bots.map((bot) =>
+        bot.id === id ? { ...bot, memory, memoryUpdatedAt: Date.now() } : bot,
+      ),
+    }));
+  },
   updateBot(
     botId: string,
     draft: { name: string; prompt: string; model: string | undefined; thinking: Thinking },

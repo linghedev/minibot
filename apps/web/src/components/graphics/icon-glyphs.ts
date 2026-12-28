@@ -21,6 +21,11 @@ export type Shape =
 
 /** 图标名到图形的对照表。 */
 export const GLYPHS = {
+  target: [
+    ["circle", { cx: 8, cy: 8, r: 6 }],
+    ["circle", { cx: 8, cy: 8, r: 3 }],
+    ["path", { d: "M8 8h.01" }],
+  ],
   terminal: [
     ["rect", { x: 2.5, y: 3.5, width: 11, height: 9, rx: 2 }],
     ["path", { d: "M5.25 6.5 6.75 8l-1.5 1.5M8.5 9.5h2.25" }],

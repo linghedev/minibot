@@ -1,12 +1,14 @@
 /**
  * 账号的表：成员、登录会话、邀请链接、重置密码的链接。
  */
-import { index, pgTable, text } from "drizzle-orm/pg-core";
+import type { RoleRecord } from "@minibot/protocol/api";
+import { jsonb, index, pgTable, text } from "drizzle-orm/pg-core";
 import { createdAt, id, time } from "./columns.ts";
 
 /** 成员。`email` 存的是去掉首尾空白并转成小写后的值，所以唯一约束不区分大小写。 */
 export const users = pgTable("users", {
   id: id(),
+  role: jsonb("team_role").$type<RoleRecord>(),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
@@ -57,3 +59,14 @@ export const passwordResets = pgTable(
   },
   (t) => [index("password_resets_user_idx").on(t.userId)],
 );
+
+/** 只保存未完成的待办，接收人离开时一起清理。 */
+export const handoffs = pgTable("team_handoffs", {
+  id: id(),
+  memberId: text("member_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  sender: text("sender").notNull(),
+  task: text("task").notNull(),
+  createdAt: createdAt(),
+});

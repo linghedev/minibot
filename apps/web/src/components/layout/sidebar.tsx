@@ -69,6 +69,7 @@ function Hint({ children }: { children: ReactNode }) {
 
 /** 外框负责取数据和保存搜索条件，列表未到齐时不显示空状态。 */
 export function Sidebar({
+  unreadAnnouncements = 0,
   bots,
   chats,
   side,
@@ -80,6 +81,7 @@ export function Sidebar({
   onNewBot,
   onNewChat,
 }: {
+  unreadAnnouncements?: number;
   bots: readonly Bot[] | undefined;
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
@@ -130,7 +132,15 @@ export function Sidebar({
     </DropdownMenu>
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
+    { to: paths.announcements, label: "公告", icon: "bell" },
+    { to: paths.roles, label: "分工", icon: "board" },
     { to: paths.devices, label: "设备", icon: "machine" },
+    { to: paths.knowledge, label: "知识库", icon: "memory" },
+    { to: paths.calendar, label: "日历", icon: "clock" },
+    { to: paths.bookmarks, label: "书签", icon: "link" },
+    { to: paths.glossary, label: "术语表", icon: "memory" },
+    { to: paths.goals, label: "目标", icon: "target" },
+    { to: paths.teamSkills, label: "技能库", icon: "skill" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];
   const settingsLabel = zh`${me.name}的设置`;
@@ -457,6 +467,14 @@ export function Sidebar({
               <Icon name={link.icon} />
             </Round>
             {!collapsed && link.label}
+            {link.to === paths.announcements && unreadAnnouncements > 0 && (
+              <span
+                className="text-label-md text-brand"
+                aria-label={unreadAnnouncements + " 条未读公告"}
+              >
+                {collapsed ? "•" : unreadAnnouncements}
+              </span>
+            )}
           </NavLink>
         ))}
         <NavLink

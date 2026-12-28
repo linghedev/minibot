@@ -3,12 +3,18 @@
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数、Bot 页的标题和图标、浏览器通知（D3）也由它挂着。
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
+import { ChatBookmarks } from "./bookmarks.tsx";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
+import { termQuery } from "#lib/glossary/queries.ts";
+import { ChatTerms } from "#components/chat/terms.tsx";
+import { announcementQueries } from "#lib/announcements/queries.ts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
+import { RoleDirectory } from "#lib/roles/context.ts";
+import { roleQueries } from "#lib/roles/queries.ts";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
 import { BotLooksProvider, botLook } from "#components/graphics/bot-avatar.tsx";
 import { botAvatarFavicon } from "#components/graphics/bot-avatar-shapes.ts";
@@ -87,10 +93,12 @@ function useFavicon(bot: Bot | undefined) {
  */
 export function AppShell({ me }: { me: Member }) {
   useLiveConnection(me.id);
+  const terms = useQuery(termQuery);
   const live = useLiveStatus();
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
+  const roles = useQuery(roleQueries.list());
   const bots = useQuery(botQueries.list());
   // 地址在某个 Bot 的页面下时，标签页写它的名称、图标换成它的头像。
   const botMatch = useMatch("/bots/:botId/*");
@@ -105,6 +113,7 @@ export function AppShell({ me }: { me: Member }) {
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
+  const announcements = useQuery(announcementQueries.list());
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
@@ -117,6 +126,7 @@ export function AppShell({ me }: { me: Member }) {
   const ready = bots.data && chats.data;
   const sidebar = (
     <Sidebar
+      unreadAnnouncements={announcements.data?.filter((p) => !p.read && !p.archived).length ?? 0}
       bots={ready ? bots.data : undefined}
       chats={ready ? chats.data : undefined}
       side={side}
@@ -158,7 +168,15 @@ export function AppShell({ me }: { me: Member }) {
             onNewBot={() => setNewBot(true)}
           >
             <DeviceApprovalsShell memberId={me.id}>
-              <Outlet />
+              <ChatBookmarks>
+                <Outlet />
+              </ChatBookmarks>
+              <ChatTerms value={terms.data ?? []}>
+                <Outlet />
+              </ChatTerms>
+              <RoleDirectory value={roles.data ?? []}>
+                <Outlet />
+              </RoleDirectory>
             </DeviceApprovalsShell>
           </ChatSession>
           <NewBot open={newBot} onOpenChange={setNewBot} />

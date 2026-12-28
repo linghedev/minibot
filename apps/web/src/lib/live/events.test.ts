@@ -8,6 +8,7 @@ import {
   parseEvent,
   refreshAfterConnect,
 } from "./events.ts";
+import { announcementQueries } from "#lib/announcements/queries.ts";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -15,6 +16,9 @@ import { deviceQueries } from "#lib/devices/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
+import { knowledgeQueries } from "#lib/knowledge/queries.ts";
+import { bookmarkQueries } from "#lib/bookmarks/queries.ts";
+import { goalQueries } from "#lib/goals/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -108,6 +112,10 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "chats" },
     { type: "changed", resource: "members" },
     { type: "changed", resource: "settings" },
+    { type: "changed", resource: "knowledge" },
+    { type: "changed", resource: "bookmarks" },
+    { type: "changed", resource: "announcements" },
+    { type: "changed", resource: "goals" },
     { type: "changed", resource: "memory" },
     { type: "changed", resource: "providers" },
     { type: "changed", resource: "routines", botId: "b1" },
@@ -116,9 +124,20 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
   assert.deepEqual(c.invalidated, [
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
+    k(bookmarkQueries.list().queryKey),
+    k(["roles"]),
     k(chatQueries.list().queryKey),
+    k(bookmarkQueries.list().queryKey),
     k(accountQueries.members().queryKey),
+    k(announcementQueries.list().queryKey),
+    k(goalQueries.list().queryKey),
+    k(["roles"]),
+    k(["handoffs"]),
     k(settingsQueries.settings().queryKey),
+    k(knowledgeQueries.list().queryKey),
+    k(bookmarkQueries.list().queryKey),
+    k(announcementQueries.list().queryKey),
+    k(goalQueries.list().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),

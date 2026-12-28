@@ -4,6 +4,13 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { Loading, NotFound } from "#components/layout/layout.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
 import { SETTINGS_SECTIONS, settingsRoute } from "#lib/paths.ts";
+import { KnowledgePage } from "#pages/knowledge.tsx";
+import { CalendarPage } from "#pages/calendar.tsx";
+import { BookmarksPage } from "#pages/bookmarks.tsx";
+import { GlossaryPage } from "#pages/glossary.tsx";
+import { AnnouncementsPage } from "#pages/announcements.tsx";
+import { RolesPage } from "#pages/roles.tsx";
+import { TeamSkillsPage } from "#pages/team-skills.tsx";
 import { LibraryPage } from "#pages/library.tsx";
 import { TeamPage } from "#pages/team.tsx";
 import { BotPage } from "#pages/bot.tsx";
@@ -11,6 +18,7 @@ import { ChatPage } from "#pages/chat.tsx";
 import { Gate } from "#pages/auth/gate.tsx";
 import { HomePage } from "#pages/home.tsx";
 import { InvitePage } from "#pages/auth/invite.tsx";
+import { GoalsPage } from "#pages/goals.tsx";
 import { DevicesPage } from "#pages/devices.tsx";
 import { ResetPage } from "#pages/auth/reset.tsx";
 import { SettingsPage } from "#pages/settings.tsx";
@@ -37,7 +45,15 @@ export const router = createBrowserRouter([
       { path: "bots/:botId/library", element: <BotPage tab="library" /> },
       { path: "bots/:botId/settings", element: <BotPage tab="settings" /> },
       { path: "chats/:chatId", element: <ChatPage /> },
+      { path: "announcements", element: <AnnouncementsPage /> },
+      { path: "goals", element: <GoalsPage /> },
       { path: "devices", element: <DevicesPage /> },
+      { path: "knowledge", element: <KnowledgePage /> },
+      { path: "calendar", element: <CalendarPage /> },
+      { path: "bookmarks", element: <BookmarksPage /> },
+      { path: "glossary", element: <GlossaryPage /> },
+      { path: "roles", element: <RolesPage /> },
+      { path: "team-skills", element: <TeamSkillsPage /> },
       { path: "library", element: <LibraryPage /> },
       {
         path: "docs/:docId",

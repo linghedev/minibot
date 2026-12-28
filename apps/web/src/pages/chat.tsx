@@ -11,6 +11,7 @@ import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries, useDeleteChat, useUpdateChat } from "#lib/chats/queries.ts";
+import { usePolls } from "#lib/chats/polls.ts";
 import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ChatMenu } from "#views/chat/chat-menu.tsx";
@@ -46,6 +47,7 @@ function useChatMenu(chatId: string, botName: ChatMenu["botName"]): ChatMenu {
 function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
   const now = useNow(false);
   const c = useConversation(chat.id);
+  const polls = usePolls(chat.id, c.dir.meId);
   const menu = useChatMenu(chat.id, (id) => c.dir.bots.get(id)?.name);
   const bots = useQuery(botQueries.list());
   const save = useUpdateChat(chat.id);
@@ -77,6 +79,7 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
       onSave={save.mutateAsync}
       onFillSecret={c.onFillSecret}
       upload={c.upload}
+      polls={polls}
       menu={menu}
     />
   );

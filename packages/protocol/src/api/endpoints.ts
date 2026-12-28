@@ -12,6 +12,8 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { Poll, CreatePoll, PollAction } from "./polls.ts";
+import type { TeamRole, Handoff, RoleBody, HandoffBody } from "./roles.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -49,6 +51,7 @@ import type {
   SendMessageBody,
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
+import type { CalendarBody, CalendarRecord } from "./calendar.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
@@ -59,7 +62,13 @@ import type {
   SkillFileContent,
   SkillFileQuery,
 } from "./skills.ts";
+import type { KnowledgeApi } from "./knowledge.ts";
 import type { ImApi } from "./im.ts";
+import type { Bookmark, BookmarkBody, CreateBookmarkBody } from "./bookmarks.ts";
+import type { Term, TermInput } from "./glossary.ts";
+import type { Announcement, AnnouncementDraft } from "./announcements.ts";
+import type { Goal, GoalBody } from "./goals.ts";
+import type { TeamSkill, TeamSkillBody, RunTeamSkillBody } from "./team-skills.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -68,7 +77,12 @@ export type ApiError = { error: string };
 /** 不需要返回内容的操作成功时的响应体。 */
 export type Ok = { ok: true };
 
-type ExtensionApi = ImApi & DocApi;
+type ExtensionApi = KnowledgeApi & {
+  "GET /api/calendar": { response: CalendarRecord[] };
+  "POST /api/calendar": { body: CalendarBody; response: CalendarRecord };
+  "PATCH /api/calendar/:id": { body: Pick<CalendarRecord, "done">; response: CalendarRecord };
+} & ImApi &
+  DocApi;
 
 /**
  * v1 的全部 HTTP 接口：键是「方法 路径」，`body` 是请求体（没有这个字段就是不带请求体），`query` 是查询参数，
@@ -77,6 +91,10 @@ type ExtensionApi = ImApi & DocApi;
  */
 export type Api = ExtensionApi &
   DeviceApi & {
+    "GET /api/team-skills": { response: TeamSkill[] };
+    "POST /api/team-skills": { body: TeamSkillBody; response: { id: string } };
+    "PUT /api/team-skills/:id": { body: TeamSkillBody; response: { id: string } };
+    "POST /api/team-skills/:id/run": { body: RunTeamSkillBody; response: { messageId: string } };
     /** 不用登录。server 是否在运行。 */
     "GET /api/health": { response: Ok };
 
@@ -88,6 +106,12 @@ export type Api = ExtensionApi &
     "POST /api/login": { body: LoginBody; response: SignedIn };
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
+    /** 分工目录包含未填写的成员和 Bot。 */
+    "GET /api/roles": { response: TeamRole[] };
+    "PUT /api/roles/:kind/:id": { body: RoleBody; response: Ok };
+    "GET /api/handoffs": { response: Handoff[] };
+    "POST /api/handoffs": { body: HandoffBody; response: Ok };
+    "DELETE /api/handoffs/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */
@@ -145,6 +169,12 @@ export type Api = ExtensionApi &
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
      */
     "POST /api/chats/:id/read": { body: MarkReadBody; response: ReadState };
+    /** 只返回当前成员可见的选择和名单。 */
+    "GET /api/chats/:id/polls": { response: Poll[] };
+    /** 在群聊里同时发布通知。 */
+    "POST /api/chats/:id/polls": { body: CreatePoll; response: Poll };
+    /** 改票、结束或写回最终结果。 */
+    "POST /api/chats/:id/polls/action": { body: PollAction; response: Poll };
     /** 建一个群聊。 */
     "POST /api/chats": { body: CreateChatBody; response: Chat };
     /** 编辑群聊名称、成员和默认负责人。没有这个对话时 404；是 Bot 自己的对话时 409。成功后发 `changed: chats`。 */
@@ -182,6 +212,23 @@ export type Api = ExtensionApi &
     /** 立即触发一次，和到点触发一样，只是那条指令的作者里 `via` 是 `manual`。停用的也可以触发。 */
     "POST /api/routines/:id/trigger": { response: TriggerResult };
 
+    "GET /api/bookmarks": { response: Bookmark[] };
+    "POST /api/bookmarks": { body: CreateBookmarkBody; response: { id: string } };
+    "PUT /api/bookmarks/:id": { body: BookmarkBody; response: Ok };
+    "DELETE /api/bookmarks/:id": { response: Ok };
+    "GET /api/glossary": { response: Term[] };
+    "POST /api/glossary": { body: TermInput; response: Term };
+    "PATCH /api/glossary/:id": { body: TermInput; response: Term };
+    "DELETE /api/glossary/:id": { response: Ok };
+    "GET /api/announcements": { response: Announcement[] };
+    "POST /api/announcements": { body: AnnouncementDraft; response: Ok };
+    "PATCH /api/announcements/:id": { body: AnnouncementDraft; response: Ok };
+    "POST /api/announcements/:id/read": { body: { version: number }; response: Ok };
+    "POST /api/announcements/:id/archive": { response: Ok };
+    "GET /api/goals": { response: Goal[] };
+    "POST /api/goals": { body: GoalBody; response: Goal };
+    "PATCH /api/goals/:id": { body: GoalBody & { version: number }; response: Goal };
+    "DELETE /api/goals/:id": { response: Ok };
     /** 读团队记忆（D6：只读，由 Bot 用 `team_memory` 工具改）。 */
     "GET /api/memory": { response: TeamMemory };
 

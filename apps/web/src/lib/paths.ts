@@ -61,7 +61,15 @@ export function paths(base: string) {
     /** 群聊，打开后滚到这条消息。 */
     chatMessage: (chatId: string, messageId: string) =>
       `${base}/chats/${chatId}${messageSearch(messageId)}`,
+    announcements: `${base}/announcements`,
+    goals: `${base}/goals`,
     devices: `${base}/devices`,
+    knowledge: `${base}/knowledge`,
+    calendar: `${base}/calendar`,
+    bookmarks: `${base}/bookmarks`,
+    glossary: `${base}/glossary`,
+    roles: `${base}/roles`,
+    teamSkills: `${base}/team-skills`,
     library: `${base}/library`,
     doc: (id: string, seq?: number) =>
       `${base}/docs/${encodeURIComponent(id)}${seq ? "?seq=" + seq : ""}`,
