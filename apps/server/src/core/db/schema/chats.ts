@@ -3,7 +3,13 @@
  * `messages.author_id` 不设外键：成员或 Bot 被删后，它在群聊里说过的话留着，网页按查不到作者显示。
  */
 import type { ContextSample } from "@minibot/protocol";
-import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
+import type {
+  GroupMention,
+  ImSource,
+  MessageReference,
+  Part,
+  TaskDeviceTarget,
+} from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -34,6 +40,8 @@ export const channels = pgTable(
       .references(() => bots.id, { onDelete: "cascade" }),
     name: text("name"),
     restrictBots: boolean("restrict_bots").notNull().default(false),
+    restrictUsers: boolean("restrict_users").notNull().default(false),
+    autoReply: boolean("auto_reply").notNull().default(false),
     leadBotId: text("lead_bot_id").references(() => bots.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
@@ -41,9 +49,31 @@ export const channels = pgTable(
   (t) => [
     check("channels_kind_check", sql`(${t.botId} is null) <> (${t.name} is null)`),
     check("channels_group_lead_check", sql`${t.botId} is null or ${t.leadBotId} is null`),
+    check(
+      "channels_auto_reply_check",
+      sql`not ${t.autoReply} or (${t.botId} is null and ${t.leadBotId} is null)`,
+    ),
     index("channels_lead_bot_idx")
       .on(t.leadBotId)
       .where(sql`${t.leadBotId} is not null`),
+  ],
+);
+
+/** 限定人员时记录参与者的顺序，全员群只记录自行退出的人，新账号仍自动加入。 */
+export const chatUsers = pgTable(
+  "chat_users",
+  {
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.channelId, t.userId] }),
+    index("chat_users_user_idx").on(t.userId),
   ],
 );
 
@@ -150,6 +180,8 @@ export const messages = pgTable(
     // 只在写入时保存一层引用，原消息与引用随同一条对话一起删除。
     source: jsonb("im_source").$type<ImSource>(),
     reference: jsonb("reference").$type<MessageReference>(),
+    // 发送时确定收件人，之后改名或删除账号也不改变历史提及。
+    mentions: jsonb("mentions").$type<GroupMention[]>(),
     parts: jsonb("parts").$type<Part[]>().notNull().default([]),
     runId: text("run_id")
       .unique()
@@ -172,6 +204,13 @@ export const messages = pgTable(
       .where(sql`${t.fireId} is not null`),
   ],
 );
+
+/** 已在群里发出、还在等待接话判断或派发的消息。重启只报告中断，不能自动重做可能已执行的操作。 */
+export const pendingGroupMessages = pgTable("pending_group_messages", {
+  messageId: text("message_id")
+    .primaryKey()
+    .references(() => messages.id, { onDelete: "cascade" }),
+});
 
 /**
  * 每个成员每条对话读到哪里（D3）。`message_id` 是读到的那条消息，`read_at` 是那条消息的 `created_at`（抄一份，比较未读时不用再连表）；

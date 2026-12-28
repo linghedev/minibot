@@ -89,6 +89,8 @@ export const imPlaces = pgTable(
     name: text("name").notNull(),
     topic: text("topic"),
     approved: boolean("approved").notNull().default(false),
+    // 撤权后即使重新批准原群，旧草稿也不能继承新的授权。
+    approvalRevision: integer("approval_revision").notNull().default(0),
     accountId: text("account_id").references(() => imAccounts.id, { onDelete: "set null" }),
   },
   (t) => [unique().on(t.appId, t.group, t.peer, t.thread)],
@@ -138,6 +140,39 @@ export const imInputs = pgTable(
     check("im_inputs_delivery_check", sql`${t.delivery} in ('pending', 'accepted', 'applied')`),
   ],
 );
+/** 原收件固定了接入版本、会话、绑定和引用。卡片保留起草时的显示名称，成员只能修改正文。 */
+export const imDrafts = pgTable(
+  "im_drafts",
+  {
+    id: id(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    callId: text("call_id").notNull(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => imInbound.id, { onDelete: "cascade" }),
+    approvalRevision: integer("approval_revision").notNull(),
+    account: text("account").notNull(),
+    name: text("name").notNull(),
+    text: text("text").notNull(),
+    revision: integer("revision").notNull().default(1),
+    state: text("state", { enum: ["pending", "cancelled", "confirmed"] })
+      .notNull()
+      .default("pending"),
+    decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: time("decided_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.runId, t.callId),
+    index().on(t.state, t.createdAt),
+    check("im_drafts_state", sql`${t.state} in ('pending', 'cancelled', 'confirmed')`),
+  ],
+);
 /** 发送状态只记录可向成员展示的错误。超时没有幂等保障时需要人工核对。 */
 export const imDeliveries = pgTable(
   "im_deliveries",
@@ -152,6 +187,9 @@ export const imDeliveries = pgTable(
       .notNull()
       .references(() => imPlaces.id, { onDelete: "cascade" }),
     source: jsonb("source").$type<ImSource>().notNull(),
+    draftId: text("draft_id")
+      .unique()
+      .references(() => imDrafts.id, { onDelete: "cascade" }),
     runId: text("run_id").references(() => runs.id, { onDelete: "cascade" }),
     messageId: text("message_id").references(() => messages.id, { onDelete: "cascade" }),
     accountId: text("account_id").references(() => imAccounts.id, { onDelete: "set null" }),

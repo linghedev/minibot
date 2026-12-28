@@ -45,15 +45,18 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
 
   test("迁移建好全部的表，再执行一次不出错", async () => {
     const rows = await t.db.execute<{ table_name: string }>(
-      sql`select table_name from information_schema.tables where table_schema = 'public' order by 1`,
+      sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name collate "C"`,
     );
     assert.deepEqual(
       rows.map((r) => r.table_name),
       [
+        "archived_run_usage",
+        "bot_usage_reminders",
         "bots",
         "channels",
         "chat_members",
         "chat_reads",
+        "chat_users",
         "connection_secrets",
         "connections",
         "deliverables",
@@ -76,10 +79,12 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "doc_shares",
         "documents",
         "files",
+        "handoffs",
         "im_accounts",
         "im_apps",
         "im_codes",
         "im_deliveries",
+        "im_drafts",
         "im_inbound",
         "im_inputs",
         "im_places",
@@ -89,13 +94,17 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "message_attachments",
         "messages",
         "password_resets",
+        "pending_group_messages",
+        "routine_occurrences",
         "routines",
         "runs",
+        "selection_usage",
         "sessions",
         "settings",
         "skill_drafts",
         "skill_files",
         "skills",
+        "source_watch_states",
         "users",
       ],
     );

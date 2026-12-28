@@ -169,6 +169,27 @@
       "when": 1798380233862,
       "tag": "0023_skill_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798390313438,
+      "tag": "0024_group_collaboration_and_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798392451194,
+      "tag": "0025_preserve_run_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798394498915,
+      "tag": "0026_routine_mention_recipients",
+      "breakpoints": true
     }
   ]
 }
