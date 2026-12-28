@@ -10,6 +10,7 @@ import { describe, test } from "node:test";
 import type { SignedIn } from "@minibot/protocol/api";
 import { AppError } from "#core/errors.ts";
 import { testDeps } from "#testing/app.ts";
+import { starterProject } from "#testing/app-project.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import type { BackendProvider } from "./backends.ts";
@@ -68,7 +69,11 @@ describe("运行环境替换", { skip: skipWithoutDatabase }, () => {
     ).body.member;
     assert.equal((await deps.apps.list(user)).settings.backends.length, 2);
     assert.equal(events.length, 0);
-    const a = await deps.apps.create(user, { name: "第一个", slug: "first" });
+    const a = await deps.apps.create(
+      user,
+      { name: "第一个", slug: "first" },
+      starterProject("第一个"),
+    );
     await deps.apps.activate(user, a.id, 1, false);
     assert.ok(events.includes("prepare local " + a.id + " 1"));
     await deps.apps.run(user, a.id, false, request("本机记录"));
@@ -76,7 +81,11 @@ describe("运行环境替换", { skip: skipWithoutDatabase }, () => {
       (await web.patch("/api/apps/hosting", { defaultBackend: "custom-edge" })).status,
       200,
     );
-    const b = await deps.apps.create(user, { name: "第二个", slug: "second" });
+    const b = await deps.apps.create(
+      user,
+      { name: "第二个", slug: "second" },
+      starterProject("第二个"),
+    );
     await deps.apps.activate(user, b.id, 1, false);
     assert.deepEqual(await (await deps.apps.run(user, b.id, false, request("新环境记录"))).json(), {
       environment: "custom-edge",

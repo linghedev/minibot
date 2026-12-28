@@ -11,6 +11,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import type { AppArgs, AppProject } from "@minibot/protocol";
 import type { AppsOverview, Bot, HostedApp, Invite, SignedIn } from "@minibot/protocol/api";
 import { testDeps, type TestDeps } from "#testing/app.ts";
+import { starterProject } from "#testing/app-project.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { joinRunner } from "#testing/runner.ts";
@@ -100,7 +101,7 @@ describe("应用管理与运行契约", { skip: skipWithoutDatabase }, () => {
       headers: { cookie: other.setCookie[0]!.split(";")[0]!, host: "localhost:8080" },
     });
     const info = JSON.parse(
-      await call({ action: "create", name: "清单", slug: "tasks" }),
+      await call({ action: "create", name: "清单", slug: "tasks", ...starterProject("清单") }),
     ) as HostedApp;
     const id = info.id,
       base = "/api/apps/" + id;
@@ -113,6 +114,16 @@ describe("应用管理与运行契约", { skip: skipWithoutDatabase }, () => {
     assert.equal(page.status, 200);
     assert.match(await page.text(), /sandbox="allow-scripts allow-forms"/);
     assert.equal((await guest.get(base + "/preview")).status, 404);
+    const frame = base + "/frame?mode=preview&version=1";
+    const embedded = await deps.http.request(frame, { headers: { cookie } });
+    assert.equal(embedded.status, 200);
+    assert.match(embedded.headers.get("content-type") ?? "", /application\/json/);
+    const content = (await embedded.json()) as { html: string };
+    assert.match(content.html, /minibot-frame/);
+    assert.match(content.html, /connect-src 'none'/);
+    assert.equal((await guest.get(frame)).status, 404);
+    assert.equal((await web.get(base + "/frame?mode=preview&version=2")).status, 409);
+    assert.equal((await web.get(base + "/frame?mode=invalid&version=1")).status, 400);
     const trial = await call({
       action: "invoke",
       id,
@@ -121,8 +132,15 @@ describe("应用管理与运行契约", { skip: skipWithoutDatabase }, () => {
       input: { title: "试用记录" },
     });
     assert.match(trial, /试用记录/);
-    assert.equal((await web.post(base + "/publish", { version: 1 })).status, 200);
+    await call({ action: "test", id, path: "/api/../_tools/list" }, false);
+    const probe = JSON.parse(await call({ action: "test", id, path: "/api/tasks" }));
+    assert.equal(probe.status, 200);
+    assert.match(probe.body, /试用记录/);
+    assert.equal((await web.post(base + "/publish", {})).status, 200);
+    await call({ action: "test", id, path: "/api/tasks" }, false);
     assert.equal((await web.get(base + "/preview")).status, 404);
+    assert.equal((await web.get(frame)).status, 404);
+    assert.equal((await guest.get(base + "/frame?mode=live&version=1")).status, 200);
     assert.equal(await call({ action: "invoke", id, tool: "list" }), "[]");
     assert.equal(
       (await ask(deps, base + "/request", cookie, 1, "/api/tasks", { title: "上线后新增" })).status,
@@ -208,25 +226,70 @@ describe("应用管理与运行契约", { skip: skipWithoutDatabase }, () => {
       name: owner.name,
       id: signed.body.member.id,
     });
-    assert.equal((await web.post(base + "/rollback", { version: 1 })).status, 200);
+    assert.equal((await web.post(base + "/rollback", {})).status, 200);
     assert.match(await call({ action: "invoke", id, tool: "list" }), /上线后新增/);
     assert.match(await call({ action: "logs", id }), /回退/);
     assert.match(
-      await call({ action: "preview", id, baseVersion: 2, files: original.files }, false),
+      await call({ action: "preview", id, files: original.files }, false),
       /已发布的迁移/,
     );
-    assert.equal((await web.patch(base, { enabled: false })).status, 200);
+    assert.equal(
+      await call({ action: "read", id, path: "migrations/002_notes.sql" }),
+      "CREATE TABLE notes(text TEXT NOT NULL)",
+    );
+    await call({ action: "read", id, version: 1, path: "migrations/002_notes.sql" }, false);
+    await call({ action: "edit", id, remove: ["migrations/002_notes.sql"] }, false);
+    const edited = JSON.parse(
+      await call({
+        action: "edit",
+        id,
+        files: [{ path: "style.css", content: "main { margin: 0; }" }],
+      }),
+    );
+    assert.equal(edited.previewVersion, 3);
+    assert.deepEqual(edited.previewTools, original.tools);
+    assert.equal(await call({ action: "read", id, path: "style.css" }), "main { margin: 0; }");
+    await call({ action: "edit", id, baseVersion: 1, remove: ["style.css"] }, false);
+    await call({ action: "deploy", id, version: 1 }, false);
+    await call({ action: "deploy", id });
+    const rolled = JSON.parse(await call({ action: "rollback", id }));
+    assert.equal(rolled.activeVersion, 2);
+    assert.equal(JSON.parse(await call({ action: "read", id })).version, 2);
+    assert.equal(JSON.parse(await call({ action: "history", id })).length, 3);
+    await call({ action: "rollback", id });
+    await call({ action: "rollback", id }, false);
+    await call({ action: "update", id, enabled: false });
     await call({ action: "invoke", id, tool: "list" }, false);
     assert.equal((await web.get(base + "/open")).status, 404);
-    assert.equal((await web.patch(base, { enabled: true, access: "public" })).status, 200);
+    await call({ action: "update", id, enabled: true, access: "public" });
     assert.equal((await deps.http.request(base + "/open")).status, 200);
     assert.equal((await ask(deps, base + "/request", "", 1, "/api/tasks")).status, 200);
     assert.equal((await web.delete(base)).status, 200);
     assert.equal((await web.get<AppsOverview>("/api/apps")).body.apps.length, 0);
+    const direct = JSON.parse(
+      await call({
+        action: "create",
+        name: "直接交付",
+        access: "private",
+        ...starterProject("直接交付"),
+        publish: true,
+      }),
+    );
+    assert.equal(direct.activeVersion, 1);
+    assert.equal(direct.previewVersion, undefined);
+    assert.ok(direct.url);
+    assert.equal(direct.access, "private");
+    assert.equal((await guest.get("/api/apps/" + direct.id)).status, 404);
+    await call({ action: "update", id: direct.id, access: "team" });
+    assert.equal((await guest.get("/api/apps/" + direct.id)).status, 200);
+    await call({ action: "delete", id: direct.id });
     assert.equal(
       (await web.patch("/api/apps/hosting", { defaultBackend: "cloudflare" })).status,
       409,
     );
-    assert.equal((await web.post("/api/apps", { slug: "/bad", name: "非法地址" })).status, 400);
+    assert.equal(
+      (await web.post("/api/apps", { slug: "tasks", name: "网页不能直接建应用" })).status,
+      404,
+    );
   });
 });

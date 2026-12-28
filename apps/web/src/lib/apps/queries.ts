@@ -14,6 +14,19 @@ export const appQueries = {
       queryKey: [...appQueries.all(), "list"] as const,
       queryFn: ({ signal }) => api("GET /api/apps", { signal }),
     }),
+  frame: (id: string, preview: boolean, version: number) =>
+    queryOptions({
+      queryKey: [...appQueries.all(), "frame", id, preview, version] as const,
+      queryFn: ({ signal }) =>
+        api("GET /api/apps/:id/frame", {
+          params: { id },
+          query: { mode: preview ? "preview" : "live", version },
+          signal,
+          cache: "no-store",
+        }),
+      gcTime: 0,
+      staleTime: "static",
+    }),
   detail: (id: string) =>
     queryOptions({
       queryKey: [...appQueries.all(), "detail", id] as const,
@@ -33,11 +46,6 @@ export function appMutations(client: QueryClient) {
     return app;
   };
   return {
-    create: async (body: ApiBody<"POST /api/apps">) => {
-      const app = await api("POST /api/apps", { body });
-      refresh();
-      return app;
-    },
     configure: async (body: ApiBody<"PATCH /api/apps/hosting">) => {
       const settings = await api("PATCH /api/apps/hosting", { body });
       client.setQueryData(listKey, (list) => list && { ...list, settings });

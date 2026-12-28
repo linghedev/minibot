@@ -1,7 +1,44 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient } from "@tanstack/react-query";
+import { api } from "#lib/api.ts";
 import { appMutations, appQueries } from "./queries.ts";
+
+test("对话预览根据应用、用途和版本分开取页面，只有页面转发请求带应用标记", async (t) => {
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const calls: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, options: RequestInit) => {
+    const marker = new Headers(options.headers).get("x-minibot-app");
+    calls.push([url, options.cache, marker]);
+    return Response.json({ html: url });
+  });
+  const pages = [
+    appQueries.frame("a", true, 2),
+    appQueries.frame("a", false, 2),
+    appQueries.frame("a", true, 3),
+    appQueries.frame("b", true, 2),
+  ];
+  for (const page of pages) await client.fetchQuery(page);
+  assert.equal(client.getQueryCache().getAll().length, pages.length);
+  const params = { id: "a" };
+  const body = {
+    version: 2,
+    request: { method: "GET" as const, path: "/api/notes", headers: {}, body: null },
+  };
+  await api("POST /api/apps/:id/preview/request", { params, body });
+  await api("POST /api/apps/:id/request", { params, body });
+  await api("POST /api/apps/:id/publish", { params, body: {} });
+  assert.deepEqual(calls, [
+    ["/api/apps/a/frame?mode=preview&version=2", "no-store", null],
+    ["/api/apps/a/frame?mode=live&version=2", "no-store", null],
+    ["/api/apps/a/frame?mode=preview&version=3", "no-store", null],
+    ["/api/apps/b/frame?mode=preview&version=2", "no-store", null],
+    ["/api/apps/a/preview/request", undefined, "1"],
+    ["/api/apps/a/request", undefined, "1"],
+    ["/api/apps/a/publish", undefined, null],
+  ]);
+});
 
 test("发布和回退提交核对过的版本，发布失败不改当前版本，删除后列表移除应用", async (t) => {
   const client = new QueryClient();
@@ -51,7 +88,7 @@ test("发布和回退提交核对过的版本，发布失败不改当前版本�
   ]);
 });
 
-test("示例创建使用所选环境，修改授权和停用时只提交各自的字段", async (t) => {
+test("修改授权和停用时只提交各自的字段", async (t) => {
   const client = new QueryClient();
   t.after(() => client.clear());
   const paths: unknown[] = [];
@@ -66,8 +103,6 @@ test("示例创建使用所选环境，修改授权和停用时只提交各自�
     return Response.json(app);
   });
   const actions = appMutations(client);
-  const result = await actions.create(draft);
-  assert.equal(result.id, id);
   const detail = appQueries.detail(id);
   assert.equal((await client.fetchQuery(detail)).previewVersion, 1);
   await actions.update(id, grant);
@@ -75,7 +110,6 @@ test("示例创建使用所选环境，修改授权和停用时只提交各自�
   assert.deepEqual(client.getQueryData(detail.queryKey)?.permissions, grant.permissions);
   assert.equal(client.getQueryData(detail.queryKey)?.enabled, false);
   assert.deepEqual(paths, [
-    ["POST", "/api/apps", draft],
     ["GET", "/api/apps/a", null],
     ["PATCH", "/api/apps/a", grant],
     ["PATCH", "/api/apps/a", { enabled: false }],

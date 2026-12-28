@@ -6,6 +6,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Loading, LoadError, NotFound } from "#components/layout/layout.tsx";
 import { accountQueries } from "#lib/account/queries.ts";
 import { appMutations, appQueries } from "#lib/apps/queries.ts";
+import { sendMessage } from "#lib/chats/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
@@ -76,12 +77,13 @@ function AppDetails({ id, settings }: { id: string; settings: AppHosting | undef
   );
 }
 
-/** 创建后直接进入新应用的管理页，保留回到应用列表的浏览器历史。 */
+/** 发布需求等同于发一条普通对话消息，项目由 Bot 提交代码后才创建。 */
 export function AppsPage() {
   const { appId } = useParams();
   const paths = usePaths();
   const navigate = useNavigate();
-  const actions = appMutations(useQueryClient());
+  const client = useQueryClient();
+  const actions = appMutations(client);
   const overview = useQuery(appQueries.list());
   if (appId) return <AppDetails key={appId} id={appId} settings={overview.data?.settings} />;
   if (overview.error)
@@ -96,9 +98,9 @@ export function AppsPage() {
   return (
     <AppsView
       overview={overview.data}
-      onCreate={async (body) => {
-        const result = await actions.create(body);
-        await navigate(paths.app(result.id));
+      onAsk={async (bot, body) => {
+        await sendMessage(client, bot.chatId, body);
+        await navigate(paths.bot(bot.id));
       }}
       onConfigure={actions.configure}
     />

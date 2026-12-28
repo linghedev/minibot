@@ -1,6 +1,6 @@
 /**
  * 用真实 Runner、模型转发、应用构建和本地运行环境核对双向工具协议。
- * 离线模型直接提交一个与内置模板无关的项目，后续工具参数取自真实返回值。
+ * 离线模型提交自己编写的项目，后续工具参数取自真实返回值。
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -64,7 +64,7 @@ const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
 describe("对话开发应用", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   test(
-    "Runner 读取开发约定，提交前后端和数据库迁移，发布后代成员写入，网页读取同一条公告",
+    "Runner 不填版本号即可创建、试用、发布和局部修改，成员在原对话收到应用",
     { timeout: 60000 },
     async (ctx) => {
       const home = await mkdtemp(join(tmpdir(), "mb-app-e2e-"));
@@ -76,13 +76,15 @@ describe("对话开发应用", { skip: skipWithoutDatabase }, () => {
       models.registerNativeProvider(faux.provider);
       let id = "";
       faux.setResponses([
-        call("skill", { action: "reference", path: "references/apps.md" }),
+        (context) => {
+          assert.match(JSON.stringify(context.messages.at(-1)), /应用入口/);
+          return call("skill", { action: "reference", path: "references/apps.md" });
+        },
         (context) => {
           assert.match(output(context), /全栈应用/);
           return call("app", {
             action: "create",
             name: "公告栏",
-            slug: "board",
             files,
             tools: ["post"],
             summary: "发布公告",
@@ -93,7 +95,16 @@ describe("对话开发应用", { skip: skipWithoutDatabase }, () => {
           id = built.id;
           assert.ok(built.previewUrl);
           assert.ok(built.previewVersion);
-          return call("app", { action: "deploy", id, version: built.previewVersion });
+          assert.match(built.slug, /^app-[a-z0-9-]+$/);
+          return call("app", { action: "test", id, path: "/api/notes" });
+        },
+        (context) => {
+          assert.deepEqual(JSON.parse(output(context)), {
+            status: 200,
+            body: "[]",
+            truncated: false,
+          });
+          return call("app", { action: "deploy", id });
         },
         (context) => {
           const active = JSON.parse(output(context)) as HostedApp;
@@ -159,7 +170,12 @@ describe("对话开发应用", { skip: skipWithoutDatabase }, () => {
       const path = "/api/chats/" + bot.chatId + "/messages";
       const messages = async () => (await web.get<MessagePage>(path)).body.messages;
       assert.equal(
-        (await web.post(path, { text: "做一个公告栏并上线，发布第一条活动通知。" })).status,
+        (
+          await web.post(path, {
+            text: "做一个公告栏并上线，发布第一条活动通知。",
+            appTarget: "new",
+          })
+        ).status,
         200,
       );
       await wait(async () => app.hub.running().length === 0 && (await messages()).length === 2);
@@ -167,7 +183,14 @@ describe("对话开发应用", { skip: skipWithoutDatabase }, () => {
       const reply = (await messages())[1]!;
       assert.equal(reply.run?.status, "succeeded", JSON.stringify(reply.parts).slice(-600));
       const calls = reply.parts.filter((p) => p.kind === "tool" && p.tool === "app");
-      assert.equal(calls.length, 3);
+      assert.deepEqual(
+        calls.map((part) => part.kind === "tool" && part.target),
+        ["create", "test", "deploy", "invoke"],
+      );
+      assert.deepEqual(
+        reply.parts.filter((part) => part.kind === "app"),
+        [{ kind: "app", appId: id, memberId: member.id, autoPreview: true }],
+      );
       assert.doesNotMatch(
         JSON.stringify(calls),
         /INSERT INTO|CREATE TABLE|周五下午三点分享会|previewUrl/,
@@ -183,6 +206,68 @@ describe("对话开发应用", { skip: skipWithoutDatabase }, () => {
         new Request("https://app.invalid/api/notes"),
       );
       assert.deepEqual(await response.json(), [{ text: "周五下午三点分享会" }]);
+      const selection = { selector: "main:nth-of-type(1)", label: "公告栏" };
+      faux.setResponses([
+        (context) => {
+          const prompt = JSON.stringify(context.messages.at(-1));
+          assert.ok(prompt.includes(id));
+          assert.ok(prompt.includes(selection.selector));
+          return call("app", {
+            action: "edit",
+            id,
+            changes: [{ path: "index.html", before: "公告栏", after: "团队公告" }],
+            publish: true,
+          });
+        },
+        (context) => {
+          const edited = JSON.parse(output(context));
+          assert.equal(edited.activeVersion, 2);
+          assert.deepEqual(edited.tools, ["post"]);
+          assert.equal(edited.previewVersion, undefined);
+          return call("app", { action: "read", id, path: "index.html" });
+        },
+        (context) => {
+          assert.match(output(context), /团队公告/);
+          return fauxAssistantMessage("标题已经改好。");
+        },
+      ]);
+      const request = {
+        clientMessageId: crypto.randomUUID(),
+        text: "把标题换成团队公告，直接上线。",
+        appTarget: { id, selection },
+      };
+      assert.equal(
+        (
+          await web.post(path, {
+            ...request,
+            appTarget: { id, selection: { ...selection, selector: "//outside" } },
+          })
+        ).status,
+        400,
+      );
+      assert.equal((await web.post(path, request)).status, 200);
+      await wait(async () => app.hub.running().length === 0 && (await messages()).length === 4);
+      await app.runs.settled();
+      assert.equal((await web.post(path, request)).status, 200);
+      assert.equal((await web.post(path, { ...request, appTarget: "new" })).status, 409);
+      const thread = await messages();
+      assert.equal(thread.length, 4);
+      assert.deepEqual(thread[2]?.parts, [
+        { kind: "text", text: request.text, appTarget: request.appTarget },
+      ]);
+      const edited = thread.at(-1)!;
+      assert.equal(edited.run?.status, "succeeded", JSON.stringify(edited.parts).slice(-500));
+      assert.deepEqual(
+        edited.parts.filter((p) => p.kind === "app"),
+        [{ kind: "app", appId: id, memberId: member.id }],
+      );
+      const latest = await app.apps.run(
+        member,
+        id,
+        false,
+        new Request("https://app.invalid/api/notes"),
+      );
+      assert.deepEqual(await latest.json(), [{ text: "周五下午三点分享会" }]);
     },
   );
 });

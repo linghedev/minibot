@@ -241,6 +241,7 @@ export function assemble(config: AppConfig): App {
     onLateMemory: persist.lateMemory,
     calls: callHandlers(() => ({
       apps,
+      hub,
       appBase: serverUrl ?? config.fallbackUrl,
       runs,
       routines,

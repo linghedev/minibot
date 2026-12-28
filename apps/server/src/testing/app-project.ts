@@ -1,10 +1,10 @@
 /**
- * 通过网页创建的应用也能立即预览。模板只使用相对 API 和标准绑定，
- * 展示前端和 Bot 工具如何复用同一个持久任务列表。
+ * 托管服务的测试项目。前端和 Bot 工具通过同一后端访问持久任务列表，
+ * 用于验证浏览器、存储和执行器切换时的行为。
  */
 import type { AppProject } from "@minibot/protocol";
 
-/** 每次创建返回独立的项目，源码可由 app 工具读回和修改。 */
+/** 每次返回独立源码，测试可以改写其中的文件。 */
 export function starterProject(name: string): AppProject {
   return {
     summary: "创建任务清单",

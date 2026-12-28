@@ -1,17 +1,16 @@
-/** 团队应用列表。正式地址和预览地址都由服务端提供，浏览器只在新标签页打开应用。 */
+/** 应用列表以使用为主，第一条需求直接交给 Bot，配置和历史留在详情页。 */
 import type { AppsOverview, HostedApp } from "@minibot/protocol/api";
 import { type ComponentProps, useState } from "react";
 import { Link } from "react-router";
-import { StartActions } from "#components/chat/start-actions.tsx";
+import { AppPrompt } from "./prompt.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
-import { EmptyState, Page, PLACEHOLDER_BOT_ID } from "#components/layout/layout.tsx";
+import { Page } from "#components/layout/layout.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { Card, CardDescription, CardHeader, CardTitle } from "#components/ui/card.tsx";
 import { Input } from "#components/ui/input.tsx";
 import { usePaths } from "#lib/paths.ts";
 import { formatTime } from "#lib/text/format.ts";
-import { accessLabels, backendName, dataLocation, filterApps, launchUrl } from "./apps.logic.ts";
+import { accessLabels, filterApps, launchUrl } from "./apps.logic.ts";
 import { HostingActions } from "./hosting.tsx";
 
 /** 已有正式版的应用仍可能有新草稿，两个入口不能互相替代。 */
@@ -41,29 +40,31 @@ export function AppLinks({ app }: { app: HostedApp }) {
 /** 以服务状态为准，停用时仍保留正式版本。 */
 export function AppStatus({ app }: { app: HostedApp }) {
   if (!app.enabled) return <Badge>已停用</Badge>;
-  if (!app.activeVersion) return <Badge variant="attention">未发布</Badge>;
-  return <Badge variant="success">已发布 · v{app.activeVersion}</Badge>;
+  if (!app.activeVersion) return <Badge>草稿</Badge>;
+  return app.canManage && app.previewVersion ? (
+    <Badge variant="attention">有新草稿</Badge>
+  ) : (
+    <Badge variant="success">已发布</Badge>
+  );
 }
 
 /** 搜索只在本成员可见的应用里进行，管理权限由服务端返回。 */
 export function AppsView({
   overview: { apps, settings },
-  ...actions
+  onAsk,
+  onConfigure,
 }: {
   overview: AppsOverview;
+  onAsk: ComponentProps<typeof AppPrompt>["onAsk"];
 } & Omit<ComponentProps<typeof HostingActions>, "settings">) {
   const paths = usePaths();
   const [managed, setManaged] = useState(false);
   const [search, setSearch] = useState("");
   const filtered = filterApps(apps, search, managed);
   return (
-    <Page title="应用" actions={<HostingActions settings={settings} {...actions} />}>
-      {!apps.length ? (
-        <EmptyState botId={PLACEHOLDER_BOT_ID} title="还没有应用">
-          告诉 Bot 你要解决什么问题，或从一个示例开始。
-          <StartActions kind="apps" />
-        </EmptyState>
-      ) : (
+    <Page title="应用" actions={<HostingActions settings={settings} onConfigure={onConfigure} />}>
+      <AppPrompt onAsk={onAsk} empty={!apps.length} />
+      {!!apps.length && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div
@@ -97,43 +98,38 @@ export function AppsView({
               没有符合条件的应用
             </p>
           )}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <ul className="divide-y border-y">
             {filtered.map((app) => (
-              <Card key={app.id}>
-                <CardHeader>
-                  <Icon name="board" className="text-muted-foreground" />
-                  <CardTitle className="min-w-0 flex-1 truncate">
-                    <Link className="hover:underline" to={paths.app(app.id)}>
+              <li key={app.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
+                <div className="min-w-0 basis-full sm:flex-1">
+                  <div className="flex items-center gap-2">
+                    <Link to={paths.app(app.id)} className="truncate text-title hover:underline">
                       {app.name}
                     </Link>
-                  </CardTitle>
-                  <AppStatus app={app} />
-                </CardHeader>
-                {app.description && (
-                  <CardDescription className="line-clamp-2 wrap-anywhere">
-                    {app.description}
-                  </CardDescription>
-                )}
-                <p className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-label-sm text-muted-foreground">
-                  <span>{accessLabels[app.access]}</span>
-                  <span>{backendName(settings, app.backend)}</span>
-                  {app.storageBackend && app.storageBackend !== app.backend && (
-                    <span>数据保存在{dataLocation(settings, app.storageBackend)}</span>
+                    <AppStatus app={app} />
+                  </div>
+                  {app.description && (
+                    <p className="mt-1 line-clamp-2 text-body-sm text-muted-foreground wrap-anywhere">
+                      {app.description}
+                    </p>
                   )}
-                  <span>{formatTime(app.updatedAt)} 更新</span>
-                </p>
+                  <p className="mt-1 flex flex-wrap gap-x-3 text-label-sm text-muted-foreground">
+                    <span>{app.activeVersion ? accessLabels[app.access] : "仅自己"}</span>
+                    <span>{formatTime(app.updatedAt)} 更新</span>
+                  </p>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <AppLinks app={app} />
                   <Button className="max-md:h-10" variant="ghost" size="sm" asChild>
                     <Link to={paths.app(app.id)}>
-                      {app.canManage ? "管理" : "查看详情"}
+                      {app.canManage ? "设置" : "详情"}
                       <Icon name="chevron-right" />
                     </Link>
                   </Button>
                 </div>
-              </Card>
+              </li>
             ))}
-          </div>
+          </ul>
         </>
       )}
     </Page>

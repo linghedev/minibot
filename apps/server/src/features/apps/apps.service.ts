@@ -2,14 +2,8 @@
  * 应用目录、发布和运行的统一入口。成员请求和 Bot 工具复用同一套 ACL。
  * 前端请求只进入 /api，Bot 额外可以进入清单上列出的 /_tools，二者均无宿主 Cookie。
  */
-import type { AppProject } from "@minibot/protocol";
-import type {
-  AppRuntimeBody,
-  AppsOverview,
-  CreateAppBody,
-  HostedApp,
-  UpdateAppBody,
-} from "@minibot/protocol/api";
+import type { AppIdentity, AppProject } from "@minibot/protocol";
+import type { AppRuntimeBody, AppsOverview, HostedApp, UpdateAppBody } from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Models } from "#core/llm/llm.ts";
@@ -18,10 +12,9 @@ import { readSettings } from "#features/settings/settings.service.ts";
 import { type AppActor, mayOpen, presentApp } from "./apps.presenter.ts";
 import * as repo from "./apps.repository.ts";
 import { type HostingConfig, createBackends } from "./backends.ts";
-import { type AppBuilder, buildProject } from "./build.ts";
+import { type AppBuilder, buildProject, projectMigrations } from "./build.ts";
 import { createCapabilities } from "./capabilities.service.ts";
 import { createRevisionService, ownedApp, previewId } from "./revisions.service.ts";
-import { starterProject } from "./starter.ts";
 
 const missing = () => new AppError("not-found", "没有这个应用或当前无权访问");
 
@@ -71,19 +64,38 @@ export function createAppsService(deps: {
       settings: backends.describe((await readSettings(db)).appBackend),
     };
   }
+  async function staged(
+    actor: AppActor,
+    stage: { id: string; version: number },
+    publish?: boolean,
+  ) {
+    const { id, version } = stage;
+    if (publish) {
+      try {
+        // 只上线本次生成的草稿，不能把另一个任务刚刚写入的代码一起发布。
+        await revisions.activate(actor, id, version, false);
+      } catch (error) {
+        const reason = error instanceof AppError ? error.message : "请检查应用日志";
+        throw new AppError(
+          "conflict",
+          "应用 " + id + " 已保存草稿，发布失败，请勿重复创建。" + reason,
+        );
+      }
+    }
+    return get(actor, id);
+  }
   async function create(
     actor: AppActor,
-    body: CreateAppBody,
-    project?: AppProject,
+    body: AppIdentity,
+    project: AppProject,
     botId?: string,
+    publish?: boolean,
   ) {
-    if (botId && body.backend && body.backend !== (await readSettings(db)).appBackend)
-      throw new AppError("invalid", "Bot 只能使用团队默认环境，如需其他环境请先在应用页创建");
-    const id = await revisions.stage(actor, project ?? starterProject(body.name), {
+    const stage = await revisions.stage(actor, project, {
       create: body,
       ...(botId && { botId }),
     });
-    return get(actor, id);
+    return staged(actor, stage, publish);
   }
   async function selected(
     actor: AppActor | undefined,
@@ -186,11 +198,12 @@ export function createAppsService(deps: {
       project: AppProject,
       botId: string,
       baseVersion: number,
+      publish?: boolean,
     ) {
-      await revisions.stage(actor, project, { id, botId, baseVersion });
-      return get(actor, id);
+      const stage = await revisions.stage(actor, project, { id, botId, baseVersion });
+      return staged(actor, stage, publish);
     },
-    async activate(actor: AppActor, id: string, version: number, rollback: boolean) {
+    async activate(actor: AppActor, id: string, version: number | undefined, rollback: boolean) {
       await revisions.activate(actor, id, version, rollback);
       return get(actor, id);
     },
@@ -205,17 +218,29 @@ export function createAppsService(deps: {
     remove: revisions.remove,
     async source(actor: AppActor, id: string, version?: number) {
       const row = await ownedApp(db, id, actor);
-      const release = await repo.findRelease(db, id, version ?? row.latestVersion);
+      const release = await repo.findRelease(
+        db,
+        id,
+        version ?? row.previewVersion ?? row.activeVersion ?? row.latestVersion,
+      );
+      // 回退只切换代码，继续编辑时仍需沿用已经在正式库执行的迁移。指定历史版本则原样返回。
+      const files = [...release.files];
+      if (version === undefined && !row.previewVersion && release.version < row.latestVersion) {
+        const names = new Set(files.map((file) => file.path));
+        for (const { name, sql } of projectMigrations(await repo.lastPublishedFiles(db, id))) {
+          if (!names.has(name)) files.push({ path: name, content: sql });
+        }
+      }
       return {
         version: release.version,
-        files: release.files,
+        files,
         tools: release.tools,
         summary: release.summary,
       };
     },
-    async page(actor: AppActor | undefined, id: string, preview: boolean) {
+    async page(actor: AppActor | undefined, id: string, preview: boolean, expected?: number) {
       return revisions.read(id, async () => {
-        const { row, version } = await selected(actor, id, preview);
+        const { row, version } = await selected(actor, id, preview, expected);
         return { row, version, html: await repo.frontend(db, id, version) };
       });
     },

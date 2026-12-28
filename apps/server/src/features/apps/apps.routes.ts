@@ -4,20 +4,20 @@
  */
 import {
   appHostingBodySchema,
+  appFrameSchema,
   appRequestSchema,
   appRuntimeBodySchema,
   appVersionBodySchema,
-  createAppBodySchema,
   updateAppBodySchema,
 } from "@minibot/protocol/api";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { AppError } from "#core/errors.ts";
-import { parseBody } from "#core/http/body.ts";
+import { parseBody, parseQuery } from "#core/http/body.ts";
 import { currentMember, type ApiEnv } from "#core/http/env.ts";
 import type { AppActor } from "./apps.presenter.ts";
 import type { AppsService } from "./apps.service.ts";
-import { appPage } from "./browser.ts";
+import { appPage, childDocument } from "./browser.ts";
 
 /** 请求信封中的正文为 Base64，额外留出路径和请求头的空间。 */
 export const limitAppRequest = bodyLimit({
@@ -105,9 +105,6 @@ export function createAppsRoutes(apps: AppsService) {
       await next();
     })
     .get("/apps", async (c) => c.json(await apps.list(currentMember(c))))
-    .post("/apps", async (c) =>
-      c.json(await apps.create(currentMember(c), await parseBody(c, createAppBodySchema))),
-    )
     .patch("/apps/hosting", async (c) =>
       c.json(await apps.configure((await parseBody(c, appHostingBodySchema)).defaultBackend)),
     )
@@ -154,6 +151,15 @@ export function createAppsRoutes(apps: AppsService) {
         ),
       ),
     )
+    .get("/apps/:id/frame", async (c) => {
+      const { mode, version } = parseQuery(c, appFrameSchema);
+      const preview = mode === "preview";
+      const { html } = await apps.page(currentMember(c), c.req.param("id"), preview, version);
+      return c.json({ html: childDocument(html, true) }, 200, {
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+      });
+    })
     .get("/apps/:id/open", async (c) => {
       const actor = c.get("member");
       const id = c.req.param("id");

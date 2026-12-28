@@ -14,6 +14,7 @@ import { describe, test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import type { HostedApp, SignedIn } from "@minibot/protocol/api";
 import { testDeps } from "#testing/app.ts";
+import { starterProject } from "#testing/app-project.ts";
 import { testClient } from "#testing/client.ts";
 import { useTestDatabase, skipWithoutDatabase } from "#testing/database.ts";
 import { createLocalStorage } from "#features/apps/storage/local.ts";
@@ -146,7 +147,11 @@ describe("本地和网关间切换", { skip: skipWithoutDatabase }, () => {
         password: "switch runtimes",
       })
     ).body.member;
-    const { id } = (await web.post<HostedApp>("/api/apps", { slug: "test", name: "测试" })).body;
+    const { id } = await deps.apps.create(
+      user,
+      { slug: "test", name: "测试" },
+      starterProject("测试"),
+    );
     const base = "/api/apps/" + id;
     const move = (
       from: string,

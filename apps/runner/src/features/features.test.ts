@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
-import type { Done, Job } from "@minibot/protocol";
+import { APP_ACTIONS, appArgsSchema, type Done, type Job } from "@minibot/protocol";
 import type { FeatureContext } from "./features.ts";
 import { workspaceIsolationAvailable } from "#tools/bash.ts";
 const home = await mkdtemp(join(tmpdir(), "minibot-features-"));
@@ -75,8 +75,12 @@ test("应用工具只在成员任务开放，拒绝指定操作者、本机路�
     (tool) => tool.name === "app",
   )!;
   assert.deepEqual(app.policy, { execution: "sequential", replay: "never", visibility: "summary" });
-  const create = { action: "create", name: "任务", slug: "tasks" };
+  assert.deepEqual(
+    new Set(APP_ACTIONS),
+    new Set(appArgsSchema.options.map((option) => option.shape.action.value)),
+  );
   const file = { path: "server.ts", content: "export default {fetch(){}}" };
+  const create = { action: "create", name: "任务", files: [file] };
   for (const extra of [
     { ownerId: "other" },
     { access: "public" },
@@ -85,12 +89,29 @@ test("应用工具只在成员任务开放，拒绝指定操作者、本机路�
     { command: "npm install" },
   ])
     await assert.rejects(app.execute({ ...create, ...extra }), /应用工具参数/);
-  await assert.rejects(
-    app.execute({ action: "preview", id: crypto.randomUUID(), files: [file] }),
-    /应用工具参数/,
+  const id = crypto.randomUUID();
+  for (const input of [
+    { action: "create", name: "空模板" },
+    { action: "edit", id },
+    { action: "update", id, permissions: { ai: true } },
+    { action: "test", id, path: "https://outside.invalid/api/list" },
+    { action: "test", id, path: "/_tools/delete" },
+  ])
+    await assert.rejects(app.execute(input), /应用工具参数/);
+  const actions = [
+    create,
+    { ...create, access: "private", publish: true },
+    { action: "edit", id, files: [file] },
+    { action: "preview", id, files: [file] },
+    { action: "test", id, path: "/api/list" },
+    { action: "deploy", id },
+    { action: "rollback", id },
+  ];
+  for (const input of actions) assert.equal(await app.execute(input), "预览地址");
+  assert.deepEqual(
+    sent,
+    actions.map((input) => ["app", input]),
   );
-  assert.equal(await app.execute(create), "预览地址");
-  assert.deepEqual(sent, [["app", create]]);
 });
 
 test("文档导出只选一份来源，卡片绑定本次调用，不接受模型指定其他调用", async () => {

@@ -1,6 +1,6 @@
 /**
- * Bot 的应用项目只传文件内容，不接受宿主路径或构建命令。工具入口没有成员、授权、可见范围参数，
- * 由 server 取正在执行的任务来源并核对操作权限。
+ * 只有获准的 Bot 任务能提交项目。来源成员和工作环境由 server 核对，
+ * 不接收宿主路径、构建命令或平台授权。版本号仅用于按需读取或做并发检查。
  */
 import { z } from "zod";
 import { appIdentity } from "#common/app-fields.ts";
@@ -14,7 +14,8 @@ const path = z
 const tool = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/, "工具名只能包含字母、数字、下划线、连字符");
-const files = z
+/** 创建和增量更新都校验完整项目的总大小，防止分多次提交绕过限制。 */
+export const appFilesSchema = z
   .array(
     z.strictObject({
       path,
@@ -35,19 +36,37 @@ const tools = z
   .array(tool)
   .max(30)
   .refine((ts) => new Set(ts).size === ts.length, "工具名不能重复");
-const project = { files, tools: tools.optional(), summary: z.string().trim().max(200).optional() };
+const project = {
+  tools: tools.optional(),
+  summary: z.string().trim().max(200).optional(),
+  publish: z.boolean().optional(),
+};
+const edit = {
+  ...project,
+  id,
+  baseVersion: version.optional(),
+};
 
-/** 版本的完整源码，既可从工作环境提交，也可在没有文件工具的环境由模型直接生成。 */
-export type AppProject = { files: z.infer<typeof files>; tools: string[]; summary: string };
+/** 保存时总是完整源码，读取时可以只取指定的文件。 */
+export type AppProject = {
+  files: z.infer<typeof appFilesSchema>;
+  tools: string[];
+  summary: string;
+};
 
-/** deploy 只能发布指定的预览版本；试用版本的数据库、文件和外部权限与正式环境隔离。 */
+/** 创建时由 Server 补全缺省地址，传给存储层的标识一定非空。 */
+export type AppIdentity = z.infer<z.ZodObject<typeof appIdentity>>;
+
+/** 默认修改当前草稿，没有草稿时以正在使用的源码为准。测试请求只进入隔离的预览实例。 */
 export const appArgsSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
+  z.strictObject({ action: z.literal("environments") }),
   z.strictObject({
     action: z.literal("create"),
     ...appIdentity,
+    slug: appIdentity.slug.optional(),
     ...project,
-    files: files.optional(),
+    files: appFilesSchema,
   }),
   z.strictObject({
     action: z.literal("read"),
@@ -55,9 +74,59 @@ export const appArgsSchema = z.discriminatedUnion("action", [
     version: version.optional(),
     path: path.optional(),
   }),
-  z.strictObject({ action: z.literal("preview"), id, ...project, baseVersion: version }),
-  z.strictObject({ action: z.literal("deploy"), id, version }),
-  z.strictObject({ action: z.literal("rollback"), id, version }),
+  z
+    .strictObject({
+      action: z.literal("edit"),
+      ...edit,
+      files: appFilesSchema.optional(),
+      remove: z.array(path).min(1).max(80).optional(),
+      changes: z
+        .array(
+          z.strictObject({
+            path,
+            before: z.string().min(1).max(65536),
+            after: z.string().max(65536),
+          }),
+        )
+        .min(1)
+        .max(80)
+        .optional(),
+    })
+    .refine(
+      (args) => args.files || args.remove || args.changes || args.tools,
+      "请提供修改的文件、替换内容或工具清单",
+    ),
+  z.strictObject({ action: z.literal("preview"), ...edit, files: appFilesSchema }),
+  z.strictObject({
+    action: z.literal("test"),
+    id,
+    path: z
+      .string()
+      .max(4096)
+      .regex(/^\/api\/[^\\\s#]*$/, "只能测试应用内的 /api/ 路径"),
+    method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional(),
+    input: z.json().optional(),
+  }),
+  z.strictObject({ action: z.literal("deploy"), id, version: version.optional() }),
+  z.strictObject({ action: z.literal("history"), id }),
+  z.strictObject({ action: z.literal("rollback"), id, version: version.optional() }),
+  z
+    .strictObject({
+      action: z.literal("update"),
+      id,
+      name: appIdentity.name.optional(),
+      description: appIdentity.description,
+      access: z.enum(["private", "team", "public"]).optional(),
+      enabled: z.boolean().optional(),
+    })
+    .refine(
+      (args) =>
+        args.name !== undefined ||
+        args.description !== undefined ||
+        args.enabled !== undefined ||
+        args.access !== undefined,
+      "请指定要修改的应用资料或访问范围",
+    ),
   z.strictObject({ action: z.literal("logs"), id }),
   z.strictObject({
     action: z.literal("invoke"),
@@ -69,5 +138,5 @@ export const appArgsSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("delete"), id }),
 ]);
 
-/** 只在用户操作触发的任务内，按当前成员身份执行。 */
+/** 只在成员发起的任务内，按该成员的权限执行。 */
 export type AppArgs = z.infer<typeof appArgsSchema>;

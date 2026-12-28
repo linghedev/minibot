@@ -174,6 +174,7 @@ export function createRunsService(deps: RunsServiceDeps) {
         replyTo: body.replyTo,
         clientMessageId: body.clientMessageId,
         deviceTargets: body.deviceTargets,
+        appTarget: body.appTarget,
         attachments: ids,
       });
       if (!sent) throw new AppError("not-found", "没有这个对话");

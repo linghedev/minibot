@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildProject, projectMigrations } from "./build.ts";
-import { starterProject } from "./starter.ts";
+import { starterProject } from "#testing/app-project.ts";
 
 const project = (source: string, client = "") => ({
   files: [

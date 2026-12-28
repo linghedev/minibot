@@ -154,7 +154,7 @@ export function ChatPane({
   };
   return (
     // `data-drop-zone`：输入框把拖到这里的文件当附件，提示也盖在这一层上（composer.tsx）。
-    <div data-drop-zone className="relative flex min-h-0 flex-1 flex-col">
+    <div data-drop-zone className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         ref={scroller}
         onScroll={onScroll}

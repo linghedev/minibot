@@ -7,7 +7,7 @@ import { Button } from "#components/ui/button.tsx";
 import { usePaths } from "#lib/paths.ts";
 import { AppDetailsView } from "#views/apps/details.tsx";
 import { AppsView } from "#views/apps/overview.tsx";
-import { useDesign } from "./store.ts";
+import { actions, useDesign } from "./store.ts";
 
 function draft(slug: string, name: string, description: string, backend: string): HostedApp {
   const at = Date.now();
@@ -118,17 +118,9 @@ export function DesignApps() {
       <AppsView
         overview={{ apps, settings }}
         onConfigure={async (body) => setSettings({ ...settings, ...body })}
-        onCreate={async (body) => {
-          if (items.some((item) => item.slug === body.slug))
-            throw new Error("这个地址标识已被使用");
-          const app = draft(
-            body.slug,
-            body.name,
-            body.description ?? "",
-            body.backend ?? settings.defaultBackend,
-          );
-          setItems([app, ...items]);
-          await navigate(paths.app(app.id));
+        onAsk={async (bot, body) => {
+          actions.send(bot.chatId, body.text);
+          await navigate(paths.bot(bot.id));
         }}
       />
     );

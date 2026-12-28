@@ -59,23 +59,30 @@ export function isOfficeWorkAction(value: unknown): value is OfficeWorkAction {
   return OFFICE_ACTIONS.has(value);
 }
 
-const APP_ACTIONS = new Set([
-  "create",
+/** 内置应用工具提供的动作，工作记录只允许展示这些名称。 */
+export const APP_ACTIONS = [
   "list",
+  "environments",
+  "create",
   "read",
+  "edit",
   "preview",
+  "test",
+  "update",
+  "history",
   "deploy",
-  "rollback",
   "invoke",
   "logs",
+  "rollback",
   "delete",
-]);
+] as const;
+const appActions: ReadonlySet<string> = new Set(APP_ACTIONS);
 
 /** 返回可共享的结构化概况，只保留已知动作名称。 */
 export function toolSummaryArgs(name: string, args: unknown): { op: string } | undefined {
   if (name === "app" && typeof args === "object" && args !== null) {
     const action = "action" in args ? args.action : "op" in args ? args.op : undefined;
-    return typeof action === "string" && APP_ACTIONS.has(action) ? { op: action } : undefined;
+    return typeof action === "string" && appActions.has(action) ? { op: action } : undefined;
   }
   if (name !== "office" || typeof args !== "object" || args === null || !Object.hasOwn(args, "op"))
     return undefined;

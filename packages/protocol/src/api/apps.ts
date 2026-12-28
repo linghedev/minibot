@@ -37,12 +37,6 @@ export const appPermissionsSchema = z.strictObject({
 /** 只有创建者能授权，草稿预览不继承这些权限。 */
 export type AppPermissions = z.infer<typeof appPermissionsSchema>;
 
-/** 创建应用时只选已配置的环境，未指定时使用团队当前的默认值。 */
-export const createAppBodySchema = z.strictObject(appIdentity);
-
-/** 创建应用的元数据。 */
-export type CreateAppBody = z.infer<typeof createAppBodySchema>;
-
 /** 修改访问范围时可同时修改成员清单，不允许借修改资料更换执行器。 */
 export const updateAppBodySchema = z
   .strictObject({
@@ -58,8 +52,8 @@ export const updateAppBodySchema = z
 /** 只提交需要调整的字段。 */
 export type UpdateAppBody = z.infer<typeof updateAppBodySchema>;
 
-/** 发布和回退都要求给出明确的版本，避免并发预览意外发布。 */
-export const appVersionBodySchema = z.strictObject({ version: z.int().positive() });
+/** 缺省发布当前草稿或退到上一份已发布的代码。也可指定版本，避免发布意外更新的草稿。 */
+export const appVersionBodySchema = z.strictObject({ version: z.int().positive().optional() });
 
 /** 团队设置只影响后续创建的应用。 */
 export const appHostingBodySchema = z.strictObject({ defaultBackend: appBackend });
@@ -119,9 +113,11 @@ export type AppsOverview = { apps: HostedApp[]; settings: AppHosting };
 /** 打开和调用应用的 HTML 及自定义响应由应用网关处理。 */
 export type AppsApi = {
   "GET /api/apps": { response: AppsOverview };
-  "POST /api/apps": { body: CreateAppBody; response: HostedApp };
   "PATCH /api/apps/hosting": { body: z.infer<typeof appHostingBodySchema>; response: AppHosting };
   "GET /api/apps/:id": { response: HostedApp };
+  "GET /api/apps/:id/frame": { query: z.output<typeof appFrameSchema>; response: { html: string } };
+  "POST /api/apps/:id/request": AppCall;
+  "POST /api/apps/:id/preview/request": AppCall;
   "PATCH /api/apps/:id": { body: UpdateAppBody; response: HostedApp };
   "PATCH /api/apps/:id/runtime": { body: AppRuntimeBody; response: HostedApp };
   "DELETE /api/apps/:id": { response: { ok: true } };
@@ -131,6 +127,43 @@ export type AppsApi = {
     response: HostedApp;
   };
 };
+
+/** 对话里的试用窗口固定到打开时的内容，不允许沿用过期页面请求新代码。 */
+export const appFrameSchema = z.strictObject({
+  mode: z.enum(["preview", "live"]),
+  version: z.coerce.number().int().positive(),
+});
+
+/** 页面选择器只描述标签和位置，不读取或上传控件值。 */
+export const appSelectionSchema = z.strictObject({
+  selector: z
+    .string()
+    .max(300)
+    .regex(
+      /^[a-z][a-z0-9-]{0,31}:nth-of-type\([1-9]\d{0,5}\)(?: > [a-z][a-z0-9-]{0,31}:nth-of-type\([1-9]\d{0,5}\)){0,4}$/,
+    ),
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u),
+});
+
+/** 仅供成员核对和描述修改位置，不在主站页面上执行选择器。 */
+export type AppSelection = z.infer<typeof appSelectionSchema>;
+
+/** 附在成员消息上的修改对象只提供上下文。工具调用仍按任务发起人检查权限。 */
+export const appTargetSchema = z.union([
+  z.literal("new"),
+  z.strictObject({
+    id: z.uuid(),
+    selection: appSelectionSchema.optional(),
+  }),
+]);
+
+/** 元素信息仅在成员明确选择并发送后进入对话。 */
+export type AppTarget = z.infer<typeof appTargetSchema>;
 
 /** 隔离页面使用的请求信封。没有提供宿主地址、登录信息或工具路由的字段。 */
 export const appRequestSchema = z.strictObject({
@@ -153,3 +186,8 @@ export const appRequestSchema = z.strictObject({
     body: z.base64().max(699052).nullable(),
   }),
 });
+
+type AppCall = {
+  body: z.infer<typeof appRequestSchema>;
+  response: { status: number; headers: Record<string, string>; body: string | null };
+};

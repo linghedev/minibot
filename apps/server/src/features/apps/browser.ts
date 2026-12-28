@@ -39,6 +39,64 @@ window.fetch=async (input,init)=>{
 };
 `;
 
+// 选择模式仅在成员主动点选时开启。先于应用监听点击，阻止选中按钮时同时提交业务操作。
+const inspectScript = String.raw`
+let inspecting=false;
+let marker;
+const clear=()=>{marker?.remove();marker=null};
+const pickTarget=element=>element.closest("button,a,label,[role=button]")||element;
+function describe(element) {
+ const path=[];
+ for(let node=element;node&&node!==document.documentElement&&path.length<5;node=node.parentElement){
+   const name=node.localName.toLowerCase();
+   if(!/^[a-z][a-z0-9-]{0,31}$/.test(name))break;
+   let n=1;
+   for(let sibling=node.previousElementSibling;sibling;sibling=sibling.previousElementSibling){
+     if(sibling.localName===node.localName)n++;
+   }
+   path.unshift(name+":nth-of-type("+n+")");
+ }
+ const fixed=element.closest("button,a,label,h1,h2,h3,h4,h5,h6");
+ const caption=fixed&&!fixed.isContentEditable&&!fixed.querySelector("input,textarea,select,[contenteditable]")
+   ?fixed.innerText?.replace(/\s+/g," ").trim().slice(0,80):"";
+ return {selector:path.join(" > "),label:caption||element.localName};
+}
+pair.port1.addEventListener("message",event=>{
+ if(event.data?.type!=="inspect")return;
+ inspecting=event.data.enabled===true;
+ if(!inspecting)clear();
+});
+window.addEventListener("pointerover",event=>{
+ if(!inspecting||!(event.target instanceof Element))return;
+ clear();
+ const box=pickTarget(event.target).getBoundingClientRect();
+ marker=document.createElement("div");
+ marker.style.cssText="position:fixed;pointer-events:none;z-index:2147483647;outline:2px solid Highlight;background:color-mix(in srgb,Highlight 12%,transparent)";
+ Object.assign(marker.style,{top:box.top+"px",left:box.left+"px",width:box.width+"px",height:box.height+"px"});
+ document.documentElement.append(marker);
+},true);
+window.addEventListener("scroll",clear,true);
+for(const eventName of ["pointerdown","pointerup","mousedown","mouseup","touchstart","touchend","click"]){
+ window.addEventListener(eventName,event=>{
+   if(!inspecting||!(event.target instanceof Element))return;
+   event.stopImmediatePropagation();
+   if(eventName!=="click")return;
+   event.preventDefault();
+   const selection=describe(pickTarget(event.target));
+   inspecting=false;
+   clear();
+   pair.port1.postMessage({type:"selected",selection});
+ },true);
+}
+window.addEventListener("keydown",event=>{
+ if(inspecting&&event.key==="Escape"){
+   inspecting=false;
+   clear();
+   pair.port1.postMessage({type:"cancel"});
+ }
+},true);
+`;
+
 const parentScript = String.raw`
 const frame=document.querySelector("iframe");
 let ready=false;
@@ -76,16 +134,23 @@ function escapeHtml(value: string) {
     .replaceAll('"', "&quot;");
 }
 
-/** endpoint 是 Server 生成的相对路径；不接收应用自定义的目标地址。 */
-export function appPage(row: AppRow, html: string, version: number, endpoint: string) {
-  const child =
-    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
+/** 只作为 JSON 字段或固定页面的 Base64 数据返回，必须在不含同源权限的沙箱中打开。 */
+export function childDocument(html: string, embedded: boolean) {
+  return (
+    '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="' +
     childPolicy +
     '"><script>(()=>{' +
     childScript +
+    (embedded ? inspectScript : "") +
     "})()</script></head>" +
     html +
-    "</html>";
+    "</html>"
+  );
+}
+
+/** endpoint 是 Server 生成的相对路径；不接收应用自定义的目标地址。 */
+export function appPage(row: AppRow, html: string, version: number, endpoint: string) {
+  const child = childDocument(html, false);
   const title = escapeHtml(row.name);
   const doc =
     '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>' +

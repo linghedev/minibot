@@ -3,8 +3,8 @@
  * 切换时重新核对所有者和版本。只有迁移成功后才更新正式指针。
  */
 import { randomUUID } from "node:crypto";
-import type { AppProject } from "@minibot/protocol";
-import type { AppRuntimeBody, CreateAppBody, UpdateAppBody } from "@minibot/protocol/api";
+import type { AppIdentity, AppProject } from "@minibot/protocol";
+import type { AppRuntimeBody, UpdateAppBody } from "@minibot/protocol/api";
 import type { Db, Executor } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import type { Events } from "#core/ws/events.ts";
@@ -85,7 +85,7 @@ export function createRevisionService({ db, events, build, backends }: Deps) {
     actor: AppActor,
     project: AppProject,
     options: {
-      create?: CreateAppBody;
+      create?: AppIdentity;
       botId?: string;
       id?: string;
       baseVersion?: number | undefined;
@@ -93,7 +93,7 @@ export function createRevisionService({ db, events, build, backends }: Deps) {
   ) {
     const id = options.id ?? randomUUID();
     const initial = options.id ? await ownedApp(db, id, actor) : undefined;
-    if (initial && options.baseVersion !== initial.latestVersion)
+    if (initial && options.baseVersion !== (initial.previewVersion ?? initial.activeVersion))
       throw new AppError("conflict", "应用已有新版本，请先读取最新源码");
     const migrations = projectMigrations(project.files);
     if (initial?.activeVersion) {
@@ -116,7 +116,11 @@ export function createRevisionService({ db, events, build, backends }: Deps) {
       if (initial) {
         const fresh = await ownedApp(db, id, actor);
         if (fresh.runtimeBackend !== initial.runtimeBackend) throw busy();
-        if (fresh.latestVersion !== initial.latestVersion)
+        if (
+          fresh.latestVersion !== initial.latestVersion ||
+          fresh.activeVersion !== initial.activeVersion ||
+          fresh.previewVersion !== initial.previewVersion
+        )
           throw new AppError("conflict", "应用已有新版本，请先读取最新源码");
       }
       try {
@@ -131,6 +135,7 @@ export function createRevisionService({ db, events, build, backends }: Deps) {
               slug: create.slug,
               description: create.description ?? "",
               backend: backendId,
+              access: create.access ?? "team",
               ownerId: actor.id,
               botId: options.botId ?? null,
               permissions: noPermissions(),
@@ -152,11 +157,26 @@ export function createRevisionService({ db, events, build, backends }: Deps) {
       }
       if (initial?.previewVersion) await cleanup(backend, id, initial.previewVersion);
     });
-    return id;
+    return { id, version };
   }
-  async function activate(actor: AppActor, id: string, version: number, rollback: boolean) {
+  async function activate(
+    actor: AppActor,
+    id: string,
+    target: number | undefined,
+    rollback: boolean,
+  ) {
     return write(id, async () => {
       const row = await ownedApp(db, id, actor);
+      // 自动选取必须在写锁内完成，避免发布操作错用并发更新前的草稿。
+      const version =
+        target ??
+        (rollback
+          ? (await repo.listReleases(db, id)).find(
+              (r) => r.publishedAt && r.version < (row.activeVersion ?? 0),
+            )?.version
+          : row.previewVersion);
+      if (!version)
+        throw new AppError("conflict", rollback ? "没有更早的已发布版本" : "没有可发布的草稿");
       const release = await repo.findRelease(db, id, version);
       if (
         rollback

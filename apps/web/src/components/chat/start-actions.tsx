@@ -16,7 +16,7 @@ import { cn } from "#lib/utils.ts";
 import { useChatEntry } from "./session.tsx";
 
 const actions = {
-  apps: [["让 Bot 创建", "请帮我开发一个团队应用，先生成预览，等我确认后再发布。我想要"]],
+  apps: [["让 Bot 修改", ""]],
   routines: [
     ["创建例行任务", "请创建一个例行任务，执行时间和内容是："],
     ["从模板开始", "每个工作日 9 点提醒我整理待办，并列出今天需要跟进的事项。"],
@@ -42,7 +42,7 @@ export function StartActions({
 }: {
   kind: keyof typeof actions;
   bot?: Bot | undefined;
-  app?: Pick<HostedApp, "id" | "slug">;
+  app?: Pick<HostedApp, "id" | "name">;
 }) {
   const { bots, onNewBot, upload, get } = useChatEntry();
   const paths = usePaths();
@@ -70,18 +70,12 @@ export function StartActions({
       setError("这条对话正在发送消息，请稍后再试。");
       return;
     }
+    if (app) draft.selectApp({ name: app.name, target: { id: app.id } });
     if (files) draft.attach(files, upload);
     void navigate(paths.bot(chosen.id));
   };
   const current = bot ?? (bots?.length === 1 ? bots[0] : undefined);
-  const choices = app
-    ? [
-        [
-          "让 Bot 修改",
-          `请先读取应用 ${app.slug}（ID ${app.id}），按以下要求修改并生成新预览，等我确认后再发布。我要修改`,
-        ] as const,
-      ]
-    : actions[kind];
+  const choices = actions[kind];
   return (
     <div
       className={cn(

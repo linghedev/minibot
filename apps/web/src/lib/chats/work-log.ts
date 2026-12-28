@@ -141,6 +141,11 @@ const TOOL_ACTIONS: Record<string, { done: string; doing: string; failed: string
 
 const APP_ACTIONS = new Map([
   ["create", "创建应用"],
+  ["environments", "查看运行环境"],
+  ["test", "测试应用接口"],
+  ["history", "查看应用历史"],
+  ["edit", "修改应用"],
+  ["update", "更新应用设置"],
   ["list", "查看应用列表"],
   ["read", "读取应用"],
   ["preview", "生成应用预览"],

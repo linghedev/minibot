@@ -8,6 +8,7 @@ import { taskDeviceTargetsSchema } from "#common/device-selection.ts";
 import type { ContextSample } from "#common/context.ts";
 import type { JobStatus } from "#common/job-status.ts";
 import type { BuiltinTool } from "#common/tool-metadata.ts";
+import { appTargetSchema, type AppTarget } from "./apps.ts";
 import { limitParam, modelRef, textField } from "./fields.ts";
 import type { FileRef } from "./files.ts";
 import type { Owner } from "./skills.ts";
@@ -50,7 +51,7 @@ export type SecretCardState = "waiting" | "filled" | "void";
 
 /** 消息里的一段。Bot 的一条回复由文字和工具调用交替组成；成员的消息只有一段文字。 */
 export type Part =
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; appTarget?: AppTarget }
   | {
       kind: "tool";
       /** 这次工具调用的 id，同一条消息里不重复。 */
@@ -104,6 +105,8 @@ export type Part =
     }
   /** 不是 Bot 说的话，是 server 替它说的，例如机器离线时（PRD C-7、R-6）。 */
   | { kind: "notice"; text: string }
+  /** 只在交付新草稿时提示发起者展开预览。应用详情和可用入口按当前成员的权限重新读取。 */
+  | { kind: "app"; appId: string; memberId: string; autoPreview?: true }
   /** 未指定序号时打开在线文档，正式报告始终打开发布位置。 */
   | { kind: "doc"; docId: string; title: string; summary: string; seq?: number }
   /**
@@ -186,6 +189,7 @@ export function messageText(message: Pick<Message, "parts" | "attachments">): st
   return [
     ...message.parts.map((part) => {
       if (part.kind === "text" || part.kind === "notice") return part.text;
+      if (part.kind === "app") return "应用";
       if (part.kind === "doc") return "文档「" + part.title + "」";
       if (part.kind === "deliverable" && !part.removed) return "成果「" + part.file.name + "」";
       return "";
@@ -335,6 +339,7 @@ export const sendMessageBodySchema = z
   .object({
     clientMessageId: z.uuid().optional(),
     deviceTargets: taskDeviceTargetsSchema.optional(),
+    appTarget: appTargetSchema.optional(),
     replyTo: messageKey("引用的消息编号").optional(),
     attachments: z
       .array(attachmentId, { error: ATTACHMENTS_ERROR })

@@ -11,7 +11,7 @@ import { appTool } from "#features/apps/apps.tool.ts";
 import type { AppsService } from "#features/apps/apps.service.ts";
 import type { DeviceOperations } from "#features/devices/operations.service.ts";
 import type { RunsService } from "#features/chats/runs.service.ts";
-import type { CallHandlers } from "#core/hub/hub.ts";
+import type { CallHandlers, Hub } from "#core/hub/hub.ts";
 import type { DocsService } from "#features/docs/docs.service.ts";
 import { docTool } from "#features/docs/docs.tool.ts";
 import type { ConnectionsService } from "#features/connections/connections.service.ts";
@@ -29,6 +29,7 @@ import type { TeamMemoryService } from "#features/team-memory/team-memory.servic
 /** 处理函数用到的各功能的 service。 */
 export type CallDeps = {
   apps: AppsService;
+  hub: Hub;
   appBase: string;
   runs: RunsService;
   devices: DeviceOperations;
@@ -47,8 +48,8 @@ export type CallDeps = {
 export function callHandlers(deps: () => CallDeps): CallHandlers {
   return {
     app: (source, args) => {
-      const { apps, appBase } = deps();
-      return appTool(apps, appBase)(source, args);
+      const { apps, appBase, hub } = deps();
+      return appTool(apps, appBase, hub)(source, args);
     },
     device: (source, args) => deps().devices.call(source, args),
     delegate_task: (source, args) => deps().runs.delegate(source, args),

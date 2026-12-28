@@ -8,6 +8,7 @@
 import {
   messageReference,
   type MessageReference,
+  type AppTarget,
   type TaskDeviceTarget,
   type Author,
   type Message,
@@ -67,6 +68,7 @@ export type StoreInput = {
   replyTo?: string | undefined;
   clientMessageId?: string | undefined;
   deviceTargets?: TaskDeviceTarget[] | undefined;
+  appTarget?: AppTarget | undefined;
   fireId?: string | undefined;
   attachments: readonly string[];
 };
@@ -158,7 +160,13 @@ export function createMessagesService(deps: {
           }),
           fireId: input.fireId,
           reference,
-          parts: [{ kind: "text", text: input.text }],
+          parts: [
+            {
+              kind: "text",
+              text: input.text,
+              ...(input.appTarget && { appTarget: input.appTarget }),
+            },
+          ],
         });
         await attachments.attach(tx, inserted.id, input.attachments);
         await input.external?.stored(tx, inserted.id);

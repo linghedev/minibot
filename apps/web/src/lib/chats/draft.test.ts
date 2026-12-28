@@ -319,3 +319,34 @@ test("发送期间不能更换本次设备，成功后新输入的文字不继�
   assert.equal(draft.snapshot().value, "第二条");
   assert.equal(draft.snapshot().deviceTargets, undefined);
 });
+
+test("选中应用元素不自动发送，保留原文和附件，重试时仅同一个目标复用请求编号", async () => {
+  const draft = createDraft();
+  const target = {
+    id: crypto.randomUUID(),
+    selection: { selector: "button:nth-of-type(1)", label: "报名" },
+  };
+  const sent: Parameters<Send>[] = [];
+  const send: Send = async (...args) => {
+    sent.push(args);
+    assert.equal(draft.selectApp(), false);
+    if (sent.length < 3) throw new Error("网络错误");
+  };
+  draft.change("改成确认报名");
+  draft.attach([file], async () => ref);
+  await Promise.resolve();
+  draft.selectApp({ name: "报名表", target });
+  assert.deepEqual(draft.snapshot().app?.target, target);
+  assert.equal(draft.snapshot().value, "改成确认报名");
+  assert.deepEqual(sent, []);
+  await draft.send(send);
+  await draft.send(send);
+  assert.equal(sent[0]?.[3], sent[1]?.[3]);
+  assert.deepEqual(sent[0]?.[5], target);
+  assert.deepEqual(sent[0]?.[1], [ref.id]);
+  draft.selectApp({ name: "报名表", target: { id: target.id } });
+  await draft.send(send);
+  assert.notEqual(sent[2]?.[3], sent[0]?.[3]);
+  assert.equal(draft.snapshot().app, undefined);
+  draft.dispose();
+});

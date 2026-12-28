@@ -1,17 +1,15 @@
-/** 新建、设置默认值和更换应用执行环境共用选择器。选项来自 Server 的登记表，切换默认值不迁移已有应用。 */
+/** 设置默认值和更换应用执行环境共用选择器。选项来自 Server 的登记表，切换默认值不迁移已有应用。 */
 import {
   type ApiBody,
   type AppHosting,
   type AppRuntimeBody,
   type HostedApp,
-  type CreateAppBody,
   appHostingBodySchema,
-  createAppBodySchema,
 } from "@minibot/protocol/api";
 import { useId, useState } from "react";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
+import { FieldHint, Label } from "#components/ui/input.tsx";
 import {
   Select,
   SelectContent,
@@ -20,14 +18,12 @@ import {
   SelectValue,
 } from "#components/ui/select.tsx";
 import { schemaProblem } from "#lib/form.ts";
-import { randomId } from "#lib/id.ts";
 import { backendName, dataLocation } from "./apps.logic.ts";
 import { AppDialog, AppForm } from "./form.tsx";
 
 type RuntimeChange = { app: HostedApp; switchRuntime: (body: AppRuntimeBody) => Promise<unknown> };
 
 type Actions = {
-  onCreate: (body: CreateAppBody) => Promise<unknown>;
   onConfigure: (body: ApiBody<"PATCH /api/apps/hosting">) => Promise<unknown>;
 };
 
@@ -38,15 +34,14 @@ function HostingForm({
 }: {
   settings: AppHosting;
   close: () => void;
-  mode: { create: Actions["onCreate"] } | { configure: Actions["onConfigure"] } | RuntimeChange;
+  mode: { configure: Actions["onConfigure"] } | RuntimeChange;
 }) {
   const id = useId();
-  const [slug, setSlug] = useState(() => "app-" + randomId().slice(0, 8));
   // 打开后即固定成员看到的版本。服务端遇到后台发布或改版时要求重新确认。
   const [initial] = useState(() => ("switchRuntime" in mode ? mode.app : undefined));
   const [backend, setBackend] = useState(initial?.backend ?? settings.defaultBackend);
   const available = settings.backends.some((item) => item.available && item.id === backend);
-  const save = async (form: FormData) => {
+  const save = async () => {
     if ("switchRuntime" in mode) {
       if (!initial) return;
       return mode.switchRuntime({
@@ -56,70 +51,22 @@ function HostingForm({
         previewVersion: initial.previewVersion ?? null,
       });
     }
-    if ("configure" in mode) {
-      const body = { defaultBackend: backend };
-      const problem = schemaProblem(appHostingBodySchema, body);
-      if (problem) throw new Error(problem);
-      return mode.configure(body);
-    }
-    const body = {
-      name: String(form.get("name")),
-      description: String(form.get("description")),
-      slug,
-      backend,
-    };
-    const problem = schemaProblem(createAppBodySchema, body);
+    const body = { defaultBackend: backend };
+    const problem = schemaProblem(appHostingBodySchema, body);
     if (problem) throw new Error(problem);
-    return mode.create(body);
+    return mode.configure(body);
   };
   return (
     <AppForm
       close={close}
-      action={"create" in mode ? "创建应用" : initial ? "切换运行环境" : "保存"}
+      action={initial ? "切换运行环境" : "保存"}
       disabled={!available || initial?.backend === backend}
       onSave={save}
     >
-      {"create" in mode && (
-        <>
-          <div className="grid gap-1.5">
-            <Label htmlFor={id + "-name"}>应用名称</Label>
-            <Input id={id + "-name"} name="name" placeholder="例如，团队待办" autoComplete="off" />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor={id + "-slug"}>地址标识</Label>
-            <Input
-              id={id + "-slug"}
-              className="font-mono"
-              value={slug}
-              onChange={(event) => setSlug(event.target.value)}
-              spellCheck={false}
-              autoCapitalize="none"
-            />
-            <FieldHint className="wrap-anywhere">
-              {settings.domain && slug && (
-                <span className="mr-1 font-mono">
-                  {slug}.{settings.domain}
-                </span>
-              )}
-              创建后无法修改。
-            </FieldHint>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor={id + "-description"}>应用说明（可选）</Label>
-            <Textarea
-              id={id + "-description"}
-              name="description"
-              placeholder="告诉团队这个应用能做什么"
-            />
-          </div>
-        </>
-      )}
       <div className="grid gap-1.5">
         {initial && (
           <FieldHint>
-            正式版{initial.activeVersion ? " v" + initial.activeVersion : "未发布"}，
-            {initial.previewVersion ? "预览版 v" + initial.previewVersion : "无预览版"}
-            。数据库、键值和文件继续保存在
+            数据库、键值和文件继续保存在
             {dataLocation(settings, initial.storageBackend ?? initial.backend)}。
           </FieldHint>
         )}
@@ -194,39 +141,21 @@ export function AppRuntimeDialog({
 }
 
 /** 普通成员不需要填云服务凭证或配置域名。 */
-export function HostingActions({
-  settings,
-  onCreate,
-  onConfigure,
-}: Actions & { settings: AppHosting }) {
+export function HostingActions({ settings, onConfigure }: Actions & { settings: AppHosting }) {
   return (
-    <>
-      <AppDialog
-        title="应用运行环境"
-        description="此设置对团队后续创建的应用生效。已有应用及其数据留在原来的环境中。"
-        trigger={
-          <Button className="max-md:h-10" variant="outline">
-            <Icon name="settings" />
-            运行环境
-          </Button>
-        }
-      >
-        {(close) => (
-          <HostingForm settings={settings} close={close} mode={{ configure: onConfigure }} />
-        )}
-      </AppDialog>
-      <AppDialog
-        title="新建应用"
-        description="先生成一个可预览的示例。你可以让 Bot 修改，确认后再发布。"
-        trigger={
-          <Button className="max-md:h-10">
-            <Icon name="plus" />
-            新建应用
-          </Button>
-        }
-      >
-        {(close) => <HostingForm settings={settings} close={close} mode={{ create: onCreate }} />}
-      </AppDialog>
-    </>
+    <AppDialog
+      title="应用运行环境"
+      description="此设置对团队后续创建的应用生效。已有应用及其数据留在原来的环境中。"
+      trigger={
+        <Button className="max-md:h-10" variant="outline">
+          <Icon name="settings" />
+          运行环境
+        </Button>
+      }
+    >
+      {(close) => (
+        <HostingForm settings={settings} close={close} mode={{ configure: onConfigure }} />
+      )}
+    </AppDialog>
   );
 }

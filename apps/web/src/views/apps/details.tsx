@@ -1,4 +1,4 @@
-/** 正式版、草稿和版本记录在同一页管理。发布与回退携带用户核对过的版本号，后台更新不能替换待确认的版本。 */
+/** 成员在对话中迭代应用，设置页保留授权、管理和可选的历史操作。 */
 import {
   type AppHosting,
   type AppRuntimeBody,
@@ -228,7 +228,7 @@ export function AppDetailsView({
   return (
     <Page
       narrow
-      title="应用详情"
+      title={app.canManage ? "应用设置" : "应用详情"}
       actions={
         <Button className="max-md:h-10" variant="outline" asChild>
           <Link to={paths.apps}>全部应用</Link>
@@ -285,31 +285,37 @@ export function AppDetailsView({
       </Card>
       {app.canManage && (
         <>
-          <Versions app={app} onPublish={onPublish} onRollback={onRollback} />
           <AppPermissionsCard directory={directory} app={app} onUpdate={onUpdate} />
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex-1">最近日志</CardTitle>
-              {reload && (
-                <Button
-                  className="max-md:h-10"
-                  variant="ghost"
-                  size="sm"
-                  disabled={reload.pending}
-                  onClick={reload.run}
-                >
-                  {reload.pending ? "正在刷新" : "刷新日志"}
-                </Button>
+          <details>
+            <summary className="cursor-pointer py-2 text-label-lg">发布与历史记录</summary>
+            <Versions app={app} onPublish={onPublish} onRollback={onRollback} />
+          </details>
+          <details>
+            <summary className="cursor-pointer py-2 text-label-lg">运行日志</summary>
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex-1">最近日志</CardTitle>
+                {reload && (
+                  <Button
+                    className="max-md:h-10"
+                    variant="ghost"
+                    size="sm"
+                    disabled={reload.pending}
+                    onClick={reload.run}
+                  >
+                    {reload.pending ? "正在刷新" : "刷新日志"}
+                  </Button>
+                )}
+              </CardHeader>
+              {app.logs.length ? (
+                <pre className="max-h-64 overflow-auto font-mono text-mono-sm wrap-anywhere whitespace-pre-wrap">
+                  {app.logs.map((log) => formatTime(log.at) + "  " + log.message).join("\n")}
+                </pre>
+              ) : (
+                <CardDescription>还没有运行记录。</CardDescription>
               )}
-            </CardHeader>
-            {app.logs.length ? (
-              <pre className="max-h-64 overflow-auto font-mono text-mono-sm wrap-anywhere whitespace-pre-wrap">
-                {app.logs.map((log) => formatTime(log.at) + "  " + log.message).join("\n")}
-              </pre>
-            ) : (
-              <CardDescription>还没有运行记录。</CardDescription>
-            )}
-          </Card>
+            </Card>
+          </details>
           <div className="flex justify-end">
             <Remove app={app} onRemove={onRemove} />
           </div>

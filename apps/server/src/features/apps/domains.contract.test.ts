@@ -4,7 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { HostedApp } from "@minibot/protocol/api";
+import { starterProject } from "#testing/app-project.ts";
+import type { HostedApp, SignedIn } from "@minibot/protocol/api";
 import { testDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -34,13 +35,17 @@ describe("应用子域和主站会话", { skip: skipWithoutDatabase }, () => {
     const deps = await testDeps(database.db, { serverUrl: main, hosting: { domain } });
     t.after(() => deps.apps.close());
     const web = testClient(deps.http);
-    const login = await web.post("/api/setup", {
+    const login = await web.post<SignedIn>("/api/setup", {
       name: "测试",
       email: "test@example.net",
       password: "correct horse",
     });
     const session = login.setCookie[0]!.split(";")[0]!;
-    const app = (await web.post<HostedApp>("/api/apps", { slug: "test", name: "域名验证" })).body;
+    const app = await deps.apps.create(
+      login.body.member,
+      { slug: "test", name: "域名验证" },
+      starterProject("域名验证"),
+    );
     const base = "/api/apps/" + app.id;
     const published = await web.post<HostedApp>(base + "/publish", { version: 1 });
     assert.equal(published.body.url, site + "/");
