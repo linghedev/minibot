@@ -19,6 +19,7 @@ import { FileTextProvider, FileTextView } from "#components/files/file-preview.t
 import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
+import { DesignRetros } from "./retros.tsx";
 import { useDesignSidebar } from "./sidebar.ts";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
@@ -648,6 +649,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="retros/:retroId?" element={page(<DesignRetros />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />

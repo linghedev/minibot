@@ -11,6 +11,7 @@ import type { LoginStep } from "./providers.ts";
  */
 export type ChangedResource =
   | "devices"
+  | "retros"
   | "machines"
   | "bots"
   | "chats"

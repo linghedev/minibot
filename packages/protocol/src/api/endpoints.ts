@@ -38,6 +38,7 @@ import type { Connection, FillSecretBody } from "./connections.ts";
 import type { DeviceApi } from "./devices.ts";
 import type { DocApi } from "./docs.ts";
 import type { Deliverable, DeliverablesQuery, FileRef, FileUsage } from "./files.ts";
+import type { Retro, NewRetro, RetroChange } from "./retros.ts";
 import type { Machine, RenameMachineBody } from "./machines.ts";
 import type {
   Message,
@@ -116,6 +117,9 @@ export type Api = ExtensionApi &
      */
     "POST /api/resets/:token/accept": { body: ResetPasswordBody; response: SignedIn };
 
+    "GET /api/retros": { response: Retro[] };
+    "POST /api/retros": { body: NewRetro; response: Retro };
+    "PATCH /api/retros/:id": { body: RetroChange; response: Retro };
     /** 工作环境及待确认的旧机器，主机排第一。个人和共享设备不在此列。 */
     "GET /api/machines": { response: Machine[] };
     /** 改名。 */
