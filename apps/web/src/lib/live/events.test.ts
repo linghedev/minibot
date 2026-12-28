@@ -117,6 +117,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),
+    k(["receipts"]),
     k(accountQueries.members().queryKey),
     k(settingsQueries.settings().queryKey),
     k(teamMemoryQueries.memory().queryKey),
@@ -415,4 +416,12 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   const c = fakeCache();
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
+});
+
+test("已读人数变化只刷新当前对话的阅读记录", () => {
+  const c = fakeCache();
+  const event = { type: "receipts", chatId: "a" } as const;
+  assert.deepEqual(parseEvent(JSON.stringify(event)), event);
+  applyEvent(c.cache, event);
+  assert.deepEqual(c.invalidated, [k(["receipts", "a"])]);
 });

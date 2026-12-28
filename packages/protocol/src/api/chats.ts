@@ -83,3 +83,14 @@ export const markReadBodySchema = z.object({
 
 /** `POST /api/chats/:id/read` 的请求体，见 `markReadBodySchema`。 */
 export type MarkReadBody = z.infer<typeof markReadBodySchema>;
+
+/** 网页只上报实际进入视口的消息，读者由登录会话确定。 */
+export const receiptBodySchema = z.object({
+  messageIds: z.array(z.string().min(1).max(128)).min(1).max(100),
+});
+
+/** 一批可见消息。 */
+export type ReceiptBody = z.infer<typeof receiptBodySchema>;
+
+/** 仅原发送者收到读者名单，其他成员只收到人数。无记录的消息省略。 */
+export type MessageReceipt = { messageId: string; count: number; readerIds?: string[] };

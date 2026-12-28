@@ -31,6 +31,8 @@ import type {
   ChatImpact,
   CreateChatBody,
   MarkReadBody,
+  ReceiptBody,
+  MessageReceipt,
   ReadState,
   UpdateChatBody,
 } from "./chats.ts";
@@ -145,6 +147,8 @@ export type Api = ExtensionApi &
      * 没有这个对话 404；`messageId` 不是这个对话里的消息 400。成功后给这个成员的全部连接发 `read` 事件，响应是新的未读状态。
      */
     "POST /api/chats/:id/read": { body: MarkReadBody; response: ReadState };
+    "GET /api/chats/:id/receipts": { response: MessageReceipt[] };
+    "POST /api/chats/:id/receipts": { body: ReceiptBody; response: Ok };
     /** 建一个群聊。 */
     "POST /api/chats": { body: CreateChatBody; response: Chat };
     /** 编辑群聊名称、成员和默认负责人。没有这个对话时 404；是 Bot 自己的对话时 409。成功后发 `changed: chats`。 */

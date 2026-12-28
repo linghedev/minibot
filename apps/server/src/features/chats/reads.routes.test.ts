@@ -97,6 +97,46 @@ describe("未读和标记已读", { skip: skipWithoutDatabase }, () => {
     assert.equal((await chatOf(b, bot.chatId)).unread, false);
   });
 
+  test("逐条已读只把名单给作者，重复、本人和跨对话上报无效，也不清除未读", async () => {
+    const url = `/api/chats/${group.id}/receipts`;
+    const messageId = (await a.get<{ messages: Message[] }>(`/api/chats/${group.id}/messages`)).body
+      .messages[0]!.id;
+    const body = { messageIds: [messageId, messageId] };
+    assert.equal((await testClient(deps.http).get(url)).status, 401);
+    assert.equal((await b.post(url, { messageIds: [] })).status, 400);
+    await a.post(url, body);
+    await b.post(`/api/chats/${bot.chatId}/receipts`, body);
+    assert.deepEqual((await a.get(url)).body, []);
+    aEvents.length = 0;
+    for (let i = 0; i < 2; i++) assert.equal((await b.post(url, body)).status, 200);
+    assert.deepEqual(aEvents, [{ type: "receipts", chatId: group.id }]);
+    assert.deepEqual((await a.get(url)).body, [{ messageId, count: 1, readerIds: [bId] }]);
+    assert.deepEqual((await b.get(url)).body, [{ messageId, count: 1 }]);
+    assert.equal((await chatOf(b, group.id)).unread, true);
+  });
+
+  test("第三位成员只能看人数，离队后从统计中移除", async () => {
+    const c = testClient(deps.http);
+    const invite = (await a.post<Invite>("/api/invites")).body;
+    const id = memberId(
+      (
+        await c.post<SessionState>(`/api/invites/${invite.token}/accept`, {
+          ...wang,
+          name: "小李",
+          email: "li@example.com",
+        })
+      ).body,
+    );
+    const url = `/api/chats/${group.id}/receipts`;
+    const messageId = (await a.get<{ messages: Message[] }>(`/api/chats/${group.id}/messages`)).body
+      .messages[0]!.id;
+    assert.deepEqual((await c.get(url)).body, [{ messageId, count: 1 }]);
+    await c.post(url, { messageIds: [messageId] });
+    assert.deepEqual((await b.get(url)).body, [{ messageId, count: 2 }]);
+    await t.db.delete(users).where(eq(users.id, id));
+    assert.deepEqual((await a.get(url)).body, [{ messageId, count: 1, readerIds: [bId] }]);
+  });
+
   test("B 标记已读：响应是新的未读状态，B 的两个连接都收到 read，A 收不到", async () => {
     const page = (
       await b.get<{ messages: Message[] }>(`/api/chats/${group.id}/messages`)

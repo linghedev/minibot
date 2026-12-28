@@ -71,6 +71,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<ServerEvent["type"]>([
   "changed",
   "login",
   "read",
+  "receipts",
 ]);
 
 /**
@@ -244,7 +245,11 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
         cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       return;
     }
+    case "receipts":
+      cache.invalidateQueries({ queryKey: ["receipts", event.chatId] });
+      return;
     case "changed": {
+      if (event.resource === "members") cache.invalidateQueries({ queryKey: ["receipts"] });
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });

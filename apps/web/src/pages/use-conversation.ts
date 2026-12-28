@@ -14,7 +14,7 @@ import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
-import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
+import { chatQueries, useReportSeen, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
@@ -43,6 +43,8 @@ export function useConversation(chatId: string) {
   const providers = useQuery(settingsQueries.providers());
   const session = useQuery(accountQueries.session());
   const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
+  const receipts = useQuery(chatQueries.receipts(chatId, meId));
+  const { mutate: reportSeen } = useReportSeen(chatId);
   const connection = useDeviceConnection();
   const connected = !!meId && connection?.memberId === meId;
   const devices = useQuery({
@@ -113,6 +115,8 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      receipts: receipts.data,
+      reportSeen,
       drafts: {
         id: draftId,
         open: setSelected,
@@ -147,6 +151,8 @@ export function useConversation(chatId: string) {
     };
   }, [
     meId,
+    receipts.data,
+    reportSeen,
     draftId,
     draft,
     draftError,

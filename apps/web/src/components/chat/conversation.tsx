@@ -9,7 +9,9 @@
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
-import { memo, type ReactNode, useMemo } from "react";
+import { Popover, PopoverTrigger, PopoverContent } from "#components/ui/popover.tsx";
+import { ChatCovered } from "./chat-pane.tsx";
+import { useContext, useEffect, useRef, memo, type ReactNode, useMemo } from "react";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
 import { MessageAttachments } from "./attachments.tsx";
@@ -22,6 +24,7 @@ import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
 import type {
+  MessageReceipt,
   Author,
   Bot,
   Member,
@@ -39,6 +42,8 @@ import type { DeviceChoices } from "#lib/devices/targets.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
+  receipts?: ReadonlyMap<string, MessageReceipt> | undefined;
+  reportSeen?: (ids: string[]) => void;
   meId: string;
   drafts?: import("./skill-draft.tsx").DraftReview;
   devices?: DeviceChoices;
@@ -187,6 +192,9 @@ const MessageBody = memo(function MessageBody({
     <div
       id={messageAnchor(message.id)}
       data-message
+      data-receipt-id={
+        !self && message.author.kind === "member" && !message.source ? message.id : undefined
+      }
       data-action-owner
       className={cn(
         "relative flex w-full min-w-0 flex-col gap-1",
@@ -197,6 +205,9 @@ const MessageBody = memo(function MessageBody({
       {dir.im && <ImReceipts id={message.id} im={dir.im} />}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}
+        {message.author.kind === "member" && !message.source && dir.receipts && (
+          <ReceiptStatus dir={dir} self={self} receipt={dir.receipts.get(message.id)} />
+        )}
         <MessageActions
           message={message}
           dir={dir}
@@ -234,6 +245,59 @@ export function Conversation({
   now: number;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
 }) {
+  const log = useRef<HTMLDivElement>(null);
+  const covered = useContext(ChatCovered);
+  const report = dir.reportSeen;
+
+  useEffect(() => {
+    const root = log.current;
+    if (!root || !report || covered) return;
+    const seen = new WeakSet<Element>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (document.hidden || !root?.isConnected) return;
+        const ids: string[] = [];
+        for (const entry of entries) {
+          const id = entry.target.getAttribute("data-receipt-id");
+          if (
+            id &&
+            !seen.has(entry.target) &&
+            entry.isIntersecting &&
+            entry.intersectionRect.height > 0
+          ) {
+            seen.add(entry.target);
+            ids.push(id);
+            observer.unobserve(entry.target);
+          }
+        }
+        for (let i = 0; i < ids.length; i += 100) report(ids.slice(i, i + 100));
+      },
+      { threshold: [0, 0.01] },
+    );
+    function watch(node: Node) {
+      if (!(node instanceof Element) || document.hidden) return;
+      if (node.matches("[data-receipt-id]") && !seen.has(node)) observer.observe(node);
+      node.querySelectorAll("[data-receipt-id]").forEach((el) => {
+        if (!seen.has(el)) observer.observe(el);
+      });
+    }
+    // 新消息和向前翻页都会插入节点。只观察新插入的部分，流式更新时不重复上报。
+    const changes = new MutationObserver((records) => {
+      for (const record of records) record.addedNodes.forEach(watch);
+    });
+    changes.observe(root, { childList: true, subtree: true });
+    function observe() {
+      observer.disconnect();
+      if (root) watch(root);
+    }
+    observe();
+    document.addEventListener("visibilitychange", observe);
+    return () => {
+      observer.disconnect();
+      changes.disconnect();
+      document.removeEventListener("visibilitychange", observe);
+    };
+  }, [covered, report]);
   const mentions = useMemo(
     () =>
       new Set([
@@ -245,7 +309,7 @@ export function Conversation({
   const messagesById = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   return (
     <DelegationMessages value={messagesById}>
-      <div role="log" aria-label="消息" className="flex flex-col gap-4">
+      <div ref={log} role="log" aria-label="消息" className="flex flex-col gap-4">
         {arrange(messages, dir, now).map((item) => {
           if (item.kind === "event")
             return (
@@ -312,5 +376,66 @@ export function Conversation({
         })}
       </div>
     </DelegationMessages>
+  );
+}
+
+function ReceiptStatus({
+  dir,
+  self,
+  receipt,
+}: {
+  dir: ConversationDirectory;
+  self: boolean;
+  receipt: MessageReceipt | undefined;
+}) {
+  const label = `${receipt?.count ?? 0} 人已读`;
+  const style = "text-label-sm text-muted-foreground";
+  if (!self)
+    return (
+      <span className={style} title="只有发送者能查看名单">
+        {label}
+      </span>
+    );
+  const read = new Set(receipt?.readerIds);
+  const others = [...dir.members.values()].filter((m) => m.id !== dir.meId);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(style, "min-h-7 cursor-pointer hover:text-foreground hover:underline")}
+        >
+          {label}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-label="消息已读情况" className="w-64 max-w-[90vw] p-3">
+        <div className="max-h-64 space-y-3 overflow-y-auto text-body-sm">
+          {["已读", "未读"].map((title, index) => {
+            const members = others.filter((m) => read.has(m.id) === (index === 0));
+            return (
+              <section key={title}>
+                <h3 className="mb-1 font-medium">
+                  {title} · {members.length}
+                </h3>
+                {members.length ? (
+                  <ul>
+                    {members.map((m) => (
+                      <li className="break-words py-0.5" key={m.id}>
+                        {m.name}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className={style}>暂无</span>
+                )}
+              </section>
+            );
+          })}
+        </div>
+        <p className={cn(style, "mt-3 border-t pt-2")}>
+          统计当前团队中除你以外的成员。团队可见人数，只有你能查看名单。
+        </p>
+      </PopoverContent>
+    </Popover>
   );
 }

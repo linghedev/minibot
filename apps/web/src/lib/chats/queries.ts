@@ -5,6 +5,7 @@
  */
 import type {
   CreateChatBody,
+  MessageReceipt,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -17,6 +18,19 @@ import {
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
 import { insertMessage, olderCursor } from "./messages.ts";
+
+function receiptMap(rows: MessageReceipt[]) {
+  return new Map(rows.map((row) => [row.messageId, row]));
+}
+
+/** 只提交看过的消息，不改变对话的未读标记。 */
+export function useReportSeen(chatId: string) {
+  return useMutation({
+    mutationFn: (messageIds: string[]) =>
+      api("POST /api/chats/:id/receipts", { params: { id: chatId }, body: { messageIds } }),
+    retry: 2,
+  });
+}
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
@@ -33,6 +47,14 @@ export const chatQueries = {
       enabled: Boolean(q),
       gcTime: 0,
       staleTime: 0,
+    }),
+  receipts: (chatId: string, memberId: string) =>
+    queryOptions({
+      queryKey: ["receipts", chatId, memberId] as const,
+      queryFn: () => api("GET /api/chats/:id/receipts", { params: { id: chatId } }),
+      enabled: !!memberId,
+      gcTime: 0,
+      select: receiptMap,
     }),
   allMessages: () => ["messages"] as const,
   /**

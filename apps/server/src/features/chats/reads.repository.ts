@@ -6,9 +6,10 @@
  * - 其余消息：`created_at`。
  * `read_at` 存的是这样算出来的时间，全程在 SQL 里比较，不经过 JS 的 `Date`（库里的时间精确到微秒，转成毫秒会丢精度）。
  */
+import type { MessageReceipt } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
-import { channels, chatReads, messages, runs } from "#core/db/schema/index.ts";
+import { channels, chatReads, messageReceipts, messages, runs } from "#core/db/schema/index.ts";
 
 /** 一个成员在一条对话上的未读状态：读到的时间（从没读过时是 `null`），有没有未读。 */
 export type ReadStateRow = { chatId: string; readAt: Date | null; unread: boolean };
@@ -77,4 +78,33 @@ export async function upsertRead(
       set read_at = excluded.read_at, message_id = excluded.message_id
       where ${chatReads}.read_at < excluded.read_at
   `);
+}
+
+/** 只接受当前对话里其他成员的站内发言。重复上报和跨对话的消息都不会产生新记录。 */
+export async function recordSeen(db: Executor, memberId: string, chatId: string, ids: string[]) {
+  const rows = await db.execute(sql`
+ insert into ${messageReceipts} (message_id,user_id)
+ select m.id,${memberId} from ${messages} m
+ where m.channel_id = ${chatId} and m.id in ${ids}
+ and m.author_kind='member' and m.author_id <> ${memberId} and m.im_source is null
+ on conflict do nothing returning message_id`);
+  return rows.length > 0;
+}
+
+/** 所有团队成员都能查看对话。只向发言本人返回读者的账号，其他人只看到计数。 */
+export async function receiptRows(
+  db: Executor,
+  memberId: string,
+  chatId: string,
+): Promise<MessageReceipt[]> {
+  const rows = await db.execute<{ id: string; count: number; readers: string[] | null }>(sql`
+ select m.id, count(*)::int as count,
+ case when m.author_id = ${memberId} then array_agg(r.user_id) end as readers
+ from ${messages} m join ${messageReceipts} r on m.id=r.message_id
+ where m.channel_id=${chatId} group by m.id`);
+  return rows.map(({ id, count, readers }) => ({
+    messageId: id,
+    count,
+    ...(readers && { readerIds: readers }),
+  }));
 }
