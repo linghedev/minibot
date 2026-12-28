@@ -9,6 +9,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
+import { RoleDirectory } from "#lib/roles/context.ts";
+import { roleQueries } from "#lib/roles/queries.ts";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
 import { BotLooksProvider, botLook } from "#components/graphics/bot-avatar.tsx";
 import { botAvatarFavicon } from "#components/graphics/bot-avatar-shapes.ts";
@@ -91,6 +93,7 @@ export function AppShell({ me }: { me: Member }) {
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
+  const roles = useQuery(roleQueries.list());
   const bots = useQuery(botQueries.list());
   // 地址在某个 Bot 的页面下时，标签页写它的名称、图标换成它的头像。
   const botMatch = useMatch("/bots/:botId/*");
@@ -158,7 +161,9 @@ export function AppShell({ me }: { me: Member }) {
             onNewBot={() => setNewBot(true)}
           >
             <DeviceApprovalsShell memberId={me.id}>
-              <Outlet />
+              <RoleDirectory value={roles.data ?? []}>
+                <Outlet />
+              </RoleDirectory>
             </DeviceApprovalsShell>
           </ChatSession>
           <NewBot open={newBot} onOpenChange={setNewBot} />

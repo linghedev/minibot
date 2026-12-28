@@ -113,6 +113,7 @@
 | 2026-12-27 | 团队可分别选择搜索和网页获取提供方。工作环境可直接读取及浏览本机和内网页面，公开工具的工作记录保留完整返回文字（C-3、N-7、N-8、6.1 至 6.3、6.5 节）。 |
 | 2026-12-27 | 协议 6 支持在一次任务中按设备指定操作，Mac 客户端可接入本机。设备增加专用浏览器、Office 摘要、Git 和诊断。见 N-15 至 N-17、L-6 和 6.1 至 6.3 节。 |
 | 2026-12-27 | 协议 7 增加插话回执和部分完成状态。支持公开工具原文回读、按需查找连接工具、查看上下文用量、查历史消息和记忆，以及在对话里确认或撤销技能草案。见 C-3、C-4、L-7 至 L-9、K-4、S-10、X-6 和 6.1 至 6.5 节。 |
+| 2026-12-28 | 侧栏增加分工，可按事项查成员和 Bot，查看最近编辑人和时间。对话按分工推荐，交接时只提示不匹配。 |
 
 ## 产品原则
 
@@ -500,6 +501,7 @@ apps/
         skills/           技能（D4）：skill 工具、按 Agent Skills 规范校验、runner 上传和取用
         connections/      连接（D5，MCP）：mcp 和连接工具、凭证、和各个 MCP 服务的连接、自己实现的 MCP 客户端
         routines/         例行任务：routine 工具、定时（croner）、webhook 入口 /hook/:token、触发和交接
+        roles/            成员与 Bot 分工、团队待办、对话中的分工依据
         team-memory/      团队记忆（D6）：team_memory 工具和只读接口
         settings/         默认模型、时区、模型接入和团队网页提供方配置及调用
       cli/                终端子命令：auth.ts（minibot auth，凭证存在 <数据目录>/pi）、reset-password.ts、service.ts（--install-service）
@@ -553,6 +555,7 @@ apps/
       main.tsx            入口：请求缓存和路由
       routes.tsx          路由表，地址只在这里定义
       index.css           设计 token，取值来自 DESIGN.md
+      lib/roles/          分工目录和待办查询，对话输入框的分工提示
       pages/              路由组件：取数据、处理跳转；auth/ 是登录前的几页，shell.tsx 是登录后的外框和侧栏
       views/              每个页面的界面，只接收数据和回调；pages/ 和 design/ 共用
       components/         共用的零件，不取数据：ui/（从 shadcn/ui 拷进来的）、graphics/（图标、logo、Bot 头像，全站只有这里写 <svg>）、layout/（外框、侧栏），以及 chat、files、models、bots 几个领域

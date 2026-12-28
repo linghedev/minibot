@@ -12,6 +12,7 @@
  * - 几处上限的取值写在 `@minibot/protocol` 的常量里（`FILE_MAX_BYTES` 等），网页和 server 都从那里取：
  *   单个文件（成果、附件）最大 20 MB，一条消息最多 10 个附件，消息的文字最多 20000 个字符。
  */
+import type { TeamRole, Handoff, RoleBody, HandoffBody } from "./roles.ts";
 import type {
   AccountBody,
   ChangePasswordBody,
@@ -88,6 +89,12 @@ export type Api = ExtensionApi &
     "POST /api/login": { body: LoginBody; response: SignedIn };
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
+    /** 分工目录包含未填写的成员和 Bot。 */
+    "GET /api/roles": { response: TeamRole[] };
+    "PUT /api/roles/:kind/:id": { body: RoleBody; response: Ok };
+    "GET /api/handoffs": { response: Handoff[] };
+    "POST /api/handoffs": { body: HandoffBody; response: Ok };
+    "DELETE /api/handoffs/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */

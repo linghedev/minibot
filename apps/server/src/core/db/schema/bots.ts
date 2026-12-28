@@ -3,7 +3,8 @@
  */
 import { DEFAULT_BOT_THINKING, type Thinking } from "@minibot/protocol";
 import { sql } from "drizzle-orm";
-import { index, integer, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
+import type { RoleRecord } from "@minibot/protocol/api";
+import { jsonb, index, integer, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { createdAt, id, time } from "./columns.ts";
 import { machines } from "./machines.ts";
 
@@ -19,6 +20,7 @@ export const bots = pgTable(
   "bots",
   {
     id: id(),
+    role: jsonb("team_role").$type<RoleRecord>(),
     name: text("name").notNull(),
     machineId: text("machine_id").references(() => machines.id, { onDelete: "set null" }),
     workspaceAssignment: text("workspace_assignment")

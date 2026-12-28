@@ -21,6 +21,7 @@ import type {
   ServerEvent,
 } from "@minibot/protocol/api";
 import { accountQueries } from "#lib/account/queries.ts";
+import { roleQueries } from "#lib/roles/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
@@ -96,6 +97,8 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   devices: deviceQueries.all(),
   machines: machineQueries.list().queryKey,
+  roles: roleQueries.list().queryKey,
+  handoffs: roleQueries.pending().queryKey,
   bots: botQueries.list().queryKey,
   chats: chatQueries.list().queryKey,
   members: accountQueries.members().queryKey,
@@ -247,6 +250,10 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
     case "changed": {
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
+      if (event.resource === "members" || event.resource === "bots")
+        cache.invalidateQueries({ queryKey: roleQueries.list().queryKey });
+      if (event.resource === "members")
+        cache.invalidateQueries({ queryKey: roleQueries.pending().queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&
