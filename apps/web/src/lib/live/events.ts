@@ -168,12 +168,15 @@ function patchParts(
 
 function onMessage(cache: EventCache, message: Message) {
   markUnread(cache, message);
+  let outsideList = false;
   cache.setQueryData<MessagePages>(
     chatQueries.messages(message.chatId).queryKey,
     (data) => data && insertMessage(data, message),
   );
-  cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) =>
-    chats?.map((c) =>
+  cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) => {
+    outsideList = !!chats && !chats.some((chat) => chat.id === message.chatId);
+    if (outsideList) return chats;
+    return chats?.map((c) =>
       c.id === message.chatId && (c.lastMessageAt ?? 0) < message.createdAt
         ? {
             ...c,
@@ -183,8 +186,9 @@ function onMessage(cache: EventCache, message: Message) {
             waiting: message.parts.some((p) => p.kind === "secret" && p.state === "waiting"),
           }
         : c,
-    ),
-  );
+    );
+  });
+  if (outsideList) cache.invalidateQueries({ queryKey: ["chats", "branches"] });
   // Bot 的回复在任务开始时发出：这个 Bot 从现在起在执行。
   const author = message.author;
   if (author.kind === "bot" && message.run?.status === "running")

@@ -26,7 +26,7 @@ import {
 } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
-import { useConversation } from "./use-conversation.ts";
+import { useBranchConversation } from "./branch.tsx";
 import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
@@ -37,7 +37,8 @@ import { BotSettingsView } from "#views/bot/settings.tsx";
 
 function BotConversation({ bot }: { bot: Bot }) {
   const now = useNow(false);
-  const c = useConversation(bot.chatId);
+  const allowed = useMemo(() => [bot.id], [bot.id]);
+  const c = useBranchConversation(bot.chatId, allowed);
   const { im, sheet } = useImConversation(bot.id, c.messages, now);
   const dir = useMemo(() => ({ ...c.dir, im }), [c.dir, im]);
   if (c.loading)

@@ -5,6 +5,7 @@
  */
 import type {
   CreateChatBody,
+  OpenBranch,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -33,6 +34,11 @@ export const chatQueries = {
       enabled: Boolean(q),
       gcTime: 0,
       staleTime: 0,
+    }),
+  branches: (id: string) =>
+    queryOptions({
+      queryKey: ["chats", "branches", id] as const,
+      queryFn: () => api("GET /api/chats/:id/branches", { params: { id } }),
     }),
   allMessages: () => ["messages"] as const,
   /**
@@ -157,4 +163,31 @@ export function useMarkRead() {
     mutationFn: ({ chatId, messageId }: { chatId: string; messageId: string }) =>
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
   });
+}
+
+/** 分支操作完成后同步所在对话。写回的消息与实时事件按 id 合并。 */
+export function useBranchActions(parentId: string) {
+  const client = useQueryClient();
+  const refresh = () =>
+    client.invalidateQueries({ queryKey: chatQueries.branches(parentId).queryKey });
+  const open = useMutation({
+    mutationFn: (body: OpenBranch) =>
+      api("POST /api/chats/:id/branches", { params: { id: parentId }, body }),
+    onSuccess: refresh,
+  });
+  const resolve = useMutation({
+    mutationFn: ({ id, resolved }: { id: string; resolved: boolean }) =>
+      api("PATCH /api/branches/:id", { params: { id }, body: { resolved } }),
+    onSuccess: refresh,
+  });
+  const conclude = useMutation({
+    mutationFn: ({ id, messageId }: { id: string; messageId: string }) =>
+      api("POST /api/branches/:id/conclusion", { params: { id }, body: { messageId } }),
+    onSuccess: (message) =>
+      client.setQueryData(
+        chatQueries.messages(parentId).queryKey,
+        (data) => data && insertMessage(data, message),
+      ),
+  });
+  return { open: open.mutateAsync, resolve: resolve.mutateAsync, conclude: conclude.mutateAsync };
 }

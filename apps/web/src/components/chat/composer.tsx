@@ -151,14 +151,19 @@ export function Composer({
   });
   const commandBots = botId ? [] : bots;
   const suggesting = focused && !covered && !composing && caret !== null;
+  const people = dir?.inBranch ? [...dir.members.values()] : [];
   const mention =
-    suggesting && candidates.length ? activeMention(value, caret, candidates) : undefined;
+    suggesting && (candidates.length || people.length)
+      ? activeMention(value, caret, [...candidates, ...people])
+      : undefined;
   const slash = suggesting ? activeSkill(value, caret, commandBots) : undefined;
   const active = mention ?? slash;
   const matches: Suggestion[] = [];
   if (mention) {
     const choices = mentionChoices(candidates, mention.query, mentionAll);
     matches.push(...choices.matches.map((c) => ({ ...c, kind: "bot" as const })));
+    for (const member of mentionChoices(people, mention.query, false).matches)
+      matches.push({ kind: "member", name: member.name, id: member.id });
     if (choices.everyone) matches.push({ kind: "all", names: choices.everyone });
   } else if (slash && dir?.pi) {
     const query = slash.query.toLowerCase();

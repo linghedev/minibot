@@ -416,3 +416,11 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
 });
+
+test("分支里的回复刷新分支摘要，不顶替主对话的最后一条消息", () => {
+  const key = chatQueries.list().queryKey;
+  const c = fakeCache({ [k(key)]: [chat("main", 1)] });
+  applyEvent(c.cache, { type: "message", message: said("reply", 2) });
+  assert.deepEqual(c.get(key), [chat("main", 1)]);
+  assert.deepEqual(c.invalidated, [k(["chats", "branches"])]);
+});

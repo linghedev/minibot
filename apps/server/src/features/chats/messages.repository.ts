@@ -9,7 +9,7 @@
 import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
 import { and, desc, eq, inArray, isNull, gte, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
-import { imInputs, messages, runs } from "#core/db/schema/index.ts";
+import { channels, imInputs, messages, runs } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 import type { RunRow } from "./runs.repository.ts";
 
@@ -196,7 +196,12 @@ export function searchMessageRows(
     .where(
       and(
         permitted,
-        query.chatId ? eq(messages.channelId, query.chatId) : undefined,
+        query.chatId
+          ? eq(messages.channelId, query.chatId)
+          : inArray(
+              messages.channelId,
+              db.select({ id: channels.id }).from(channels).where(isNull(channels.parentId)),
+            ),
         before
           ? sql`(${messages.createdAt},${messages.id}) < ${before}`
           : query.before

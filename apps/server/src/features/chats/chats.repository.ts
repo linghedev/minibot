@@ -2,7 +2,19 @@
  * 对话的查询：列出对话和各自最后一条消息的时间、读写群聊设置、删除群聊前要看的消息条数和例行任务、删除。
  * 对话这个功能的几个 service 共用：对话本身（`chats.service.ts`），以及要先确认对话存在的取消息、标记已读、发消息。
  */
-import { asc, count, desc, eq, getTableColumns, inArray, or, sql } from "drizzle-orm";
+import {
+  asc,
+  isNull,
+  isNotNull,
+  and,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
 import { bots, channels, chatMembers, messages, routines, runs } from "#core/db/schema/index.ts";
 
@@ -14,6 +26,8 @@ export type ChatListRow = Pick<
   ChatRow,
   "id" | "botId" | "name" | "memberBotIds" | "leadBotId" | "restrictBots"
 > & {
+  branchRoot?: ChatRow["branchRoot"];
+  resolved?: boolean;
   lastMessageAt: Date | null;
   preview?: string | null;
   waiting?: boolean | null;
@@ -32,7 +46,11 @@ function memberIds(db: Executor) {
 }
 
 /** 全部对话（或只查 `chatId`），按新建的先后，带着各自最后一条消息的摘要。 */
-export async function listChats(db: Executor, chatId?: string): Promise<ChatListRow[]> {
+export async function listChats(
+  db: Executor,
+  chatId?: string,
+  parentId?: string,
+): Promise<ChatListRow[]> {
   // 每个对话只按索引取最后一条，工具输出和凭证卡片留在库里。群聊同样需要显示还没有正文的任务状态。
   const last = db
     .select({
@@ -64,6 +82,8 @@ export async function listChats(db: Executor, chatId?: string): Promise<ChatList
       id: channels.id,
       botId: channels.botId,
       name: channels.name,
+      branchRoot: channels.branchRoot,
+      resolved: channels.resolved,
       leadBotId: channels.leadBotId,
       restrictBots: channels.restrictBots,
       memberBotIds: memberIds(db),
@@ -73,7 +93,13 @@ export async function listChats(db: Executor, chatId?: string): Promise<ChatList
     })
     .from(channels)
     .leftJoinLateral(last, sql`true`)
-    .where(chatId === undefined ? undefined : eq(channels.id, chatId))
+    .where(
+      parentId
+        ? eq(channels.parentId, parentId)
+        : chatId === undefined
+          ? isNull(channels.parentId)
+          : eq(channels.id, chatId),
+    )
     .orderBy(asc(channels.createdAt), asc(channels.id));
 }
 
@@ -83,7 +109,15 @@ export async function findChat(db: Executor, id: string): Promise<ChatRow | unde
     .select({ ...getTableColumns(channels), memberBotIds: memberIds(db) })
     .from(channels)
     .where(eq(channels.id, id));
-  return row;
+  if (!row?.parentId) return row;
+  // 分支只在点名时唤醒 Bot，始终以主对话当前的名单为准。
+  const parent = await findChat(db, row.parentId);
+  if (!parent) return;
+  return {
+    ...row,
+    restrictBots: parent.botId !== null || parent.restrictBots,
+    memberBotIds: parent.botId ? [parent.botId] : parent.memberBotIds,
+  };
 }
 
 /** 编辑群聊时先锁住对话这一行，随后读取成员名单，避免两次编辑按同一份旧名单校验。 */
@@ -169,12 +203,20 @@ export async function replaceGroupMembers(
       .values(ids.map((botId, position) => ({ channelId: chatId, botId, position })));
 }
 
-/** 一个对话里有几条消息。 */
+/** 删除或收紧群聊成员时，影响范围包含所有下级分支。 */
+export function chatTree(chatId: string) {
+  return sql`(with recursive tree(id) as (
+ select id from ${channels} where id = ${chatId}
+ union all select c.id from ${channels} c join tree t on c.parent_id=t.id
+ ) select id from tree)`;
+}
+
+/** 一个对话及其分支共有几条消息。 */
 export async function countMessages(db: Executor, chatId: string): Promise<number> {
   const [row] = await db
     .select({ n: count() })
     .from(messages)
-    .where(eq(messages.channelId, chatId));
+    .where(inArray(messages.channelId, chatTree(chatId)));
   return row?.n ?? 0;
 }
 
@@ -190,4 +232,29 @@ export async function routinesInChat(db: Executor, chatId: string): Promise<Rout
 /** 删掉一个对话：里面的消息、任务、已读记录由外键级联删除。 */
 export async function deleteChat(db: Executor, id: string): Promise<void> {
   await db.delete(channels).where(eq(channels.id, id));
+}
+
+/** 分支沿用群聊的消息流。默认限制名单，派发时再查主对话。 */
+export async function insertBranch(
+  db: Executor,
+  parentId: string,
+  branchRoot: NonNullable<ChatRow["branchRoot"]>,
+  name: string,
+  createdBy: string,
+) {
+  const [row] = await db
+    .insert(channels)
+    .values({ parentId, branchRoot, name, createdBy, restrictBots: true })
+    .returning({ id: channels.id });
+  return row!.id;
+}
+
+/** 只修改分支，找不到时返回空结果。 */
+export async function resolveBranch(db: Executor, id: string, resolved: boolean) {
+  const [row] = await db
+    .update(channels)
+    .set({ resolved })
+    .where(and(eq(channels.id, id), isNotNull(channels.parentId)))
+    .returning({ id: channels.id });
+  return row;
 }

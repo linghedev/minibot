@@ -29,6 +29,9 @@ import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type {
   Chat,
   ChatImpact,
+  Branch,
+  OpenBranch,
+  ResolveBranch,
   CreateChatBody,
   MarkReadBody,
   ReadState,
@@ -139,6 +142,10 @@ export type Api = ExtensionApi &
     "DELETE /api/bots/:id": { response: Ok };
 
     /** 对话列表：每个 Bot 自己的对话和全部群聊，带当前成员的未读状态（D3）。 */
+    "GET /api/chats/:id/branches": { response: Branch[] };
+    "POST /api/chats/:id/branches": { body: OpenBranch; response: Branch };
+    "PATCH /api/branches/:id": { body: ResolveBranch; response: Ok };
+    "POST /api/branches/:id/conclusion": { body: MarkReadBody; response: Message };
     "GET /api/chats": { response: Chat[] };
     /**
      * 标记已读（D3）：当前成员把这条对话读到 `messageId` 那条（含）。只会往后推，比已经读到的更早时什么都不改、照样成功。

@@ -6,6 +6,7 @@ import type { ContextSample } from "@minibot/protocol";
 import type { ImSource, MessageReference, Part, TaskDeviceTarget } from "@minibot/protocol/api";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -33,12 +34,16 @@ export const channels = pgTable(
       .unique()
       .references(() => bots.id, { onDelete: "cascade" }),
     name: text("name"),
+    parentId: text("parent_id").references((): AnyPgColumn => channels.id, { onDelete: "cascade" }),
+    branchRoot: jsonb("branch_root").$type<MessageReference>(),
+    resolved: boolean("resolved").notNull().default(false),
     restrictBots: boolean("restrict_bots").notNull().default(false),
     leadBotId: text("lead_bot_id").references(() => bots.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
+    index("channels_parent_idx").on(t.parentId),
     check("channels_kind_check", sql`(${t.botId} is null) <> (${t.name} is null)`),
     check("channels_group_lead_check", sql`${t.botId} is null or ${t.leadBotId} is null`),
     index("channels_lead_bot_idx")

@@ -1,6 +1,6 @@
 /** 输入框的 Bot 和技能选单共用候选焦点，提及选单另按光标的位置浮在对话上。 */
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { BotAvatar } from "#components/graphics/bot-avatar.tsx";
+import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { cn } from "#lib/utils.ts";
 import { ComposerMentionPopup } from "./composer-mention-popup.tsx";
@@ -12,6 +12,7 @@ export type MentionCandidate = { name: string; botId: string; detail: string; on
 /** 技能、Bot 和群聊全选共用选单的键盘焦点。 */
 export type Suggestion =
   | ({ kind: "bot" } & MentionCandidate)
+  | { kind: "member"; name: string; id: string }
   | { kind: "all"; names: readonly string[] }
   | ({ kind: "skill" } & ReturnType<typeof skillChoices>[number]);
 
@@ -55,7 +56,7 @@ export function ComposerSuggestions({
       ref={list}
       id={listId}
       role="listbox"
-      aria-label={mention ? "可以 @ 的 Bot" : "可用技能"}
+      aria-label={mention ? "可以 @ 的成员和 Bot" : "可用技能"}
       className={cn(
         "overflow-y-auto overscroll-contain border bg-popover p-1 text-popover-foreground shadow-popover",
         mention
@@ -69,7 +70,13 @@ export function ComposerSuggestions({
         return (
           <li
             key={
-              c.kind === "bot" ? `bot-${c.botId}` : c.kind === "skill" ? `skill-${c.name}` : "all"
+              c.kind === "member"
+                ? `member-${c.id}`
+                : c.kind === "bot"
+                  ? `bot-${c.botId}`
+                  : c.kind === "skill"
+                    ? `skill-${c.name}`
+                    : "all"
             }
             id={`${listId}-${i}`}
             role="option"
@@ -87,7 +94,14 @@ export function ComposerSuggestions({
               i === current && "bg-selected",
             )}
           >
-            {c.kind === "bot" ? (
+            {c.kind === "member" ? (
+              <>
+                {" "}
+                <MemberAvatar member={c} />
+                <span className="min-w-0 flex-1 truncate text-label-lg">{c.name}</span>
+                <span className="text-label-md text-muted-foreground">成员</span>
+              </>
+            ) : c.kind === "bot" ? (
               <>
                 <BotAvatar
                   id={c.botId}

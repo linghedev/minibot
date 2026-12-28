@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { REJECT_REASON } from "@minibot/protocol";
 import type {
   Bot,
+  Branch,
   Chat,
   Machine,
   Message,
@@ -1060,5 +1061,72 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
         },
       },
     ]);
+  });
+});
+
+describe("分支讨论", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("同一原消息的多个分支分别派发、写回和收起，删除群聊一并清理", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(deps.http);
+    const runner = await joinRunner(deps.hub);
+    await deps.persist.settled();
+    await web.post("/api/setup", boss);
+    await web.patch("/api/settings", { defaultModel: "faux/m" });
+    const group = (await web.post<Chat>("/api/chats", { name: "发布" })).body;
+    const send = async (id: string, text: string) =>
+      (await web.post<Message>(`/api/chats/${id}/messages`, { text })).body;
+    const page = async (id: string) =>
+      (await web.get<MessagePage>(`/api/chats/${id}/messages`)).body.messages;
+    const root = await send(group.id, "周五发布");
+    const path = `/api/chats/${group.id}/branches`;
+    const open = async (name: string) =>
+      (await web.post<Branch>(path, { messageId: root.id, name })).body;
+    const a = await open("时间");
+    const b = await open("公告");
+    assert.equal(a.root.text, "周五发布");
+    assert.equal(
+      (await web.get<Chat[]>("/api/chats")).body.some((c) => c.id === a.id),
+      false,
+    );
+    const reply = await send(a.id, "@老板 上午十点");
+    assert.equal(jobsSent(runner).length, 0);
+    assert.equal((await page(group.id)).length, 1);
+    assert.deepEqual(await page(b.id), []);
+    assert.equal(
+      (await web.post(`/api/chats/${b.id}/branches`, { messageId: root.id, name: "错误" })).status,
+      400,
+    );
+    await send(a.id, "@团队助手 核对时间");
+    const job = lastJob(runner);
+    assert.equal(job.sessionId, a.id);
+    assert.match(job.prompt, /周五发布/);
+    speaker(() => runner).say(job.jobId, "可以发布");
+    await deps.runs.settled();
+    const list = async () => (await web.get<Branch[]>(path)).body;
+    const branches = await list();
+    assert.equal(branches.length, 2);
+    assert.equal(branches[0]?.preview, "可以发布");
+    const write = async (id: string) =>
+      web.post<Message>(`/api/branches/${id}/conclusion`, { messageId: reply.id });
+    assert.equal((await write(b.id)).status, 400);
+    const result = (await write(a.id)).body;
+    assert.equal(result.reference?.id, root.id);
+    assert.equal(result.chatId, group.id);
+    assert.equal(result.reference?.branchId, a.id);
+    assert.match(texts(result.parts)[0]!, /时间.*[\s\S]*上午十点/);
+    assert.equal(jobsSent(runner).length, 1);
+    for (const resolved of [true, false]) {
+      await web.patch(`/api/branches/${a.id}`, { resolved });
+      assert.equal((await list())[0]?.resolved, resolved);
+      if (resolved)
+        assert.equal((await web.post(`/api/chats/${a.id}/messages`, { text: "继续" })).status, 409);
+    }
+    assert.equal(
+      (await web.get<{ messages: number }>(`/api/chats/${group.id}/impact`)).body.messages,
+      5,
+    );
+    await web.delete(`/api/chats/${group.id}`);
+    assert.equal((await web.get(`/api/chats/${a.id}/messages`)).status, 404);
   });
 });

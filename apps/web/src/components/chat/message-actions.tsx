@@ -18,7 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu.tsx";
-import { usePaths } from "#lib/paths.ts";
+import { messageAnchor, usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 import { workspaceStatus } from "#lib/bots/workspace.ts";
@@ -45,6 +45,18 @@ export function QuotedMessage({
       : author.kind === "routine"
         ? author.name
         : (dir.bots.get(author.id)?.name ?? "已删除的 Bot");
+  if (dir.inBranch)
+    return (
+      <button
+        type="button"
+        className="max-w-full truncate border-l-2 px-2 text-label-md text-muted-foreground hover:bg-accent"
+        onClick={() =>
+          document.getElementById(messageAnchor(reference.id))?.scrollIntoView({ block: "center" })
+        }
+      >
+        {name} · {reference.text}
+      </button>
+    );
   const bot = !group && [...dir.bots.values()].find((item) => item.chatId === chatId);
   return (
     <Link
