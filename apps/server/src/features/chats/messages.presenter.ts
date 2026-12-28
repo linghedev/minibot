@@ -52,9 +52,13 @@ export function presentMessage(row: MessageRow, extra: MessageExtra = {}): Messa
     author: authorOf(row),
     ...(row.source && { source: row.source }),
     createdAt: row.createdAt.getTime(),
+    ...(row.revision && { revision: row.revision }),
+    ...(row.recalled && { recalled: true }),
     parts: (extra.parts ?? row.parts).map(presentPart),
     ...(row.reference && { reference: row.reference }),
-    ...(extra.attachments && extra.attachments.length > 0 && { attachments: extra.attachments }),
+    ...(!row.recalled &&
+      extra.attachments &&
+      extra.attachments.length > 0 && { attachments: extra.attachments }),
     ...(extra.run && { run: extra.run }),
   };
 }

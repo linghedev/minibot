@@ -1,6 +1,7 @@
 /**
  * 登录期间按对话保存的界面状态。只保留草稿、阅读位置和手动展开的选择，消息正文仍由请求缓存管理。
  */
+import type { Message } from "@minibot/protocol/api";
 import { createDraft, type Draft } from "./draft.ts";
 
 /** 翻看历史时记住最靠近视口顶部的消息和它距顶部的像素数，底部跟随新消息时不需要锚点。 */
@@ -38,6 +39,9 @@ export function createChatSession() {
         states.set(id, state);
       }
       return state;
+    },
+    reviseQuote(message: Message) {
+      states.get(message.chatId)?.draft.reviseQuote(message);
     },
     sync(chats: readonly { id: string }[]) {
       const next = new Set(chats.map((chat) => chat.id));

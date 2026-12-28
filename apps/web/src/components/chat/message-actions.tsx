@@ -2,6 +2,7 @@
  * 重试直接指定原回复和任务，保留输入框的草稿。引用和重新生成由成员确认后作为新消息发送。
  */
 import {
+  editMessageBodySchema,
   messageReference,
   messageText,
   type Message,
@@ -18,6 +19,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu.tsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "#components/ui/dialog.tsx";
+import { schemaProblem } from "#lib/form.ts";
 import { usePaths } from "#lib/paths.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
@@ -140,6 +149,10 @@ export function MessageActions({
   dir: ConversationDirectory;
 }) {
   const { draft } = useChatState(message.chatId);
+  const [mode, setMode] = useState<"edit" | "recall">();
+  const revise = self && !message.source ? dir.onRevise : undefined;
+  const first = message.parts[0];
+  const originalText = first?.kind === "text" && message.parts.length === 1 ? first.text : "";
   const [copy, setCopy] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -191,6 +204,14 @@ export function MessageActions({
   };
   return (
     <>
+      {mode && revise && (
+        <RevisionDialog
+          mode={mode}
+          original={originalText}
+          close={() => setMode(undefined)}
+          save={(value) => revise({ id: message.id, ...value })}
+        />
+      )}
       {busy && (
         <span role="status" className="text-label-sm text-attention">
           这条对话正在发送消息，请稍后再试。
@@ -227,6 +248,9 @@ export function MessageActions({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align={self ? "end" : "start"}>
+              {revise && originalText && (
+                <DropdownMenuItem onSelect={() => setMode("edit")}>编辑消息</DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
               >
@@ -255,10 +279,80 @@ export function MessageActions({
               >
                 保存为技能
               </DropdownMenuItem>
+              {revise && (
+                <DropdownMenuItem variant="destructive" onSelect={() => setMode("recall")}>
+                  撤回消息
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       )}
     </>
+  );
+}
+
+function RevisionDialog({
+  mode,
+  original,
+  close,
+  save,
+}: {
+  mode: "edit" | "recall";
+  original: string;
+  close: () => void;
+  save: (value: { text?: string }) => Promise<unknown>;
+}) {
+  const [text, setText] = useState(original);
+  const edit = mode === "edit";
+  const action = useAction(() => save(edit ? { text } : {}));
+  const problem = edit ? schemaProblem(editMessageBodySchema, { text }) : undefined;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !action.pending) close();
+      }}
+    >
+      <DialogContent showCloseButton={false}>
+        <DialogTitle>{edit ? "编辑消息" : "撤回这条消息？"}</DialogTitle>
+        <DialogDescription>
+          {edit
+            ? "保存后，所有成员都会看到修改，Bot 不会重新执行任务。"
+            : "撤回后，原处只显示「已撤回」。已经开始的任务会继续执行。"}
+        </DialogDescription>
+        {edit && (
+          <textarea
+            aria-label="消息正文"
+            className="min-h-32 w-full resize-y rounded-md border bg-background p-3 text-body-md"
+            value={text}
+            disabled={action.pending}
+            onChange={(e) => {
+              setText(e.target.value);
+              action.reset();
+            }}
+          />
+        )}
+        {(problem || action.error) && (
+          <p role="alert" className="text-body-sm text-destructive">
+            {problem ?? action.error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="ghost" disabled={action.pending} onClick={close}>
+            取消
+          </Button>
+          <Button
+            variant={edit ? "default" : "destructive-soft"}
+            disabled={action.pending || !!problem || (edit && text.trim() === original)}
+            onClick={async () => {
+              if (await action.run()) close();
+            }}
+          >
+            {edit ? (action.pending ? "保存中…" : "保存") : action.pending ? "撤回中…" : "撤回"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

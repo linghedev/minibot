@@ -2,7 +2,12 @@
  * 一条对话尚未发送的内容。上传和发送由草稿持有，切走时输入框只取消订阅，切回来能看见最终结果。
  * 原文件只留到上传成功，图片预览留到移除或发送成功。退出登录、删除对话时由外框统一释放。
  */
-import type { MessageReference, TaskDeviceTarget } from "@minibot/protocol/api";
+import {
+  messageReference,
+  type Message,
+  type MessageReference,
+  type TaskDeviceTarget,
+} from "@minibot/protocol/api";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { randomId } from "#lib/id.ts";
 import {
@@ -113,6 +118,12 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
     selectDevices(deviceTargets: TaskDeviceTarget[] | undefined) {
       if (state.pending) return;
       update({ deviceTargets });
+    },
+    reviseQuote(message: Message) {
+      const reference = message.recalled ? undefined : messageReference(message);
+      for (const saved of previous)
+        if (saved.reference?.id === message.id) saved.reference = reference;
+      if (state.reference?.id === message.id) update({ reference });
     },
     quote(reference?: MessageReference, mention = "") {
       focus = true;

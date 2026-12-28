@@ -722,6 +722,45 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     await deps.runs.settled();
   });
 
+  test("编辑和撤回限发送者本人，引用随原文更新，不发新消息", async () => {
+    const chat = (await web.post<Chat>("/api/chats", { name: "消息修改" })).body;
+    const other = testClient(deps.http);
+    const invite = (await web.post<{ token: string }>("/api/invites")).body;
+    await other.post(`/api/invites/${invite.token}/accept`, {
+      name: "小林",
+      email: "lin161@example.com",
+      password: "correct horse",
+    });
+    const sent = (await send(chat.id, "原稿161")).body;
+    const list = `/api/chats/${chat.id}/messages`;
+    const item = `/api/messages/${sent.id}`;
+    assert.equal((await other.post(list, { text: "收到", replyTo: sent.id })).status, 200);
+    events.length = 0;
+    assert.equal((await other.patch(item, { text: "冒名" })).status, 404);
+    assert.equal((await other.delete(item)).status, 404);
+    assert.equal((await web.patch(item, { text: " " })).status, 400);
+    const edited = await web.patch<Message>(item, { text: " 修订161 " });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.revision, 1);
+    assert.equal(edited.body.createdAt, sent.createdAt);
+    assert.deepEqual(edited.body.parts, [{ kind: "text", text: "修订161" }]);
+    const read = async () => (await other.get<MessagePage>(list)).body.messages;
+    assert.equal((await read())[1]?.reference?.text, "修订161");
+    assert.equal((await web.delete(item)).status, 200);
+    assert.equal((await web.patch(item, { text: "恢复" })).status, 404);
+    const rows = await read();
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]?.id, sent.id);
+    assert.equal(rows[0]?.recalled, true);
+    assert.deepEqual(rows[0]?.parts, []);
+    assert.equal(rows[1]?.reference?.text, "已撤回");
+    assert.deepEqual(typesOf(events), ["message.updated", "message.updated"]);
+    const search = await other.get<{ items: unknown[] }>(
+      `/api/chats/search?q=修订161&chatId=${chat.id}`,
+    );
+    assert.deepEqual(search.body.items, []);
+  });
+
   test("分页：从早到晚，before 往上翻，同一时刻的消息顺序稳定", async () => {
     const chat = (await web.post<Chat>("/api/chats", { name: "分页" })).body;
     assert.deepEqual(await page(chat.id), { messages: [], hasMore: false });

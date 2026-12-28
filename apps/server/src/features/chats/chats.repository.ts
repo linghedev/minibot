@@ -38,6 +38,7 @@ export async function listChats(db: Executor, chatId?: string): Promise<ChatList
     .select({
       at: messages.createdAt,
       preview: sql<string>`left(coalesce(
+      case when ${messages.recalled} then '已撤回' end,
       nullif(jsonb_path_query_first(${messages.parts}, '$[*] ? (@.kind == "text" || @.kind == "notice").text') #>> '{}', ''),
       case when ${messages.authorKind} = 'member' then '附件'
            when ${messages.parts} @> '[{"kind":"deliverable"}]' then '交付了文件'

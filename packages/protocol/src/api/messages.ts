@@ -214,6 +214,8 @@ export function messageReference(message: Message): MessageReference {
  * 这时从接口取到的 `parts` 是到当时为止的内容。
  */
 export type Message = {
+  revision?: number;
+  recalled?: true;
   /** 外部输入的来源，由 server 从已验证的接入账号生成。 */
   source?: import("./im.ts").ImSource;
   id: string;
@@ -388,3 +390,14 @@ export function findMentions(
   }
   return found;
 }
+
+/** 编辑只接受非空正文，附件、作者和引用都不能由客户端改写。 */
+export const editMessageBodySchema = z.strictObject({
+  text: textField("消息", { max: 20_000 }).refine(
+    (text) => !text.includes("\0"),
+    "消息包含无效字符",
+  ),
+});
+
+/** 保存编辑后的文字，沿用原消息的位置。 */
+export type EditMessageBody = z.infer<typeof editMessageBodySchema>;

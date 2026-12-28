@@ -26,6 +26,8 @@ import { chatExists } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage } from "./messages.presenter.ts";
 import {
+  reviseMemberMessage,
+  reviseReferences,
   insertMessage,
   latestMessages,
   type MessageRow,
@@ -169,6 +171,22 @@ export function createMessagesService(deps: {
       const message = presentMessage(row, { attachments: attached });
       events.publish({ type: "message", message });
       return { row, message };
+    },
+
+    /** 只改本地成员的原消息，不重新派发任务。省略正文表示撤回。 */
+    async revise(id: string, memberId: string, text?: string): Promise<Message> {
+      const files = text === undefined ? undefined : (await attachments.of([id])).get(id);
+      const message = await db.transaction(async (tx) => {
+        const row = await reviseMemberMessage(tx, id, memberId, text);
+        if (!row) throw new AppError("not-found", "消息已撤回或不是你发送的可修改消息");
+        const result = presentMessage(row, { attachments: files });
+        const reference = messageReference(result);
+        if (row.recalled) reference.text = "已撤回";
+        await reviseReferences(tx, row.channelId, reference);
+        return result;
+      });
+      events.publish({ type: "message.updated", message });
+      return message;
     },
 
     /** 全部成员共享对话。命中结果每页 20 条，只给出正文片段。 */

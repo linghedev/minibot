@@ -4,7 +4,7 @@
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
 import { ChatSession } from "#components/chat/session.tsx";
-import type { Bot, FileRef, Member } from "@minibot/protocol/api";
+import type { Bot, FileRef, Member, Message } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Outlet, useMatch, useNavigate } from "react-router";
@@ -15,7 +15,7 @@ import { botAvatarFavicon } from "#components/graphics/bot-avatar-shapes.ts";
 import { Shell } from "#components/layout/layout.tsx";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { errorText } from "#lib/errors.ts";
-import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
+import { subscribeLive, useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
@@ -79,6 +79,14 @@ function useFavicon(bot: Bot | undefined) {
     link.href = botAvatarFavicon(look, fill);
     return restore;
   }, [id, shape, color]);
+}
+
+function watchRevisions(revise: (message: Message) => void) {
+  return subscribeLive({
+    onEvent(event) {
+      if (event.type === "message.updated") revise(event.message);
+    },
+  });
 }
 
 /**
@@ -152,6 +160,7 @@ export function AppShell({ me }: { me: Member }) {
         >
           <ChatSession
             key={me.id}
+            watchRevisions={watchRevisions}
             chats={chats.data}
             bots={bots.data}
             upload={uploadFile}
