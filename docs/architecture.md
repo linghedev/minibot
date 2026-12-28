@@ -316,6 +316,9 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 
 表里只写了文件名的前半部分：分层的文件是 `<名字>.<层>.ts`，例如 `features/chats/runs.service.ts`；不碰数据库的模块是 `<名字>.ts`，例如 `features/chats/prompt.ts`。
 - 一个文件太大时按职责再拆，只要遵守上面的分层就行。chats 的任务就拆成了几个 service：`runs` 是对外的那一层，`dispatch` 唤醒和派发，`history` 找背景，`streaming` 流式推送，`finish` 结束时落库，每个文件开头写着自己的规则。
+- [群聊和协作](architecture/20-group-chat.md)里，`group-selection` 判断接收人，`group-delivery` 逐群排序并复核设置，`launch` 统一创建执行、回复和首条输入。`delegation` 检查双方资格、派发和去重，`handoffs` 处理公开交接与后续汇总。判断模型和同事工作期间都不持有全局派发锁。
+- `sources` 读取固定业务来源，复用飞书应用凭证。`routines` 负责调度、发生记录与补跑。网络请求在事务外进行，需要派发时把 `prepareWatch` 返回的 `commit(tx)` 与发生记录放在同一事务，领取失败一起回滚。
+- `im` 在事务中核对草稿版本、目的地、接入与绑定，确认后走原投递队列。`usage` 记录接话判断、聚合模型用量并在删除时保留计量。`briefing` 只读，各模块通过 `app.ts` 传入待处理摘要。详情和操作都交回原模块。
 - 功能目录里还有测试：每个功能的契约测试 `<功能>.contract.test.ts`（bots 除外，见第 2 节「测试」），chats、connections、files、routines、skills、team-memory 有端到端测试 `*.e2e.test.ts`。
 
 ## 4. runner
@@ -476,30 +479,32 @@ packages/protocol/src/
     ├── fields.ts        请求体的 schema 共用的写法：文字字段（textField）。只在本包里用
     └── account.ts  bots.ts  chats.ts  messages.ts  machines.ts  files.ts  routines.ts
         skills.ts  connections.ts  team-memory.ts  settings.ts  providers.ts  im.ts  im-platforms.ts
+        briefing.ts  usage.ts
 ```
 
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
 - 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`api/` 里的文件只引用同目录的文件和 `common/`，所以没有 `#api/*` 别名。
-- 当前协议 7。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
+- 当前协议 8。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
 - [多设备任务](architecture/18-distributed-devices.md)用 `common/device-selection.ts` 表示自动选择、仅工作环境或各台设备可请求的操作。Server 在消息、任务和重试中保留原范围，派发和执行时重新核对。
 
 ### 什么写成 schema
 
 - 进程收到、需要校验的数据，写成 zod schema，类型用 `z.infer` 得到：
-  - runner 发给 server 的消息、server 发给 runner 的消息，以及消息里的工具参数（`routine`、`skill`、`mcp`、`mcp_tool`、`team_memory`）；
+  - runner 发给 server 的消息、server 发给 runner 的消息，以及消息里的工具参数（`routine`、`source_read`、`team_brief`、`message_bot`、`delegate_task`、`im`、`skill`、`mcp`、`mcp_tool`、`team_memory`）；
   - 任务令牌的 HTTP 接口上传技能的请求体：`runner/http.ts` 的 `skillBundleSchema`。server 的 `features/skills/rules.ts` 的 `parseBundle` 先用它校验写法，再解码 base64 查上限；
-  - 网页 ↔ server 的接口（`api/`）：带 JSON 请求体的接口全部有 schema，查询参数有两处。server 的 routes 用 `parseBody`、`parseQuery` 校验：
+  - 网页 ↔ server 的接口（`api/`）：带 JSON 请求体的接口全部有 schema，查询参数同样按接口校验。server 的 routes 用 `parseBody`、`parseQuery` 校验：
 
     | 文件 | schema | 接口 |
     |---|---|---|
     | `account.ts` | `accountBodySchema`、`loginBodySchema`、`changePasswordBodySchema`、`resetPasswordBodySchema` | 建第一个账号和接受邀请、登录、改密码、用重置链接设新密码 |
     | `bots.ts` | `createBotBodySchema`、`updateBotBodySchema`（头像字段是 `botAvatarSchema`） | 新建、编辑 Bot |
-    | `chats.ts` | `createChatBodySchema`、`updateChatBodySchema`、`markReadBodySchema` | 建群聊、标记已读 |
-    | `messages.ts` | `sendMessageBodySchema`、`messagesQuerySchema`（查询参数） | 发消息、分页取消息 |
+    | `chats.ts` | `createChatBodySchema`、`updateChatBodySchema`、`chatMembershipBodySchema`、`markReadBodySchema` | 创建与管理群聊、加入退出、标记已读 |
+    | `messages.ts` | `sendMessageBodySchema`、`groupMentionSchema`、`messagesQuerySchema`（查询参数） | 发消息、提及成员、分页取消息 |
     | `machines.ts` | `renameMachineBodySchema` | 旧工作环境改名 |
     | `devices.ts` | `updateDeviceSchema`、`deviceDecisionSchema`、`deviceGrantSchema` | 设备策略、审批和限定授权 |
-    | `im.ts` | `imCredentialsSchema`、`scanPlatformSchema`、`imPinSchema`、`imApprovalSchema`、`imReplySchema` | 接入聊天软件、确认群和回复原群 |
-    | `routines.ts` | `updateRoutineBodySchema` | 启用停用例行任务 |
+    | `im.ts` | `imCredentialsSchema`、`scanPlatformSchema`、`imPinSchema`、`imApprovalSchema`、`imReplySchema`、`imDraftDecisionSchema` | 接入聊天软件、确认群、回复原群和处理外发草稿 |
+    | `routines.ts` | `updateRoutineBodySchema`、`routineHistoryQuerySchema` | 启用停用和读取执行记录 |
+    | `usage.ts` | `usageQuerySchema`、`usageReminderSchema` | 查询用量、设置月度提醒 |
     | `connections.ts` | `fillSecretBodySchema` | 在凭证卡片上填凭证 |
     | `settings.ts` | `updateSettingsBodySchema` | 改默认模型和默认时区 |
     | `providers.ts` | `startLoginBodySchema` | 发起模型接入 |

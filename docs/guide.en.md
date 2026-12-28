@@ -2,7 +2,7 @@
 
 [简体中文](guide.md) · English · [Home](../README.en.md) · [Deployment](deploy.en.md) · [Architecture](architecture/runtime.en.md)
 
-[First steps](#first-steps) · [Groups and delegation](#groups-and-delegation) · [Files and live documents](#files-and-live-documents) · [Routines](#routines) · [Skills and MCP](#skills-and-mcp) · [Messaging channels](#messaging-channels) · [Data and permissions](#data-and-permissions)
+[First steps](#first-steps) · [Groups and delegation](#groups-and-delegation) · [Files and live documents](#files-and-live-documents) · [Routines](#routines) · [Change alerts and pending work](#change-alerts-and-pending-work) · [Skills and MCP](#skills-and-mcp) · [Messaging channels](#messaging-channels) · [Data and permissions](#data-and-permissions)
 
 **Check who's in your team before sharing data.** All members have the same permissions. Each bot has one shared conversation. Even when you message a bot directly, your teammates can see the messages, attachments and replies. Tell people about this before connecting external accounts.
 
@@ -34,20 +34,28 @@ You can inspect team memory, skills and connections in team settings. Ask a bot 
 
 ## Groups and delegation
 
-Create a group and choose its eligible bots and default lead in group settings. Restricting bot membership controls who can take a job. The team's human members can still see the conversation.
+Choose New group (新建群聊), pick people and optionally bots, and give the group a name or let minibot suggest one. Manage group (管理群聊) lets you add or remove participants. Selecting all bots includes future bots. Everyone on the team can read a group. Join it to post, or leave to stop unread indicators and notifications. When someone leaves an all-team group, future teammates still join automatically.
+
+New groups with bots default to automatic replies (自动接话). The server may send recent group text and excerpts of bot roles to a model to choose zero, one or two bots. That call counts toward usage. Choose a lead for a consistent owner, or select 仅点名或引用 for mentions and quotes only. Upgrading keeps existing reply settings.
 
 | What you want | How to send the message |
 |---|---|
+| Talk to a teammate | Type `@` and choose a person, or quote their message. Bots stay quiet when you address only people. |
 | Two independent replies | Type `@` and use the arrow keys and Enter to pick a bot. Repeat for the second bot and give each a task. |
 | A follow-up from the same bot | Quote its reply and add your request. An explicit mention takes precedence. |
-| One combined answer | Choose a lead, then send your request without mentions or a quote. Ask the lead to delegate parts to other group bots and combine their findings. |
-| A note for teammates | Use a group with no lead and omit bot mentions and quotes. |
+| One combined answer | Ask a bot to delegate parts to other group bots, wait for results and combine the findings. |
+| A draft now and a check later | Ask one bot to post a question to a colleague in this group, then report back after the reply. |
+| A note for teammates | Post in a people-only group or a group set to mentions and quotes only. |
 
 For a group with two bots named Product and Engineering, try this request.
 
 > @Product Group the user requests in these notes. @Engineering Identify requests with missing acceptance criteria. Each of you, quote the original text and list open questions.
 
-If a mention is stale or you quote a bot that has left, the message won't silently go to the lead. If the last bot leaves a restricted group, add another bot or choose Allow all (允许全部). Each bot keeps separate context for each conversation. [See how a group message is routed](architecture/runtime.en.md#chat-and-models).
+> @Editor Post an initial announcement now. Ask Sales to check the stock here. Once you hear back, give me a version I can publish.
+
+The request and reply appear in the group with links to the messages they refer to. When asked, the editor follows up once after the requested results arrive. With automatic replies on, the original requester can immediately follow up with “缩短一半” (cut it in half). If someone has spoken in between, quote the summary to make the intended recipient clear. You can stop each job separately. Removing a bot stops its work in that group. An @ in bot output cannot start a conversation loop.
+
+You can still chat when bots are offline. Stale mentions and quotes from a bot that has left never redirect to the lead. If work was interrupted, check existing replies before asking a bot to pick it up. [See how group messages are routed](architecture/runtime.en.md#chat-and-models).
 
 ## Files and live documents
 
@@ -72,6 +80,24 @@ Ask a bot to create or change a routine in chat. Specify when to run, where to f
 Routines support one-time runs, recurring schedules and webhooks. Each run starts a fresh session with the previous result. Include a link when the bot should update a particular document.
 
 **Example for forms.** Ask the bot to update the registration count whenever a form arrives. Copy its webhook URL to the form system. Anyone with the URL can trigger the routine, so keep it out of public logs and tickets. HTTP `202` acknowledges the trigger. Check the chat for completion. Runs missed while the workspace is offline aren't replayed automatically. [Request format and status codes](deploy.en.md#routine-webhooks).
+
+Open Run history (执行记录) on a bot's Routines tab to check one routine or all runs, including links back to chat. Consecutive missed times appear together. Run a missed schedule once if it is still useful. The next scheduled time stays the same. For a missed one-time routine, the list and history both offer 补跑一次. They share a single attempt, even across browsers. If a bot named in the instruction has been renamed or left the group, check the members and update the instruction before running it again. For a watch, choose Check now (立即检查) to see the current state. Past observations cannot be reconstructed.
+
+## Change alerts and pending work
+
+**Watch registrations.** In a bot's messaging settings, connect a Feishu or Lark app, grant the relevant read access for tables, documents or calendars, publish the app and share the resource with it. Send the table link to that bot.
+
+> Tell me how many registrations we have now. Check every 15 minutes and let me know here when the count reaches 30. Include the table link.
+
+**Watch a pull request.** Send a public GitHub PR link and ask the bot to check every half hour and tell you if checks fail. You can also check public issues and PR status. Anonymous requests are subject to rate limits.
+
+Creating a watch starts a baseline check. The first successful read establishes the starting point. Ask about the current value separately if it may already meet the condition. An alert fires when the condition becomes true, and can fire again after it clears. An unchanged check uses no model. The first read failure prompts a warning. Use Check now to see any ongoing error. Content checks on tables cover up to 500 rows. For larger tables, use a view or watch the total count. Calendar queries span up to 31 days and do not expand recurring events.
+
+**Follow up.** Open Pending (待处理) in the sidebar to see today's brief. Jump to the original reply, credential card, missed run, outgoing draft or your own device request. Ask a bot for a list of unfinished work with links, or schedule a regular brief.
+
+**Review a message before sending.** Ask the bot to draft a notice to a connected chat and wait for your approval. Review the account, destination and text in the original conversation. Edit, cancel or confirm there. If delivery is uncertain, check the destination before sending anything again. You can still ask the bot to send directly. After an interruption, check the original delivery receipt. You cannot retry the whole task once an outgoing message has been queued.
+
+**Check consumption.** Expand Team model usage (团队模型用量) in Settings. View today, this week or this month by bot, model and routine. The team total includes automatic reply decisions, also shown separately. Cost estimates use current model prices and flag missing data. Set an optional monthly token reminder in a bot's details. It appears in the brief when reached and work continues. Deleting a group or bot preserves the team totals.
 
 ## Skills and MCP
 

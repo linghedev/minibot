@@ -59,7 +59,9 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 
 | Goal                         | Start here                                                                                                                                                                                                                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Split a task across bots     | [Create a group and choose a lead](docs/guide.en.md#groups-and-delegation). Mention several bots for independent replies or ask the lead to delegate and summarize.                                                                   |
+| Work together in a group     | [Pick teammates and bots](docs/guide.en.md#groups-and-delegation). A group can have people only. Bots can respond automatically, wait for a mention or coordinate a follow-up in the group.                                           |
+| Track changes                | Ask a bot to read Feishu tables, documents or calendars, or public GitHub PRs, issues and checks. Set a [change alert](docs/guide.en.md#change-alerts-and-pending-work) to hear about new matches in the original chat.               |
+| Check progress and cost      | Open Pending (待处理) to review missed runs, failures and outgoing drafts. View usage and cost estimates in settings or a bot’s details.                                                                                              |
 | Keep a weekly report current | Ask a bot to create a [live document](docs/guide.en.md#files-and-live-documents). Use a [routine](docs/guide.en.md#routines) to update it on a schedule or when a form sends a webhook.                                               |
 | Work from your team's chat   | [Connect a messaging channel](docs/guide.en.md#messaging-channels) such as Feishu, WeChat, Telegram, Slack or Discord. Support for replies varies by channel.                                                                         |
 | Reuse your team's workflows  | Choose a skill with `/`, review a workflow draft in chat or use [MCP connections](docs/guide.en.md#skills-and-mcp) to call services your team runs.                                                                                   |
@@ -72,7 +74,7 @@ Sign in, then choose Devices → Connect this Mac (设备 → 接入这台 Mac�
 
 Choose Use devices (使用设备) beside the message box to limit a task to specific operations on up to eight devices. The bot can read a Git log on one Mac and a spreadsheet summary on another. For signed-in sites, the owner sets up a dedicated browser on the device and reviews each excerpt before sharing it.
 
-Let active tasks finish and back up PostgreSQL and the workspace data directories before upgrading. Protocol 7 requires matching Server, workspace Runner, device Runner and desktop device builds. See [upgrade and restore](docs/deploy.en.md#upgrade-and-restore).
+Let active tasks finish and back up PostgreSQL and the workspace data directories before upgrading. Existing groups retain their reply settings. Automatic replies in new groups can incur additional model usage. Protocol 8 requires matching Server, workspace Runner, device Runner and desktop device builds. See [upgrade and restore](docs/deploy.en.md#upgrade-and-restore).
 
 ## Architecture
 

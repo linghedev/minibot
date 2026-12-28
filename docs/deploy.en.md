@@ -129,6 +129,8 @@ Run `pnpm --filter @minibot/web build --mode design` to replace the contents of 
 
 </details>
 
+Team members can read all groups and join to post. Manage group (管理群聊) controls participation and bot replies. Removing the last bot from a selected list leaves a people-only chat. See [groups and delegation](guide.en.md#groups-and-delegation).
+
 Open Connect a chat platform (接入聊天软件) in a bot's settings. Use only trusted accounts and groups. **Messages and attachments forwarded from direct chats become visible to the team.** Each bot can have one active account per platform. Use one receiving gateway per account.
 
 | Platform | Connection |
@@ -289,7 +291,9 @@ The installer prints the privileged command with the environment variable names 
 
 ## Upgrade and restore
 
-Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 7. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history.
+Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 8. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history.
+
+Migration `0024_group_collaboration_and_routines` adds group participants, mentions, bot handoffs, routine history, watch baselines, outgoing drafts and model usage. Migration `0025_preserve_run_usage` retains run, bot and routine IDs, the model, start time and token counts when deleting a group or bot. It excludes message text, instructions and display names. Migration `0026_routine_mention_recipients` records the bot IDs mentioned in routine instructions. At first startup, existing instructions are matched against the current group roster. Review those instructions before upgrading if any bot names have changed hands. Existing groups keep their reply settings, history, unread positions and routines. New groups with bots default to automatic replies. An automatic reply decision can send recent group text and candidate bot names and role excerpts to the team default model, or to a group bot’s model if no default is set. Select mention or quote only (仅点名或引用) to disable these requests. After a restart, review missed runs under Pending (待处理). Check the destination before resending a message with an unknown delivery status.
 
 Workspace Runners store web and local results under `bots/<botId>/results/<sessionId>/`. The server stores redacted MCP results in PostgreSQL and checks current access on each read. Each store keeps up to 128 results and 64 MiB per bot and session. References expire after seven days. Quotas can remove older results sooner. Work logs and conversation histories have separate lifetimes. Direct fetch accepts responses up to 4 MiB and provider responses are limited to 2 MiB.
 
