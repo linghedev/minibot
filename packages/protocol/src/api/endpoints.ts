@@ -44,6 +44,7 @@ import type {
   MessagePage,
   MessagesQuery,
   MessageSearchPage,
+  ForwardMessageBody,
   RetryMessageBody,
   SearchMessagesQuery,
   SendMessageBody,
@@ -168,6 +169,7 @@ export type Api = ExtensionApi &
     "POST /api/chats/:id/messages": { body: SendMessageBody; response: Message };
 
     /** 在原回复上重试。任务已更换、正在执行或需要核对操作结果时返回 409。 */
+    "POST /api/messages/:id/forward": { body: ForwardMessageBody; response: Message[] };
     "POST /api/messages/:id/retry": { body: RetryMessageBody; response: Ok };
 
     /** 停止一次任务，任何成员都可以（PRD C-5）。任务已经结束时也返回成功。 */

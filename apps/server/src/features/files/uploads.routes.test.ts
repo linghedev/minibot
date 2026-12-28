@@ -333,6 +333,35 @@ describe("附件：上传、随消息发出、交给 Bot", { skip: skipWithoutDa
     assert.equal(after.find((m) => m.id === failed.id)?.run?.id, again.jobId);
   });
 
+  test("另一位成员可以转发纯附件消息，重新打开对话后仍能下载", async () => {
+    const headers = { "content-type": "application/json" };
+    const group = (
+      await json<Chat>("/api/chats", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: "文件分享" }),
+      })
+    ).body;
+    const file = (await upload("release.txt", "版本说明")).body;
+    const original = (await send(group.id, { text: "", attachments: [file.id] })).body;
+    const forwarded = await json<Message[]>(`/api/messages/${original.id}/forward`, {
+      method: "POST",
+      headers,
+      cookie: wangCookie,
+      body: JSON.stringify({ chatIds: [hostBot.chatId], note: "" }),
+    });
+    assert.equal(forwarded.status, 200);
+    const page = await json<MessagePage>(`/api/chats/${hostBot.chatId}/messages`);
+    const copy = page.body.messages.find((m) => m.id === forwarded.body[0]?.id);
+    assert.deepEqual(copy?.attachments, [file]);
+    assert.deepEqual(copy?.reference?.author, original.author);
+    assert.notDeepEqual(copy?.author, original.author);
+    assert.equal(
+      await (await request(`/api/files/${file.id}`, { cookie: wangCookie })).text(),
+      "版本说明",
+    );
+  });
+
   test("删群聊：附件的引用跟着删，文件成了没人引用的，由 sweepOrphans 清掉", async () => {
     const group = (
       await json<Chat>("/api/chats", {

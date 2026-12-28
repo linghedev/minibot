@@ -408,3 +408,55 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     });
   });
 });
+
+describe("消息转发", { skip: skipWithoutDatabase }, () => {
+  const t = useTestDatabase();
+  test("跨群和 Bot 一起转发，失效目标整批拒绝，原文不截断也不派发任务", async () => {
+    const deps = await testDeps(t.db);
+    const web = testClient(deps.http);
+    const host = await joinRunner(deps.hub);
+    await web.post("/api/setup", boss);
+    await until(async () => (await web.get<Bot[]>("/api/bots")).body.length === 1);
+    const [bot] = (await web.get<Bot[]>("/api/bots")).body;
+    const group = async (name: string) => (await web.post<Chat>("/api/chats", { name })).body;
+    const source = await group("研究");
+    const target = await group("公告");
+    const text = "结论".repeat(800);
+    const original = (await web.post<Message>(`/api/chats/${source.id}/messages`, { text })).body;
+    const path = `/api/messages/${original.id}/forward`;
+    const forward = (...chatIds: string[]) =>
+      web.post<Message[]>(path, { chatIds, note: "  请查阅  " });
+    const history = async () =>
+      (await web.get<MessagePage>(`/api/chats/${target.id}/messages`)).body.messages;
+    assert.equal(
+      (await testClient(deps.http).post(path, { chatIds: [target.id], note: "" })).status,
+      401,
+    );
+    for (const invalid of ["external-place", source.id, target.id])
+      assert.equal((await forward(target.id, invalid)).status, 400);
+    assert.deepEqual(await history(), []);
+    const result = await forward(target.id, bot!.chatId);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.deepEqual(
+      result.body.map((m) => m.chatId),
+      [target.id, bot!.chatId],
+    );
+    assert.deepEqual(await history(), [result.body[0]]);
+    for (const m of result.body) {
+      assert.deepEqual(m.parts, [
+        { kind: "text", text: "请查阅" },
+        { kind: "text", text },
+      ]);
+      assert.deepEqual(m.reference, {
+        id: original.id,
+        author: original.author,
+        text: "研究",
+        forward: { chatId: source.id, botId: null, files: [], hasNote: true },
+      });
+    }
+    assert.equal(
+      host.sent.some((m) => m.type === "job"),
+      false,
+    );
+  });
+});

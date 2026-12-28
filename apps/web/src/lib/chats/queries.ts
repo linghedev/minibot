@@ -5,6 +5,7 @@
  */
 import type {
   CreateChatBody,
+  ForwardMessageBody,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -156,5 +157,22 @@ export function useMarkRead() {
   return useMutation({
     mutationFn: ({ chatId, messageId }: { chatId: string; messageId: string }) =>
       api("POST /api/chats/:id/read", { params: { id: chatId }, body: { messageId } }),
+  });
+}
+
+/** 已打开过的目标直接补入消息，重复的实时事件按消息编号合并。 */
+export function useForwardMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ForwardMessageBody }) =>
+      api("POST /api/messages/:id/forward", { params: { id }, body }),
+    onSuccess(messages) {
+      for (const message of messages)
+        client.setQueryData(
+          chatQueries.messages(message.chatId).queryKey,
+          (data) => data && insertMessage(data, message),
+        );
+      void client.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+    },
   });
 }
