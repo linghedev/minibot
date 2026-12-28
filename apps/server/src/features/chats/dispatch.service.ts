@@ -70,6 +70,7 @@ import { presentRun } from "./runs.presenter.ts";
  * 作者是例行任务时只是它所属的那个 Bot；例行任务的指令里另外 `@` 到的 Bot 和被成员 `@` 时一样，用对话的 id 作会话、允许插话、没有交接。
  */
 export type DispatchInput = {
+  stored?: StoreInput["stored"];
   external?: StoreInput["external"];
   chatId: string;
   /** 谁发的：成员，或例行任务（这时它所属的 Bot 一定被唤醒，不用在文字里 `@`）。 */
@@ -732,6 +733,7 @@ export function createDispatcher(deps: {
       fireId: input.fireId,
       attachments: fileIds,
       external: input.external,
+      stored: input.stored,
       replyTo: input.replyTo,
       clientMessageId: input.clientMessageId,
       deviceTargets: input.deviceTargets,
