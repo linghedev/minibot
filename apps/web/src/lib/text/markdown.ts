@@ -8,6 +8,8 @@
  * 不缩进的普通文字结束列表（不认 CommonMark 的「懒续行」）。
  */
 
+import { resolveMentions } from "@minibot/protocol/api";
+
 /** 一个块。对话里每个块显示成一个气泡。 */
 export type Block =
   | { kind: "heading"; level: number; text: string }
@@ -150,19 +152,35 @@ export function parseBlocks(source: string): Block[] {
 
 // @ 前面是字母或数字时不算提及，避免把邮箱地址当成提及。
 // 加粗里可以有单个的 `*`（例如 cron 表达式 `* * * * *`）；`**` 紧挨着空白的不算开头或结尾。
-const INLINE =
-  /`([^`]+)`|\*\*(?!\s)(.+?)(?<!\s)\*\*|(?<![\w.%+-])@([^\s@，。、,:：；;!?！？()（）「」"'`]+)/g;
+const INLINE = /`([^`]+)`|\*\*(?!\s)(.+?)(?<!\s)\*\*|@/g;
+const NAME = /^[^\s@，。、,:：；;!?！？()（）「」"'`]+/;
 
-/** 拆出一行里的加粗、行内代码和 @提及，其余是普通文字。 */
-export function parseInline(text: string): Inline[] {
+/** 拆出加粗、行内代码和提及。提供实际称呼时按协议识别带空格和同名后缀的名称。 */
+export function parseInline(text: string, names?: ReadonlySet<string>): Inline[] {
+  const known = new Map<number, string>();
+  if (names?.size && text.includes("@")) {
+    const labels = [...names].map((name) => ({ id: name, name }));
+    for (const { start, end } of resolveMentions(text, labels, []))
+      known.set(start, text.slice(start + 1, end));
+  }
   const out: Inline[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {
+    if (m.index < last) continue;
+    let name: string | undefined;
+    if (m[0] === "@") {
+      name = names
+        ? known.get(m.index)
+        : /[\w.%+-]/.test(text[m.index - 1] ?? "")
+          ? undefined
+          : NAME.exec(text.slice(m.index + 1))?.[0];
+      if (!name) continue;
+    }
     if (m.index > last) out.push({ kind: "text", text: text.slice(last, m.index) });
     if (m[1] !== undefined) out.push({ kind: "code", text: m[1] });
     else if (m[2] !== undefined) out.push({ kind: "bold", text: m[2] });
-    else out.push({ kind: "mention", name: m[3]! });
-    last = m.index + m[0].length;
+    else out.push({ kind: "mention", name: name! });
+    last = m.index + m[0].length + (name?.length ?? 0);
   }
   if (last < text.length) out.push({ kind: "text", text: text.slice(last) });
   return out;

@@ -32,7 +32,10 @@ import type { Message, Part } from "@minibot/protocol/api";
 export type PartContext = {
   self: boolean;
   mentions: ReadonlySet<string>;
-  dir: Pick<ConversationDirectory, "bots" | "members" | "connections" | "meId" | "drafts">;
+  dir: Pick<
+    ConversationDirectory,
+    "bots" | "members" | "connections" | "meId" | "drafts" | "ImDraft"
+  >;
   message: Message;
   group: boolean;
   onFillSecret: (secret: SecretFill) => Promise<unknown> | void;
@@ -72,13 +75,31 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
       );
     }),
   doc: (part, key) => <DocumentCard key={key} part={part} />,
-  notice: (part, key) => (
-    <Bubble key={key} muted>
-      {part.text}
-    </Bubble>
-  ),
+  notice: (part, key, { message }) =>
+    message.author.kind === "member" ? (
+      <p
+        key={key}
+        role="status"
+        className="max-w-bubble px-1 text-label-md text-attention wrap-anywhere"
+      >
+        {part.text}
+      </p>
+    ) : (
+      <Bubble key={key} muted>
+        {part.text}
+      </Bubble>
+    ),
   // 普通工具调用已由 `splitWork` 收进工作时间下的步骤。
   tool: (part, _key, { message, group, dir }) => {
+    if (part.imDraft && dir.ImDraft)
+      return (
+        <dir.ImDraft
+          key={part.imDraft.id}
+          id={part.imDraft.id}
+          meId={dir.meId}
+          members={dir.members}
+        />
+      );
     if (part.draft)
       return (
         <SkillDraftCard
@@ -101,7 +122,7 @@ const PART_VIEWS: { [K in Part["kind"]]: PartView<K> } = {
           state={part.state}
         />
       );
-    if (part.tool === "delegate_task")
+    if (part.tool === "delegate_task" || part.tool === "message_bot")
       return (
         <DelegationPart key={part.id} part={part} message={message} group={group} bots={dir.bots} />
       );

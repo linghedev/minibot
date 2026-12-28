@@ -27,7 +27,7 @@ export function useImConversation(botId: string, messages: readonly Message[], n
   const im = useMemo<ImConversation>(() => {
     const byId = new Map<string, ImReceipt[]>();
     for (const row of receipts.data ?? []) {
-      if (!row.messageId || row.kind === "progress") continue;
+      if (!row.messageId || row.kind === "progress" || row.draftId) continue;
       const list = byId.get(row.messageId) ?? [];
       list.push(row);
       byId.set(row.messageId, list);

@@ -9,7 +9,8 @@
  * 流式输出时每帧都会重新渲染整个对话，所以每条消息的内容用 `memo` 包住：缓存里没变的消息还是原来的对象，
  * 只有正在输出的那条重新解析 Markdown。调用方给的 `onFillSecret` 要是稳定的函数，否则 `memo` 不起作用。
  */
-import { memo, type ReactNode, useMemo } from "react";
+import { memo, type ComponentType, type ReactNode, useMemo } from "react";
+import type { ImDraftViewer } from "./im-draft.tsx";
 import { BotAvatar, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { ImOrigin, ImReceipts, type ImConversation } from "./im-messages.tsx";
 import { MessageAttachments } from "./attachments.tsx";
@@ -35,12 +36,17 @@ import { cn } from "#lib/utils.ts";
 import { zh } from "#lib/text/spacing.ts";
 import { splitWork } from "#lib/chats/work-log.ts";
 import { replyIssue } from "#lib/chats/run-result.ts";
+import { Button } from "#components/ui/button.tsx";
+import { useAction } from "#lib/use-action.ts";
 import type { DeviceChoices } from "#lib/devices/targets.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
   meId: string;
+  /** 旁观者可以回看历史，只有参与者可从消息发起操作。 */
+  group?: { joined: boolean; onStop: (runId: string) => Promise<unknown> | void };
   drafts?: import("./skill-draft.tsx").DraftReview;
+  ImDraft?: ComponentType<ImDraftViewer>;
   devices?: DeviceChoices;
   im?: ImConversation;
   providers: readonly Provider[];
@@ -100,6 +106,7 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
       prev &&
       prev.fireId === m.fireId &&
       prev.source?.placeId === m.source?.placeId &&
+      !(m.author.kind === "bot" && m.mentions?.length) &&
       m.createdAt - prev.createdAt < 5 * MINUTE
     )
       last.messages.push(m);
@@ -107,6 +114,33 @@ function arrange(messages: readonly Message[], dir: ConversationDirectory, now: 
     prev = m;
   }
   return items;
+}
+
+function StopRun({
+  runId,
+  onStop,
+}: {
+  runId: string;
+  onStop: NonNullable<ConversationDirectory["group"]>["onStop"];
+}) {
+  const stop = useAction(onStop);
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={stop.pending || stop.done}
+        onClick={() => void stop.run(runId)}
+      >
+        {stop.pending || stop.done ? "正在停止" : "停止任务"}
+      </Button>
+      {stop.error && (
+        <span role="alert" className="text-label-sm text-destructive">
+          {stop.error}
+        </span>
+      )}
+    </>
+  );
 }
 
 const MessageBody = memo(function MessageBody({
@@ -128,7 +162,10 @@ const MessageBody = memo(function MessageBody({
 }) {
   const out: ReactNode[] = [];
   if (message.reference) {
-    if (message.author.kind === "member")
+    if (
+      message.author.kind === "member" ||
+      (group && message.author.kind === "bot" && message.reference.author.kind !== "bot")
+    )
       out.push(
         <QuotedMessage
           key="quote"
@@ -155,10 +192,15 @@ const MessageBody = memo(function MessageBody({
     // 失败和未派发的原因只在状态行显示一次。
     if (issue && index === message.parts.length - 1 && part.kind === "notice") continue;
     if (message.attachments?.length && part.kind === "text" && !part.text) continue;
+    // 改名、退出之后原消息里的称呼仍按发送时的文字高亮。
+    const names =
+      part.kind === "text" && message.mentions
+        ? new Set(message.mentions.map(({ start, end }) => part.text.slice(start + 1, end)))
+        : mentions;
     out.push(
       renderPart(part, index, {
         self,
-        mentions,
+        mentions: names,
         dir,
         message,
         group,
@@ -174,7 +216,14 @@ const MessageBody = memo(function MessageBody({
         message={message}
         issue={issue}
         steps={steps}
-        dir={dir}
+        dir={
+          dir.group &&
+          (!dir.group.joined ||
+            run?.independent ||
+            (message.author.kind === "bot" && !groupBotIds?.has(message.author.id)))
+            ? undefined
+            : dir
+        }
       />
     );
   } else if (run && message.author.kind === "bot") {
@@ -197,6 +246,9 @@ const MessageBody = memo(function MessageBody({
       {dir.im && <ImReceipts id={message.id} im={dir.im} />}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}
+        {dir.group?.joined && run && (run.status === "running" || run.status === "lost") && (
+          <StopRun key={run.id} runId={run.id} onStop={dir.group.onStop} />
+        )}
         <MessageActions
           message={message}
           dir={dir}

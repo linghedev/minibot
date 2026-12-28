@@ -4,8 +4,8 @@
  */
 import { useMemo } from "react";
 import type { Bot, Machine, Owner } from "@minibot/protocol/api";
-import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
 import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { errorText } from "#lib/errors.ts";
@@ -20,7 +20,9 @@ import { connectionQueries } from "#lib/connections/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import {
   routineQueries,
+  useCheckRoutine,
   useDeleteRoutine,
+  useMakeupRoutine,
   useToggleRoutine,
   useTriggerRoutine,
 } from "#lib/routines/queries.ts";
@@ -31,7 +33,10 @@ import { useNow } from "#lib/use-now.ts";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
 import { LibraryPage } from "./library.tsx";
+import { UsagePanel } from "./usage.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
+import { historyFilter } from "#views/bot/routine-history.logic.ts";
+import { RoutineHistoryView } from "#views/bot/routine-history.tsx";
 import { ImPanel, useImConversation } from "./im.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 
@@ -62,6 +67,40 @@ function BotConversation({ bot }: { bot: Bot }) {
 }
 
 function RoutinesTab({ bot }: { bot: Bot }) {
+  const [params, setParams] = useSearchParams();
+  const filter = historyFilter(params);
+  const history = useInfiniteQuery({
+    ...routineQueries.history(bot.id, filter ?? {}),
+    enabled: !!filter,
+  });
+  const makeup = useMakeupRoutine(bot.id);
+  if (!filter)
+    return (
+      <RoutineList
+        bot={bot}
+        onHistory={(id) => setParams(id ? { routineId: id } : { history: "all" })}
+      />
+    );
+  return (
+    <RoutineHistoryView
+      bot={bot}
+      filtered={!!(filter.routineId || filter.occurrence)}
+      items={history.data?.pages.flatMap((page) => page.items)}
+      hasMore={history.hasNextPage}
+      loadingMore={history.isFetchingNextPage}
+      error={history.isError ? errorText(history.error) : undefined}
+      onBack={() => setParams({})}
+      onAll={() => setParams({ history: "all" })}
+      onRetry={() =>
+        void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch())
+      }
+      onMore={() => void history.fetchNextPage()}
+      onMakeup={(id) => makeup.mutateAsync(id)}
+    />
+  );
+}
+
+function RoutineList({ bot, onHistory }: { bot: Bot; onHistory: (id?: string) => void }) {
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
@@ -72,6 +111,7 @@ function RoutinesTab({ bot }: { bot: Bot }) {
   const toggle = useToggleRoutine();
   const remove = useDeleteRoutine();
   const trigger = useTriggerRoutine();
+  const check = useCheckRoutine();
   if (!routines.data)
     return routines.isError ? (
       <LoadError
@@ -103,9 +143,18 @@ function RoutinesTab({ bot }: { bot: Bot }) {
       chatName={(chatId) => routineTargetText(routineTarget({ chatId }, bot, chats.data))}
       onToggle={(id, enabled) => toggle.mutateAsync({ id, enabled })}
       onDelete={(id) => remove.mutateAsync(find(id))}
+      onHistory={onHistory}
       onTrigger={async (id) => {
         const routine = find(id);
-        await trigger.mutateAsync(routine);
+        if (routine.watch) {
+          const result = await check.mutateAsync(routine);
+          if (result.kind === "quiet") {
+            if (result.error) throw new Error(result.error);
+            return "quiet" as const;
+          }
+        } else {
+          await trigger.mutateAsync(routine);
+        }
         const target = routineTarget(routine, bot, chats.data);
         // 目标群聊已经被删掉时留在这一页：触发的结果只能从列表里的「上次」看。
         if (target.kind === "own") await navigate(paths.bot(bot.id));
@@ -123,6 +172,7 @@ function DetailsTab({ bot, machine }: { bot: Bot; machine: Machine | undefined }
   return (
     <BotDetailsView
       bot={bot}
+      usage={<UsagePanel key={bot.id} botId={bot.id} />}
       machine={machine}
       now={now}
       skills={{

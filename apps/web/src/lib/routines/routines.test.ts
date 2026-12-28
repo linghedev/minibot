@@ -24,7 +24,7 @@ test("routineTarget：自己的对话、群聊、找不到的对话", () => {
 
 test("routineTargetText：三种目标的文字", () => {
   assert.equal(routineTargetText({ kind: "own" }), "自己的对话");
-  assert.equal(routineTargetText({ kind: "group", chatId: "c-g", name: "巡检" }), "群聊 # 巡检");
+  assert.equal(routineTargetText({ kind: "group", chatId: "c-g", name: "巡检" }), "群聊「巡检」");
   assert.equal(routineTargetText({ kind: "gone" }), "已删除的对话");
 });
 

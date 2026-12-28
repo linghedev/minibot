@@ -13,7 +13,11 @@ import { FieldHint, Input, Label, Textarea } from "#components/ui/input.tsx";
 import { nameProblem } from "#lib/bots/form.ts";
 import { useAction } from "#lib/use-action.ts";
 import type { BotAvatarLook, CreateChatBody, Provider } from "@minibot/protocol/api";
-import { GroupChatSettingsDialog, type GroupChatBots } from "./group-chat-settings.tsx";
+import {
+  GroupChatSettingsDialog,
+  type GroupChatBots,
+  type GroupChatMembers,
+} from "./group-chat-settings.tsx";
 
 /**
  * 新建 Bot 时填的内容。`model` 为 `undefined` 表示用默认模型，工作环境交给 Server 分配。
@@ -168,12 +172,16 @@ export function NewBotDialog({
 export function NewChatDialog({
   open,
   onOpenChange,
+  meId,
+  members,
   bots,
   onCreate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   bots: GroupChatBots;
+  meId: string;
+  members: GroupChatMembers;
   onCreate: (body: CreateChatBody) => Promise<unknown> | void;
 }) {
   return (
@@ -181,6 +189,8 @@ export function NewChatDialog({
       open={open}
       onOpenChange={onOpenChange}
       bots={bots}
+      meId={meId}
+      members={members}
       mode={{ kind: "create", onSave: onCreate }}
     />
   );

@@ -4,6 +4,7 @@
  * 未读状态本身在对话列表里，`read` 事件怎么改缓存在 `reads.ts`。
  */
 import type {
+  Chat,
   CreateChatBody,
   RetryMessageBody,
   SendMessageBody,
@@ -11,17 +12,25 @@ import type {
 } from "@minibot/protocol/api";
 import {
   infiniteQueryOptions,
+  type QueryClient,
   queryOptions,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
+import { ApiFailure } from "#lib/errors.ts";
+import { accountQueries } from "#lib/account/queries.ts";
+import { mergeGroupSettings } from "./groups.ts";
 import { insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
-  list: () => queryOptions({ queryKey: ["chats"] as const, queryFn: () => api("GET /api/chats") }),
+  list: () =>
+    queryOptions({
+      queryKey: ["chats"] as const,
+      queryFn: ({ signal }) => api("GET /api/chats", { signal }),
+    }),
   /** 搜索只查已保存的正文。切换关键词后释放上一次的结果，避免在客户端保留整份搜索历史。 */
   search: (q: string, chatId?: string) =>
     infiniteQueryOptions({
@@ -62,34 +71,73 @@ export const chatQueries = {
     }),
 };
 
+function signedInId(client: QueryClient) {
+  const session = client.getQueryData(accountQueries.session().queryKey);
+  return session?.state === "signedIn" ? session.member.id : undefined;
+}
+
 /** 新建群聊。成功后把它加进列表。 */
 export function useCreateChat() {
   const client = useQueryClient();
+  const me = signedInId(client);
   return useMutation({
     mutationFn: (body: CreateChatBody) => api("POST /api/chats", { body }),
-    onSuccess: (chat) =>
+    onSuccess: (chat) => {
+      if (!me || signedInId(client) !== me) return;
       client.setQueryData(chatQueries.list().queryKey, (chats) =>
         chats && !chats.some((c) => c.id === chat.id) ? [...chats, chat] : chats,
-      ),
+      );
+    },
+  });
+}
+
+function useSaveGroup<Body>(mutationFn: (body: Body) => Promise<Chat>) {
+  const client = useQueryClient();
+  const memberId = signedInId(client);
+  return useMutation({
+    mutationFn,
+    onError: async (error) => {
+      if (
+        error instanceof ApiFailure &&
+        error.status === 409 &&
+        memberId &&
+        signedInId(client) === memberId
+      )
+        await client.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+    },
+    onSuccess: (chat) => {
+      if (chat.kind !== "group" || !memberId || signedInId(client) !== memberId) return;
+      client.setQueryData(chatQueries.list().queryKey, (chats) =>
+        chats?.map((item) =>
+          item.id === chat.id && item.kind === "group"
+            ? mergeGroupSettings(item, chat, memberId)
+            : item,
+        ),
+      );
+      // 有人同时进退群时以最后一次提交为准，替换保存之前发出的旧列表请求。
+      void client.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+    },
   });
 }
 
 /** 保存群聊设置，保留缓存里可能已由实时事件更新的消息摘要和未读状态。 */
 export function useUpdateChat(id: string) {
-  const client = useQueryClient();
+  return useSaveGroup((body: UpdateChatBody) =>
+    api("PATCH /api/chats/:id", { params: { id }, body }),
+  );
+}
+
+/** 加入或退出只改当前成员，其他成员同时进退群时保留各自的选择。 */
+export function useChatMembership(id: string) {
+  return useSaveGroup((joined: boolean) =>
+    api("PATCH /api/chats/:id/membership", { params: { id }, body: { joined } }),
+  );
+}
+
+/** 只停止选中的任务；真正结束后的状态由实时事件或重新读取历史更新。 */
+export function useStopRun() {
   return useMutation({
-    mutationFn: (body: UpdateChatBody) => api("PATCH /api/chats/:id", { params: { id }, body }),
-    onSuccess: (chat) => {
-      if (chat.kind !== "group") return;
-      const { name, memberBotIds, leadBotId } = chat;
-      client.setQueryData(chatQueries.list().queryKey, (chats) =>
-        chats?.map((item) =>
-          item.id === chat.id && item.kind === "group"
-            ? { ...item, name, memberBotIds, leadBotId }
-            : item,
-        ),
-      );
-    },
+    mutationFn: (id: string) => api("POST /api/runs/:id/stop", { params: { id } }),
   });
 }
 
@@ -99,14 +147,17 @@ export function useUpdateChat(id: string) {
  */
 export function useSendMessage(chatId: string) {
   const client = useQueryClient();
+  const me = signedInId(client);
   return useMutation({
     mutationFn: (body: SendMessageBody) =>
       api("POST /api/chats/:id/messages", { params: { id: chatId }, body }),
-    onSuccess: (message) =>
+    onSuccess: (message) => {
+      if (!me || signedInId(client) !== me) return;
       client.setQueryData(
         chatQueries.messages(chatId).queryKey,
         (data) => data && insertMessage(data, message),
-      ),
+      );
+    },
   });
 }
 

@@ -261,6 +261,35 @@ test("修改正文、附件或引用后使用新请求 id，发送成功也会�
 const office: TaskDeviceTarget = { deviceId: "office", capabilities: ["read", "browser"] };
 const warehouse: TaskDeviceTarget = { deviceId: "warehouse", capabilities: ["disk"] };
 
+test("未确认时保留去除首尾空白前的点名位置，原地重选不同编号使用新的请求", async () => {
+  const draft = createDraft();
+  const calls: Parameters<Send>[] = [];
+  const loseReply: Send = (...args) => {
+    calls.push(args);
+    throw new ApiFailure(0, "未收到回执");
+  };
+  const first = { kind: "member", id: "a", start: 0, end: 3 } as const;
+  const other = { ...first, id: "b" };
+  draft.change("  @小李 ");
+  await draft.send(loseReply, [first]);
+  assert.deepEqual(draft.snapshot().selected, [{ ...first, start: 2, end: 5 }]);
+  draft.prepare("重新生成", "@小李 ", undefined, true, [other]);
+  assert.deepEqual(draft.snapshot().selected, [other]);
+  draft.cancelAction();
+  assert.deepEqual(draft.snapshot().selected, [{ ...first, start: 2, end: 5 }]);
+  await draft.send(loseReply, [first]);
+  await draft.send(
+    (...args) => {
+      calls.push(args);
+    },
+    [other],
+  );
+  assert.deepEqual(calls[0], calls[1]);
+  assert.notEqual(calls[0]![3], calls[2]![3]);
+  assert.deepEqual(calls[2]![5], [other]);
+  assert.equal(draft.snapshot().selected, undefined);
+});
+
 test("本次选机不写进正文，只有完全相同的设备和操作范围才能复用未确认请求", async () => {
   const draft = createDraft();
   const calls: Parameters<Send>[] = [];

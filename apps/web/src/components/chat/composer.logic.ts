@@ -1,15 +1,30 @@
 /** 输入框里 @ 提及和 / 技能命令共用一组键盘操作。群聊的技能取决于消息里提到的 Bot。 */
-import { findMentions, skillCommandStart, type Skill, type PiCatalog } from "@minibot/protocol/api";
+import {
+  findMentions,
+  skillCommandStart,
+  type GroupMention,
+  type Skill,
+  type PiCatalog,
+} from "@minibot/protocol/api";
 
 const BEFORE_AT = /[A-Za-z0-9._-]/;
 const ASCII_NAME_CHAR = /[A-Za-z0-9_-]/;
 const IN_NAME = /^[\p{L}\p{N}_-]*/u;
 const SENTENCE_PUNCTUATION = /[，。；！？、,.!?;:(){}[\]]/u;
-const ALL_MEMBERS = "所有成员";
-const MAX_MENTION_ALL = 8;
+const ALL_BOTS = ["全体bot", "全部bot", "所有bot"];
 
 /** 光标前正在输入的提及。`start` 是 `@` 的位置，`query` 是 `@` 和光标之间的文字。 */
 export type ActiveMention = { start: number; query: string };
+
+/** 点击提及按钮时保留选区外的文字，左右补空格，防止把光标右侧的正文识别成待替换的名字。 */
+export function beginMention(value: string, start: number, end: number) {
+  const before = value.slice(0, start);
+  const after = value.slice(end);
+  const prefix = /(?:^|[^A-Za-z0-9._-])[@＠]$/.test(before)
+    ? before
+    : before + (/\S$/.test(before) ? " @" : "@");
+  return { value: prefix + (/^\S/.test(after) ? " " : "") + after, caret: prefix.length };
+}
 
 /**
  * 找出光标前正在输入的提及。识别中文输入法的全角 `＠`，查询里的空格须能匹配成员名称。
@@ -27,7 +42,8 @@ export function activeMention(
   if (query.trim() !== query) return undefined;
   if (
     (/\s/.test(query) || SENTENCE_PUNCTUATION.test(query)) &&
-    !candidates.some(({ name }) => name.toLowerCase().includes(query.toLowerCase()))
+    !candidates.some(({ name }) => name.toLowerCase().includes(query.toLowerCase())) &&
+    !ALL_BOTS.some((label) => label.includes(query.toLowerCase().replaceAll(" ", "")))
   )
     return undefined;
   return { start: at, query };
@@ -81,7 +97,20 @@ export function applyMention(
   };
 }
 
-/** 按名称查找 Bot，优先展示完全匹配和前缀匹配；全选只展开传入的候选。 */
+/** 选单插入的称呼依次用一个空格隔开，位置相对于未修剪的输入框文本。 */
+export function insertedMentions(
+  start: number,
+  entries: readonly { kind: "bot" | "member"; id: string; name: string }[],
+): GroupMention[] {
+  return entries.map(({ kind, id, name }) => {
+    const end = start + 1 + name.length;
+    const item = { kind, id, start, end };
+    start = end + 1;
+    return item;
+  });
+}
+
+/** 按名称查找，优先展示完全匹配和前缀匹配；全选只展开群内 Bot。 */
 export function mentionChoices<T extends { name: string }>(
   candidates: readonly T[],
   query: string,
@@ -99,8 +128,7 @@ export function mentionChoices<T extends { name: string }>(
     everyone:
       mentionAll &&
       candidates.length >= 2 &&
-      candidates.length <= MAX_MENTION_ALL &&
-      ALL_MEMBERS.includes(lower)
+      ALL_BOTS.some((label) => label.includes(lower.replaceAll(" ", "")))
         ? candidates.map(({ name }) => name)
         : undefined,
   };
@@ -114,23 +142,31 @@ export function composerRecipients(
     botId,
     leadBotId,
     quotedBotId,
+    quotedNonBot,
+    mentions,
     members,
   }: {
     botId: string | undefined;
     leadBotId: string | undefined;
     quotedBotId: string | undefined;
+    quotedNonBot?: boolean;
+    mentions?: readonly GroupMention[] | undefined;
     members: ReadonlySet<string>;
   },
 ): { targets: string[]; issue?: "unmatched" | "former"; outside?: string } {
   if (botId) return { targets: [botId] };
-  const mentioned = text.includes("@") ? findMentions(text, bots) : [];
+  const mentioned = mentions
+    ? [...new Set(mentions.filter((entry) => entry.kind === "bot").map((entry) => entry.id))]
+    : findMentions(text, bots);
   const outside = mentioned.find((id) => !members.has(id));
   if (outside !== undefined) return { targets: [], outside };
   if (mentioned.length) return { targets: mentioned };
+  if (mentions?.length) return { targets: [] };
   // 找不到的名字可能是旧名称；此时服务端也不会改派给引用的 Bot 或负责人。
   if (/(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return { targets: [], issue: "unmatched" };
   if (quotedBotId !== undefined)
     return members.has(quotedBotId) ? { targets: [quotedBotId] } : { targets: [], issue: "former" };
+  if (quotedNonBot) return { targets: [] };
   return { targets: leadBotId && members.has(leadBotId) ? [leadBotId] : [] };
 }
 

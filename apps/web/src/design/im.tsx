@@ -1,9 +1,55 @@
 /** 接入页面的独立演示。所有授权都在内存内完成，避免发送凭证或通知。 */
 import { ImHistorySheet, type ImConversation } from "#components/chat/im-messages.tsx";
-import type { Message, ImHistory, ImReceipt, ImSource } from "@minibot/protocol/api";
+import { ImDraftCard } from "#components/chat/im-draft.tsx";
+import type { ImDraft, Message, ImHistory, ImReceipt, ImSource } from "@minibot/protocol/api";
 import { useState } from "react";
 import type { Bot, ImApp, ImPlatform } from "@minibot/protocol/api";
 import { ImSettings } from "#views/bot/im-settings.tsx";
+
+/** 只在设计稿内编辑和确认，模拟平台没有返回明确结果时保留正文的状态。 */
+export function ImDraftSample() {
+  const [draft, save] = useState<ImDraft>({
+    id: "demo-draft",
+    platform: "feishu",
+    target: "demo-topic",
+    name: "飞书群「项目组」 · 发布安排",
+    account: "团队助手",
+    text: "今晚 20:00 开始发布，预计 20:15 完成。\n如有变动，我会在群里同步。",
+    state: "pending",
+    participant: true,
+    revision: 1,
+  });
+  return (
+    <ImDraftCard
+      draft={draft}
+      actor="小周"
+      decide={async (body) => {
+        const next = { ...draft, revision: draft.revision + 1 };
+        if (body.action === "edit") next.text = body.text.trim();
+        else {
+          next.decidedAt = Date.now();
+          next.state = body.action === "confirm" ? "confirmed" : "cancelled";
+          if (body.action === "confirm")
+            next.receipt = {
+              id: "demo-delivery",
+              kind: "explicit",
+              time: next.decidedAt,
+              state: "unknown",
+              text: draft.text,
+              place: {
+                platform: draft.platform,
+                group: true,
+                name: "项目组",
+                placeId: draft.target,
+              },
+            };
+        }
+        save(next);
+        return next;
+      }}
+    />
+  );
+}
 
 /** 飞书展示群审批，其他平台可预览授权和个人绑定步骤。 */
 export function DesignIm({ bot, bots }: { bot?: Bot; bots: readonly Bot[] }) {

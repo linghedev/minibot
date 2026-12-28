@@ -20,6 +20,7 @@ import type {
   Message,
   ServerEvent,
 } from "@minibot/protocol/api";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
@@ -168,10 +169,6 @@ function patchParts(
 
 function onMessage(cache: EventCache, message: Message) {
   markUnread(cache, message);
-  cache.setQueryData<MessagePages>(
-    chatQueries.messages(message.chatId).queryKey,
-    (data) => data && insertMessage(data, message),
-  );
   cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) =>
     chats?.map((c) =>
       c.id === message.chatId && (c.lastMessageAt ?? 0) < message.createdAt
@@ -199,9 +196,30 @@ function setRun(m: Message, { run, retry }: Extract<ServerEvent, { type: "run" }
   if (retry)
     return (old?.id ?? null) === retry.previousRunId ? { ...m, run, parts: retry.parts } : m;
   if (old && old.id !== run.id) return m;
-  return old?.status === run.status && old.endedAt === run.endedAt && old.retryAt === run.retryAt
-    ? m
-    : { ...m, run };
+  // 同一任务执行中仍会收到插话回执和上下文占用，重放相同快照时保持原引用。
+  const next = replaceEqualDeep(old, run);
+  return next === old ? m : { ...m, run: next };
+}
+
+/** 重取历史后只重放分页里的改动。此时用户可能已经读完，不能再写一次未读。 */
+export function applyMessageEvent(cache: EventCache, event: ServerEvent): void {
+  switch (event.type) {
+    case "message":
+      cache.setQueryData<MessagePages>(
+        chatQueries.messages(event.message.chatId).queryKey,
+        (data) => data && insertMessage(data, event.message),
+      );
+      return;
+    case "run":
+      patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
+      return;
+    case "part.delta":
+      patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
+      return;
+    case "part":
+      patchParts(cache, event, (m) => replacePart(m.parts, event.index, event.part));
+      return;
+  }
 }
 
 /** 发布报告已经冻结，只有归档、恢复、删除和停用组件时需要重新核对。 */
@@ -267,7 +285,7 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       if (event.retry || event.run.endedAt !== undefined)
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
       markRunEnded(cache, event);
-      patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
+      applyMessageEvent(cache, event);
       return;
     case "login":
       // 接入成功后可选的模型变了；默认模型由用户接着选，设置也可能被 server 改过。
@@ -278,14 +296,13 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       return;
     case "message":
       onMessage(cache, event.message);
+      applyMessageEvent(cache, event);
       return;
     case "part.delta":
-      patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
-      return;
     case "part":
-      if (event.part.kind === "secret" && event.part.state !== "waiting")
+      if (event.type === "part" && event.part.kind === "secret" && event.part.state !== "waiting")
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
-      patchParts(cache, event, (m) => replacePart(m.parts, event.index, event.part));
+      applyMessageEvent(cache, event);
       return;
     case "read":
       applyRead(cache, event);

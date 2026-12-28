@@ -18,12 +18,14 @@ import { BotSkillsSection, type OwnSkills } from "./skills.tsx";
 /** 详情面板首页。记忆按 Markdown 显示，成员填写的职责说明保留原文。 */
 export function BotDetailsView({
   bot,
+  usage,
   machine,
   now,
   skills,
   connections,
 }: {
   bot: Bot;
+  usage: React.ReactNode;
   machine?: Machine | undefined;
   now: number;
   skills: OwnSkills;
@@ -45,6 +47,7 @@ export function BotDetailsView({
           {bot.prompt.trim() || "还没有填写职责说明。"}
         </p>
       </section>
+      {usage}
       <Card>
         <CardHeader>
           <CardTitle>Bot 记忆</CardTitle>

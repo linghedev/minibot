@@ -49,7 +49,7 @@ export function routineTarget(
 /** 卡片上「发到」后面的文字。 */
 export function routineTargetText(target: RoutineTarget): string {
   if (target.kind === "own") return "自己的对话";
-  if (target.kind === "group") return `群聊 # ${target.name}`;
+  if (target.kind === "group") return `群聊「${target.name}」`;
   return "已删除的对话";
 }
 

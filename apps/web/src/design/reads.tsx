@@ -51,6 +51,7 @@ export function DesignReads() {
   const sidebar = (withUnread: boolean) => (
     <div className="h-[760px] w-72 overflow-hidden rounded-xl border">
       <Sidebar
+        members={s.members}
         {...(withUnread ? marked : standard)}
         bots={bots}
         chats={s.chats.map((chat) => ({

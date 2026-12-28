@@ -2,6 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseBlocks, parseInline } from "./markdown.ts";
 
+test("群聊用原消息的称呼高亮点名，保留空格、同名后缀和原始大小写", () => {
+  const names = new Set(["DB", "DB 二组", "「编辑·1234」"]);
+  assert.deepEqual(parseInline("@db 二组看看，@「编辑·1234」 也来。ops@DB @DB2", names), [
+    { kind: "mention", name: "db 二组" },
+    { kind: "text", text: "看看，" },
+    { kind: "mention", name: "「编辑·1234」" },
+    { kind: "text", text: " 也来。ops@DB @DB2" },
+  ]);
+  assert.deepEqual(parseInline("没点名 @DB", new Set()), [{ kind: "text", text: "没点名 @DB" }]);
+});
+
 test("空行分隔段落，段内换行保留", () => {
   assert.deepEqual(parseBlocks("第一行\n第二行\n\n第二段"), [
     { kind: "paragraph", text: "第一行\n第二行" },

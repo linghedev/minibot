@@ -3,7 +3,7 @@
  * 以及交给 view 的操作：发送、填凭证、上传附件。
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
-import type { TaskDeviceTarget } from "@minibot/protocol/api";
+import type { GroupMention, TaskDeviceTarget } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
@@ -26,6 +26,7 @@ import { settingsQueries } from "#lib/settings/queries.ts";
 import { onlinePi } from "#lib/skills/skills.ts";
 import { skillQueries, useDecideDraft } from "#lib/skills/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
+import { ConversationImDraft } from "./im-draft.tsx";
 
 /**
  * 一个对话要显示的全部东西。
@@ -64,6 +65,7 @@ export function useConversation(chatId: string) {
       replyTo: string | undefined,
       clientMessageId: string,
       deviceTargets?: TaskDeviceTarget[],
+      mentions?: GroupMention[],
     ) => {
       try {
         return await sendBody({
@@ -71,6 +73,7 @@ export function useConversation(chatId: string) {
           ...(replyTo && { replyTo }),
           ...(attachments.length > 0 && { attachments }),
           ...(deviceTargets && { deviceTargets }),
+          ...(mentions && { mentions }),
           clientMessageId,
         });
       } catch (error) {
@@ -113,6 +116,7 @@ export function useConversation(chatId: string) {
   const dir = useMemo<ConversationDirectory>(() => {
     return {
       meId,
+      ImDraft: ConversationImDraft,
       drafts: {
         id: draftId,
         open: setSelected,

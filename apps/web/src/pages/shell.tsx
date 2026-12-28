@@ -18,6 +18,9 @@ import { errorText } from "#lib/errors.ts";
 import { useLiveConnection, useLiveStatus } from "#lib/live/live.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
+import { useBriefing } from "#lib/briefing/queries.ts";
+import { BriefingView } from "#views/briefing.tsx";
+import { accountQueries } from "#lib/account/queries.ts";
 import { useSidebar } from "#lib/chats/sidebar.ts";
 import { chatQueries, useCreateChat } from "#lib/chats/queries.ts";
 import { fileQueries, uploadFile } from "#lib/files/queries.ts";
@@ -87,16 +90,25 @@ function useFavicon(bot: Bot | undefined) {
  */
 export function AppShell({ me }: { me: Member }) {
   useLiveConnection(me.id);
+  return (
+    <DeviceApprovalsShell memberId={me.id}>
+      <ConnectedShell me={me} />
+    </DeviceApprovalsShell>
+  );
+}
+
+function ConnectedShell({ me }: { me: Member }) {
   const live = useLiveStatus();
+  const briefing = useBriefing(me.id);
   const paths = usePaths();
   const navigate = useNavigate();
   const now = useNow(false);
   const bots = useQuery(botQueries.list());
+  const members = useQuery(accountQueries.members());
   // 地址在某个 Bot 的页面下时，标签页写它的名称、图标换成它的头像。
   const botMatch = useMatch("/bots/:botId/*");
   const currentBot = botMatch ? bots.data?.find((b) => b.id === botMatch.params.botId) : undefined;
   useFavicon(currentBot);
-  useNotifications(me, currentBot?.name);
   // 只在有 Bot 的头像变了时才变：`select` 的结果经过 TanStack Query 的结构共享，别的字段（如 `running`）变了时还是原来的数组，
   // 下面的 Map 也就不重建，全站的头像不跟着重画。
   const lookPairs = useQuery({
@@ -105,6 +117,9 @@ export function AppShell({ me }: { me: Member }) {
   }).data;
   const looks = useMemo(() => new Map(lookPairs), [lookPairs]);
   const chats = useQuery(chatQueries.list());
+  const groupMatch = useMatch("/chats/:chatId/*");
+  const currentGroup = chats.data?.find((chat) => chat.id === groupMatch?.params.chatId);
+  useNotifications(me, currentGroup?.kind === "group" ? currentGroup.name : currentBot?.name);
   const side = useSidebar(me.id);
   const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
   const createChat = useCreateChat();
@@ -118,6 +133,17 @@ export function AppShell({ me }: { me: Member }) {
   const sidebar = (
     <Sidebar
       bots={ready ? bots.data : undefined}
+      briefing={
+        <BriefingView
+          memberId={me.id}
+          chats={chats.data}
+          bots={bots.data}
+          data={briefing.data}
+          error={briefing.isError ? errorText(briefing.error) : undefined}
+          onRefresh={() => void briefing.refetch()}
+        />
+      }
+      members={members.data}
       chats={ready ? chats.data : undefined}
       side={side}
       search={{
@@ -157,14 +183,21 @@ export function AppShell({ me }: { me: Member }) {
             upload={uploadFile}
             onNewBot={() => setNewBot(true)}
           >
-            <DeviceApprovalsShell memberId={me.id}>
-              <Outlet />
-            </DeviceApprovalsShell>
+            <Outlet />
           </ChatSession>
           <NewBot open={newBot} onOpenChange={setNewBot} />
           <NewChatDialog
             open={newChat}
             onOpenChange={setNewChat}
+            meId={me.id}
+            members={
+              members.data
+                ? { data: members.data }
+                : {
+                    error: members.isError ? errorText(members.error) : undefined,
+                    onRetry: () => void members.refetch(),
+                  }
+            }
             bots={
               bots.data
                 ? { data: bots.data }

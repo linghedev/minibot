@@ -7,7 +7,9 @@ import {
   applyMention,
   activeSkill,
   applySkill,
+  beginMention,
   composerRecipients,
+  insertedMentions,
   mentionChoices,
   skillChoices,
 } from "./composer.logic.ts";
@@ -34,6 +36,16 @@ test("名称包含空格时继续搜索，输入正文后关闭选单", () => {
 
 test("只看光标前面的部分", () => {
   assert.deepEqual(activeMention("@db 看看", 3), { start: 0, query: "db" });
+});
+
+test("从按钮插入提及不会把光标后的正文替换掉", () => {
+  const { value, caret } = beginMention("请看看", 1, 1);
+  assert.deepEqual(applyMention(value, caret, activeMention(value, caret)!, "小李"), {
+    value: "请 @小李 看看",
+    caret: 6,
+  });
+  assert.deepEqual(beginMention("请 @", 3, 3), { value: "请 @", caret: 3 });
+  assert.deepEqual(beginMention("A@example.org", 0, 13), { value: "@", caret: 1 });
 });
 
 test("替换正在输入的提及并补空格，光标移到空格后", () => {
@@ -63,18 +75,49 @@ test("按大小写无关的名称查找，完全匹配和前缀排在前面，�
   assert.deepEqual(mentionChoices(bots, "没有", true), { matches: [], everyone: undefined });
 });
 
-test("全选有数量上限且须显式启用；按选单候选原样插入真实名称", () => {
+test("全选须显式启用，按选单候选原样插入所有的真实名称", () => {
   const members = [bots[2]!, bots[0]!];
   assert.equal(mentionChoices(members, "", undefined).everyone, undefined);
   assert.equal(mentionChoices(members.slice(0, 1), "", true).everyone, undefined);
-  const tooMany = Array.from({ length: 9 }, (_, i) => ({ name: `Bot ${i}` }));
-  assert.equal(mentionChoices(tooMany, "", true).everyone, undefined);
+  const many = Array.from({ length: 9 }, (_, i) => ({ name: `Bot ${i}` }));
+  assert.deepEqual(
+    mentionChoices(many, "全体 Bot", true).everyone,
+    many.map(({ name }) => name),
+  );
   const names = mentionChoices(members, "所有", true).everyone!;
   assert.deepEqual(names, ["研发", "DB"]);
   const value = "@所有 二组请看看";
   const next = applyMention(value, 3, { start: 0, query: "所有" }, names, bots);
   assert.deepEqual(findMentions(next.value, bots), ["dev", "db"]);
   assert.equal(next.value, "@研发 @DB\n 二组请看看");
+});
+
+test("点人或引用人的消息只通知人，点多个 Bot 按首次出现顺序去重", () => {
+  const fallback = {
+    botId: undefined,
+    leadBotId: "dev",
+    quotedBotId: undefined,
+    members: new Set(["db", "dev"]),
+  };
+  const mentions = insertedMentions(0, [{ kind: "member", id: "li", name: "「研发」" }]);
+  assert.deepEqual(mentions, [{ kind: "member", id: "li", start: 0, end: 5 }]);
+  assert.deepEqual(
+    composerRecipients("@「研发」", bots, { ...fallback, mentions, quotedBotId: "db" }),
+    { targets: [] },
+  );
+  assert.deepEqual(composerRecipients("明天见", bots, { ...fallback, quotedNonBot: true }), {
+    targets: [],
+  });
+  const mixed = insertedMentions(0, [
+    { kind: "bot", id: "db", name: "DB" },
+    { kind: "member", id: "li", name: "「研发」" },
+    { kind: "bot", id: "dev", name: "研发" },
+    { kind: "bot", id: "db", name: "DB" },
+  ]);
+  assert.deepEqual(
+    composerRecipients("@DB @「研发」 @研发 @DB", bots, { ...fallback, mentions: mixed }),
+    { targets: ["db", "dev"] },
+  );
 });
 
 test("群聊收件人依次按点名、群内引用和负责人，单聊始终交给当前 Bot", () => {

@@ -20,7 +20,7 @@ const items: Record<Section, { label: string; icon: IconName; keywords: string }
   models: {
     label: "模型提供方",
     icon: "board",
-    keywords: "默认模型 添加 接入 API key 账号登录 provider",
+    keywords: "默认模型 添加 接入 API key 账号登录 provider 用量 费用 token 提醒",
   },
   web: {
     label: "网页搜索与获取",

@@ -173,6 +173,7 @@ function MemberFields({
  */
 export function SettingsView({
   im,
+  usage,
   section,
   models,
   web,
@@ -191,6 +192,7 @@ export function SettingsView({
 }: {
   section: SettingsSection;
   im?: React.ReactNode;
+  usage: ReactNode;
   models: Loaded<ModelSettings>;
   web: Loaded<WebFieldsProps>;
   team: Loaded<TeamSettings>;
@@ -209,9 +211,12 @@ export function SettingsView({
   return (
     <SettingsContent section={section}>
       {(section === "general" || section === "models") && (
-        <Section title="模型" source={models}>
-          {(data) => <ModelFields {...data} overview={section === "general"} />}
-        </Section>
+        <>
+          <Section title="模型" source={models}>
+            {(data) => <ModelFields {...data} usage={usage} overview={section === "general"} />}
+          </Section>
+          {!("data" in models) && usage}
+        </>
       )}
       {section === "general" && (
         <>

@@ -2,9 +2,10 @@
  * 一条对话尚未发送的内容。上传和发送由草稿持有，切走时输入框只取消订阅，切回来能看见最终结果。
  * 原文件只留到上传成功，图片预览留到移除或发送成功。退出登录、删除对话时由外框统一释放。
  */
-import type { MessageReference, TaskDeviceTarget } from "@minibot/protocol/api";
+import type { GroupMention, MessageReference, TaskDeviceTarget } from "@minibot/protocol/api";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { randomId } from "#lib/id.ts";
+import { editMentions, moveMentions } from "./mentions.ts";
 import {
   admit,
   attachmentIds,
@@ -22,21 +23,23 @@ type Snapshot = {
   pending: boolean;
   error?: string | undefined;
   unconfirmed?: boolean | undefined;
-  attempt?: { id: string; payload: string } | undefined;
+  attempt?: { id: string; payload: string; text: string } | undefined;
   reference?: MessageReference | undefined;
   action?: string | undefined;
   review?: boolean | undefined;
   autoMention?: string | undefined;
+  selected?: GroupMention[] | undefined;
   deviceTargets?: TaskDeviceTarget[] | undefined;
 };
 
-/** 原文由服务端读取。发送结果不明确时，同一份正文、附件、引用和设备范围继续使用同一个请求 id。 */
+/** 原文由服务端读取。发送结果不明确时，同一份正文、附件、提及、引用和设备范围继续使用同一个请求 id。 */
 export type Send = (
   text: string,
   attachments: string[],
   replyTo: string | undefined,
   clientMessageId: string,
   deviceTargets?: TaskDeviceTarget[],
+  mentions?: GroupMention[],
 ) => Promise<unknown> | void;
 
 /** 建一个只在当前页面内存里保存的草稿。设计稿可以传入几份示例附件。 */
@@ -120,10 +123,21 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
         reference && (!state.value || state.value === state.autoMention) ? mention : undefined;
       const value = autoMention ?? (state.value === state.autoMention ? "" : state.value);
       if (value !== state.value) revision++;
-      update({ reference, value, autoMention });
+      update({
+        reference,
+        value,
+        autoMention,
+        ...(value !== state.value && { selected: undefined }),
+      });
     },
     // 预填内容由成员确认后发送，不能混入旧草稿的文字、附件或群聊提及。
-    prepare(action: string, value: string, reference?: MessageReference, review = false) {
+    prepare(
+      action: string,
+      value: string,
+      reference?: MessageReference,
+      review = false,
+      selected?: GroupMention[],
+    ) {
       if (state.pending) return false;
       if (
         state.value ||
@@ -135,7 +149,16 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
         previous.push(state);
       focus = true;
       revision++;
-      state = { action, value, reference, review, pending: false, attached: [], notices: [] };
+      state = {
+        action,
+        value,
+        reference,
+        review,
+        selected,
+        pending: false,
+        attached: [],
+        notices: [],
+      };
       update({});
       return true;
     },
@@ -146,9 +169,10 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       resume();
     },
     hasSaved: () => previous.length > 0,
-    change(value: string) {
+    change(value: string, caret?: number, inserted?: GroupMention[]) {
       revision++;
-      update({ value, autoMention: undefined });
+      const selected = editMentions(state.value, value, state.selected, caret, inserted);
+      update({ value, selected, autoMention: undefined });
     },
     attach(files: readonly File[], upload: Uploader) {
       const { accepted, notices } = admit(state.attached.length, files);
@@ -171,7 +195,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       dispatch({ type: "retry", key: item.key });
       void start(item.key, source.file, upload);
     },
-    async send(onSend: Send) {
+    async send(onSend: Send, mentions?: GroupMention[]) {
       const text = state.value.trim();
       const sent = state.attached;
       if (state.pending || !canSend(text, sent)) return;
@@ -179,12 +203,15 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
       const version = revision;
       const ids = attachmentIds(sent);
       const { deviceTargets } = state;
-      const payload = JSON.stringify([text, ids, reference?.id, deviceTargets]);
+      const payload = JSON.stringify([text, ids, reference?.id, deviceTargets, mentions]);
       const attempt =
-        state.attempt?.payload === payload ? state.attempt : { id: randomId(), payload };
-      update({ pending: true, error: undefined, unconfirmed: undefined, attempt });
+        state.attempt?.payload === payload ? state.attempt : { id: randomId(), payload, text };
+      // 回执丢失时，手动输入的称呼也按首次发送时的编号重试。
+      const selected =
+        mentions && moveMentions(mentions, state.value.length - state.value.trimStart().length);
+      update({ pending: true, error: undefined, unconfirmed: undefined, attempt, selected });
       try {
-        await onSend(text, ids, reference?.id, attempt.id, deviceTargets);
+        await onSend(text, ids, reference?.id, attempt.id, deviceTargets, mentions);
       } catch (error) {
         const rejected =
           error instanceof ApiFailure &&
@@ -212,7 +239,7 @@ export function createDraft(initial: readonly PendingAttachment[] = []) {
         deviceTargets: undefined,
         attached,
         ...(reference && reference === state.reference && { reference: undefined }),
-        ...(sameText && { value: "" }),
+        ...(sameText && { value: "", selected: undefined }),
         ...(state.attached === sent && { notices: [] }),
       });
     },

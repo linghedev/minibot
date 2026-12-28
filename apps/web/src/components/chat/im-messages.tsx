@@ -19,7 +19,7 @@ import { useAction } from "#lib/use-action.ts";
 import { usePaths } from "#lib/paths.ts";
 import { formatTime } from "#lib/text/format.ts";
 import { schemaProblem } from "#lib/form.ts";
-import { deliverySummary } from "./im-messages.logic.ts";
+import { deliverySummary, receiptStates as states } from "./im-messages.logic.ts";
 
 /** 按网页消息编号分组，网页重跑不会覆盖之前的回执。 */
 export type ImConversation = {
@@ -48,16 +48,6 @@ export function ImOrigin({ message, im }: { message: Message; im: ImConversation
   );
 }
 
-const states = {
-  queued: "发送中",
-  sending: "发送中",
-  sent: "已发送",
-  failed: "发送失败",
-  retry: "发送失败，正在重试",
-  cancelled: "已取消发送",
-  unknown: "送达未知",
-};
-
 function Receipt({ row, im }: { row: ImReceipt; im: ImConversation }) {
   const [confirm, ask] = useState(false);
   const retry = useAction(() => im.retry(row.id));
@@ -70,7 +60,8 @@ function Receipt({ row, im }: { row: ImReceipt; im: ImConversation }) {
         {row.file ? "文件 · " + row.file : row.text}
       </p>
       {row.reason && <p>{row.reason}</p>}
-      {(row.state === "failed" || row.state === "unknown") &&
+      {!row.draftId &&
+        (row.state === "failed" || row.state === "unknown") &&
         (confirm ? (
           <div className="space-y-1">
             <p>

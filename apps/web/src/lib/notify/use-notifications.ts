@@ -3,7 +3,8 @@
  * 写什么、要不要合并由 `notify.ts` 的纯函数决定，这里只接浏览器：`Notification`、`localStorage`、Web Locks、焦点和可见性。
  *
  * 什么时候弹：
- * - `run` 事件里任务结束（完成、失败、已停止），不论在哪个对话、谁触发的（自己触发的也弹：人已经切到别的窗口了）；
+ * - 只在自己参与的群聊中，其他成员点名或引用自己时提醒。
+ * - `run` 事件里参与的对话任务结束（完成、失败、已停止），不论谁触发的；
  * - Bot 名义的、带触发标记、没有任务的消息：例行任务这次没能执行（没有机器、机器离线、没有模型），也是一次结果；
  * - `part` 事件里出现一张 `waiting` 的凭证卡片。
  * 回复的内容先从消息缓存里找，这个对话没取过时向 server 取最新的一页。
@@ -12,16 +13,25 @@
  * 弹之前看一眼；几个标签页同时收到同一条事件时，用 Web Locks 排队，已经通知过的标记存在 `localStorage` 里，只弹一次。
  */
 import type { Chat, Member, Message, ServerEvent } from "@minibot/protocol/api";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  isCancelledError,
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { api } from "#lib/api.ts";
+import { ApiFailure } from "#lib/errors.ts";
+import { accountQueries } from "#lib/account/queries.ts";
+import { participates } from "#lib/chats/groups.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { subscribeLive } from "#lib/live/live.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 import { notificationsOn, setNotifyMember } from "./prefs.ts";
 import {
   type Burst,
+  memberNotice,
   NO_BURST,
   type NotifyContent,
   planNotice,
@@ -74,10 +84,10 @@ function someTabInForeground(): boolean {
 }
 
 // 几个标签页之间排队：没有 Web Locks 时直接执行。
-async function exclusive(work: () => void) {
+async function exclusive(work: () => Promise<void>) {
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
   if (!locks) return work();
-  await locks.request("minibot-notify", async () => work());
+  await locks.request("minibot-notify", work);
 }
 
 async function findMessage(
@@ -98,24 +108,54 @@ async function findMessage(
   return { message, around: page.messages };
 }
 
-/** 一条事件要不要弹通知、弹什么。不弹时返回 `undefined`。 */
-async function contentFor(
+// 进退群、发消息可能紧挨着送达。前一次加载被取消时等待接替它的名单，换账号则直接退出。
+async function currentChat(client: QueryClient, chatId: string, memberId: string) {
+  const list = chatQueries.list();
+  while (true) {
+    const session = client.getQueryData(accountQueries.session().queryKey);
+    if (session?.state !== "signedIn" || session.member.id !== memberId) return;
+    const state = client.getQueryState(list.queryKey);
+    if (state?.data && state.fetchStatus === "idle" && !state.isInvalidated) {
+      const chat = state.data.find((item) => item.id === chatId);
+      return chat && participates(chat, memberId) ? chat : undefined;
+    }
+    try {
+      await client.fetchQuery({ ...list, staleTime: 0 });
+    } catch (error) {
+      if (
+        !isCancelledError(error) ||
+        client.getQueryState(list.queryKey)?.fetchStatus !== "fetching"
+      )
+        throw error;
+    }
+  }
+}
+
+/** 按当前登录账号和最新群名单决定是否通知，必要时等加载完成或补取消息。 */
+export async function contentFor(
   client: QueryClient,
   event: ServerEvent,
+  memberId: string,
 ): Promise<NotifyContent | undefined> {
-  const chats = client.getQueryData<Chat[]>(chatQueries.list().queryKey);
+  if (
+    event.type !== "run" &&
+    event.type !== "message" &&
+    !(event.type === "part" && event.part.kind === "secret" && event.part.state === "waiting")
+  )
+    return;
+  if (event.type === "run" && (event.run.status === "running" || event.run.status === "lost"))
+    return;
+  if (event.type === "message" && event.message.run) return;
+  const chatId = event.type === "message" ? event.message.chatId : event.chatId;
+  const current = await currentChat(client, chatId, memberId);
+  if (!current) return;
   const bots = client.getQueryData<{ id: string; name: string }[]>(botQueries.list().queryKey);
   const botName = (id: string) => bots?.find((b) => b.id === id)?.name ?? "Bot";
-  const chatName = (chatId: string) => {
-    const chat = chats?.find((c) => c.id === chatId);
-    return chat?.kind === "group" ? chat.name : undefined;
-  };
-  const forReply = (reply: Message, around: readonly Message[]) => {
+  const forReply = (chat: Chat, reply: Message, around: readonly Message[]) => {
     const trigger =
       reply.fireId === undefined
         ? undefined
         : around.find((m) => m.fireId === reply.fireId && m.author.kind === "routine");
-    const chat = chatName(reply.chatId);
     return runNotice({
       botName: botName(reply.author.id),
       ...(trigger?.author.kind === "routine" && { routineName: trigger.author.name }),
@@ -123,27 +163,49 @@ async function contentFor(
         trigger.author.botId !== reply.author.id && {
           routineOwner: botName(trigger.author.botId),
         }),
-      ...(chat !== undefined && { chatName: chat }),
+      ...(chat.kind === "group" && { chatName: chat.name }),
       reply,
     });
   };
 
   if (event.type === "run") {
-    if (event.run.status === "running" || event.run.status === "lost") return undefined;
-    const { message, around } = await findMessage(client, event.chatId, event.messageId);
-    if (!message) return undefined;
-    return forReply({ ...message, run: event.run }, around);
+    let found: Awaited<ReturnType<typeof findMessage>> | undefined;
+    try {
+      found = await findMessage(client, event.chatId, event.messageId);
+    } catch (error) {
+      // 断网或服务暂时不可用时仍可用已收到的任务状态。账号失效、群被删等明确拒绝不通知。
+      if (!(error instanceof ApiFailure)) throw error;
+      if (error.status !== 0 && error.status < 500) return;
+    }
+    const latest = await currentChat(client, chatId, memberId);
+    if (!latest) return;
+    if (found?.message?.run?.id === event.run.id)
+      return forReply(latest, { ...found.message, run: event.run }, found.around);
+    // 长任务的回复可能已不在最新一页，或原位置已属于重试任务，不能拿另一次的正文作摘要。
+    return runNotice({
+      botName: botName(event.botId),
+      ...(latest.kind === "group" && { chatName: latest.name }),
+      reply: { id: event.messageId, chatId, run: event.run, parts: [] },
+    });
   }
   if (event.type === "message") {
     const m = event.message;
+    if (m.author.kind === "member") {
+      const members = client.getQueryData(accountQueries.members().queryKey);
+      return memberNotice(
+        current,
+        m,
+        memberId,
+        members?.find((person) => person.id === m.author.id)?.name ?? "团队成员",
+      );
+    }
     if (m.author.kind !== "bot" || m.run || m.fireId === undefined) return undefined;
     const { around } = await findMessage(client, m.chatId, m.id);
-    return forReply(m, around);
+    return forReply(current, m, around);
   }
   if (event.type === "part" && event.part.kind === "secret" && event.part.state === "waiting") {
     const { message } = await findMessage(client, event.chatId, event.messageId);
-    const chat = chats?.find((c) => c.id === event.chatId);
-    const botId = message?.author.id ?? (chat?.kind === "bot" ? chat.botId : undefined);
+    const botId = message?.author.id ?? (current.kind === "bot" ? current.botId : undefined);
     return secretNotice({
       botName: botId ? botName(botId) : "Bot",
       chatId: event.chatId,
@@ -171,7 +233,7 @@ export function useNotifications(me: Member, pageTitle?: string): void {
       const chat = client
         .getQueryData<Chat[]>(chatQueries.list().queryKey)
         ?.find((c) => c.id === chatId);
-      if (!chat) return;
+      if (!chat || !participates(chat, me.id)) return;
       // 要滚到某条消息时（任务结果或凭证卡片）带上它：不在最新一页里时对话页会往前取，直到它出来。
       if (focus) {
         const page =
@@ -186,7 +248,7 @@ export function useNotifications(me: Member, pageTitle?: string): void {
 
   useEffect(() => setNotifyMember(me.id), [me.id]);
 
-  const title = unreadTitle(pageTitle ?? BASE_TITLE, chats.data);
+  const title = unreadTitle(pageTitle ?? BASE_TITLE, chats.data, me.id);
   useEffect(() => {
     document.title = title;
   }, [title]);
@@ -219,31 +281,46 @@ export function useNotifications(me: Member, pageTitle?: string): void {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const notifiedKey = `${NOTIFIED_KEY}.${me.id}`;
+    const burstKey = `${BURST_KEY}.${me.id}`;
+    const currentMember = () => {
+      const session = client.getQueryData(accountQueries.session().queryKey);
+      return active && session?.state === "signedIn" && session.member.id === me.id;
+    };
     const show = (content: NotifyContent) =>
-      exclusive(() => {
-        if (someTabInForeground()) return;
-        const seen = rememberNotified(readJson<string[]>(NOTIFIED_KEY, []), content.tag);
+      exclusive(async () => {
+        const chat = await currentChat(client, content.chatId, me.id);
+        if (!currentMember() || !chat || !notificationsOn() || someTabInForeground()) return;
+        const seen = rememberNotified(readJson<string[]>(notifiedKey, []), content.tag);
         if (!seen) return;
-        writeJson(NOTIFIED_KEY, seen);
-        const plan = planNotice(readJson<Burst>(BURST_KEY, NO_BURST), content, Date.now());
-        writeJson(BURST_KEY, plan.next);
+        const plan = planNotice(readJson<Burst>(burstKey, NO_BURST), content, Date.now());
         const notification = new Notification(plan.show.title, {
           body: plan.show.body,
-          tag: plan.show.tag,
+          tag: `${me.id}-${plan.show.tag}`,
         });
+        writeJson(notifiedKey, seen);
+        writeJson(burstKey, plan.next);
         notification.addEventListener("click", () => {
+          notification.close();
+          if (!currentMember()) return;
           window.focus();
           open.current(plan.show);
-          notification.close();
         });
       });
-    return subscribeLive({
+    const unsubscribe = subscribeLive({
       onEvent: (event) => {
-        if (!notificationsOn() || inForeground()) return;
-        contentFor(client, event)
+        if (!notificationsOn() || inForeground() || !currentMember()) return;
+        contentFor(client, event, me.id)
           .then((content) => content && show(content))
-          .catch((error: unknown) => console.error("弹通知失败：", error));
+          .catch((error: unknown) => {
+            if (!isCancelledError(error)) console.error("弹通知失败：", error);
+          });
       },
     });
-  }, [client]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [client, me.id]);
 }

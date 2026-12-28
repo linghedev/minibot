@@ -27,6 +27,7 @@ import { useModelLogin } from "#lib/settings/use-model-login.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ResetLink } from "#views/settings/account.tsx";
 import { ImPanel } from "./im.tsx";
+import { UsagePanel } from "./usage.tsx";
 import { SettingsView } from "#views/settings/settings.tsx";
 
 // 浏览器认识的全部 IANA 时区名。有的浏览器不列 UTC，补上。
@@ -75,6 +76,7 @@ export function SettingsPage({ section }: { section: SettingsSection }) {
   return (
     <SettingsView
       im={<ImPanel bots={bots.data} />}
+      usage={<UsagePanel />}
       section={section}
       web={
         settings.data

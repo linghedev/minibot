@@ -4,7 +4,7 @@
 import type { SessionState } from "@minibot/protocol/api";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiFailure, isUnauthorized } from "./errors.ts";
-import { accountQueries } from "#lib/account/queries.ts";
+import { accountQueries, watchAccountQueries } from "#lib/account/queries.ts";
 
 /**
  * 建请求缓存。
@@ -31,5 +31,6 @@ export function createQueryClient(): QueryClient {
       },
     },
   });
+  watchAccountQueries(client);
   return client;
 }

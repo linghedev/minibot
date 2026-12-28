@@ -28,6 +28,24 @@ test("消息搜索用对话编号定位 Bot，同名群聊分别保留", () => {
   assert.equal(byId.size, 3);
 });
 
+test("退出群聊后侧栏仍能找到群，服务端或本机残留的未读不显示", () => {
+  const group: Chat = {
+    id: "g",
+    kind: "group",
+    name: "讨论",
+    unread: true,
+    excludedUserIds: ["me"],
+  };
+  const prefs = new Map([["g", { pinned: true, unread: true }]]);
+  const observer = sidebarItems([], [group], prefs, "me")[0]!;
+  assert.equal(observer.observing, true);
+  assert.equal(observer.unread, false);
+  assert.equal(observer.group, group);
+  const current = sidebarItems([], [group], prefs, "other")[0]!;
+  assert.equal(current.observing, false);
+  assert.equal(current.unread, true);
+});
+
 test("置顶和隐藏的对话只出现一次，取消后回原组，同名群聊按 id 区分", () => {
   const prefs = readPreferences(
     JSON.stringify([

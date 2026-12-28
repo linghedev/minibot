@@ -106,6 +106,7 @@ test("查询失败不影响普通对话，指定范围后不得丢失离线、�
   const connected = directChoices(personal, shared);
   assert.equal(taskDeviceProblem(undefined, undefined, false, true), undefined);
   assert.equal(taskDeviceProblem([], undefined, true, false), undefined);
+  assert.equal(taskDeviceProblem([], undefined, false, false), undefined);
   assert.equal(taskDeviceProblem(selected, connected, true, false), undefined);
   assert.match(taskDeviceProblem(selected, undefined, true, false)!, /设备列表/);
   assert.match(taskDeviceProblem(selected, connected, true, true)!, /补充消息/);

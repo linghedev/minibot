@@ -335,6 +335,49 @@ test("run：重试原地换掉失败正文，翻页重放不会清空新进度�
   });
 });
 
+test("run：执行中逐条更新插话回执和上下文占用，重放相同记录不替换消息", () => {
+  const key = chatQueries.messages("c").queryKey;
+  const m = reply("m1", 1);
+  const c = fakeCache({ [k(key)]: loaded(m) });
+  const current = () => flattenMessages(c.get(key))[0]!;
+  function receive(run: NonNullable<Message["run"]>) {
+    applyEvent(c.cache, { type: "run", chatId: "c", messageId: m.id, botId: "a", run });
+    assert.deepEqual(current().run, run);
+  }
+  for (const state of ["pending", "accepted", "applied"] as const) {
+    receive({ ...m.run!, inputs: [{ messageId: "m2", state }] });
+  }
+  const active = current().run!;
+  const context = {
+    kind: "main" as const,
+    request: 1,
+    window: 8000,
+    system: 60,
+    tools: 20,
+    history: 30,
+    results: 0,
+    images: 0,
+    reserved: 500,
+    estimated: 110,
+    input: 112,
+    output: 12,
+    cacheRead: 0,
+    cacheWrite: 0,
+    elapsedMs: 250,
+    compactions: 0,
+    searches: 0,
+    matches: 0,
+    reads: 0,
+    readHits: 0,
+    warnings: 0,
+  };
+  receive({ ...active, context });
+  receive({ ...active, context: { ...context, request: 2, input: 132 } });
+  const last = current();
+  receive(structuredClone(last.run!));
+  assert.equal(current(), last);
+});
+
 test("run：任务仍在执行时也同步自动重试的倒计时", () => {
   const key = chatQueries.messages("c").queryKey;
   const m = reply("m1", 1);

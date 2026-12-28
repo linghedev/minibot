@@ -9,11 +9,21 @@ import type { Chat, Message, ServerEvent, SessionState } from "@minibot/protocol
 import { accountQueries } from "#lib/account/queries.ts";
 import type { EventCache } from "#lib/live/events.ts";
 import { chatQueries } from "./queries.ts";
+import { participates } from "./groups.ts";
 
-function patchChat(cache: EventCache, chatId: string, update: (chat: Chat) => Chat) {
+function patchChat(
+  cache: EventCache,
+  chatId: string,
+  update: (chat: Chat) => Chat,
+  me = meOf(cache),
+) {
   cache.setQueryData<Chat[]>(chatQueries.list().queryKey, (chats) => {
     if (!chats?.some((c) => c.id === chatId)) return undefined;
-    return chats.map((c) => (c.id === chatId ? update(c) : c));
+    return chats.map((c) => {
+      if (c.id !== chatId) return c;
+      if (!participates(c, me)) return c.unread ? { ...c, unread: false } : c;
+      return update(c);
+    });
   });
 }
 
@@ -49,8 +59,17 @@ export function makesUnread(message: Message, meId: string | undefined): boolean
 
 /** 收到一条新消息：不是当前成员自己发的就把那条对话标成未读（正在看、滚动在底部的对话由页面随后标记已读）。 */
 export function markUnread(cache: EventCache, message: Message): void {
-  if (!makesUnread(message, meOf(cache))) return;
-  patchChat(cache, message.chatId, (chat) => (chat.unread ? chat : { ...chat, unread: true }));
+  const me = meOf(cache);
+  if (!makesUnread(message, me)) return;
+  patchChat(
+    cache,
+    message.chatId,
+    (chat) =>
+      chat.unread || (chat.readAt ?? -1) >= (message.run?.endedAt ?? message.createdAt)
+        ? chat
+        : { ...chat, unread: true },
+    me,
+  );
 }
 
 /** 收到 `run` 事件：任务结束（完成、失败、已停止）时，它的回复这时才算一条新消息，对话标成未读。 */
@@ -59,7 +78,11 @@ export function markRunEnded(
   event: Extract<ServerEvent, { type: "run" }>,
 ): void {
   if (event.run.status === "running" || event.run.status === "lost") return;
-  patchChat(cache, event.chatId, (chat) => (chat.unread ? chat : { ...chat, unread: true }));
+  patchChat(cache, event.chatId, (chat) =>
+    chat.unread || (event.run.endedAt !== undefined && (chat.readAt ?? -1) >= event.run.endedAt)
+      ? chat
+      : { ...chat, unread: true },
+  );
 }
 
 /** 标记已读的请求发出时先在本地消掉，不等 `read` 事件。server 算出来仍是未读时，事件会把它改回来。 */

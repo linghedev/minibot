@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "#components/ui/dropdown-menu.tsx";
 import { usePaths } from "#lib/paths.ts";
+import { referenceAuthor } from "#lib/chats/messages.ts";
 import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 import { workspaceStatus } from "#lib/bots/workspace.ts";
@@ -38,13 +39,7 @@ export function QuotedMessage({
   chatId: string;
 }) {
   const paths = usePaths();
-  const author = reference.author;
-  const name =
-    author.kind === "member"
-      ? (dir.members.get(author.id)?.name ?? "已离开的成员")
-      : author.kind === "routine"
-        ? author.name
-        : (dir.bots.get(author.id)?.name ?? "已删除的 Bot");
+  const name = referenceAuthor(reference, dir);
   const bot = !group && [...dir.bots.values()].find((item) => item.chatId === chatId);
   return (
     <Link
@@ -166,7 +161,13 @@ export function MessageActions({
   const original = author.kind === "bot" ? message.reference : undefined;
   const ref = text ? messageReference(message) : undefined;
   const canRegenerate =
-    bot && author.kind === "bot" && !failed && (!group || groupBotIds?.has(bot.id));
+    bot &&
+    author.kind === "bot" &&
+    !failed &&
+    !message.run?.independent &&
+    !message.mentions?.length &&
+    (!group || groupBotIds?.has(bot.id));
+  const mayPost = !group || dir.group?.joined !== false;
   const prepare = (label: string, value: string, regenerate = false) => {
     const hint =
       regenerate && !original ? "请核对原任务的具体要求。如果信息不足，先问我。确认后，" : "请";
@@ -178,6 +179,9 @@ export function MessageActions({
         mention + hint + value,
         regenerate ? (original ?? ref) : ref,
         regenerate,
+        mention && bot
+          ? [{ kind: "bot", id: bot.id, start: 0, end: mention.length - 1 }]
+          : undefined,
       )
     ) {
       setBusy(true);
@@ -217,46 +221,50 @@ export function MessageActions({
             <Icon name={copy === "已复制" ? "check" : "copy"} />
           </Button>
           {copy && <span role="status">{copy}</span>}
-          <Button variant="ghost" size="sm" onClick={() => draft.quote(ref)}>
-            引用回复
-          </Button>
-          <DropdownMenu open={open} onOpenChange={setOpen}>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="更多消息操作">
-                …
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align={self ? "end" : "start"}>
-              <DropdownMenuItem
-                onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
-              >
-                继续处理
-              </DropdownMenuItem>
-              {canRegenerate && (
+          {mayPost && (
+            <Button variant="ghost" size="sm" onClick={() => draft.quote(ref)}>
+              引用回复
+            </Button>
+          )}
+          {mayPost && (!group || !!groupBotIds?.size) && (
+            <DropdownMenu open={open} onOpenChange={setOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="更多消息操作">
+                  …
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align={self ? "end" : "start"}>
+                <DropdownMenuItem
+                  onSelect={() => prepare("继续处理", "基于这条消息继续处理，具体要求是：")}
+                >
+                  继续处理
+                </DropdownMenuItem>
+                {canRegenerate && (
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      prepare("重新生成", "重新生成一份回复，不要重复执行已经完成的操作。", true)
+                    }
+                  >
+                    重新生成
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onSelect={() =>
-                    prepare("重新生成", "重新生成一份回复，不要重复执行已经完成的操作。", true)
+                    prepare("创建例行任务", "将这条消息里的工作设为例行任务，执行时间是：")
                   }
                 >
-                  重新生成
+                  创建例行任务
                 </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                onSelect={() =>
-                  prepare("创建例行任务", "将这条消息里的工作设为例行任务，执行时间是：")
-                }
-              >
-                创建例行任务
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  prepare("保存为技能", "把这条消息里的做法整理并保存为可复用的技能。")
-                }
-              >
-                保存为技能
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    prepare("保存为技能", "把这条消息里的做法整理并保存为可复用的技能。")
+                  }
+                >
+                  保存为技能
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       )}
     </>

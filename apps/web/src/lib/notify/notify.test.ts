@@ -5,6 +5,7 @@ import {
   BURST_MAX,
   BURST_MS,
   firstParagraph,
+  memberNotice,
   NO_BURST,
   notifySupport,
   planNotice,
@@ -51,6 +52,44 @@ test("标签页标题：有未读时前面写未读对话的条数", () => {
   );
 });
 
+test("群聊只按原始编号通知实际在群的人。同名 Bot、自己的消息和旁观者都不提醒", () => {
+  const group: Chat = {
+    kind: "group",
+    id: "c1",
+    name: "市集",
+    unread: true,
+    memberUserIds: ["a", "b"],
+  };
+  const message: Message = {
+    id: "m",
+    chatId: "c1",
+    createdAt: 10,
+    author: { kind: "member", id: "b" },
+    parts: [text("@小李 明天见")],
+    mentions: [{ kind: "member", id: "a", start: 0, end: 3 }],
+  };
+  const notice = memberNotice(group, message, "a", "小赵");
+  assert.equal(notice?.title, "小赵在「市集」里提到了你");
+  assert.deepEqual(notice?.focus, { messageId: "m" });
+  assert.equal(memberNotice(group, message, "b", "小赵"), undefined);
+  const botMention: Message = {
+    ...message,
+    mentions: [{ kind: "bot", id: "a", start: 0, end: 3 }],
+  };
+  assert.equal(memberNotice(group, botMention, "a", "小赵"), undefined);
+  const exited = { ...group, memberUserIds: ["b"] };
+  assert.equal(memberNotice(exited, message, "a", "小赵"), undefined);
+  assert.equal(unreadTitle(group.name, [exited], "a"), group.name);
+  assert.equal(unreadTitle(group.name, [group], "a"), "(1) 市集");
+  const response: Message = {
+    ...message,
+    mentions: [],
+    parts: [text("收到")],
+    reference: { id: "old", author: { kind: "member", id: "a" }, text: "明天见" },
+  };
+  assert.equal(memberNotice(group, response, "a", "小赵")?.title, "小赵在「市集」里回复了你");
+});
+
 test("回复的第一段：跳过空段和代码块，去掉 Markdown 记号，最多 80 个字", () => {
   assert.equal(
     firstParagraph([text("\n\n## 结论\n磁盘 `/data` 满了\n\n后面")]),
@@ -70,7 +109,7 @@ test("任务结束的通知：标题是 Bot 的名称，内容是状态、耗时
   assert.deepEqual(runNotice({ botName: "file-server", reply: reply() }), {
     title: "file-server",
     body: "已完成 · 48 秒\n磁盘用了 82%。",
-    tag: "minibot-m1",
+    tag: "minibot-run-r1",
     chatId: "c1",
     focus: { messageId: "m1" },
   });
@@ -143,10 +182,25 @@ test("一下子来很多时：窗口里前几条单独弹，之后合成一条�
     shown.push(plan.show.tag);
   }
   assert.deepEqual(shown, ["t0", "t1", "t2", SUMMARY_TAG, SUMMARY_TAG]);
-  const last = planNotice(burst, content(9), 1_000_010);
-  assert.equal(last.show.body, "还有 3 条新的结果，最新一条：Bot9");
+  const last = planNotice(burst, { ...content(9), focus: { messageId: "m" } }, 1_000_010);
+  assert.equal(last.show.body, "还有 3 条新消息，最新一条：Bot9");
   assert.equal(last.show.chatId, "c9");
+  assert.deepEqual(last.show.focus, { messageId: "m" });
   assert.equal(planNotice(last.next, content(10), 1_000_000 + BURST_MS).show.tag, "t10");
+});
+
+test("原地重试每一次结果分别去重，点击时都定位原消息", () => {
+  const failed = runNotice({
+    botName: "编辑",
+    reply: reply({
+      run: { id: "first", status: "failed", startedAt: 1, endedAt: 11 },
+    }),
+  })!;
+  const success = runNotice({ botName: "编辑", reply: reply() })!;
+  const seen = rememberNotified([], failed.tag)!;
+  assert.equal(rememberNotified(seen, failed.tag), undefined);
+  assert.deepEqual(rememberNotified(seen, success.tag), [failed.tag, success.tag]);
+  assert.deepEqual(failed.focus, success.focus);
 });
 
 test("同一个标记只通知一次，最多记 max 个", () => {

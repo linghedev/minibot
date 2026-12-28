@@ -32,6 +32,8 @@ import { useAction } from "#lib/use-action.ts";
 import { cn } from "#lib/utils.ts";
 
 import { scheduleText } from "#lib/routines/routines.ts";
+import { watchSummary } from "./routine-history.logic.ts";
+
 const DEVICE_DEPENDENCY = {
   authorized: { label: "已授权", variant: "success" },
   offline: { label: "设备离线", variant: "default" },
@@ -72,6 +74,7 @@ function RoutineCard({
   now,
   onToggle,
   onTrigger,
+  onHistory,
   onDelete,
 }: {
   routine: Routine;
@@ -80,12 +83,25 @@ function RoutineCard({
   mentions: ReadonlySet<string>;
   now: number;
   onToggle: (enabled: boolean) => Promise<unknown> | void;
-  onTrigger: () => Promise<unknown> | void;
+  onTrigger: () => Promise<"quiet" | void> | void;
+  onHistory: () => void;
   onDelete: () => Promise<unknown> | void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const toggle = useAction(onToggle);
-  const trigger = useAction(onTrigger);
+  const [quiet, setQuiet] = useState(false);
+  const trigger = useAction(async () => setQuiet((await onTrigger()) === "quiet"));
+  const action = routine.missedOnce
+    ? trigger.pending
+      ? "正在补跑"
+      : "补跑一次"
+    : routine.watch
+      ? trigger.pending
+        ? "正在检查"
+        : "立即检查"
+      : trigger.pending
+        ? "正在触发"
+        : "立即触发";
   const remove = useAction(onDelete);
   const error = toggle.error ?? trigger.error;
   const dim = !routine.enabled && "opacity-55";
@@ -102,7 +118,7 @@ function RoutineCard({
             dim,
           )}
         />
-        <CardTitle className={cn(dim)}>{routine.name}</CardTitle>
+        <CardTitle className={cn("min-w-0 wrap-anywhere", dim)}>{routine.name}</CardTitle>
         {routine.schedule && (
           <Badge variant="outline" className={cn(dim)}>
             {routine.schedule.kind === "once" ? "一次性" : "定时"}
@@ -113,20 +129,41 @@ function RoutineCard({
             webhook
           </Badge>
         )}
-        <label className="ml-auto flex items-center gap-2 text-label-md text-muted-foreground">
-          {routine.enabled ? "已启用" : "已停用"}
-          <Switch
-            checked={routine.enabled}
-            disabled={toggle.pending}
-            onCheckedChange={(enabled) => void toggle.run(enabled)}
-          />
-        </label>
+        {routine.missedOnce && !routine.webhook ? (
+          <span className="ml-auto text-label-md text-muted-foreground">
+            {routine.missedOnce.claimed ? "已补跑" : "已错过"}
+          </span>
+        ) : (
+          <label className="ml-auto flex items-center gap-2 text-label-md text-muted-foreground">
+            {routine.enabled ? (routine.watch ? "正在监控" : "已启用") : "已停用"}
+            <Switch
+              checked={routine.enabled}
+              disabled={toggle.pending}
+              onCheckedChange={(enabled) => void toggle.run(enabled)}
+            />
+          </label>
+        )}
       </CardHeader>
       <div className={cn("flex flex-col gap-3", dim)}>
         <p className="text-body-sm whitespace-pre-wrap">
           <InlineText text={routine.instruction} mentions={mentions} />
         </p>
         {routine.webhook && <CopyField value={routine.webhook} label="复制链接" />}
+        {routine.watch && (
+          <p className="text-label-md wrap-anywhere text-muted-foreground">
+            {watchSummary(routine.watch)}
+            {routine.enabled && (
+              <span className="mt-1 block">
+                {routine.watchState?.baselineAt === undefined
+                  ? "等待首次成功检查建立基准"
+                  : `已建立基准 · ${formatTime(routine.watchState.baselineAt, now)}`}
+                {routine.watchState?.failed && (
+                  <span className="text-attention"> · 上次检查失败</span>
+                )}
+              </span>
+            )}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-label-sm text-muted-foreground">
           {scheduleText(routine) && <span className="font-mono">{scheduleText(routine)}</span>}
           <span>发到{chatName}</span>
@@ -146,17 +183,32 @@ function RoutineCard({
         <RoutineDevices devices={routine.devices} />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={trigger.pending || workspaceBlocked}
-          onClick={() => void trigger.run()}
-        >
-          {trigger.pending ? "正在触发" : "立即触发"}
+        {!routine.missedOnce?.claimed && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={
+              trigger.pending ||
+              workspaceBlocked ||
+              (!!routine.watch && !routine.enabled) ||
+              (!!routine.missedOnce && trigger.done)
+            }
+            onClick={() => void trigger.run()}
+          >
+            {action}
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={onHistory}>
+          执行记录
         </Button>
         <Button variant="destructive" size="sm" onClick={() => setConfirming(true)}>
           删除
         </Button>
+        {trigger.done && quiet && routine.watch && routine.enabled && (
+          <span role="status" className="text-label-sm text-muted-foreground">
+            已检查，本次没有提醒
+          </span>
+        )}
         {error && (
           <span role="alert" className="text-label-sm text-destructive">
             {error}
@@ -202,10 +254,11 @@ function RoutineCard({
 }
 
 /**
- * @param props.chatName 例行任务发到哪个对话，返回「自己的对话」或「群聊 # 读书会」这样的文字
+ * @param props.chatName 例行任务发到哪个对话，例如自己的对话或群聊「读书会」
  * @param props.mentions 指令里哪些 `@名称` 要高亮
  * @param props.onToggle 启用或停用。三个操作返回 Promise 时，等待期间按钮不可点，失败的原因写在卡片里
- * @param props.onTrigger 立即触发，成功后由调用方跳到它的目标对话
+ * @param props.onTrigger 立即触发并跳到目标对话，监控检查未发消息时返回 quiet，留在原处
+ * @param props.onHistory 传编号查看单个任务，不传则包含已删除任务的历史
  */
 export function BotRoutinesView({
   bot,
@@ -215,6 +268,7 @@ export function BotRoutinesView({
   now,
   onToggle,
   onTrigger,
+  onHistory,
   onDelete,
 }: {
   bot: Bot;
@@ -223,20 +277,25 @@ export function BotRoutinesView({
   mentions: ReadonlySet<string>;
   now: number;
   onToggle: (routineId: string, enabled: boolean) => Promise<unknown> | void;
-  onTrigger: (routineId: string) => Promise<unknown> | void;
+  onTrigger: (routineId: string) => Promise<"quiet" | void> | void;
+  onHistory: (routineId?: string) => void;
   onDelete: (routineId: string) => Promise<unknown> | void;
 }) {
   const paths = usePaths();
   const blocked = workspaceProblem(bot);
   return (
     <div className="flex flex-col gap-3">
+      <Button variant="ghost" size="sm" className="self-end" onClick={() => onHistory()}>
+        <Icon name="clock" />
+        全部执行记录
+      </Button>
       {blocked && routines.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>例行任务执行受阻</CardTitle>
           </CardHeader>
           <p className="text-body-sm text-muted-foreground">
-            {blocked} 计划保留，错过的触发不会补跑。
+            {blocked} 计划保留，错过的触发不会自动补跑。
           </p>
           <Button variant="outline" size="sm" className="self-start" asChild>
             <Link to={paths.botDetails(bot.id)}>查看详情</Link>
@@ -244,9 +303,9 @@ export function BotRoutinesView({
         </Card>
       )}
       {routines.length === 0 ? (
-        <EmptyState botId={bot.id} title="还没有例行任务">
-          在对话里告诉它「每个工作日 9 点提醒我整理待办」。也可以让它生成 webhook
-          链接，收到新报名时自动汇总信息。
+        <EmptyState botId={bot.id} title="当前没有例行任务">
+          在对话里告诉它「每个工作日 9 点提醒我整理待办」或「帮我盯着飞书报名表，满 30
+          人就提醒我」。也可以让它生成 webhook 链接，收到新报名时自动汇总信息。
           <StartActions kind="routines" bot={bot} />
         </EmptyState>
       ) : (
@@ -260,6 +319,7 @@ export function BotRoutinesView({
             now={now}
             onToggle={(enabled) => onToggle(routine.id, enabled)}
             onTrigger={() => onTrigger(routine.id)}
+            onHistory={() => onHistory(routine.id)}
             onDelete={() => onDelete(routine.id)}
           />
         ))

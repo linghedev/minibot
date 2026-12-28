@@ -3,7 +3,7 @@
  * 时间都相对于打开页面的时刻生成，所以「今天」「昨天」总是对的。
  */
 import { DEFAULT_BOT_THINKING } from "@minibot/protocol";
-import { messageReference } from "@minibot/protocol/api";
+import { messageReference, resolveMentions } from "@minibot/protocol/api";
 import type {
   Bot,
   Chat,
@@ -137,6 +137,7 @@ function delegatedReply(source: Message, assignee: Bot, task: string, reply: Mes
   };
   const child: Message = {
     ...reply,
+    ...(reply.run && { run: { ...reply.run, independent: true } }),
     reference: { id: source.id, author: source.author, text: task },
   };
   return { part, child };
@@ -286,6 +287,7 @@ export function seed(): DesignState {
     bot("bot-fin-30", "财务助手", "fin", "整理费用和报销记录，汇总活动预算。"),
   ];
   const delegationChat = "g-delegation";
+  const spring = "g-spring";
   const lead = bots[0]!;
   const planner = bots[3]!;
   const editor = bots[4]!;
@@ -294,6 +296,22 @@ export function seed(): DesignState {
     ...bots.map((b): Chat => ({ id: b.chatId, kind: "bot", botId: b.id, unread: false })),
     { id: "g-patrol", kind: "group", name: "每日进度", unread: false },
     { id: "g-ops", kind: "group", name: "读书会", unread: false },
+    {
+      id: spring,
+      kind: "group",
+      name: "春季市集",
+      memberBotIds: [planner.id, finance.id],
+      autoReply: true,
+      unread: false,
+    },
+    {
+      id: "g-people",
+      kind: "group",
+      name: "周五午餐",
+      memberUserIds: ["li", "zhao"],
+      memberBotIds: [],
+      unread: false,
+    },
     {
       id: delegationChat,
       kind: "group",
@@ -469,6 +487,42 @@ export function seed(): DesignState {
     target: finance.name,
     state: "running",
   });
+  const budgetQuestion = said(spring, "zhao", now - 9 * MIN, "市集再加 4 个摊位，预算够吗？");
+  const checkCost = replied(spring, planner.id, now - 9 * MIN + 1_000, 5, []);
+  checkCost.reference = messageReference(budgetQuestion);
+  const task = "再租 4 张桌子共 240 元，场地预算还够吗？";
+  const requestText = `@${finance.name} ${task}`;
+  const request: Message = {
+    id: mid(),
+    chatId: spring,
+    author: checkCost.author,
+    createdAt: now - 9 * MIN + 4_000,
+    parts: [text(requestText)],
+    reference: messageReference(budgetQuestion),
+    mentions: resolveMentions(requestText, bots, members),
+  };
+  checkCost.parts = [
+    text("场地还放得下 4 个摊位。我请财务助手核一下余款。"),
+    {
+      kind: "tool",
+      id: "ask-finance",
+      tool: "message_bot",
+      state: "ok",
+      target: finance.name,
+      delegation: { botId: finance.id, name: finance.name, task, messageId: request.id },
+    },
+  ];
+  const available = replied(spring, finance.id, now - 9 * MIN + 5_000, 5, [
+    text("够。预算还剩 600 元，租完桌子后还剩 360 元。"),
+  ]);
+  available.reference = messageReference(request);
+  available.run = { ...available.run!, independent: true };
+  const confirmed = replied(spring, planner.id, now - 8 * MIN, 4, [
+    text("可以加。建议把新摊位排在北侧，避开入口的排队区。"),
+  ]);
+  confirmed.reference = messageReference(available);
+  confirmed.run = { ...confirmed.run!, independent: true };
+  const invite = "@老赵 那我去联系摊主，麻烦你确认一下桌子的尺寸。";
   const messages: Message[] = [
     // 默认 Bot 直接用成员提供的材料整理纪要。
     said(
@@ -675,6 +729,18 @@ export function seed(): DesignState {
     waitlist,
     pending,
     count.child,
+    budgetQuestion,
+    checkCost,
+    request,
+    available,
+    confirmed,
+    {
+      ...said(spring, "li", now - 5 * MIN, invite),
+      mentions: resolveMentions(invite, bots, members),
+      reference: messageReference(confirmed),
+    },
+    said("g-people", "li", now - 15 * MIN, "周五中午去吃楼下那家面吧。"),
+    said("g-people", "zhao", now - 12 * MIN, "好，我十一点半下楼排队。"),
   ];
 
   const providers: Provider[] = [

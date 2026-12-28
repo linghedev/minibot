@@ -77,7 +77,7 @@ export function SidebarMenu({
               <Link to={paths.botSettings(bot.id, "name")}>重命名 Bot</Link>
             </DropdownMenuItem>
           )}
-          {(!item.unread || pref.unread) && (
+          {!item.observing && (!item.unread || pref.unread) && (
             <DropdownMenuItem onSelect={() => side.change(id, { unread: !pref.unread })}>
               {pref.unread ? "取消手动未读" : "标为未读"}
             </DropdownMenuItem>

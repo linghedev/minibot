@@ -19,6 +19,7 @@ import { Icon } from "#components/graphics/icon.tsx";
 import { InlineText } from "#components/markdown.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { ConnectionParts } from "./connections.tsx";
+import { ImDraftSample } from "./im.tsx";
 import { OnlineBadge, RunBadge } from "#components/status.tsx";
 import { Badge } from "#components/ui/badge.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -248,6 +249,21 @@ export function Gallery() {
       to: paths.botSettings("bot-backup-23"),
       title: "Bot 页 · 设置",
       note: "名称、职责说明、模型、更换工作环境、删除（N-3、N-4、N-6）",
+    },
+    {
+      to: paths.chat("g-spring"),
+      title: "群聊 · 自动接话",
+      note: "点名同事、全体 Bot，沿着引用查看活动策划和财务助手的公开回复",
+    },
+    {
+      to: paths.chat("g-people"),
+      title: "群聊 · 加入和退出",
+      note: "浏览同事们的消息，加入后可以聊天，也可以邀请 Bot",
+    },
+    {
+      to: paths.chat("g-delegation"),
+      title: "群聊 · 负责人",
+      note: "团队助手安排分工，点开各项任务查看处理进度",
     },
     {
       to: paths.chat("g-patrol"),
@@ -601,6 +617,7 @@ export function Gallery() {
               steps={[]}
             />
             <SkillDraftSample />
+            <ImDraftSample />
             <EventLine icon="clock">团队助手的例行任务「进度提醒」· 今天 09:00</EventLine>
             <EventLine>已创建例行任务「进度提醒」</EventLine>
             <EventLine>已修改例行任务「进度提醒」</EventLine>

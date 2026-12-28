@@ -1,5 +1,5 @@
 /**
- * 群聊顶栏的菜单：点群聊名展开，里面目前只有「删除这个群聊」（PRD C-1）。确认弹窗写明会删掉多少条消息、哪些例行任务，
+ * 群聊顶栏的菜单负责管理、退出与删除。删除确认弹窗写明会删掉多少条消息、哪些例行任务，
  * 这些数字打开弹窗时才向外层要（`onOpen`），外层取到后经 `impact` 传回来。只接收数据和回调，正式页面和设计稿共用。
  */
 import { useState } from "react";
@@ -45,7 +45,17 @@ export type ChatMenu = {
  * 群聊名加一个向下的箭头，点了展开菜单。没有 `menu` 时只显示群聊名。
  * @param props.name 群聊名
  */
-export function ChatTitleMenu({ name, menu }: { name: string; menu?: ChatMenu | undefined }) {
+export function ChatTitleMenu({
+  name,
+  menu,
+  onManage,
+  onLeave,
+}: {
+  name: string;
+  menu?: ChatMenu | undefined;
+  onManage: () => void;
+  onLeave?: (() => void) | undefined;
+}) {
   const [confirming, setConfirming] = useState(false);
   const remove = useAction(menu?.onDelete ?? (() => {}));
   if (!menu) return <h1 className="min-w-0 flex-1 truncate text-title">{name}</h1>;
@@ -56,14 +66,20 @@ export function ChatTitleMenu({ name, menu }: { name: string; menu?: ChatMenu | 
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
+            size="sm"
             className="-ml-2 min-w-0 max-w-full gap-1 px-2 text-foreground"
             aria-label={`群聊「${name}」的菜单`}
           >
             <h1 className="truncate text-title">{name}</h1>
-            <Icon name="chevron-down" className="text-muted-foreground" />
+            <Icon name="chevron-down" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent>
+          <DropdownMenuItem onSelect={onManage}>
+            <Icon name="settings" />
+            管理群聊
+          </DropdownMenuItem>
+          {onLeave && <DropdownMenuItem onSelect={onLeave}>退出群聊</DropdownMenuItem>}
           <DropdownMenuItem
             variant="destructive"
             onSelect={() => {

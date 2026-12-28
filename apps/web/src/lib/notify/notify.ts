@@ -8,6 +8,7 @@
  * 用同一个 `tag` 不断替换（系统只留一条、不重复响），窗口过去后计数清零。
  */
 import type { Chat, Message, Part } from "@minibot/protocol/api";
+import { participates } from "#lib/chats/groups.ts";
 import { runResult, RUN_STATUS_TEXT } from "#lib/chats/run-result.ts";
 import { secretAnchor } from "#lib/connections/connections.ts";
 import { formatDuration } from "#lib/text/format.ts";
@@ -44,12 +45,16 @@ export function notifySupport(env: {
 }
 
 /** 标签页的标题：有未读的对话时在前面加上条数，如「(2) minibot」；没有时原样。 */
-export function unreadTitle(base: string, chats: readonly Chat[] | undefined): string {
-  const n = chats?.filter((c) => c.unread).length ?? 0;
+export function unreadTitle(
+  base: string,
+  chats: readonly Chat[] | undefined,
+  memberId?: string,
+): string {
+  const n = chats?.filter((c) => c.unread && participates(c, memberId)).length ?? 0;
   return n > 0 ? `(${n}) ${base}` : base;
 }
 
-/** 一条要弹的通知。`tag` 用来去重：同一条消息在几个标签页里弹的是同一个 `tag`，系统只留一条。 */
+/** 一条要弹的通知。多个标签页拿同一个 `tag` 去重，同一次任务只弹一次。 */
 export type NotifyContent = {
   title: string;
   body: string;
@@ -87,13 +92,44 @@ export function firstParagraph(parts: readonly Part[]): string {
   return "";
 }
 
+/** 只看原消息存下的账号编号。成员改名、同名 Bot、转述别人的提及都不能让通知转给另一个人。 */
+export function memberNotice(
+  chat: Chat,
+  message: Message,
+  memberId: string,
+  authorName: string,
+): NotifyContent | undefined {
+  if (
+    chat.kind !== "group" ||
+    chat.id !== message.chatId ||
+    !participates(chat, memberId) ||
+    message.author.kind !== "member" ||
+    message.author.id === memberId
+  )
+    return;
+  const mentioned = message.mentions?.some(
+    (entry) => entry.kind === "member" && entry.id === memberId,
+  );
+  const author = message.reference?.author;
+  if (!mentioned && !(author?.kind === "member" && author.id === memberId)) return;
+  return {
+    title: mentioned
+      ? zh`${authorName}在「${chat.name}」里提到了你`
+      : zh`${authorName}在「${chat.name}」里回复了你`,
+    body: firstParagraph(message.parts) || (message.attachments?.length ? "发来一个附件" : ""),
+    tag: `minibot-${message.id}`,
+    chatId: chat.id,
+    focus: { messageId: message.id },
+  };
+}
+
 /**
  * 一次任务结束（或例行任务没能执行，只有一条提示）的通知。
  * @param input.botName 回复它的 Bot 的名称
  * @param input.routineName 例行任务触发的那次才有：例行任务的名称
  * @param input.routineOwner 例行任务属于别的 Bot（它的指令 @ 了这个 Bot）时，那个 Bot 的名称
  * @param input.chatName 群聊的名称；在 Bot 自己的对话里时没有
- * @param input.reply 那条回复，`run` 已经结束；只有提示、没有任务时 `run` 没有
+ * @param input.reply 任务结束的回复，正文未取到时传空段落。原地重试按任务编号去重，点通知仍回到同一条消息
  * @returns 任务还没结束时返回 `undefined`
  */
 export function runNotice(input: {
@@ -101,7 +137,7 @@ export function runNotice(input: {
   routineName?: string;
   routineOwner?: string;
   chatName?: string;
-  reply: Message;
+  reply: Pick<Message, "id" | "chatId" | "run" | "parts">;
 }): NotifyContent | undefined {
   const { reply } = input;
   const run = reply.run;
@@ -125,7 +161,7 @@ export function runNotice(input: {
   return {
     title,
     body: snippet ? `${head}\n${snippet}` : head,
-    tag: `minibot-${reply.id}`,
+    tag: run ? `minibot-run-${run.id}` : `minibot-${reply.id}`,
     chatId: reply.chatId,
     focus: { messageId: reply.id },
   };
@@ -170,9 +206,10 @@ export function planNotice(
     next: { ...current, merged },
     show: {
       title: "minibot",
-      body: `还有 ${merged} 条新的结果，最新一条：${content.title}`,
+      body: `还有 ${merged} 条新消息，最新一条：${content.title}`,
       tag: SUMMARY_TAG,
       chatId: content.chatId,
+      ...(content.focus && { focus: content.focus }),
     },
   };
 }

@@ -45,8 +45,30 @@ const PUBLIC_KEYS: unknown[] = [
   accountQueries.allResets()[0],
 ];
 
-function signedIn(client: QueryClient, session: SignedIn) {
+function clearPrivate(client: QueryClient) {
   client.removeQueries({ predicate: (query) => !PUBLIC_KEYS.includes(query.queryKey[0]) });
+}
+
+/** 另一个标签页登录或退出时，本页仅重取登录状态。账号变了也要在下个外框读取未读和群名单前清掉旧缓存。 */
+export function watchAccountQueries(client: QueryClient) {
+  const key = accountQueries.session().queryKey;
+  let lastId: string | undefined;
+  return client.getQueryCache().subscribe((event) => {
+    if (
+      event.query.queryKey[0] !== key[0] ||
+      event.type !== "updated" ||
+      event.action.type !== "success"
+    )
+      return;
+    const session = client.getQueryData(key);
+    const id = session?.state === "signedIn" ? session.member.id : undefined;
+    if (lastId && lastId !== id) clearPrivate(client);
+    lastId = id;
+  });
+}
+
+function signedIn(client: QueryClient, session: SignedIn) {
+  clearPrivate(client);
   client.setQueryData(accountQueries.session().queryKey, session);
   announceSessionChange();
 }

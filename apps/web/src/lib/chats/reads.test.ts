@@ -41,6 +41,33 @@ const message = (over: Partial<Message>): Message => ({
 });
 const run = (status: Run["status"]): Run => ({ id: "r", status, startedAt: 1 });
 
+test("未加入和已退出仍更新消息摘要，成员消息、任务结束和过时的已读事件不会点亮未读", () => {
+  for (const scope of [{ memberUserIds: ["other"] }, { excludedUserIds: ["me"] }]) {
+    const { cache, chats } = fakeCache({ session, chats: [{ ...group, ...scope }] });
+    applyEvent(cache, { type: "message", message: message({}) });
+    assert.equal(chats()[0]!.preview, "hi");
+    assert.equal(chats()[0]!.unread, false);
+    applyEvent(cache, {
+      type: "run",
+      chatId: "g",
+      messageId: "m",
+      botId: "bot",
+      run: run("succeeded"),
+    });
+    assert.equal(chats()[0]!.unread, false);
+    applyRead(cache, { type: "read", chatId: "g", readAt: 250, unread: true });
+    assert.equal(chats()[0]!.unread, false);
+  }
+});
+
+test("加入时已经读到的旧消息即使延迟到达，也不再记为未读", () => {
+  const { cache, chats } = fakeCache({ session, chats: [group] });
+  markUnread(cache, message({ createdAt: 100 }));
+  assert.equal(chats()[0]!.unread, false);
+  markUnread(cache, message({ createdAt: 101 }));
+  assert.equal(chats()[0]!.unread, true);
+});
+
 test("别人发的、Bot 做完的回复、提示、例行任务的指令让对话变成未读；自己发的、执行中的回复不会", () => {
   assert.equal(makesUnread(message({}), "me"), true);
   assert.equal(makesUnread(message({ author: { kind: "member", id: "me" } }), "me"), false);

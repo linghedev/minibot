@@ -10,6 +10,7 @@ import {
   messageReference,
   messageText,
   findMentions,
+  type GroupMention,
   retryMode,
   type RetryMessageBody,
 } from "@minibot/protocol/api";
@@ -19,6 +20,8 @@ import { type DesignState, seed } from "./fixtures.ts";
 import { withMachineFixtures } from "./machine-fixtures.ts";
 import { canMoveWorkspace, workspaceProblem, workspaceStatus } from "#lib/bots/workspace.ts";
 import { ApiFailure } from "#lib/errors.ts";
+import { groupRoster, participates } from "#lib/chats/groups.ts";
+import { composerRecipients } from "#components/chat/composer.logic.ts";
 
 import type {
   AuthMethod,
@@ -27,6 +30,7 @@ import type {
   Chat,
   ChatImpact,
   CreateChatBody,
+  FileRef,
   LoginStep,
   Message,
   Part,
@@ -267,6 +271,8 @@ function wake(
   const busy = state.messages.some(
     (m) =>
       !fire?.fresh &&
+      !m.run?.independent &&
+      !m.fireId &&
       m.chatId === chatId &&
       m.author.kind === "bot" &&
       m.author.id === botId &&
@@ -302,34 +308,46 @@ function targets(chatId: string, text: string) {
   return findMentions(text, state.bots);
 }
 
-function memberTargets(chatId: string, text: string, replyTo?: string) {
+function memberTargets(chatId: string, text: string, replyTo?: string, mentions?: GroupMention[]) {
   const chat = state.chats.find((candidate) => candidate.id === chatId);
   if (chat?.kind !== "group") return targets(chatId, text);
-  const allowed = (id: string) => chat.memberBotIds === undefined || chat.memberBotIds.includes(id);
-  const mentioned = findMentions(text, state.bots);
-  const outside = mentioned.find((id) => !allowed(id));
+  const quoted = state.messages.find(
+    (message) => message.chatId === chatId && message.id === replyTo,
+  )?.author;
+  const { bots } = groupRoster(chat, state.members, state.bots);
+  const {
+    targets: ids,
+    outside,
+    issue,
+  } = composerRecipients(text, state.bots, {
+    botId: undefined,
+    leadBotId: chat.leadBotId,
+    quotedBotId: quoted?.kind === "bot" ? quoted.id : undefined,
+    quotedNonBot: !!quoted && quoted.kind !== "bot",
+    mentions,
+    members: new Set(bots.map((bot) => bot.id)),
+  });
   if (outside) {
     const name = state.bots.find((bot) => bot.id === outside)?.name;
     throw new Error(`Bot「${name}」不在这个群聊里`);
   }
-  if (mentioned.length || /(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return mentioned;
-  const quoted = state.messages.find(
-    (message) => message.chatId === chatId && message.id === replyTo,
-  )?.author;
-  const fallback =
-    quoted?.kind === "bot" && allowed(quoted.id) && state.bots.some((bot) => bot.id === quoted.id)
-      ? quoted.id
-      : chat.leadBotId;
-  return fallback ? [fallback] : [];
+  if (ids.length || issue || mentions?.length || replyTo || !chat.autoReply) return ids;
+  // 设计稿不会调用模型。用几条常见的委托演示自动接话和纯聊天。
+  const first = bots.find((bot) => workspaceStatus(bot) === "ready");
+  return first && /请|帮忙|帮我|查一下|统计|整理|写一/.test(text) ? [first.id] : [];
 }
 
 function groupSettings(body: UpdateChatBody, before?: Extract<Chat, { kind: "group" }>) {
   const memberBotIds =
-    body.memberBotIds === undefined
-      ? before?.memberBotIds
-      : body.memberBotIds.length
-        ? body.memberBotIds
-        : undefined;
+    body.botScope === "all"
+      ? undefined
+      : body.botScope === "selected"
+        ? (body.memberBotIds ?? [])
+        : before?.memberBotIds;
+  const memberUserIds =
+    body.memberUserIds === null ? undefined : (body.memberUserIds ?? before?.memberUserIds);
+  const excludedUserIds = body.memberUserIds === undefined ? before?.excludedUserIds : undefined;
+  const autoReply = body.autoReply ?? before?.autoReply;
   const leadBotId =
     body.leadBotId === undefined ? before?.leadBotId : (body.leadBotId ?? undefined);
   const existing = new Set(state.bots.map((bot) => bot.id));
@@ -337,10 +355,18 @@ function groupSettings(body: UpdateChatBody, before?: Extract<Chat, { kind: "gro
   if (leadBotId && !existing.has(leadBotId)) throw new Error("负责人 Bot 不存在");
   if (leadBotId && memberBotIds && !memberBotIds.includes(leadBotId))
     throw new Error("负责人必须是群成员");
-  return { memberBotIds, leadBotId };
+  return { memberBotIds, leadBotId, autoReply, memberUserIds, excludedUserIds };
 }
 
-function post(chatId: string, author: Author, text: string, fireId?: string, replyTo?: string) {
+function post(
+  chatId: string,
+  author: Author,
+  text: string,
+  fireId?: string,
+  replyTo?: string,
+  mentions?: GroupMention[],
+  files?: FileRef[],
+) {
   const original = replyTo && state.messages.find((m) => m.id === replyTo && m.chatId === chatId);
   const message: Message = {
     id: newId("m"),
@@ -348,6 +374,8 @@ function post(chatId: string, author: Author, text: string, fireId?: string, rep
     fireId,
     author,
     ...(original && { reference: messageReference(original) }),
+    ...(mentions && { mentions }),
+    ...(files?.length && { attachments: files }),
     createdAt: Date.now(),
     parts: [{ kind: "text", text }],
   };
@@ -412,14 +440,40 @@ async function finishLogin(providerId: string) {
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
-  send(chatId: string, text: string, replyTo?: string) {
-    const recipients = memberTargets(chatId, text, replyTo);
+  send(
+    chatId: string,
+    text: string,
+    replyTo?: string,
+    mentions?: GroupMention[],
+    memberId = state.meId,
+    files?: FileRef[],
+  ) {
+    const chat = state.chats.find((candidate) => candidate.id === chatId);
+    if (!chat || !participates(chat, memberId)) throw new Error("请先加入群聊");
+    const recipients = memberTargets(chatId, text, replyTo, mentions);
     const blocked = state.bots.find(
       (bot) => recipients.includes(bot.id) && workspaceStatus(bot) !== "ready",
     );
-    if (blocked) throw new ApiFailure(409, workspaceProblem(blocked) ?? "工作环境暂不可用");
-    const request = post(chatId, { kind: "member", id: state.meId }, text, undefined, replyTo);
+    if (chat.kind === "bot" && blocked)
+      throw new ApiFailure(409, workspaceProblem(blocked) ?? "工作环境暂不可用");
+    const request = post(
+      chatId,
+      { kind: "member", id: memberId },
+      text,
+      undefined,
+      replyTo,
+      mentions,
+      files,
+    );
     for (const botId of recipients) wake(botId, chatId, text, undefined, undefined, request);
+  },
+  stopRun(id: string) {
+    const message = state.messages.find((item) => item.run?.id === id);
+    if (!message?.run || (message.run.status !== "running" && message.run.status !== "lost"))
+      return;
+    stopped.add(id);
+    const run = { ...message.run, status: "cancelled" as const, endedAt: Date.now() };
+    patchMessage(message.id, (m) => ({ ...m, run }));
   },
   async retry({ id, body }: { id: string; body: RetryMessageBody }) {
     await sleep(400);
@@ -577,8 +631,41 @@ export const actions = {
     if (chat?.kind !== "group") throw new Error("没有这个群聊");
     const settings = groupSettings(body, chat);
     const next = { ...chat, name: body.name ?? chat.name, ...settings };
+    for (const message of state.messages) {
+      if (
+        message.chatId === chatId &&
+        message.author.kind === "bot" &&
+        message.run &&
+        next.memberBotIds &&
+        !next.memberBotIds.includes(message.author.id)
+      )
+        actions.stopRun(message.run.id);
+    }
     set((s) => ({
       chats: s.chats.map((candidate) => (candidate.id === chatId ? next : candidate)),
+    }));
+  },
+  async membership(chatId: string, meId: string, joined: boolean) {
+    await sleep(150);
+    set((s) => ({
+      chats: s.chats.map((chat) => {
+        if (chat.kind !== "group" || chat.id !== chatId || participates(chat, meId) === joined)
+          return chat;
+        if (chat.memberUserIds)
+          return {
+            ...chat,
+            unread: false,
+            memberUserIds: joined
+              ? [...chat.memberUserIds, meId]
+              : chat.memberUserIds.filter((id) => id !== meId),
+          };
+        const excluded = chat.excludedUserIds ?? [];
+        return {
+          ...chat,
+          unread: false,
+          excludedUserIds: joined ? excluded.filter((id) => id !== meId) : [...excluded, meId],
+        };
+      }),
     }));
   },
   setRoutineEnabled(routineId: string, enabled: boolean) {

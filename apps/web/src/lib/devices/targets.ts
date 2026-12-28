@@ -102,8 +102,8 @@ export function taskDeviceProblem(
 ) {
   if (!selected) return;
   if (steering) return "补充消息沿用当前任务的设备范围，请先取消本次选择。";
-  if (!hasBot) return "请在消息中 @ 要使用设备的 Bot，或取消本次选择。";
   if (!selected.length) return;
+  if (!hasBot) return "请在消息中 @ 要使用设备的 Bot，或取消本次选择。";
   if (!devices) return "设备列表暂不可用，请打开「使用设备」核对。";
   for (const { deviceId, capabilities } of selected) {
     const item = devices.find((device) => device.id === deviceId);

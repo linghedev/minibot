@@ -16,8 +16,15 @@ import type { ClientMessage, ServerEvent } from "@minibot/protocol/api";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useSyncExternalStore } from "react";
 import { docNotices } from "./docs.ts";
-import { applyEvent, chatOfEvent, parseEvent, refreshAfterConnect } from "./events.ts";
+import {
+  applyEvent,
+  applyMessageEvent,
+  chatOfEvent,
+  parseEvent,
+  refreshAfterConnect,
+} from "./events.ts";
 import { accountQueries } from "#lib/account/queries.ts";
+import { botQueries } from "#lib/bots/queries.ts";
 import { watchSessionChanges } from "#lib/account/session-notice.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { clearDeviceQueries, deviceQueries, type DeviceConnection } from "#lib/devices/queries.ts";
@@ -53,14 +60,47 @@ function setDeviceConnection(next: DeviceConnection | undefined) {
 type Delta = Extract<ServerEvent, { type: "part.delta" }>;
 
 /** 把事件改进缓存并通知订阅者，同时处理「消息正在取」的那段时间。返回 `flush` 和 `stop`。 */
-function eventSink(client: QueryClient, memberId: string | undefined) {
+export function eventSink(client: QueryClient, memberId: string | undefined) {
   const documents = docNotices(client);
+  const listKey = chatQueries.list().queryKey;
+  const members = accountQueries.members().queryKey;
+  const bots = botQueries.list().queryKey;
+  const refresh = new Set<string>();
+  let stopped = false;
+  const current = () => {
+    if (stopped) return false;
+    if (!memberId) return true;
+    const session = client.getQueryData(accountQueries.session().queryKey);
+    return session?.state === "signedIn" && session.member.id === memberId;
+  };
   let deltas: Delta[] = [];
   let frame: number | undefined;
   // 对话 id → 它的消息正在取时收到的事件，`replayDeltas` 是这次取的是不是更早的一页。
   const held = new Map<string, { events: ServerEvent[]; replayDeltas: boolean }>();
 
   const apply = (event: ServerEvent) => {
+    if (!current()) return;
+    if (event.type === "changed" && (event.resource === "members" || event.resource === "bots")) {
+      const query = client
+        .getQueryCache()
+        .find({ queryKey: event.resource === "members" ? members : bots });
+      if (query?.state.fetchStatus === "fetching" && !query.state.data)
+        refresh.add(query.queryHash);
+    }
+    // 拉取列表时到达的消息和已读更新会被旧快照覆盖。首次请求时改名单也不会触发自动重取。
+    if (
+      event.type === "message" ||
+      event.type === "read" ||
+      event.type === "run" ||
+      (event.type === "changed" && event.resource === "chats")
+    ) {
+      const list = client.getQueryCache().find({ queryKey: listKey });
+      if (
+        list?.state.fetchStatus === "fetching" &&
+        (!list.state.data || event.type === "message" || event.type === "read")
+      )
+        refresh.add(list.queryHash);
+    }
     const chatId = chatOfEvent(event);
     if (chatId) {
       const key = chatQueries.messages(chatId).queryKey;
@@ -99,21 +139,48 @@ function eventSink(client: QueryClient, memberId: string | undefined) {
   };
 
   const unsubscribe = client.getQueryCache().subscribe((e) => {
-    if (e.type !== "updated" || e.query.queryKey[0] !== chatQueries.allMessages()[0]) return;
+    const { queryHash, queryKey } = e.query;
+    const messages = queryKey[0] === chatQueries.allMessages()[0];
+    if (e.type === "removed") {
+      refresh.delete(queryHash);
+      if (messages) held.delete(String(queryKey[1]));
+      return;
+    }
+    if (e.type !== "updated") return;
     const type = e.action.type;
     if (type !== "success" && type !== "error") return;
-    const chatId = String(e.query.queryKey[1]);
-    const entry = held.get(chatId);
-    if (!entry) return;
-    held.delete(chatId);
+    // setQueryData 也派发 success，只有真正的请求结束才可以清掉暂存的事件。
+    if (type === "success" && e.action.manual) return;
+    const shouldRefresh = refresh.delete(queryHash);
+    const chatId = String(queryKey[1]);
+    const entry = messages && held.get(chatId);
+    if (entry) held.delete(chatId);
+    if (!entry && !shouldRefresh) return;
     // 在缓存的通知里不直接改缓存，等这一轮通知结束。
     if (type === "success")
       queueMicrotask(() => {
-        for (const event of entry.events) applyEvent(client, event);
+        if (!current() || client.getQueryCache().get(queryHash) !== e.query) return;
+        if (entry) for (const event of entry.events) applyMessageEvent(client, event);
+        if (shouldRefresh) void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
       });
   });
 
   return {
+    connected() {
+      // 首次请求开始于握手之前时，期间缺的消息和进退群事件只能靠再取一次补齐。
+      for (const query of client.getQueryCache().findAll({ fetchStatus: "fetching" })) {
+        const key = query.queryKey[0];
+        if (
+          !query.state.dataUpdatedAt &&
+          (key === listKey[0] ||
+            key === chatQueries.allMessages()[0] ||
+            key === members[0] ||
+            key === bots[0])
+        )
+          refresh.add(query.queryHash);
+      }
+      refreshAfterConnect(client);
+    },
     receive(event: ServerEvent) {
       if (event.type === "part.delta") {
         deltas.push(event);
@@ -125,6 +192,7 @@ function eventSink(client: QueryClient, memberId: string | undefined) {
     },
     stop() {
       flush();
+      stopped = true;
       documents.stop();
       unsubscribe();
     },
@@ -164,7 +232,7 @@ function startLive(client: QueryClient, memberId: string | undefined): () => voi
     url: `${scheme}://${location.host}/ws`,
     onOpen: () => {
       if (memberId) void client.cancelQueries({ queryKey: session.queryKey });
-      refreshAfterConnect(client);
+      sink.connected();
       if (memberId) {
         controller = new AbortController();
         verifyMember(memberId, controller.signal);

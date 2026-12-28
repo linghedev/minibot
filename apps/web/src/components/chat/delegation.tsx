@@ -82,6 +82,30 @@ function DelegationLine({
 export function DelegationPart({ part, ...location }: Location & { part: ToolPart }) {
   const messages = useContext(Messages);
   const confirmed = part.delegation;
+  if (part.tool === "message_bot") {
+    const name = confirmed
+      ? (location.bots.get(confirmed.botId)?.name ?? confirmed.name)
+      : part.target;
+    return (
+      <DelegationLine
+        {...location}
+        botId={confirmed?.botId}
+        messageId={confirmed?.messageId}
+        title="查看群聊里的请求"
+      >
+        <span className="truncate">
+          {confirmed
+            ? zh`已联系${name}`
+            : part.state === "error"
+              ? "未能发出请求"
+              : zh`正在联系${name}`}
+        </span>
+        {!confirmed && part.state === "error" && part.output && (
+          <span className="wrap-anywhere">{part.output}</span>
+        )}
+      </DelegationLine>
+    );
+  }
   const reply = confirmed && messages.get(confirmed.messageId);
   const { kind, replyId } = delegationResult(part, location.message, reply);
   const [label, color] = STATUS[kind];
@@ -132,7 +156,10 @@ export function DelegationReference({
   if (!source)
     return <QuotedMessage reference={reference} dir={dir} group={group} chatId={message.chatId} />;
   const delegation = delegationOfReply(message, source);
-  if (!delegation) return null;
+  if (!delegation)
+    return group ? (
+      <QuotedMessage reference={reference} dir={dir} group={group} chatId={message.chatId} />
+    ) : null;
   const botId = reference.author.id;
   const name = dir.bots.get(botId)?.name ?? "已删除的 Bot";
   return (

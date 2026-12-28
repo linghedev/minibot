@@ -5,6 +5,7 @@
 import { firstParagraph } from "#lib/notify/notify.ts";
 import { useEffect, useState } from "react";
 import type { Bot, Chat, MessageSearchPage } from "@minibot/protocol/api";
+import { participates, type GroupChat } from "./groups.ts";
 
 /** 置顶和隐藏只影响展示，取消后可以回到原分组。手动未读独立于 server 的已读进度。 */
 export type Preference = {
@@ -113,6 +114,8 @@ export type SidebarItem = {
   id: string;
   name: string;
   bot?: Bot;
+  group?: GroupChat;
+  observing?: boolean;
   lastAt?: number | undefined;
   preview?: string | undefined;
   waiting?: boolean | undefined;
@@ -125,6 +128,7 @@ export function sidebarItems(
   bots: readonly Bot[],
   chats: readonly Chat[],
   prefs: ReadonlyMap<string, Preference>,
+  memberId?: string,
 ): SidebarItem[] {
   const byChat = new Map(chats.map((chat) => [chat.id, chat]));
   const fields = (id: string) => {
@@ -145,7 +149,14 @@ export function sidebarItems(
       name: bot.name,
       bot,
     })),
-    ...chats.flatMap((c) => (c.kind === "group" ? [{ ...fields(c.id), name: c.name }] : [])),
+    ...chats.flatMap((chat) => {
+      if (chat.kind !== "group") return [];
+      const observing = !participates(chat, memberId);
+      const item = fields(chat.id);
+      return [
+        { ...item, group: chat, name: chat.name, observing, unread: !observing && item.unread },
+      ];
+    }),
   ].toSorted((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
 }
 

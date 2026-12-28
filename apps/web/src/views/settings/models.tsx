@@ -270,9 +270,10 @@ function ProviderDetail({
   );
 }
 
-/** 通用页只放默认模型和管理入口。详情页选中地址里指定的提供方，添加成功后转到它的详情。 */
+/** 通用页和提供方页共用可展开的团队用量。提供方页选中地址里指定的提供方，添加成功后转到它的详情。 */
 export function ModelFields({
   overview,
+  usage,
   providers,
   defaultModel,
   bots,
@@ -281,7 +282,7 @@ export function ModelFields({
   onRefresh,
   onDisconnect,
   onDefaultModel,
-}: ModelSettings & { overview: boolean }) {
+}: ModelSettings & { overview: boolean; usage: React.ReactNode }) {
   const paths = usePaths();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -389,6 +390,7 @@ export function ModelFields({
               </Link>
             )}
           </Card>
+          {usage}
           {!overview && (
             <Card className="min-w-0 gap-0 overflow-hidden p-0 @4xl/settings:max-h-[max(24rem,calc(100dvh-12rem))]">
               <ProviderNav providers={connected} active={active} defaultModel={defaultModel} />
@@ -414,6 +416,7 @@ export function ModelFields({
           </p>
         </Card>
       )}
+      {!active && usage}
     </section>
   );
 }

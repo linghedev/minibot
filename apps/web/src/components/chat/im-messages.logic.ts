@@ -1,5 +1,24 @@
 /** 群聊发送摘要按平台回执生成，和任务本身的成功或失败无关。 */
-import { imLabel, type ImReceipt } from "@minibot/protocol/api";
+import { imLabel, type ImDraft, type ImReceipt } from "@minibot/protocol/api";
+
+/** 草稿和外部会话的往来记录使用同一份送达状态。 */
+export const receiptStates = {
+  queued: "发送中",
+  sending: "发送中",
+  sent: "已发送",
+  failed: "发送失败",
+  retry: "发送失败，正在重试",
+  cancelled: "已取消发送",
+  unknown: "送达未知",
+};
+
+/** 成员确认只表示已经排队，平台接受后才能显示已发送。 */
+export function draftStatus(draft: ImDraft) {
+  if (draft.state === "pending") return "待确认";
+  if (draft.state === "expired") return "已失效";
+  if (draft.state === "cancelled") return "已取消";
+  return draft.receipt ? receiptStates[draft.receipt.state] : "已确认";
+}
 
 /** 同一个目标可能有多条分片和文件，只有全部送达时才展示发送成功。收起时仅省略单个群自动回复的话题。 */
 export function deliverySummary(records: readonly ImReceipt[], compact = false) {

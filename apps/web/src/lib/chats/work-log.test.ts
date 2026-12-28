@@ -20,6 +20,20 @@ const tool = (id: string, rest: Partial<ToolPart> = {}): ToolPart => ({
   ...rest,
 });
 
+test("异步发给其他 Bot 的消息保留在正文中，方便定位公开请求", () => {
+  const request = tool("ask", {
+    tool: "message_bot",
+    target: "活动策划",
+    delegation: {
+      botId: "planner",
+      name: "活动策划",
+      task: "确认人数",
+      messageId: "request",
+    },
+  });
+  assert.deepEqual(splitWork([request]), { steps: [], body: [{ index: 0, part: request }] });
+});
+
 test("联网步骤显示中文动作，展开后能看到工具名和查询对象", () => {
   const search = tool("a", { tool: "web_search", target: "天气", state: "running" });
   assert.deepEqual(stepText(search), { label: "正在搜索 天气", full: "web_search 天气" });

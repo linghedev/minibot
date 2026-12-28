@@ -1,6 +1,6 @@
 /**
  * 登录成员的对话列表。置顶、自定义分组、Bot 和群聊按最近活动展示。搜索可跨对话，也可从行菜单限定到一条对话。
- * 宽屏收起后只显示 Bot 头像，窄屏抽屉和宽屏共用同一份搜索结果与显示偏好。
+ * 宽屏收起后只显示头像，窄屏抽屉和宽屏共用同一份搜索结果与显示偏好。
  */
 import { type ReactNode, useRef, useState } from "react";
 import { Link, NavLink } from "react-router";
@@ -13,12 +13,15 @@ import {
   type useSidebar,
 } from "#lib/chats/sidebar.ts";
 import { SidebarMenu } from "./sidebar-menu.tsx";
+import { GroupAvatar } from "#components/bots/group-avatar.tsx";
+import { groupRoster } from "#lib/chats/groups.ts";
 import { BotAvatar, botTextColor, MemberAvatar } from "#components/graphics/bot-avatar.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
 import { useSidebarMode } from "./layout.tsx";
 import { Logo } from "#components/graphics/logo.tsx";
 import { WorkingDots } from "#components/status.tsx";
 import { Button } from "#components/ui/button.tsx";
+import { DialogTrigger } from "#components/ui/dialog.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,9 +70,37 @@ function Hint({ children }: { children: ReactNode }) {
   return <p className="px-2.5 pb-1 text-label-sm text-muted-foreground">{children}</p>;
 }
 
+/** 和底部导航同高，收起后把数量放进悬停提示和读屏名称。 */
+export function BriefingTrigger({ count }: { count: number }) {
+  const { collapsed } = useSidebarMode();
+  const label = count ? `待处理，${count} 项` : "待处理";
+  return (
+    <DialogTrigger asChild>
+      <button
+        type="button"
+        className={cn(collapsed ? iconRow : row, "h-10 cursor-pointer text-body-sm")}
+        aria-label={label}
+        title={collapsed ? label : undefined}
+      >
+        <Round>
+          <Icon name="bell" />
+        </Round>
+        {!collapsed && "待处理"}
+        {!collapsed && count > 0 && (
+          <span className="ml-auto pr-1 text-label-md text-muted-foreground tabular-nums">
+            {count}
+          </span>
+        )}
+      </button>
+    </DialogTrigger>
+  );
+}
+
 /** 外框负责取数据和保存搜索条件，列表未到齐时不显示空状态。 */
 export function Sidebar({
   bots,
+  briefing,
+  members,
   chats,
   side,
   search,
@@ -81,6 +112,8 @@ export function Sidebar({
   onNewChat,
 }: {
   bots: readonly Bot[] | undefined;
+  briefing?: ReactNode;
+  members: readonly Member[] | undefined;
   chats: readonly Chat[] | undefined;
   side: ReturnType<typeof useSidebar>;
   search: SidebarSearch;
@@ -95,7 +128,7 @@ export function Sidebar({
   const searchButton = useRef<HTMLButtonElement>(null);
   const [folded, setFolded] = useState(new Set<string>());
   const [reveal, setReveal] = useState(false);
-  const items = sidebarItems(bots ?? [], chats ?? [], side.prefs);
+  const items = sidebarItems(bots ?? [], chats ?? [], side.prefs, me.id);
   const byId = new Map(items.map((item) => [item.id, item]));
   const { pinned, hidden, custom, bots: direct, groups } = sidebarSections(items);
   const names = [...new Set(items.flatMap((item) => (item.pref.group ? [item.pref.group] : [])))];
@@ -138,34 +171,32 @@ export function Sidebar({
     const { bot, name, id, lastAt, unread, preview, waiting } = item;
     const look = bot && botLook(bot);
     const working = bot && look?.mood === "working";
-    const status = look?.status || (waiting ? "等待你的回复" : "");
+    const status = look?.status || (item.observing ? "未加入" : waiting ? "等待你的回复" : "");
     const summary = sidebarSummary(status, preview);
     const to = bot ? paths.bot(bot.id) : paths.chat(id);
     const avatar =
       bot && look ? (
         <BotAvatar id={bot.id} size={36} mood={look.mood} presence={look.presence} />
-      ) : (
-        <Round>#</Round>
-      );
+      ) : item.group ? (
+        <GroupAvatar name={name} {...groupRoster(item.group, members ?? [], bots ?? [])} />
+      ) : null;
     if (collapsed)
       return (
-        bot && (
-          <NavLink
-            key={id}
-            to={to}
-            aria-label={name}
-            title={name + "\n" + summary}
-            className={`${iconRow} relative h-13.5`}
-            onClick={() => visit(item)}
-          >
-            {avatar}
-            {unread && (
-              <span className="absolute top-2 right-1.5">
-                <UnreadDot />
-              </span>
-            )}
-          </NavLink>
-        )
+        <NavLink
+          key={id}
+          to={to}
+          aria-label={name}
+          title={name + "\n" + summary}
+          className={`${iconRow} relative h-13.5`}
+          onClick={() => visit(item)}
+        >
+          {avatar}
+          {unread && (
+            <span className="absolute top-2 right-1.5">
+              <UnreadDot />
+            </span>
+          )}
+        </NavLink>
       );
     return (
       <div key={id} className="relative rounded-lg" data-action-owner>
@@ -426,7 +457,7 @@ export function Sidebar({
                 新建第一个群聊
               </Button>
             )}
-            {!collapsed && groups.map(renderRow)}
+            {groups.map(renderRow)}
             {!collapsed && hidden.length > 0 && (
               <section>
                 <Button
@@ -445,6 +476,7 @@ export function Sidebar({
         )}
       </div>
       <div className="mt-auto flex flex-col gap-0.5 pt-2">
+        {briefing}
         {footer.map((link) => (
           <NavLink
             key={link.to}

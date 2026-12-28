@@ -10,7 +10,13 @@ import { LoadError, Loading, NotFound } from "#components/layout/layout.tsx";
 import { errorText } from "#lib/errors.ts";
 import { usePaths } from "#lib/paths.ts";
 import { botQueries } from "#lib/bots/queries.ts";
-import { chatQueries, useDeleteChat, useUpdateChat } from "#lib/chats/queries.ts";
+import {
+  chatQueries,
+  useChatMembership,
+  useDeleteChat,
+  useStopRun,
+  useUpdateChat,
+} from "#lib/chats/queries.ts";
 import { useConversation } from "./use-conversation.ts";
 import { useNow } from "#lib/use-now.ts";
 import type { ChatMenu } from "#views/chat/chat-menu.tsx";
@@ -49,6 +55,8 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
   const menu = useChatMenu(chat.id, (id) => c.dir.bots.get(id)?.name);
   const bots = useQuery(botQueries.list());
   const save = useUpdateChat(chat.id);
+  const membership = useChatMembership(chat.id);
+  const stop = useStopRun();
   const messageStatus = c.loading ? (
     c.error ? (
       <LoadError what="消息" error={c.error} onRetry={c.retry} />
@@ -69,12 +77,15 @@ function GroupChat({ chat }: { chat: Extract<Chat, { kind: "group" }> }) {
       }
       messages={c.messages}
       messageStatus={messageStatus}
+      memberStatus={{ error: c.error, onRetry: c.retry }}
       older={c.older}
       dir={c.dir}
       now={now}
       candidates={c.candidates}
       onSend={c.onSend}
       onSave={save.mutateAsync}
+      onMembership={membership.mutateAsync}
+      onStop={stop.mutateAsync}
       onFillSecret={c.onFillSecret}
       upload={c.upload}
       menu={menu}

@@ -561,6 +561,14 @@ export function Manage({
           </Help>
         </div>
       )}
+      {app.platform === "feishu" && !personal && (
+        <Help summary="如何让 Bot 查阅飞书资料？">
+          <p>
+            给应用开通所需的多维表格、文档或日历读取权限，发布后把对应资源共享给应用。 把链接发给
+            Bot，就能让它查资料或在报名满员时提醒你。
+          </p>
+        </Help>
+      )}
       {app.platform === "feishu" && !personal && !active && (
         <Help summary="手动创建的应用收不到消息？">
           <ol className="list-decimal space-y-2 pl-4">

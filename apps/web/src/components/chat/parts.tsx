@@ -138,7 +138,7 @@ export function FailureLine({
   message: Message;
   issue: NonNullable<ReturnType<typeof replyIssue>>;
   steps: readonly ToolPart[];
-  dir?: ConversationDirectory;
+  dir?: ConversationDirectory | undefined;
 }) {
   const { open, toggle } = useExpanded(`result:${message.run?.id ?? message.id}`);
   const mode = dir && retryMode(message, dir.meId);

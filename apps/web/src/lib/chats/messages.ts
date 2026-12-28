@@ -5,7 +5,26 @@
  * `/ws` 上来的新消息都加进 `pages[0]`，所以它可能比一页的条数多。每次改动只换掉变了的那条消息和它所在的页，
  * 其余消息还是原来的对象，页面据此只重画变了的那条（`components/chat/conversation.tsx` 里的 `memo`）。
  */
-import type { Message, MessagePage, Part, ServerEvent } from "@minibot/protocol/api";
+import type {
+  Message,
+  MessagePage,
+  MessageReference,
+  Part,
+  ServerEvent,
+} from "@minibot/protocol/api";
+
+/** 引用预览和已发消息都显示原作者；成员离开或 Bot 删除后保留原来的身份类型。 */
+export function referenceAuthor(
+  { author }: MessageReference,
+  dir: {
+    members: ReadonlyMap<string, { name: string }>;
+    bots: ReadonlyMap<string, { name: string }>;
+  },
+) {
+  if (author.kind === "member") return dir.members.get(author.id)?.name ?? "已离开的成员";
+  if (author.kind === "routine") return author.name;
+  return dir.bots.get(author.id)?.name ?? "已删除的 Bot";
+}
 
 /** 一个对话的消息缓存，和 TanStack Query 的 `InfiniteData<MessagePage, string | undefined>` 一致。 */
 export type MessagePages = {

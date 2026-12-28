@@ -64,6 +64,7 @@ export function notificationsOn(): boolean {
  * @returns 申请之后浏览器的情况；`granted` 表示已经打开
  */
 export async function enableNotifications(): Promise<NotifySupport> {
+  const requestedBy = memberId;
   let support = browserSupport();
   if (support === "default") {
     pending = true;
@@ -72,10 +73,11 @@ export async function enableNotifications(): Promise<NotifySupport> {
       await Notification.requestPermission();
     } finally {
       pending = false;
+      changed();
     }
     support = browserSupport();
   }
-  store(support === "granted");
+  if (requestedBy === memberId) store(support === "granted");
   return support;
 }
 

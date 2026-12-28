@@ -5,7 +5,7 @@
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
 import { defaultWebSettings } from "@minibot/protocol/api";
-import { ChatSession } from "#components/chat/session.tsx";
+import { ChatSession, useChatState } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { BotFrame, type BotTab } from "#components/layout/bot-header.tsx";
@@ -20,9 +20,13 @@ import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
 import { ModelLoginDialog } from "#components/models/model-login.tsx";
 import { useDesignSidebar } from "./sidebar.ts";
+import type { Briefing } from "@minibot/protocol/api";
+import { briefingChats } from "#lib/briefing/briefing.ts";
+import { BriefingView } from "#views/briefing.tsx";
 import { Sidebar } from "#components/layout/sidebar.tsx";
 import { movedPages } from "#components/layout/moved-pages.tsx";
 import { designTeamMemory } from "./team-memory.ts";
+import { DesignUsage } from "./usage.tsx";
 import { DesignIm, useDesignImHistory } from "./im.tsx";
 import { designUpload } from "./attachments.tsx";
 import { designDeliverables, designDeliverMessage, designFileText } from "./deliverables.ts";
@@ -48,6 +52,10 @@ import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
+import { routineTarget, routineTargetText } from "#lib/routines/routines.ts";
+import { RoutineHistoryView } from "#views/bot/routine-history.tsx";
+import { historyFilter } from "#views/bot/routine-history.logic.ts";
+import type { RoutineOccurrence } from "@minibot/protocol/api";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
 import {
@@ -129,6 +137,35 @@ function useCandidates(): MentionCandidate[] {
   );
 }
 
+// 设计稿直接引用模拟消息的编号，跳转和重试都能回到原回复。
+function designBriefing(s: ReturnType<typeof useDesign>, memberId: string, asOf: number): Briefing {
+  const visible = briefingChats(s.chats, memberId);
+  const date = new Intl.DateTimeFormat("sv-SE", { timeZone: s.timezone });
+  const today: Briefing["today"] = { succeeded: 0, partial: 0, failed: 0, running: 0, lost: 0 };
+  const activity: Briefing["activity"] = [];
+  const pending: Briefing["pending"] = [];
+  for (const { run, author, chatId, id } of s.messages) {
+    if (!run || run.status === "cancelled" || author.kind !== "bot" || !visible.has(chatId))
+      continue;
+    const { status } = run;
+    const at = run.endedAt ?? run.startedAt;
+    const source = { chatId, botId: author.id, messageId: id, at };
+    if (status === "running" || status === "lost" || date.format(at) === date.format(asOf)) {
+      today[status]++;
+      activity.push({ ...source, status });
+    }
+    if (status === "partial" || status === "failed")
+      pending.push({ ...source, id, kind: "reply", status });
+  }
+  return {
+    asOf,
+    timezone: s.timezone,
+    today,
+    activity: activity.toReversed(),
+    pending: pending.toReversed(),
+  };
+}
+
 function DesignShell({ children }: { children: ReactNode }) {
   const s = useDesign();
   const looks = useMemo(
@@ -145,6 +182,15 @@ function DesignShell({ children }: { children: ReactNode }) {
   const sidebar = (
     <Sidebar
       bots={s.bots}
+      briefing={
+        <BriefingView
+          memberId={me.id}
+          chats={s.chats}
+          bots={s.bots}
+          data={designBriefing(s, me.id, now)}
+        />
+      }
+      members={s.members}
       chats={s.chats}
       {...sidebarState}
       me={me}
@@ -164,7 +210,7 @@ function DesignShell({ children }: { children: ReactNode }) {
             upload={designUpload}
             onNewBot={() => setNewBot(true)}
           >
-            <DesignDeviceApprovals>{children}</DesignDeviceApprovals>
+            {children}
           </ChatSession>
           <NewBotDialog
             open={newBot}
@@ -177,6 +223,8 @@ function DesignShell({ children }: { children: ReactNode }) {
           <NewChatDialog
             open={newChat}
             onOpenChange={setNewChat}
+            meId={me.id}
+            members={{ data: s.members }}
             bots={{ data: s.bots }}
             onCreate={async (body) => navigate(to.chat(await actions.createChat(body)))}
           />
@@ -193,6 +241,8 @@ function DesignBot({ tab }: { tab: BotTab }) {
   const now = useNow(false);
   const navigate = useNavigate();
   const history = useDesignImHistory(now);
+  const [routineParams, setRoutineParams] = useSearchParams();
+  const filter = tab === "routines" ? historyFilter(routineParams) : undefined;
   const { botId } = useParams();
   const bot = s.bots.find((b) => b.id === botId);
   const deviceMessages = useDesignDeviceMessages(bot?.chatId);
@@ -240,23 +290,67 @@ function DesignBot({ tab }: { tab: BotTab }) {
       {tab === "details" && (
         <BotDetailsView
           bot={bot}
+          usage={<DesignUsage key={bot.id} botId={bot.id} />}
           machine={machine}
           now={now}
           skills={{ list: DESIGN_SKILLS.list.filter((skill) => ownedBy(bot.id, skill.owner)) }}
           connections={{ list: DESIGN_CONNECTIONS.filter((c) => ownedBy(bot.id, c.owner)) }}
         />
       )}
-      {tab === "routines" && (
+      {filter && (
+        <RoutineHistoryView
+          bot={bot}
+          filtered={!!(filter.routineId || filter.occurrence)}
+          items={s.messages
+            .flatMap((m): RoutineOccurrence[] => {
+              const author = m.author;
+              if (
+                author.kind !== "routine" ||
+                author.botId !== bot.id ||
+                (filter.routineId && author.id !== filter.routineId) ||
+                (filter.occurrence && m.id !== filter.occurrence)
+              )
+                return [];
+              const routine = routines.find((r) => r.id === author.id);
+              const replies = s.messages.filter(
+                (r) => m.fireId && m.fireId === r.fireId && r.author.kind === "bot",
+              );
+              const status = replies[0]?.run?.status ?? "succeeded";
+              return [
+                {
+                  id: m.id,
+                  botId: bot.id,
+                  chatId: m.chatId,
+                  routineId: author.id,
+                  name: author.name,
+                  instruction:
+                    routine?.instruction ?? m.parts.find((p) => p.kind === "text")?.text ?? "",
+                  revision: routine?.revision ?? 1,
+                  timezone: routine?.schedule?.timezone ?? "Asia/Shanghai",
+                  via: author.via,
+                  messageId: m.id,
+                  replyIds: replies.map((r) => r.id),
+                  status: status === "lost" ? "interrupted" : status,
+                  startedAt: m.createdAt,
+                  ...(author.via === "schedule" && { scheduledAt: m.createdAt }),
+                  ...(m.fireId && { fireId: m.fireId }),
+                },
+              ];
+            })
+            .toReversed()}
+          onBack={() => setRoutineParams({})}
+          onAll={() => setRoutineParams({ history: "all" })}
+        />
+      )}
+      {tab === "routines" && !filter && (
         <BotRoutinesView
           bot={bot}
           routines={routines}
           mentions={mentions}
           now={now}
-          chatName={(chatId) => {
-            const chat = s.chats.find((c) => c.id === chatId);
-            return chat?.kind === "group" ? `群聊 # ${chat.name}` : "自己的对话";
-          }}
+          chatName={(chatId) => routineTargetText(routineTarget({ chatId }, bot, s.chats))}
           onToggle={actions.setRoutineEnabled}
+          onHistory={(id) => setRoutineParams(id ? { routineId: id } : { history: "all" })}
           onTrigger={(id) => {
             const r = s.routines.find((x) => x.id === id);
             if (!r) return;
@@ -296,6 +390,7 @@ function DesignChat() {
   const now = useNow(false);
   const navigate = useNavigate();
   const { chatId } = useParams();
+  const { draft } = useChatState(chatId!);
   const deviceMessages = useDesignDeviceMessages(chatId);
   // 确认弹窗打开时算一次要删掉什么，和正式页面打开时才向 server 要一样。
   const [impact, setImpact] = useState<ChatImpact>();
@@ -310,8 +405,17 @@ function DesignChat() {
       dir={dir}
       now={now}
       candidates={candidates}
-      onSend={(text, _files, replyTo) => actions.send(chat.id, text, replyTo)}
+      onSend={(text, ids, replyTo, _requestId, _devices, mentions) => {
+        const files = draft
+          .snapshot()
+          .attached.flatMap((item) =>
+            item.state === "done" && ids.includes(item.file.id) ? [item.file] : [],
+          );
+        actions.send(chat.id, text, replyTo, mentions, dir.meId, files);
+      }}
       onSave={(body) => actions.updateChat(chat.id, body)}
+      onMembership={(joined) => actions.membership(chat.id, dir.meId, joined)}
+      onStop={actions.stopRun}
       onFillSecret={designFillSecret}
       upload={designUpload}
       menu={{
@@ -489,6 +593,7 @@ function DesignSettings({ section }: { section: SettingsSection }) {
   const [web, setWeb] = useState(defaultWebSettings);
   return (
     <SettingsView
+      usage={<DesignUsage />}
       web={{
         data: {
           value: web,
@@ -630,7 +735,11 @@ function DesignReset() {
   );
 }
 
-const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
+const page = (element: ReactNode) => (
+  <DesignDeviceApprovals>
+    <DesignShell>{element}</DesignShell>
+  </DesignDeviceApprovals>
+);
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
 export default function DesignApp() {

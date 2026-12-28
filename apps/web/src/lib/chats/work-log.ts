@@ -29,7 +29,9 @@ function isWorkStep(part: Part, parts: readonly Part[]): part is ToolPart {
     part.kind !== "tool" ||
     isDeviceTool(part.tool) ||
     !!part.draft ||
+    !!part.imDraft ||
     part.tool === "delegate_task" ||
+    part.tool === "message_bot" ||
     hidesToolLine(part)
   )
     return false;

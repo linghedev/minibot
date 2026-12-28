@@ -50,7 +50,11 @@ export function paths(base: string) {
     reset: (token: string) => `${base}/reset/${token}`,
     bot: (botId: string) => `${base}/bots/${botId}`,
     botDetails: (botId: string) => `${base}/bots/${botId}/details`,
+    botUsage: (botId: string) => `${base}/bots/${botId}/details#usage`,
     botRoutines: (botId: string) => `${base}/bots/${botId}/routines`,
+    /** 待处理按发生记录定位，一次性任务已删除时仍能查看历史。 */
+    routineOccurrence: (botId: string, occurrenceId: string) =>
+      `${base}/bots/${botId}/routines?occurrence=${encodeURIComponent(occurrenceId)}`,
     botLibrary: (botId: string) => `${base}/bots/${botId}/library`,
     botSettings: (botId: string, field?: "model" | "machine" | "name") =>
       `${base}/bots/${botId}/settings${field ? "#bot-" + field : ""}`,

@@ -20,7 +20,7 @@ export function InlineText({
   onPrimary?: boolean | undefined;
 }) {
   // 一段文字里的片段顺序固定，可以用下标当 key。
-  return parseInline(text).map((piece, i) => {
+  return parseInline(text, mentions).map((piece, i) => {
     // 加粗里还可能有行内代码和提及，再拆一次；拆出来的文字比原来短，不会无限递归。
     if (piece.kind === "bold")
       return (
@@ -34,7 +34,7 @@ export function InlineText({
           {piece.text}
         </code>
       );
-    if (piece.kind === "mention" && mentions?.has(piece.name))
+    if (piece.kind === "mention" && mentions)
       return (
         <span
           key={i}

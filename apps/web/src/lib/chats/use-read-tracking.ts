@@ -10,6 +10,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useAtBottom } from "./at-bottom.ts";
 import { chatQueries, useMarkRead } from "./queries.ts";
+import { accountQueries } from "#lib/account/queries.ts";
+import { participates } from "./groups.ts";
 import { clearUnread, readMark, shouldMarkRead } from "./reads.ts";
 
 function subscribeVisibility(listener: () => void) {
@@ -34,7 +36,10 @@ export function useMarkReadWhenSeen(chatId: string, messages: readonly Message[]
   const markRead = useMarkRead();
   const { mutate } = markRead;
   const sent = useRef<string>(undefined);
-  const unread = chats.data?.find((c) => c.id === chatId)?.unread ?? false;
+  const chat = chats.data?.find((c) => c.id === chatId);
+  const session = client.getQueryData(accountQueries.session().queryKey);
+  const unread =
+    !!chat?.unread && session?.state === "signedIn" && participates(chat, session.member.id);
   const last = messages.at(-1);
   // 标记里带上对话 id：同一个组件换了对话时不会把上一个对话的标记当成已经发过。
   const mark = unread && last ? `${chatId}|${readMark(last, messages)}` : undefined;
