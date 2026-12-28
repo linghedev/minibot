@@ -16,6 +16,7 @@ export type ChangedResource =
   | "chats"
   | "members"
   | "settings"
+  | "knowledge"
   | "memory"
   | "providers"
   | "deliverables"

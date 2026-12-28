@@ -23,6 +23,7 @@ export default defineConfig({
       "drizzle-orm",
       "postgres",
       "croner",
+      "unpdf",
       // 工作环境直接读取网页时解析 HTML。
       "htmlparser2",
       "entities",

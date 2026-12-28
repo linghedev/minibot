@@ -4,16 +4,20 @@
  * 开始任务时调用一次；功能的模块不 import 这个文件。
  * 加一个字段：在 `@minibot/protocol` 的 `Job` 里加上，在所属功能的 service 里写取值函数，在这里加一行。
  */
+import type { KnowledgeService } from "#features/knowledge/knowledge.service.ts";
 import type { Job } from "@minibot/protocol";
 import type { ConnectionsService } from "#features/connections/connections.service.ts";
 import type { AttachmentsService } from "#features/files/attachments.service.ts";
 import type { SkillsService } from "#features/skills/skills.service.ts";
 
 /** `jobContext` 给出的字段。 */
-export type JobContext = Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments">;
+export type JobContext = Pick<Job, "botMemory" | "skills" | "mcpTools" | "attachments"> & {
+  sources: Awaited<ReturnType<KnowledgeService["retrieve"]>>;
+};
 
 /** 提供这些字段的功能的 service。 */
 export type JobContextSources = {
+  knowledge: Pick<KnowledgeService, "retrieve">;
   skills: Pick<SkillsService, "jobSkills">;
   connections: Pick<ConnectionsService, "jobTools">;
   attachments: Pick<AttachmentsService, "forJob">;
@@ -26,12 +30,13 @@ export type JobContextSources = {
  */
 export async function jobContext(
   sources: JobContextSources,
-  input: { bot: { id: string; memory: string }; triggerId: string },
+  input: { bot: { id: string; memory: string }; query: string; triggerId: string },
 ): Promise<JobContext> {
-  const [skills, mcpTools, attachments] = await Promise.all([
+  const [skills, mcpTools, attachments, hits] = await Promise.all([
     sources.skills.jobSkills(input.bot.id),
     sources.connections.jobTools(input.bot.id),
     sources.attachments.forJob(input.triggerId),
+    sources.knowledge.retrieve(input.bot.id, input.query),
   ]);
-  return { botMemory: input.bot.memory, skills, mcpTools, attachments };
+  return { botMemory: input.bot.memory, skills, mcpTools, attachments, sources: hits };
 }

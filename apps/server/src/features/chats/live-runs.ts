@@ -29,6 +29,7 @@ export type LiveRun = {
   fireId: string | null;
   startedAt: Date;
   job: JobState;
+  sources?: { name: string; position: number; content: string }[];
   origin?: RunOrigin;
   /** 由触发消息确定的名单。派发时还要再检查群聊最新设置。 */
   teammates?: Job["teammates"];
