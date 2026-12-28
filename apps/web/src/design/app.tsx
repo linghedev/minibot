@@ -47,6 +47,8 @@ import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
 import { BotChatView } from "#views/bot/chat.tsx";
 import { BotDetailsView } from "#views/bot/details.tsx";
+import { GoalsView } from "#views/goals.tsx";
+import type { Goal } from "@minibot/protocol/api";
 import { BotRoutinesView } from "#views/bot/routines.tsx";
 import { BotSettingsView } from "#views/bot/settings.tsx";
 import { GroupChatView } from "#views/chat/group-chat.tsx";
@@ -630,6 +632,36 @@ function DesignReset() {
   );
 }
 
+function DesignGoals() {
+  const { members, meId } = useDesign();
+  const [goals, setGoals] = useState<Goal[]>([
+    {
+      id: "demo",
+      ownerId: meId,
+      creatorId: meId,
+      name: "让新成员能独立部署项目",
+      description: "跟进首次部署体验",
+      deadline: "2026-12-01",
+      version: 1,
+      results: [
+        { name: "独立部署人数", current: 3, target: 5 },
+        { name: "发布部署示例", current: 2, target: 2 },
+      ],
+    },
+  ]);
+  return (
+    <GoalsView
+      goals={goals}
+      members={members}
+      me={meId}
+      save={async (body, goal) => {
+        const next = { ...body, id: goal?.id ?? crypto.randomUUID(), creatorId: meId, version: 1 };
+        setGoals((old) => [next, ...old.filter((g) => g.id !== next.id)]);
+      }}
+      remove={async (id) => setGoals((old) => old.filter((g) => g.id !== id))}
+    />
+  );
+}
 const page = (element: ReactNode) => <DesignShell>{element}</DesignShell>;
 
 /** 设计稿的入口组件，由 routes.tsx 挂在 `/design/*`。 */
@@ -648,6 +680,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="goals" element={page(<DesignGoals />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
