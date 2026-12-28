@@ -42,6 +42,8 @@ import {
 import { useNow } from "#lib/use-now.ts";
 import { SettingsContent } from "#components/layout/settings-nav.tsx";
 import { connectionAnchor, TeamConnectionsView } from "#views/settings/connections.tsx";
+import { TimeLogsView } from "#views/time-logs.tsx";
+import type { TimeLog } from "@minibot/protocol/api";
 import { LibraryView, LibraryResults } from "#views/library.tsx";
 import { TeamMemoryView } from "#views/settings/memory.tsx";
 import { TeamSkillsView, SkillDetailView, SkillFileView } from "#views/settings/skills.tsx";
@@ -365,6 +367,39 @@ function DesignSkills({
   );
 }
 
+function DesignTimeLogs() {
+  const s = useDesign();
+  const me = s.members.find((m) => m.id === s.meId)!;
+  const [logs, setLogs] = useState<TimeLog[]>([
+    {
+      memberId: me.id,
+      memberName: me.name,
+      id: "sample",
+      date: "2026-12-28",
+      item: "发布准备",
+      minutes: 90,
+      note: "整理版本说明",
+    },
+  ]);
+  return (
+    <TimeLogsView
+      meId={me.id}
+      logs={logs}
+      onWrite={async ({ id, body }) => {
+        setLogs((rows) => {
+          const rest = rows.filter((row) => row.id !== id);
+          return body
+            ? [
+                { ...body, id: id ?? crypto.randomUUID(), memberId: me.id, memberName: me.name },
+                ...rest,
+              ].toSorted((a, b) => b.date.localeCompare(a.date))
+            : rest;
+        });
+      }}
+    />
+  );
+}
+
 // 两个入口共用交付记录和删除状态，附件只出现在对话里。
 function DesignLibrary({ bot }: { bot?: Bot }) {
   const s = useDesign();
@@ -649,6 +684,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="time-logs" element={page(<DesignTimeLogs />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
