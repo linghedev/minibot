@@ -6,7 +6,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { SKILL_FILE_MAX_BYTES, SKILL_MAX_BYTES, type SkillBundle } from "@minibot/protocol";
-import type { Bot, ServerEvent, SessionState, Skill, SkillDraft } from "@minibot/protocol/api";
+import type {
+  Bot,
+  InboxItem,
+  ServerEvent,
+  SessionState,
+  Skill,
+  SkillDraft,
+} from "@minibot/protocol/api";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -368,6 +375,14 @@ describe("技能的契约", { skip: skipWithoutDatabase }, () => {
     const before = await web.get<SkillDraft>(original);
     assert.equal(before.status, 200);
     assert.equal(before.body.state, "pending");
+    const inInbox = async () =>
+      (await web.get<InboxItem[]>("/api/inbox")).body.find((item) => item.id === before.body.id);
+    assert.equal((await inInbox())?.kind, "draft");
+    assert.equal(
+      (await web.post("/api/inbox/" + before.body.id, { kind: "draft", status: "later" })).status,
+      200,
+    );
+    assert.equal((await inInbox())?.status, "later");
     assert.match(before.body.content, /验证样例/);
     assert.equal(
       (await web.get<Skill[]>("/api/skills")).body.some((s) => s.name === "daily-board"),
@@ -383,6 +398,7 @@ describe("技能的契约", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(pair.map((p) => p.status).toSorted(), [200, 409]);
     const first = pair.find((p) => p.status === 200)!.body;
     assert.ok(first.canUndo);
+    assert.equal((await inInbox())?.status, "done");
     assert.equal(first.version, 1);
     assert.equal((await fetchSkill(dbJob.token, "daily-board")).status, 404);
     const update = await draft("d2", "更新统计");

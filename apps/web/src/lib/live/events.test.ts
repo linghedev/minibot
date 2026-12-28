@@ -416,3 +416,10 @@ test("设备策略状态变化时重新读取设备和例行任务的设备状�
   applyEvent(c.cache, { type: "changed", resource: "devices" }, "owner");
   assert.deepEqual(c.invalidated, [k(deviceQueries.all()), k(routineQueries.all())]);
 });
+
+test("新提及只刷新当前会话的收件箱", () => {
+  const c = fakeCache();
+  applyEvent(c.cache, { type: "message", message: said("@小周 请核对", 10) }, "zhou");
+  assert.ok(c.invalidated.includes(k(chatQueries.inbox("zhou").queryKey)));
+  assert.ok(!c.invalidated.includes(k(chatQueries.inbox("lin").queryKey)));
+});

@@ -191,3 +191,24 @@ export const chatReads = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
 );
+
+/** 发送时确定收件人。同一条消息提到多人时，每人独立处理。 */
+export const inboxMentions = pgTable(
+  "inbox_mentions",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["pending", "later", "done"] })
+      .notNull()
+      .default("pending"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.memberId, t.messageId] }),
+    index("inbox_message_idx").on(t.messageId),
+    check("inbox_status", sql`${t.status} in ('pending','later','done')`),
+  ],
+);

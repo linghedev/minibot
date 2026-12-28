@@ -88,10 +88,14 @@ export const skillDrafts = pgTable(
       files: { path: string; executable: boolean; data: string }[];
     }>(),
     createdAt: createdAt(),
+    inboxStatus: text("inbox_status", { enum: ["pending", "later", "done"] })
+      .notNull()
+      .default("pending"),
     decidedAt: time("decided_at"),
   },
   (t) => [
     uniqueIndex("skill_drafts_run_call").on(t.runId, t.callId),
+    check("draft_inbox_status", sql`${t.inboxStatus} in ('pending','later','done')`),
     check("skill_drafts_state", sql`${t.state} in ('pending','saved','discarded','undone')`),
     check("skill_drafts_owner", sql`${t.owner} in ('team','bot')`),
   ],

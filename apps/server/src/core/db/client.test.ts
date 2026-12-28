@@ -83,6 +83,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "im_inbound",
         "im_inputs",
         "im_places",
+        "inbox_mentions",
         "invites",
         "machines",
         "mcp_results",

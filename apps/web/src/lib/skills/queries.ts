@@ -1,6 +1,7 @@
 /** 技能的取法（D4，只读）：列表、一条的详情、一个文件的内容。`changed: skills` 作废 `skillQueries.all()`，三种一起重新取。 */
 import type { DraftDecision } from "@minibot/protocol/api";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { chatQueries } from "#lib/chats/queries.ts";
 import { api } from "#lib/api.ts";
 
 /** 技能这一类数据的查询。`all` 只有键：列表就存在这个键下，详情和文件内容的键以它开头。其余的直接交给 `useQuery`。 */
@@ -35,8 +36,10 @@ export function useDecideDraft(memberId: string) {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: DraftDecision }) =>
       api("POST /api/skill-drafts/:id", { params: { id }, body }),
-    onSuccess: (draft) =>
-      client.setQueryData(skillQueries.draft(draft.id, memberId).queryKey, draft),
+    onSuccess: (draft) => {
+      client.setQueryData(skillQueries.draft(draft.id, memberId).queryKey, draft);
+      void client.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
+    },
     onError: (_err, { id }) =>
       client.invalidateQueries({ queryKey: skillQueries.draft(id, memberId).queryKey }),
   });

@@ -245,6 +245,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       return;
     }
     case "changed": {
+      if (memberId && ["chats", "bots", "members", "skills"].includes(event.resource))
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
@@ -266,6 +268,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       cache.invalidateQueries({ queryKey: machineQueries.list().queryKey });
       if (event.retry || event.run.endedAt !== undefined)
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
+      if (memberId && event.run.endedAt !== undefined)
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       markRunEnded(cache, event);
       patchMessage(cache, event.chatId, event.messageId, (m) => setRun(m, event));
       return;
@@ -277,12 +281,16 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
       }
       return;
     case "message":
+      if (memberId && messageText(event.message).includes("@"))
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       onMessage(cache, event.message);
       return;
     case "part.delta":
       patchParts(cache, event, (m) => appendDelta(m.parts, event.index, event.text));
       return;
     case "part":
+      if (memberId && event.part.kind === "tool" && event.part.draft?.memberId === memberId)
+        cache.invalidateQueries({ queryKey: chatQueries.inbox(memberId).queryKey });
       if (event.part.kind === "secret" && event.part.state !== "waiting")
         cache.invalidateQueries({ queryKey: chatQueries.list().queryKey });
       patchParts(cache, event, (m) => replacePart(m.parts, event.index, event.part));
