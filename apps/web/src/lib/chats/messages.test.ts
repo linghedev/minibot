@@ -10,6 +10,7 @@ import {
   type MessagePages,
   olderCursor,
   replacePart,
+  reviseMessage,
   updateMessage,
 } from "./messages.ts";
 
@@ -25,6 +26,26 @@ const msg = (id: string, createdAt: number, extra: Partial<Message> = {}): Messa
 const pages = (...lists: Message[][]): MessagePages => ({
   pages: lists.map((messages, i) => ({ messages, hasMore: i < lists.length - 1 })),
   pageParams: lists.map((list, i) => (i === 0 ? undefined : `before-${i}`)),
+});
+
+test("原消息不在当前页时也更新引用，撤回不残留文字或附件名", () => {
+  const source = msg("a", 1);
+  const reply = msg("b", 2, {
+    reference: { id: "a", author: source.author, text: "附件「计划」", hasAttachments: true },
+  });
+  const edited = reviseMessage(pages([reply]), { ...source, revision: "edited" });
+  assert.equal(edited.pages[0]?.messages[0]?.reference?.revision, "edited");
+  const recalled = reviseMessage(edited, {
+    ...source,
+    revision: "recalled",
+    parts: [{ kind: "notice", text: "消息已撤回" }],
+  });
+  assert.deepEqual(flattenMessages(recalled), [
+    {
+      ...reply,
+      reference: { id: "a", author: source.author, revision: "recalled", text: "消息已撤回" },
+    },
+  ]);
 });
 
 test("flattenMessages：最新一页在后，排成从早到晚，重复的只留一份", () => {

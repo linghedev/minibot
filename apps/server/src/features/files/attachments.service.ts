@@ -52,10 +52,13 @@ export function createAttachmentsService(deps: { db: Db; hub: Hub; files: FilesS
   hub.listen({ onJobEnd: (job) => grants.delete(job.id) });
 
   // 一批消息各自的附件，按附上的顺序。没有附件的消息不在里面。
-  async function of(messageIds: readonly string[]): Promise<Map<string, FileRef[]>> {
+  async function of(
+    messageIds: readonly string[],
+    executor: Executor = db,
+  ): Promise<Map<string, FileRef[]>> {
     const found = new Map<string, FileRef[]>();
     if (messageIds.length === 0) return found;
-    for (const { messageId, file } of await attachedFiles(db, messageIds)) {
+    for (const { messageId, file } of await attachedFiles(executor, messageIds)) {
       const list = found.get(messageId) ?? [];
       list.push(fileRef(file));
       found.set(messageId, list);

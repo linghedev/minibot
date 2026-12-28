@@ -6,10 +6,10 @@
  * 消息的先后按 `(created_at, id)` 排，在 SQL 里比较，不把时间取到 JS 里：数据库的时间精确到微秒，`Date` 只到毫秒，
  * 取出来再比会把同一毫秒里的消息排错。
  */
-import type { Part, SearchMessagesQuery } from "@minibot/protocol/api";
+import type { MessageReference, Part, SearchMessagesQuery } from "@minibot/protocol/api";
 import { and, desc, eq, inArray, isNull, gte, lt, ne, or, type SQL, sql } from "drizzle-orm";
 import { type Executor, pgConstraint, pgErrorCode } from "#core/db/client.ts";
-import { imInputs, messages, runs } from "#core/db/schema/index.ts";
+import { messageAttachments, imInputs, messages, runs } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
 import type { RunRow } from "./runs.repository.ts";
 
@@ -211,6 +211,57 @@ export function searchMessageRows(
     .where(sql`${matches.text} is not null`)
     .orderBy(desc(matches.createdAt), desc(matches.id))
     .limit(limit);
+}
+
+/** 在写入引用前锁住原文，避免编辑或撤回漏掉尚未提交的回复。 */
+export async function quoteSource(tx: Executor, id: string, chatId: string) {
+  const [source] = await tx
+    .select({ message: messages, run: runs })
+    .from(messages)
+    .leftJoin(runs, eq(runs.id, messages.runId))
+    .where(and(eq(messages.id, id), eq(messages.channelId, chatId)))
+    .for("share", { of: messages });
+  return source;
+}
+
+/** 仅修改本人在网页发送且尚未撤回的消息。撤回后保留位置，解除附件关联。 */
+export async function reviseMemberMessage(
+  tx: Executor,
+  id: string,
+  memberId: string,
+  text: string | undefined,
+) {
+  const [row] = await tx
+    .update(messages)
+    .set(
+      text === undefined
+        ? { revision: "recalled", parts: [{ kind: "notice", text: "消息已撤回" }], reference: null }
+        : { revision: "edited", parts: [{ kind: "text", text }] },
+    )
+    .where(
+      and(
+        eq(messages.id, id),
+        eq(messages.authorKind, "member"),
+        eq(messages.authorId, memberId),
+        isNull(messages.source),
+        sql`${messages.revision} is distinct from 'recalled'`,
+      ),
+    )
+    .returning();
+  if (!row) throw new AppError("conflict", "只能修改自己在网页发送且尚未撤回的消息");
+  if (text === undefined)
+    await tx.delete(messageAttachments).where(eq(messageAttachments.messageId, id));
+  return row;
+}
+
+/** 同一事务里替换一层摘要，包括 Bot 重试所用的原请求。 */
+export async function refreshReferences(tx: Executor, chatId: string, reference: MessageReference) {
+  await tx
+    .update(messages)
+    .set({ reference })
+    .where(
+      and(eq(messages.channelId, chatId), sql`${messages.reference}->>'id' = ${reference.id}`),
+    );
 }
 
 /** 按 id 取几条消息，连同它们的任务；不存在的不在结果里，顺序不定。 */

@@ -97,6 +97,36 @@ describe("对话和消息的契约", { skip: skipWithoutDatabase }, () => {
     );
   });
 
+  test("编辑和撤回同步更新跨页引用，保留原位置且不派发任务", async () => {
+    const path = `/api/chats/${group.id}/messages`;
+    const first = (await web.post<Message>(path, { text: "旧安排" })).body;
+    const reply = (await web.post<Message>(path, { text: "收到", replyTo: first.id })).body;
+    const url = `/api/messages/${first.id}`;
+    page.sent.length = 0;
+    const getQuote = async () =>
+      (await web.get<MessagePage>(path + "?limit=1")).body.messages[0]!.reference;
+    assert.equal((await web.patch(url, { action: "edit", text: "@团队助手 新安排" })).status, 200);
+    assert.deepEqual(await getQuote(), {
+      id: first.id,
+      author: first.author,
+      text: "@团队助手 新安排",
+      revision: "edited",
+    });
+    assert.equal((await web.patch(url, { action: "recall" })).status, 200);
+    assert.deepEqual(await getQuote(), {
+      id: first.id,
+      author: first.author,
+      text: "消息已撤回",
+      revision: "recalled",
+    });
+    const old = (await web.get<MessagePage>(path + "?before=" + reply.id)).body.messages.at(-1)!;
+    assert.equal(old.id, first.id);
+    assert.equal(old.revision, "recalled");
+    assert.deepEqual(typesOf(seen()), ["message.revised", "message.revised"]);
+    assert.equal((await web.patch(url, { action: "edit", text: "再改" })).status, 409);
+    assert.equal((await web.post(path, { text: "迟到的回复", replyTo: first.id })).status, 400);
+  });
+
   test("搜索正文时百分号和下划线按字面匹配，可以限定对话", async () => {
     const path = `/api/chats/${group.id}/messages`;
     const first = (await web.post<Message>(path, { text: "整理 75%_AB" })).body;

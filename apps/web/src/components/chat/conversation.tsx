@@ -28,6 +28,7 @@ import type {
   Message,
   PiCatalog,
   Provider,
+  ReviseMessageBody,
   RetryMessageBody,
   Skill,
 } from "@minibot/protocol/api";
@@ -45,6 +46,7 @@ export type ConversationDirectory = {
   im?: ImConversation;
   providers: readonly Provider[];
   defaultModel: string | undefined;
+  onRevise?: (request: { id: string; body: ReviseMessageBody }) => Promise<unknown>;
   onRetry: (request: { id: string; body: RetryMessageBody }) => Promise<unknown> | void;
   /** / 选择器只需要成员技能清单和在线机器公布的资源，不读技能正文。 */
   skills?: readonly Skill[] | undefined;
@@ -194,6 +196,9 @@ const MessageBody = memo(function MessageBody({
       )}
     >
       {out}
+      {message.revision === "edited" && (
+        <span className="text-label-sm text-muted-foreground">已编辑</span>
+      )}
       {dir.im && <ImReceipts id={message.id} im={dir.im} />}
       <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {result}

@@ -235,6 +235,7 @@ export function GroupChatView({
           footer={
             "data" in bots ? (
               <Composer
+                messages={messages}
                 placeholder={
                   members.length
                     ? "发消息，输入 @ 指定 Bot"

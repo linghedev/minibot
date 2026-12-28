@@ -21,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { skillCommand } from "@minibot/protocol/api";
+import { messageReference, type Message, skillCommand } from "@minibot/protocol/api";
 import { Link } from "react-router";
 import { ChatCovered } from "./chat-pane.tsx";
 import type { ConversationDirectory } from "./conversation.tsx";
@@ -76,6 +76,7 @@ export function Composer({
   candidates = [],
   leadBotId,
   mentionAll,
+  messages,
   draft: shared,
   dir,
   botId,
@@ -88,6 +89,7 @@ export function Composer({
   candidates?: readonly MentionCandidate[];
   leadBotId?: string | undefined;
   mentionAll?: boolean | undefined;
+  messages?: readonly Message[];
   draft?: Draft;
   onSend: Send;
   dir?: ConversationDirectory;
@@ -105,11 +107,13 @@ export function Composer({
     pending,
     error,
     unconfirmed,
-    reference,
+    reference: selected,
     action,
     review,
     deviceTargets,
   } = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  const source = selected && messages?.find((m) => m.id === selected.id);
+  const reference = source?.revision ? messageReference(source) : selected;
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -146,7 +150,7 @@ export function Composer({
   const { targets, issue, outside } = composerRecipients(text, bots, {
     botId,
     leadBotId,
-    quotedBotId: reference?.author.kind === "bot" ? reference.author.id : undefined,
+
     members: new Set(candidates.map((c) => c.botId)),
   });
   const commandBots = botId ? [] : bots;
@@ -251,6 +255,7 @@ export function Composer({
     !needsBot &&
     !blocked.length &&
     !deviceIssue &&
+    reference?.revision !== "recalled" &&
     canSend(text, attached);
   const outsideBot = outside === undefined ? undefined : dir?.bots.get(outside)?.name;
   const recipients = targets
@@ -399,11 +404,7 @@ export function Composer({
               role="status"
               className="px-5 pb-1.5 text-label-sm text-muted-foreground wrap-anywhere"
             >
-              {recipients
-                ? `交给 ${recipients} 处理`
-                : issue === "former"
-                  ? "被引用的 Bot 已不在群聊。消息只发到群里。"
-                  : "没有匹配的 Bot。消息只发到群里。"}
+              {recipients ? `交给 ${recipients} 处理` : "没有匹配的 Bot。消息只发到群里。"}
             </p>
           )
         ))}
@@ -456,9 +457,11 @@ export function Composer({
         )}
         {reference && (
           <div className="mx-2 flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-label-md text-muted-foreground">
-            <span className="shrink-0 font-medium">引用</span>
+            <span className="shrink-0 font-medium">
+              引用{reference.revision === "edited" && " · 已编辑"}
+            </span>
             <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere" title={reference.text}>
-              {reference.text}
+              {reference.revision === "recalled" ? "原消息已撤回，请取消引用" : reference.text}
             </span>
             <Button
               variant="ghost"

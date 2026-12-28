@@ -184,18 +184,12 @@ function memberMentions(chat: ChatRow, text: string, allBots: WakeBot[]): string
   return ids;
 }
 
-function memberGroupTargets(
-  chat: ChatRow,
-  text: string,
-  mentioned: string[],
-  message: Pick<Message, "reference">,
-  allBots: WakeBot[],
-): string[] {
+function memberGroupTargets(chat: ChatRow, text: string, allBots: WakeBot[]): string[] {
+  const mentioned = memberMentions(chat, text, allBots);
   if (mentioned.length > 0) return mentioned;
-  // 纯文本提及没有 Bot id。有疑似提及但找不到名字时，可能是 Bot 已删或改名，不能按引用或负责人改派。
+  // 纯文本提及没有 Bot id。有疑似提及但找不到名字时，可能是 Bot 已删或改名，不能改派给负责人。
   if (/(?:^|[^A-Za-z0-9._-])@[^\s@]/.test(text)) return [];
-  const quoted = message.reference?.author;
-  const fallback = quoted?.kind === "bot" ? quoted.id : chat.leadBotId;
+  const fallback = chat.leadBotId;
   return fallback !== null &&
     chatAllowsBot(chat, fallback) &&
     allBots.some((bot) => bot.id === fallback)
@@ -669,36 +663,23 @@ export function createDispatcher(deps: {
       if (prior) return { message: prior, woken: [] };
     }
     const allBots = await listWakeBots(db);
-    const mentioned =
-      author.kind === "member" && chat.botId === null
-        ? memberMentions(chat, mentionText, allBots)
-        : undefined;
+    const targets =
+      chat.botId !== null
+        ? [chat.botId]
+        : author.kind === "member"
+          ? memberGroupTargets(chat, mentionText, allBots)
+          : findMentions(mentionText, allBots).filter((id) => chatAllowsBot(chat, id));
     const fileIds = input.attachments ?? [];
     if (author.kind === "member") {
       await attachments.check(fileIds, author.id);
       // 全部收件人不可用时不消耗附件、不落消息；部分成员可用时仍能在同一群聊独立处理。
-      const [quoted] = input.replyTo ? await messagesByIds(db, [input.replyTo]) : [];
-      const targetIds =
-        chat.botId !== null
-          ? [chat.botId]
-          : memberGroupTargets(
-              chat,
-              mentionText,
-              mentioned ?? [],
-              {
-                ...(quoted?.message.channelId === chat.id && {
-                  reference: messageReference(live.message(quoted.message, quoted.run)),
-                }),
-              },
-              allBots,
-            );
       if (input.deviceTargets) {
-        if (!targetIds.length) throw new AppError("invalid", "使用设备时请指定接收任务的 Bot。");
+        if (!targets.length) throw new AppError("invalid", "使用设备时请指定接收任务的 Bot。");
         // 在写入消息前核对全部目标，避免群聊里一部分 Bot 把选机当作插话，另一部分会开启新任务。
         if (
           [...live.all()].some(
             (run) =>
-              targetIds.includes(run.botId) &&
+              targets.includes(run.botId) &&
               run.chatId === chat.id &&
               run.job.sessionId === chat.id &&
               !run.endedAt,
@@ -708,7 +689,7 @@ export function createDispatcher(deps: {
         deps.checkDevices(author.id, input.deviceTargets, chat.botId !== null);
       }
       let pending: AppError | undefined;
-      for (const id of targetIds) {
+      for (const id of targets) {
         const bot = allBots.find((item) => item.id === id);
         if (!bot) continue;
         try {
@@ -736,12 +717,6 @@ export function createDispatcher(deps: {
       clientMessageId: input.clientMessageId,
       deviceTargets: input.deviceTargets,
     });
-    const targets =
-      mentioned !== undefined
-        ? memberGroupTargets(chat, mentionText, mentioned, message, allBots)
-        : chat.botId === null
-          ? findMentions(mentionText, allBots).filter((id) => chatAllowsBot(chat, id))
-          : [chat.botId];
     const ids = new Set([...(author.kind === "routine" ? [author.botId] : []), ...targets]);
     const woken: Woken[] = [];
     if (ids.size === 0) return { message, woken };
@@ -778,7 +753,7 @@ export function createDispatcher(deps: {
 
     /**
      * 在一个对话里发一条消息并唤醒该唤醒的 Bot：存下消息、发 `message` 事件，然后逐个唤醒（见本文件开头的五种结果）。
-     * 成员在 Bot 自己的对话里发消息时唤醒它；群聊中先看点名，再看引用的 Bot，最后找默认负责人。
+     * 成员在 Bot 自己的对话里发消息时唤醒它；群聊中先看点名，没有点名时找默认负责人。
      * 例行任务的所属 Bot 总会被唤醒。
      * 返回时被唤醒的 Bot 的任务已经下发，但还没有做完；做完时会发 `run` 事件，并调用 `onEnded` 登记的监听函数。
      * @returns 对话不存在时返回 `undefined`，什么都不做

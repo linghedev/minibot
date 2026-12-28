@@ -8,6 +8,7 @@
 import {
   messageReference,
   type MessageReference,
+  type ReviseMessageBody,
   type TaskDeviceTarget,
   type Author,
   type Message,
@@ -26,6 +27,9 @@ import { chatExists } from "./chats.repository.ts";
 import type { LiveRuns } from "./live-runs.ts";
 import { presentMessage } from "./messages.presenter.ts";
 import {
+  quoteSource,
+  reviseMemberMessage,
+  refreshReferences,
   insertMessage,
   latestMessages,
   type MessageRow,
@@ -131,19 +135,19 @@ export function createMessagesService(deps: {
      */
     async store(input: StoreInput): Promise<{ row: MessageRow; message: Message }> {
       const { author } = input;
-      // 引用从当前对话的原文取，不能由网页代填作者、内容或传入别的对话的消息。
-      let reference: MessageReference | undefined;
-      if (input.replyTo) {
-        const [row] = await messagesByIds(db, [input.replyTo]);
-        if (!row || row.message.channelId !== input.chatId)
-          throw new AppError("invalid", "只能引用当前对话里的消息");
-        const attached = await attachments.of([input.replyTo]);
-        reference = messageReference(
-          live.message(row.message, row.run, attached.get(input.replyTo)),
-        );
-        if (!reference.text) throw new AppError("invalid", "这条消息没有可引用的内容");
-      }
       const row = await db.transaction(async (tx) => {
+        let reference: MessageReference | undefined;
+        if (input.replyTo) {
+          const source = await quoteSource(tx, input.replyTo, input.chatId);
+          if (!source) throw new AppError("invalid", "只能引用当前对话里的消息");
+          if (source.message.revision === "recalled")
+            throw new AppError("invalid", "原消息已撤回，请取消引用");
+          const attached = await attachments.of([input.replyTo], tx);
+          reference = messageReference(
+            live.message(source.message, source.run, attached.get(input.replyTo)),
+          );
+          if (!reference.text) throw new AppError("invalid", "这条消息没有可引用的内容");
+        }
         const inserted = await insertMessage(tx, {
           channelId: input.chatId,
           authorKind: author.kind,
@@ -169,6 +173,25 @@ export function createMessagesService(deps: {
       const message = presentMessage(row, { attachments: attached });
       events.publish({ type: "message", message });
       return { row, message };
+    },
+
+    /** 编辑或撤回不会重新派发任务，也不产生未读消息。 */
+    async revise(id: string, memberId: string, body: ReviseMessageBody) {
+      const message = await db.transaction(async (tx) => {
+        const row = await reviseMemberMessage(
+          tx,
+          id,
+          memberId,
+          body.action === "edit" ? body.text : undefined,
+        );
+        const updated = presentMessage(row, {
+          attachments: (await attachments.of([id], tx)).get(id),
+        });
+        await refreshReferences(tx, row.channelId, messageReference(updated));
+        return updated;
+      });
+      events.publish({ type: "message.revised", message });
+      return message;
     },
 
     /** 全部成员共享对话。命中结果每页 20 条，只给出正文片段。 */

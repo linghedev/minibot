@@ -5,6 +5,7 @@
  */
 import type {
   CreateChatBody,
+  ReviseMessageBody,
   RetryMessageBody,
   SendMessageBody,
   UpdateChatBody,
@@ -16,7 +17,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "#lib/api.ts";
-import { insertMessage, olderCursor } from "./messages.ts";
+import { reviseMessage, insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
@@ -106,6 +107,20 @@ export function useSendMessage(chatId: string) {
       client.setQueryData(
         chatQueries.messages(chatId).queryKey,
         (data) => data && insertMessage(data, message),
+      ),
+  });
+}
+
+/** 直接更新原消息和当前已加载的引用，断线时也能看到保存结果。 */
+export function useReviseMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReviseMessageBody }) =>
+      api("PATCH /api/messages/:id", { params: { id }, body }),
+    onSuccess: (message) =>
+      client.setQueryData(
+        chatQueries.messages(message.chatId).queryKey,
+        (data) => data && reviseMessage(data, message),
       ),
   });
 }

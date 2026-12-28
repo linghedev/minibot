@@ -27,7 +27,7 @@ GitHub 可以直接显示下列四张图。克隆仓库后，用浏览器打开 
 
 以「@调研 整理反馈，@评审 找出缺少依据的结论」为例。两个 Bot 都在群里，且各自的工作环境在线时，它们可以并行处理。
 
-1. [派发服务](../../apps/server/src/features/chats/dispatch.service.ts)先核对群成员。明确点名优先，其次是引用消息的 Bot，最后才是默认负责人。无效点名或失效的 Bot 引用不会悄悄改派。没有接收者时，消息留在群聊里。
+1. [派发服务](../../apps/server/src/features/chats/dispatch.service.ts)先核对群成员。正文点名优先，没有点名时交给默认负责人。无效点名不改派，引用不改变收件人。没有接收者时，消息留在群聊里。
 2. Server 为新任务保存任务记录和回复位置，再发给对应工作环境。任务带上团队与 Bot 记忆、技能清单、附件和可用工具。同一 Bot 在同一会话忙碌时，补充消息可以加入原任务。
 3. [Pi Durable](../../apps/runner/src/jobs/pi.ts)运行推理和工具循环。Runner 用任务令牌请求 `POST /api/stream`，[Server](../../apps/server/src/core/llm/llm.ts)用自己的凭证访问模型。工作区工具在 Runner 执行，MCP 调用、例行任务和共享文档交给 [Server 工具](../../apps/server/src/tools.ts)。
 4. [Runner Hub](../../apps/server/src/core/hub/hub.ts)按序号去重并组装回复。网页显示每个 Bot 的进度。单独派给群负责人时，负责人还可通过 [`delegate_task`](../../apps/server/src/features/chats/delegation.service.ts)分派独立子任务并汇总结果。

@@ -9,7 +9,13 @@
  * 只管经 `dispatch` 开出来的任务，直接调用 `hub.startJob` 开的任务它不过问。
  */
 import { isDeviceTool, type SessionSearchArgs } from "@minibot/protocol";
-import type { Message, Part, SendMessageBody, TaskDeviceTarget } from "@minibot/protocol/api";
+import type {
+  Message,
+  Part,
+  ReviseMessageBody,
+  SendMessageBody,
+  TaskDeviceTarget,
+} from "@minibot/protocol/api";
 import type { Db } from "#core/db/client.ts";
 import { AppError } from "#core/errors.ts";
 import { type CallSource, type Hub, interruptedPart } from "#core/hub/hub.ts";
@@ -99,6 +105,11 @@ export function createRunsService(deps: RunsServiceDeps) {
     dispatch: dispatcher.dispatch,
     /** 只给这次任务有权联系的同事分派，等待对方独立的回复落库。 */
     delegate: dispatcher.delegate,
+
+    /** 等派发写完关联的 Bot 回复再改原请求，确保所有引用都能同步更新。 */
+    revise(id: string, memberId: string, body: ReviseMessageBody) {
+      return dispatcher.exclusive(() => deps.messages.revise(id, memberId, body));
+    },
 
     /** 在原回复上重试，不产生新消息或已读事件。 */
     retry: dispatcher.retry,

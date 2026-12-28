@@ -77,21 +77,17 @@ test("全选有数量上限且须显式启用；按选单候选原样插入真�
   assert.equal(next.value, "@研发 @DB\n 二组请看看");
 });
 
-test("群聊收件人依次按点名、群内引用和负责人，单聊始终交给当前 Bot", () => {
+test("群聊收件人依次按点名和负责人，单聊始终交给当前 Bot", () => {
   const fallback = {
     botId: undefined,
     leadBotId: "dev",
-    quotedBotId: "db",
     members: new Set(["db", "dev"]),
   };
   assert.deepEqual(composerRecipients("@研发 看看", bots, fallback), { targets: ["dev"] });
   assert.deepEqual(composerRecipients("@研发 @DB 看看", bots, fallback), {
     targets: ["dev", "db"],
   });
-  assert.deepEqual(composerRecipients("再看看", bots, fallback), { targets: ["db"] });
-  assert.deepEqual(composerRecipients("再看看", bots, { ...fallback, quotedBotId: undefined }), {
-    targets: ["dev"],
-  });
+  assert.deepEqual(composerRecipients("再看看", bots, fallback), { targets: ["dev"] });
   assert.deepEqual(composerRecipients("@DB 二组 看看", bots, { ...fallback, botId: "dev" }), {
     targets: ["dev"],
   });
@@ -99,15 +95,13 @@ test("群聊收件人依次按点名、群内引用和负责人，单聊始终�
     targets: [],
     outside: "db2",
   });
-  assert.deepEqual(composerRecipients("再看看", bots, { ...fallback, quotedBotId: "db2" }), {
-    targets: [],
-    issue: "former",
-  });
   assert.deepEqual(composerRecipients("@旧名称 看看", bots, fallback), {
     targets: [],
     issue: "unmatched",
   });
-  assert.deepEqual(composerRecipients("发给 ops@example.org", bots, fallback), { targets: ["db"] });
+  assert.deepEqual(composerRecipients("发给 ops@example.org", bots, fallback), {
+    targets: ["dev"],
+  });
 });
 
 test("/ 技能选择器支持中文搜索、显式命令、多位 Bot 和含空格的名称", () => {
