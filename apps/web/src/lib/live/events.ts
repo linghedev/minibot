@@ -26,6 +26,7 @@ import { chatQueries } from "#lib/chats/queries.ts";
 import { connectionQueries } from "#lib/connections/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
 import { fileQueries } from "#lib/files/queries.ts";
+import { retroQueries } from "#lib/retros/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
@@ -95,6 +96,7 @@ export function parseEvent(data: unknown): ServerEvent | undefined {
 // `changed` 事件里每种资源要作废的缓存。成果、技能作废的是前缀：每个 Bot 的成果、文件占用、技能的详情和文件跟着一起作废。
 const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   devices: deviceQueries.all(),
+  retros: retroQueries.list().queryKey,
   machines: machineQueries.list().queryKey,
   bots: botQueries.list().queryKey,
   chats: chatQueries.list().queryKey,

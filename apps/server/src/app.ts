@@ -74,6 +74,8 @@ import {
 } from "#features/devices/operations.service.ts";
 import { createDeviceRoutes } from "#features/devices/devices.routes.ts";
 import { createMachineAuthService } from "#features/machines/machine-auth.service.ts";
+import { createRetrosRoutes } from "#features/retros/retros.routes.ts";
+import { createRetrosService } from "#features/retros/retros.service.ts";
 import { createMachinesRoutes } from "#features/machines/machines.routes.ts";
 import {
   createMachinesService,
@@ -172,6 +174,8 @@ type Modules = {
   joinKey: JoinKeyService;
   /** 模型接入（settings）。 */
   providers: ProvidersService;
+  /** 团队回顾的收集、整理与确认。 */
+  retros: ReturnType<typeof createRetrosService>;
   /** 机器的列表、改名、移除（machines）。 */
   machines: MachinesService;
   devices: DeviceOperations;
@@ -383,6 +387,7 @@ export function assemble(config: AppConfig): App {
     settings,
     joinKey,
     providers,
+    retros: createRetrosService(db, events),
     machines,
     devices,
     deviceIdentity: devices.identity,
@@ -468,6 +473,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createInvitesRoutes(account),
     createMembersRoutes(account),
     createPasswordRoutes(account),
+    createRetrosRoutes(deps.retros),
     createMachinesRoutes(deps.machines),
     createDeviceRoutes(deps.devices, deps.hub, deps.serverUrl),
     createBotsRoutes(deps.bots),
