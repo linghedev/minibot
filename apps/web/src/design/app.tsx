@@ -4,7 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { IncidentsView } from "#views/incidents.tsx";
+import { defaultWebSettings, incidentStatus, type Incident } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -649,6 +650,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
+        <Route path="incidents" element={page(<DesignIncidents />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
         <Route path="settings/team/memory" element={page(<DesignTeam section="memory" />)} />
@@ -674,5 +676,50 @@ export default function DesignApp() {
         <Route path="*" element={page(<NotFound what="页面" />)} />
       </Routes>
     </PathBaseProvider>
+  );
+}
+
+function DesignIncidents() {
+  const { members, meId } = useDesign();
+  const me = members.find((m) => m.id === meId)!;
+  const [rows, setRows] = useState<Incident[]>(() => [
+    {
+      title: "登录请求超时",
+      ownerId: me.id,
+      owner: me.name,
+      impact: "使用邮箱登录的成员",
+      description: "发布后登录页一直显示加载中。",
+      id: "sample",
+      occurredAt: Date.now() - 3600000,
+      status: "active",
+      timeline: [],
+    },
+  ]);
+  return (
+    <IncidentsView
+      members={members}
+      incidents={rows}
+      create={async (body) => {
+        const row: Incident = {
+          ...body,
+          id: crypto.randomUUID(),
+          owner: members.find((m) => m.id === body.ownerId)!.name,
+          status: "active",
+          timeline: [],
+        };
+        setRows((old) => [row, ...old].toSorted((a, b) => b.occurredAt - a.occurredAt));
+        return row;
+      }}
+      append={async ({ id, body }) => {
+        const entry = { ...body, author: me.name, id: crypto.randomUUID(), at: Date.now() };
+        setRows((old) =>
+          old.map((row) => {
+            if (row.id !== id) return row;
+            const timeline = [...row.timeline, entry];
+            return { ...row, timeline, status: incidentStatus(timeline) };
+          }),
+        );
+      }}
+    />
   );
 }
