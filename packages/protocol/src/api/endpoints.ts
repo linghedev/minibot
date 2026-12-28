@@ -50,6 +50,7 @@ import type {
 } from "./messages.ts";
 import type { Provider, StartLoginBody } from "./providers.ts";
 import type { Routine, TriggerResult, UpdateRoutineBody } from "./routines.ts";
+import type { StandupBody, StandupDay, StandupQuery } from "./standups.ts";
 import type { Settings, UpdateSettingsBody } from "./settings.ts";
 import type {
   DraftDecision,
@@ -88,6 +89,8 @@ export type Api = ExtensionApi &
     "POST /api/login": { body: LoginBody; response: SignedIn };
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
+    "GET /api/standups": { query: StandupQuery; response: StandupDay };
+    "PUT /api/standups": { body: StandupBody; response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */

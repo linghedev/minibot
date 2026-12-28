@@ -34,6 +34,11 @@ import { createEvents, type Events } from "#core/ws/events.ts";
 import type { Authenticate } from "#core/ws/sockets.ts";
 import { type AccountService, createAccountService } from "#features/account/account.service.ts";
 import { createInvitesRoutes } from "#features/account/invites.routes.ts";
+import { createStandupsRoutes } from "#features/standups/standups.routes.ts";
+import {
+  createStandupsService,
+  type StandupsService,
+} from "#features/standups/standups.service.ts";
 import { createMembersRoutes } from "#features/account/members.routes.ts";
 import { createPasswordRoutes } from "#features/account/password.routes.ts";
 import { createSessionRoutes } from "#features/account/session.routes.ts";
@@ -166,6 +171,7 @@ type Modules = {
   hostBot: HostBotService;
   /** 登录会话、成员、邀请、密码（account）。 */
   account: AccountService;
+  standups: StandupsService;
   /** 全团队的设置（settings）。 */
   settings: SettingsService;
   /** 实际生效的加入密钥和更换它（settings）。由 `main.ts` 建好放在 `AppConfig` 里交进来。 */
@@ -361,7 +367,14 @@ export function assemble(config: AppConfig): App {
     settled: runs.settled,
     exclusive: runs.exclusive,
   });
+  const standups = createStandupsService({
+    db,
+    events,
+    defaultTimezone,
+    now: () => config.clock?.now() ?? Date.now(),
+  });
   const deps: Modules = {
+    standups,
     im,
     db,
     hub,
@@ -474,6 +487,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
     createTeamMemoryRoutes(deps.teamMemory),
+    createStandupsRoutes(deps.standups),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),
     createRoutinesRoutes(deps.routines, deps.serverUrl),

@@ -12,6 +12,7 @@ import { accountQueries } from "#lib/account/queries.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { chatQueries } from "#lib/chats/queries.ts";
 import { deviceQueries } from "#lib/devices/queries.ts";
+import { standupQueries } from "#lib/standups/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
@@ -108,6 +109,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "chats" },
     { type: "changed", resource: "members" },
     { type: "changed", resource: "settings" },
+    { type: "changed", resource: "standups" },
     { type: "changed", resource: "memory" },
     { type: "changed", resource: "providers" },
     { type: "changed", resource: "routines", botId: "b1" },
@@ -119,6 +121,8 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(chatQueries.list().queryKey),
     k(accountQueries.members().queryKey),
     k(settingsQueries.settings().queryKey),
+    k(standupQueries.all()),
+    k(standupQueries.all()),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),

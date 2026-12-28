@@ -56,6 +56,7 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
         "chat_reads",
         "connection_secrets",
         "connections",
+        "daily_standups",
         "deliverables",
         "device_calls",
         "device_grants",
