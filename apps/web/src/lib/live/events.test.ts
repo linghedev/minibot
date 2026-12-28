@@ -15,6 +15,7 @@ import { deviceQueries } from "#lib/devices/queries.ts";
 import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
+import { nudgeQueries } from "#lib/nudges/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { flattenMessages, type MessagePages } from "#lib/chats/messages.ts";
 
@@ -106,6 +107,7 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     { type: "changed", resource: "machines" },
     { type: "changed", resource: "bots" },
     { type: "changed", resource: "chats" },
+    { type: "changed", resource: "nudges" },
     { type: "changed", resource: "members" },
     { type: "changed", resource: "settings" },
     { type: "changed", resource: "memory" },
@@ -117,12 +119,21 @@ test("changed：每种资源作废各自的缓存，例行任务只作废那个 
     k(machineQueries.list().queryKey),
     k(botQueries.list().queryKey),
     k(chatQueries.list().queryKey),
+    k(nudgeQueries.all()),
     k(accountQueries.members().queryKey),
     k(settingsQueries.settings().queryKey),
     k(teamMemoryQueries.memory().queryKey),
     k(settingsQueries.providers().queryKey),
     k(routineQueries.list("b1").queryKey),
   ]);
+});
+
+test("成员或 Bot 被移除后刷新当前成员的催办和原文链接", () => {
+  for (const resource of ["members", "bots"] as const) {
+    const c = fakeCache();
+    applyEvent(c.cache, { type: "changed", resource }, "me");
+    assert.ok(c.invalidated.includes(k(nudgeQueries.list("me").queryKey)));
+  }
 });
 
 test("run：恢复成执行中时直接标上这个 Bot，并重新取机器列表", () => {

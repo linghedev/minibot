@@ -60,6 +60,7 @@ import type {
   SkillFileQuery,
 } from "./skills.ts";
 import type { ImApi } from "./im.ts";
+import type { Nudge, CreateNudgeBody } from "./nudges.ts";
 import type { TeamMemory } from "./team-memory.ts";
 
 /** 出错时的响应体。 */
@@ -88,6 +89,10 @@ export type Api = ExtensionApi &
     "POST /api/login": { body: LoginBody; response: SignedIn };
     /** 不用登录。让当前的登录会话失效并清掉 cookie；本来就没登录也返回成功。 */
     "POST /api/logout": { response: Ok };
+    "GET /api/nudges": { response: Nudge[] };
+    "POST /api/nudges": { body: CreateNudgeBody; response: Ok };
+    "POST /api/nudges/:id/handle": { response: Ok };
+    "DELETE /api/nudges/:id": { response: Ok };
     /** 成员列表，按加入的先后排。 */
     "GET /api/members": { response: Member[] };
     /** 生成一条邀请。 */

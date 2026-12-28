@@ -100,6 +100,8 @@ import {
 } from "#features/settings/settings.service.ts";
 import { createSkillsRoutes } from "#features/skills/skills.routes.ts";
 import { createSkillsService, type SkillsService } from "#features/skills/skills.service.ts";
+import { createNudgesRoutes } from "#features/nudges/nudges.routes.ts";
+import { createNudgesService, type NudgesService } from "#features/nudges/nudges.service.ts";
 import { createTeamMemoryRoutes } from "#features/team-memory/team-memory.routes.ts";
 import {
   createTeamMemoryService,
@@ -184,6 +186,8 @@ type Modules = {
   skills: SkillsService;
   /** 连接（connections，MCP，D5）：连接的增删改查、凭证、和 MCP 服务的连接的开始和断开。 */
   connections: ConnectionsService;
+  /** 只向参与的成员发送站内催办。 */
+  nudges: NudgesService;
   /** 团队记忆（team-memory，D6）。 */
   teamMemory: TeamMemoryService;
 };
@@ -388,6 +392,7 @@ export function assemble(config: AppConfig): App {
     deviceIdentity: devices.identity,
     persist,
     skills,
+    nudges: createNudgesService({ db, events }),
     teamMemory,
   };
 
@@ -473,6 +478,7 @@ function createApi(deps: Modules): Hono<ApiEnv> {
     createBotsRoutes(deps.bots),
     createChatsRoutes(deps.chats),
     createMessagesRoutes(deps.messages, deps.runs),
+    createNudgesRoutes(deps.nudges),
     createTeamMemoryRoutes(deps.teamMemory),
     createSettingsRoutes(deps.settings, deps.hub),
     createProvidersRoutes(deps.providers),

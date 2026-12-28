@@ -30,6 +30,7 @@ import { machineQueries } from "#lib/machines/queries.ts";
 import { routineQueries } from "#lib/routines/queries.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { skillQueries } from "#lib/skills/queries.ts";
+import { nudgeQueries } from "#lib/nudges/queries.ts";
 import { teamMemoryQueries } from "#lib/team-memory/queries.ts";
 import { applyRead, markRunEnded, markUnread } from "#lib/chats/reads.ts";
 import {
@@ -98,6 +99,7 @@ const CHANGED_KEYS: Record<ChangedResource, readonly unknown[]> = {
   machines: machineQueries.list().queryKey,
   bots: botQueries.list().queryKey,
   chats: chatQueries.list().queryKey,
+  nudges: nudgeQueries.all(),
   members: accountQueries.members().queryKey,
   settings: settingsQueries.settings().queryKey,
   memory: teamMemoryQueries.memory().queryKey,
@@ -247,6 +249,8 @@ export function applyEvent(cache: EventCache, event: ServerEvent, memberId?: str
     case "changed": {
       const queryKey = changedKey(event);
       if (queryKey) cache.invalidateQueries({ queryKey });
+      if (memberId && (event.resource === "members" || event.resource === "bots"))
+        cache.invalidateQueries({ queryKey: nudgeQueries.list(memberId).queryKey });
       if (event.resource === "devices") cache.invalidateQueries({ queryKey: routineQueries.all() });
       if (
         memberId &&

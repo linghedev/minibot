@@ -7,6 +7,7 @@ import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { NudgeNotice } from "./nudges.tsx";
 import { Outlet, useMatch, useNavigate } from "react-router";
 import { NewChatDialog } from "#components/bots/create-dialogs.tsx";
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
@@ -146,8 +147,11 @@ export function AppShell({ me }: { me: Member }) {
         <Shell
           sidebar={sidebar}
           notice={
-            live === "reconnecting" &&
-            "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
+            live === "reconnecting" ? (
+              "和 server 的实时连接断了，正在重连。这期间页面上的状态可能不是最新的。"
+            ) : (
+              <NudgeNotice memberId={me.id} />
+            )
           }
         >
           <ChatSession

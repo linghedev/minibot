@@ -130,6 +130,7 @@ export function Sidebar({
     </DropdownMenu>
   );
   const footer: { to: string; label: string; icon: IconName }[] = [
+    { to: paths.nudges, label: "催办", icon: "bell" },
     { to: paths.devices, label: "设备", icon: "machine" },
     { to: paths.library, label: "资料库", icon: "file" },
   ];

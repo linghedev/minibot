@@ -4,7 +4,8 @@
  * 正式版的页面（`pages/`）做的是同样的事，只是数据来自 server。
  * 由 routes.tsx 按需加载，正式页面的打包不含这些代码。
  */
-import { defaultWebSettings } from "@minibot/protocol/api";
+import { NudgesView } from "#views/nudges.tsx";
+import { type Nudge, defaultWebSettings } from "@minibot/protocol/api";
 import { ChatSession } from "#components/chat/session.tsx";
 import { type ReactNode, useMemo, useState } from "react";
 import { Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -126,6 +127,66 @@ function useCandidates(): MentionCandidate[] {
       b,
       s.machines.find((m) => m.id === b.machineId),
     ),
+  );
+}
+
+function DesignNudges() {
+  const s = useDesign();
+  const [items, setItems] = useState<Nudge[]>(() => [
+    {
+      id: "review",
+      recipientId: s.meId,
+      senderId: "li",
+      note: "请确认读书会的场地和人数。",
+      remindAt: Date.now() - 600000,
+      handledAt: null,
+      source: null,
+    },
+    {
+      id: "draft",
+      senderId: s.meId,
+      recipientId: "li",
+      note: "请把报名表发到群里。",
+      remindAt: Date.now() + 3600000,
+      handledAt: null,
+      source: null,
+    },
+  ]);
+  return (
+    <NudgesView
+      me={s.meId}
+      members={s.members}
+      items={items}
+      onCreate={async ({ messageId, recipientId, remindAt, note }) => {
+        const message = s.messages.find((m) => m.id === messageId);
+        const source = message
+          ? {
+              messageId: message.id,
+              chatId: message.chatId,
+              botId: s.bots.find((b) => b.chatId === message.chatId)?.id ?? null,
+            }
+          : null;
+        setItems((old) => [
+          {
+            id: crypto.randomUUID(),
+            senderId: s.meId,
+            recipientId,
+            remindAt,
+            note,
+            source,
+            handledAt: null,
+          },
+          ...old,
+        ]);
+      }}
+      onFinish={async (id, action) =>
+        setItems((old) =>
+          action === "cancel"
+            ? old.filter((n) => n.id !== id)
+            : old.map((n) => (n.id === id ? { ...n, handledAt: Date.now() } : n)),
+        )
+      }
+    />
   );
 }
 
@@ -648,6 +709,7 @@ export default function DesignApp() {
         <Route path="bots/:botId/library" element={page(<DesignBot tab="library" />)} />
         <Route path="bots/:botId/settings" element={page(<DesignBot tab="settings" />)} />
         <Route path="chats/:chatId" element={page(<DesignChat />)} />
+        <Route path="nudges" element={page(<DesignNudges />)} />
         <Route path="devices" element={page(<DesignDevices />)} />
         <Route path="library" element={page(<DesignLibrary />)} />
         <Route path="docs/:docId" element={page(<DesignDoc />)} />
