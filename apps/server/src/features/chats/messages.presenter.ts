@@ -35,12 +35,20 @@ export function presentPart(part: Part): Part {
   return { kind: part.kind, id: part.id, tool: part.tool, target: "", state: part.state };
 }
 
-/** 重试只保留原回复的工具步骤。新任务可能复用工具调用编号，旧步骤按原任务和段落位置重新编号。 */
+/** 重试保留工具步骤和历次重试，正文由新回复替换。新任务可能复用工具调用编号，旧步骤按原任务和段落位置重新编号。 */
 export function retryParts(reply: MessageRow): Part[] {
-  return reply.parts.flatMap((source, index) => {
+  const parts = reply.parts.flatMap<Part>((source, index) => {
     const part = presentPart(source);
+    if (part.kind === "retry") return [part];
     return part.kind === "tool" ? [{ ...part, id: `previous:${reply.runId}:${index}` }] : [];
   });
+  const last = reply.parts.at(-1);
+  parts.push({
+    kind: "retry",
+    mode: "manual",
+    ...(last?.kind === "notice" && { reason: last.text }),
+  });
+  return parts;
 }
 
 /** 把一行消息转成接口里的 `Message`。`Date` 在这里转成毫秒。 */

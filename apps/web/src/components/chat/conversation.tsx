@@ -19,6 +19,7 @@ import { renderPart } from "./part-kinds.tsx";
 import { EventLine, FailureLine, RunLine } from "./parts.tsx";
 import type { SecretFill } from "./secret-card.tsx";
 import { MessageActions, QuotedMessage } from "./message-actions.tsx";
+import { RunReplay } from "./run-replay.tsx";
 import { WorkLog } from "./work-log.tsx";
 import { formatTime } from "#lib/text/format.ts";
 import { messageAnchor } from "#lib/paths.ts";
@@ -248,6 +249,18 @@ const MessageBody = memo(function MessageBody({
         {result}
         {dir.group?.joined && run && (run.status === "running" || run.status === "lost") && (
           <StopRun key={run.id} runId={run.id} onStop={dir.group.onStop} />
+        )}
+        {run && message.author.kind === "bot" && (
+          <RunReplay
+            key={"replay:" + run.id}
+            message={message}
+            group={group}
+            bot={
+              !group || (dir.group?.joined && groupBotIds?.has(message.author.id))
+                ? dir.bots.get(message.author.id)
+                : undefined
+            }
+          />
         )}
         <MessageActions
           message={message}

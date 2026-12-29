@@ -52,6 +52,9 @@ export type SecretCardState = "waiting" | "filled" | "void";
 
 /** 消息里的一段。Bot 的一条回复由文字和工具调用交替组成；成员的消息只有一段文字。 */
 export type Part =
+  /** 重试在原消息里的位置。自动重试只知道预计时间，手动重试保留上一次公开的失败提示。 */
+  | { kind: "retry"; mode: "auto"; retryAt: number }
+  | { kind: "retry"; mode: "manual"; reason?: string }
   | { kind: "text"; text: string }
   | {
       kind: "tool";
@@ -273,6 +276,7 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
     return undefined;
   return message.parts.every(
     (part) =>
+      part.kind === "retry" ||
       part.kind === "text" ||
       part.kind === "notice" ||
       (part.kind === "tool" &&

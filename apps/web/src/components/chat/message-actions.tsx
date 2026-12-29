@@ -153,7 +153,8 @@ export function MessageActions({
   const text = messageText(message);
   if (
     !text ||
-    (failed && message.parts.every((p) => p.kind === "notice" || p.kind === "tool")) ||
+    (failed &&
+      message.parts.every((p) => p.kind === "notice" || p.kind === "tool" || p.kind === "retry")) ||
     message.run?.status === "running" ||
     message.run?.status === "lost"
   )
