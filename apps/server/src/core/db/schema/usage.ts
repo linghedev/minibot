@@ -7,7 +7,7 @@ import { bigint, check, index, integer, pgTable, text } from "drizzle-orm/pg-cor
 import { bots } from "./bots.ts";
 import { createdAt, time } from "./columns.ts";
 
-/** 仅在删除群聊或 Bot 的事务中保留计量字段。没有外键，不复制对话、任务指令、操作记录或已删除的名称。 */
+/** 保留已删除任务和不生成任务的共创建议的计量字段。没有外键，不复制对话、任务指令、操作记录或已删除的名称。 */
 export const archivedRunUsage = pgTable(
   "archived_run_usage",
   {

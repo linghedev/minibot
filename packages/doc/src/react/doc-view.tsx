@@ -41,6 +41,7 @@ export type DocHighlight = {
 
 /** 独立宿主只需要 view。代码执行与业务回执需要宿主显式接入。 */
 export type DocViewProps = {
+  wrapMarkdown?: ((id: string, content: ReactNode) => ReactNode) | undefined;
   view: ReadingView;
   highlight?: DocHighlight | undefined;
   theme?: "light" | "dark" | undefined;
@@ -305,7 +306,7 @@ class Boundary extends Component<
 type NodeProps = { id: string; row?: Values | undefined };
 
 function Render({ id, row }: NodeProps) {
-  const { view, disabled, readTable, highlight, reveal } = useContext(HostContext)!;
+  const { wrapMarkdown, view, disabled, readTable, highlight, reveal } = useContext(HostContext)!;
   const node = view.nodes[id];
   if (!node) return null;
   const { type, slots } = node;
@@ -325,7 +326,10 @@ function Render({ id, row }: NodeProps) {
   const evaluate = (expr: string) => view.evaluate(expr, row);
   const fill = (text: string) => interpolate(view, text, row);
   if (node.props.visible && !evaluate(node.props.visible)) return null;
-  if (type === "Markdown") return <Markdown text={node.props.text ?? ""} fill={fill} />;
+  if (type === "Markdown") {
+    const content = <Markdown text={node.props.text ?? ""} fill={fill} />;
+    return wrapMarkdown && !row ? wrapMarkdown(id, content) : content;
+  }
   const p = Object.fromEntries(Object.entries(node.props).map(([k, v]) => [k, fill(v)]));
   const ids = slots.default ?? [];
   const render = (fields?: Values) =>
@@ -466,6 +470,7 @@ const Node = memo(function Node({ id, row }: NodeProps) {
 
 /** 仅绘制正文。标题、分享、导航和在线状态由宿主决定，组件不发起 HTTP 请求。 */
 export function DocView({
+  wrapMarkdown,
   view,
   theme,
   highlight,
@@ -486,8 +491,8 @@ export function DocView({
         if (parent) reveal.add(parent);
       }
     }
-    return { view, theme, driver, disabled, readTable, highlight, reveal };
-  }, [view, theme, driver, disabled, readTable, highlight]);
+    return { wrapMarkdown, view, theme, driver, disabled, readTable, highlight, reveal };
+  }, [wrapMarkdown, view, theme, driver, disabled, readTable, highlight]);
   return (
     <HostContext.Provider value={host}>
       <Receipts.Provider value={receipts}>

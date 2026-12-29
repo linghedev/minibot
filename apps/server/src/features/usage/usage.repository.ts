@@ -2,6 +2,8 @@
  * 按任务的开始时间、接话判断的记录时间汇总用量。数据库按团队时区截取自然日、周或月的起点，
  * 按例行任务的触发编号找发生记录，旧数据再查指令。重试替换了原回复也能保留两次执行。
  */
+import { randomUUID } from "node:crypto";
+import type { TextUsage } from "#core/llm/short-text.ts";
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql, sum } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { UsageQuery, UsageReminder } from "@minibot/protocol/api";
@@ -32,6 +34,19 @@ export async function insertSelection(
     .insert(selectionUsage)
     .values({ ...input, createdAt: at })
     .onConflictDoNothing();
+}
+
+/** 共创建议不创建聊天任务。直接保留每次模型调用的计量，不保存选区、建议和文档标识。 */
+export async function recordSuggestion(
+  db: Executor,
+  botId: string,
+  modelRef: string,
+  startedAt: Date,
+  usage: TextUsage,
+) {
+  await db
+    .insert(archived)
+    .values({ runId: "suggest:" + randomUUID(), botId, modelRef, startedAt, ...usage });
 }
 
 type Window = UsageQuery & { timezone: string; at: Date | undefined };

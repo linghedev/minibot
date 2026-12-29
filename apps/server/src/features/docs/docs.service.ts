@@ -12,6 +12,11 @@ import type { Events } from "#core/ws/events.ts";
 import type { Hub } from "#core/hub/hub.ts";
 import type { RunsService } from "#features/chats/runs.service.ts";
 import type { DeliverablesService } from "#features/files/deliverables.service.ts";
+import { type Models, modelProblem } from "#core/llm/llm.ts";
+import { createShortText } from "#core/llm/short-text.ts";
+import { recordSuggestion } from "#features/usage/usage.repository.ts";
+import { findBot } from "#features/bots/bots.repository.ts";
+import { findSettingsRow } from "#features/settings/settings.repository.ts";
 import { actionRepo } from "./actions.repository.ts";
 import { createActionsService } from "./actions.service.ts";
 import { createAssetsService } from "./assets.service.ts";
@@ -29,6 +34,7 @@ type Delivery = Extract<DocArgs, { op: "deliver" | "publish" }>;
 
 /** 服务层只依赖已经认证的身份，不接受模型或访问者提供其他操作者。 */
 export function createDocsService({
+  models,
   db,
   events,
   runs,
@@ -36,6 +42,7 @@ export function createDocsService({
   deliverFile,
   routineChanged,
 }: {
+  models: Models;
   db: Db;
   events: Events;
   runs: RunsService;
@@ -43,6 +50,11 @@ export function createDocsService({
   deliverFile: DeliverablesService["deliver"];
   routineChanged: (id: string) => void;
 }) {
+  const suggestText = createShortText(models, 8192);
+  const editors = new Map<
+    string,
+    { doc: string; name: string; nodeId: string; paragraph: number | undefined; until: number }
+  >();
   const actions = createActionsService(db, events, runs);
   const changes = createChangesService(db, events, actions);
   const assets = createAssetsService(db, events, changes);
@@ -282,6 +294,66 @@ export function createDocsService({
     page: reads.page,
     history: reads.history,
     revision: reads.revision,
+    async presence(id: string, member: Member, input: ApiBody<"POST /api/docs/:id/presence">) {
+      const doc = await docRepo.get(db, id);
+      active(doc);
+      const writable = !doc.access.writers || doc.access.writers.includes("member-" + member.id);
+      const now = Date.now();
+      const key = member.id + ":" + input.session;
+      editors.delete(key);
+      const peers = [];
+      for (const [session, peer] of editors) {
+        if (peer.until <= now) editors.delete(session);
+        else if (peer.doc === id)
+          peers.push({ name: peer.name, nodeId: peer.nodeId, paragraph: peer.paragraph });
+      }
+      if (writable && input.nodeId)
+        editors.set(key, {
+          doc: id,
+          name: member.name,
+          nodeId: input.nodeId,
+          paragraph: input.paragraph,
+          until: now + 15000,
+        });
+      return { writable, peers };
+    },
+    async suggest(
+      id: string,
+      member: Member,
+      input: ApiBody<"POST /api/docs/:id/suggest">,
+      signal: AbortSignal,
+    ) {
+      const doc = await docRepo.get(db, id);
+      active(doc);
+      canWrite(doc.access, "member-" + member.id);
+      const found = await findBot(db, input.botId);
+      if (!found) throw new AppError("not-found", "找不到这个 Bot");
+      const { bot } = found;
+      const ref = bot.model ?? (await findSettingsRow(db))?.defaultModel;
+      if (!ref) throw new AppError("invalid", "请先给 Bot 或团队设置模型");
+      const problem = await modelProblem(models, ref);
+      if (problem) throw new AppError("invalid", problem);
+      const startedAt = new Date();
+      const result = await suggestText({
+        modelRef: ref,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+        instruction: `你是${bot.name}。职责：${bot.prompt}。本次只编辑选中文字，任务是${input.task}。只返回替换文字，保留原文语言和 Markdown，不加说明或外围引号。补数据只能引用参考资料或原文中的事实，缺失数字标记为待确认，禁止编造。`,
+        text: JSON.stringify({ 选中文字: input.selection, 参考资料: input.reference }),
+      }).catch(() => {
+        throw new AppError("invalid", "模型请求失败，请检查模型接入后重试");
+      });
+      if (result.usage) await recordSuggestion(db, bot.id, ref, startedAt, result.usage);
+      const text = result.text?.trim();
+      if (!text) throw new AppError("invalid", "没有收到完整建议，请缩小选区后重试");
+      return { text };
+    },
+    async canvas(id: string, member: Member, input: ApiBody<"POST /api/docs/:id/canvas">) {
+      const result = await changes.write(
+        { botId: "member-" + member.id, botName: member.name },
+        { ...input, op: "canvas", docId: id },
+      );
+      return { seq: result.seq };
+    },
     async restoreRevision(
       id: string,
       member: Member,

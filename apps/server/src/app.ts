@@ -303,6 +303,7 @@ export function assemble(config: AppConfig): App {
   });
   const deliverables = createDeliverablesService({ db, hub, events, files });
   const docs = createDocsService({
+    models,
     db,
     events,
     runs,

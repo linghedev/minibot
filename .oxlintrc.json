@@ -160,6 +160,7 @@
                   "#lib/**/queries.ts",
                   "#lib/live/**",
                   "#lib/chats/use-read-tracking.ts",
+                  "#lib/docs/canvas.ts",
                   "#lib/notify/use-notifications.ts",
                   "#lib/settings/use-model-login.ts",
                   "#pages/**"

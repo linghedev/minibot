@@ -16,7 +16,7 @@ export type ShortText = (request: {
 }) => Promise<{ text?: string; usage?: TextUsage }>;
 
 /** 用服务端已接入的模型创建独立请求，避免接话判断继承某个 Bot 的提示词、工具和缓存。 */
-export function createShortText(models: Models): ShortText {
+export function createShortText(models: Models, maxTokens = 256): ShortText {
   return async ({ modelRef, instruction, text, signal }) => {
     const slash = modelRef.indexOf("/");
     if (slash < 1) return {};
@@ -28,7 +28,13 @@ export function createShortText(models: Models): ShortText {
         systemPrompt: instruction,
         messages: [{ role: "user", content: text, timestamp: Date.now() }],
       },
-      { signal, maxRetries: 0, maxTokens: 256, disableContinuation: true, cacheRetention: "none" },
+      {
+        signal,
+        maxRetries: 0,
+        maxTokens: Math.min(model.maxTokens, maxTokens),
+        disableContinuation: true,
+        cacheRetention: "none",
+      },
     );
     for await (const event of stream) {
       if (event.type !== "done" && event.type !== "error") continue;

@@ -22,6 +22,7 @@ import { Share } from "#views/docs/share.tsx";
 import { HistoryView } from "#views/docs/history.tsx";
 import { useHistoryPanel } from "#lib/docs/history.ts";
 import { LoginView } from "#views/auth/onboarding.tsx";
+import { useCanvas } from "#lib/docs/canvas.ts";
 import { useLogin } from "#lib/account/queries.ts";
 
 /** 团队内文档可通过 seq 固定在一次发布。 */
@@ -92,6 +93,7 @@ function HistoryPage({
 function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
   const client = useQueryClient();
   const result = useQuery(docQueries.read(id, seq));
+  const canvas = useCanvas(id, !seq && !!result.data && !result.isError);
   const panel = useHistoryPanel();
   const readTable = useMemo(() => tableReader(client, id), [client, id]);
   const [sharing, show] = useState(false);
@@ -119,6 +121,7 @@ function TeamDoc({ id, seq }: { id: string; seq: number | undefined }) {
     );
   return (
     <DocumentView
+      canvas={seq ? undefined : canvas}
       page={result.data}
       history={{
         ...panel,

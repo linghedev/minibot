@@ -25,7 +25,7 @@ export function DocumentCard({ part }: { part: Extract<Part, { kind: "doc" }> })
           <span className="line-clamp-2 text-body-sm text-muted-foreground">{part.summary}</span>
         )}
         <span className="text-label-sm text-brand">
-          {part.seq ? "查看留档版本" : "打开在线文档"}
+          {part.seq ? "查看留档版本" : "打开文档 · 共创画布"}
         </span>
       </span>
     </Link>
