@@ -30,15 +30,15 @@ const textOf = (m: PiMessage) =>
     ? m.content
     : m.content.map((c) => ("text" in c ? c.text : "")).join("");
 
-// 第一条消息先跑一条命令再回答；之后的消息回答「这段上下文里收到过几条消息、上一条说的是什么」，用来确认会话接上了。
+// 第一条消息先读取团队记忆再回答，避免依赖本机的文件和命令隔离；之后的消息回答「这段上下文里收到过几条消息、上一条说的是什么」，用来确认会话接上了。
 function respond(messages: PiMessage[]): AssistantMessage {
   const asks = messages.filter((m) => m.role === "user").map(textOf);
   const last = messages.at(-1)!;
   if (asks.length === 1 && last.role === "user")
-    return fauxAssistantMessage(fauxToolCall("bash", { command: "echo disk-ok" }), {
+    return fauxAssistantMessage(fauxToolCall("team_memory", { action: "read" }), {
       stopReason: "toolUse",
     });
-  if (asks.length === 1) return fauxAssistantMessage(fauxText(`磁盘正常：${textOf(last).trim()}`));
+  if (asks.length === 1) return fauxAssistantMessage(fauxText(`查询结果：${textOf(last).trim()}`));
   const previous = asks.at(-2)!.split("\n").at(-1);
   return fauxAssistantMessage(fauxText(`这是第 ${asks.length} 条，上一条是「${previous}」`));
 }
@@ -133,7 +133,7 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
       }),
     );
     const sent = await web.post<Message>(`/api/chats/${bot.chatId}/messages`, {
-      text: "这台机器现在什么情况",
+      text: "团队记忆里有什么",
     });
     assert.equal(sent.status, 200);
     const runEnded = () => events.some((e) => e.type === "run" && e.run.endedAt !== undefined);
@@ -170,12 +170,12 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
       {
         kind: "tool",
         id: (saved.parts[0] as { id: string }).id,
-        tool: "bash",
-        target: "echo disk-ok",
+        tool: "team_memory",
+        target: "read",
         state: "ok",
-        output: "disk-ok\n",
+        output: "团队记忆是空的。",
       },
-      { kind: "text", text: "磁盘正常：disk-ok" },
+      { kind: "text", text: "查询结果：团队记忆是空的。" },
     ]);
     assert.deepEqual(deps.hub.running(), []);
 
@@ -190,7 +190,7 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     assert.match(systemPrompts.at(-1)!, /工作环境为「web-01」/);
     const next = (await web.get<MessagePage>(`/api/chats/${bot.chatId}/messages`)).body.messages;
     assert.deepEqual(next.at(-1)!.parts, [
-      { kind: "text", text: "这是第 2 条，上一条是「这台机器现在什么情况」" },
+      { kind: "text", text: "这是第 2 条，上一条是「团队记忆里有什么」" },
     ]);
   });
 
