@@ -103,7 +103,7 @@ export function BotFrame({
       </div>
       <div
         key={active}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 wrap-anywhere"
+        className="pane-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 wrap-anywhere"
       >
         {children}
       </div>
@@ -135,7 +135,7 @@ export function BotFrame({
           <aside
             id={panelId}
             aria-label="Bot 详情"
-            className="flex w-100 shrink-0 flex-col border-l"
+            className="flex w-100 shrink-0 flex-col bg-sidebar"
           >
             {panel}
           </aside>

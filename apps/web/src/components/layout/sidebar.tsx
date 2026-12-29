@@ -151,6 +151,32 @@ export function Sidebar({
   }
   const paths = usePaths();
   const { collapsed, onToggle } = useSidebarMode();
+  const toggleLabel = collapsed ? "展开侧栏" : "收起侧栏";
+  // 收起后按钮移到首位，保留同一个节点，让键盘焦点跟着按钮走。
+  const toggleButton = onToggle && (
+    <Button
+      key="sidebar-toggle"
+      variant="ghost"
+      size={collapsed ? "icon" : "icon-sm"}
+      className="group"
+      aria-label={toggleLabel}
+      aria-expanded={!collapsed}
+      title={toggleLabel}
+      onClick={onToggle}
+    >
+      {collapsed ? (
+        <>
+          <Logo className="size-8 text-foreground group-hover:hidden group-focus-visible:hidden pointer-coarse:hidden" />
+          <Icon
+            name="chevron-right"
+            className="hidden group-hover:block group-focus-visible:block pointer-coarse:block"
+          />
+        </>
+      ) : (
+        <Icon name="menu" />
+      )}
+    </Button>
+  );
   const createMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -269,18 +295,8 @@ export function Sidebar({
       className="flex h-full w-full flex-col gap-1 overflow-y-auto bg-sidebar p-3"
     >
       {collapsed ? (
-        <div className="flex flex-col items-center gap-1 pt-1.5 pb-1">
-          <Logo className="mb-1 size-8" />
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="展开侧栏"
-            aria-expanded={false}
-            title="展开侧栏"
-            onClick={onToggle}
-          >
-            <Icon name="menu" />
-          </Button>
+        <div className="flex shrink-0 flex-col items-center gap-2 pt-1.5 pb-1" data-action-owner>
+          {toggleButton}
           {createMenu}
         </div>
       ) : side.searching ? (
@@ -336,18 +352,7 @@ export function Sidebar({
             <Icon name="search" />
           </Button>
           {createMenu}
-          {onToggle && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="收起侧栏"
-              aria-expanded
-              title="收起侧栏"
-              onClick={onToggle}
-            >
-              <Icon name="menu" />
-            </Button>
-          )}
+          {toggleButton}
         </div>
       )}
       {side.temporary && !collapsed && <Hint>浏览器无法保存，整理结果仅本次有效。</Hint>}

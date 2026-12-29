@@ -161,7 +161,7 @@ export function ChatPane({
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [overflow-anchor:none]"
+        className="pane-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [overflow-anchor:none]"
       >
         <div className="relative mx-auto max-w-content px-2 py-4">
           {older?.hasMore && (

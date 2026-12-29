@@ -266,6 +266,47 @@
   @apply rounded-lg bg-accent;
 }
 
+/* 对话和详情各自滚动。只改变滑块颜色，显示时不挤动正文。触屏和强制配色沿用系统滚动条。 */
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  .pane-scroll {
+    --scroll-thumb: transparent;
+  }
+  .pane-scroll:is(:hover, :focus-within) {
+    --scroll-thumb: var(--input);
+  }
+
+  @supports selector(::-webkit-scrollbar) and (scrollbar-gutter: stable both-edges) {
+    /* 两侧各留 12px 给滚动条，加上 4px 内边距，与输入框和面板标题对齐。 */
+    .pane-scroll {
+      scrollbar-gutter: stable both-edges;
+      @apply px-1;
+    }
+    .pane-scroll::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+    .pane-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .pane-scroll::-webkit-scrollbar-thumb {
+      min-height: 32px;
+      border: 4px solid transparent;
+      border-radius: var(--radius-md);
+      background: var(--scroll-thumb) padding-box;
+    }
+    .pane-scroll::-webkit-scrollbar-thumb:hover,
+    .pane-scroll::-webkit-scrollbar-thumb:active {
+      background-color: var(--faint-foreground);
+    }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .pane-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scroll-thumb) transparent;
+    }
+  }
+}
+
 /* 触屏常驻操作入口。鼠标只在悬停时显示，键盘聚焦或打开菜单后仍然可见。 */
 @media (hover: hover) and (pointer: fine) and (width >= 48rem) {
   [data-action-owner]:not(:hover, :focus-within) [data-on-hover]:not([data-state="open"]) {
