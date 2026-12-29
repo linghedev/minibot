@@ -25,6 +25,7 @@ import type {
   SessionState,
   SignedIn,
 } from "./account.ts";
+import type { GlobalSearchQuery, SearchResults } from "./search.ts";
 import type { Bot, CreateBotBody, UpdateBotBody } from "./bots.ts";
 import type { Briefing } from "./briefing.ts";
 import type {
@@ -165,6 +166,8 @@ export type Api = ExtensionApi &
      * Bot 自己的对话不能删（它跟着 Bot 走），409；没有这个对话时 404。成功后发 `changed: chats`，有例行任务被删时还有 `changed: routines`。
      */
     "DELETE /api/chats/:id": { response: Ok };
+    /** 登录成员可见的跨类型搜索。 */
+    "GET /api/search": { query: GlobalSearchQuery; response: SearchResults };
     /** 全团队或单个对话中的消息正文搜索。 */
     "GET /api/chats/search": { query: SearchMessagesQuery; response: MessageSearchPage };
     /** 分页取一个对话里的消息。 */

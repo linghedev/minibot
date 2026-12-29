@@ -10,12 +10,15 @@
  */
 import type { FileRef } from "@minibot/protocol/api";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { Match } from "#components/search-highlight.tsx";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Loading } from "#components/layout/layout.tsx";
 import { Markdown } from "#components/markdown.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "#components/ui/dialog.tsx";
 import { fileUrl, formatFileSize, HTML_PREVIEW_SANDBOX } from "#lib/files/files.ts";
+
+const SearchTerm = createContext("");
 
 /**
  * 按文字预览时的内容区：还没取到时是加载中，没取到时是原因和「重试」，取到了按 `file.preview` 显示。
@@ -34,6 +37,7 @@ export function FileTextView({
   error?: string | undefined;
   onRetry?: (() => void) | undefined;
 }) {
+  const q = useContext(SearchTerm);
   if (text === undefined)
     return error !== undefined ? (
       <div className="flex flex-col items-center gap-3 py-10 text-body-sm text-muted-foreground">
@@ -45,13 +49,13 @@ export function FileTextView({
     ) : (
       <Loading />
     );
-  if (file.preview === "markdown")
+  if (!q && file.preview === "markdown")
     return (
       <div className="mx-auto w-full max-w-content px-4 py-6 md:px-6">
         <Markdown text={text} />
       </div>
     );
-  if (file.preview === "html")
+  if (!q && file.preview === "html")
     return text ? (
       // 脚本能运行，但不给同源权限：文件里的代码碰不到本站的页面和登录态，取舍见 `HTML_PREVIEW_SANDBOX`。
       <iframe
@@ -67,7 +71,7 @@ export function FileTextView({
   return (
     <div className="mx-auto w-full max-w-content px-4 py-6 md:px-6">
       <pre className="rounded-lg bg-muted px-3.5 py-2.5 font-mono text-mono-sm break-words whitespace-pre-wrap">
-        {text || "（空文件）"}
+        <Match text={text || "（空文件）"} q={q} locate />
       </pre>
     </div>
   );
@@ -110,13 +114,15 @@ function ImagePreview({ file }: { file: FileRef }) {
 export function FilePreviewDialog({
   file,
   open,
+  keyword = "",
   onOpenChange,
 }: {
   file: FileRef;
   open: boolean;
+  keyword?: string;
   onOpenChange: (open: boolean) => void;
 }) {
-  const html = file.preview === "html";
+  const html = !keyword && file.preview === "html";
   const renderText = useContext(FileText);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -128,7 +134,9 @@ export function FilePreviewDialog({
       >
         <div className="flex min-h-14 shrink-0 items-center gap-3 border-b px-4 py-2 md:px-6">
           <div className="min-w-0 flex-1">
-            <DialogTitle className="truncate">{file.name}</DialogTitle>
+            <DialogTitle className="truncate">
+              <Match text={file.name} q={keyword} />
+            </DialogTitle>
             <DialogDescription className="text-label-sm">
               {formatFileSize(file.size)}
             </DialogDescription>
@@ -155,7 +163,7 @@ export function FilePreviewDialog({
                 <ImagePreview key={file.id} file={file} />
               </div>
             ) : (
-              renderText(file)
+              <SearchTerm.Provider value={keyword}>{renderText(file)}</SearchTerm.Provider>
             )}
           </div>
         )}

@@ -25,6 +25,18 @@ import { insertMessage, olderCursor } from "./messages.ts";
 
 /** 对话这一类数据的查询。`allMessages` 只有键，是每个对话的消息的键的前缀；其余的直接交给 `useQuery`。 */
 export const chatQueries = {
+  /** 全局结果含文件片段，离开搜索后立即释放。 */
+  global: (q: string) =>
+    infiniteQueryOptions({
+      queryKey: ["globalSearch", q],
+      initialPageParam: undefined as string | undefined,
+      queryFn: ({ pageParam, signal }) =>
+        api("GET /api/search", { query: { q, before: pageParam }, signal, cache: "no-store" }),
+      getNextPageParam: (page) => page.before,
+      enabled: Boolean(q),
+      gcTime: 0,
+      staleTime: 0,
+    }),
   /** 对话列表：每个 Bot 自己的对话和全部群聊。 */
   list: () =>
     queryOptions({
@@ -35,8 +47,8 @@ export const chatQueries = {
   search: (q: string, chatId?: string) =>
     infiniteQueryOptions({
       queryKey: ["messageSearch", q, chatId] as const,
-      queryFn: ({ pageParam }) =>
-        api("GET /api/chats/search", { query: { q, chatId, before: pageParam } }),
+      queryFn: ({ pageParam, signal }) =>
+        api("GET /api/chats/search", { query: { q, chatId, before: pageParam }, signal }),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: (page) => (page.hasMore ? page.items.at(-1)?.id : undefined),
       enabled: Boolean(q),

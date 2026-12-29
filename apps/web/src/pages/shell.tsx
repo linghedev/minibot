@@ -3,6 +3,9 @@
  * 它挂着的时候保持和 server 的 `/ws` 连接，侧栏和各页面的数据由连接上的事件保持最新；标签页标题的未读条数、Bot 页的标题和图标、浏览器通知（D3）也由它挂着。
  * 它提供 Bot 头像、文件预览和当前成员的对话状态。
  */
+import { useSearchHighlight } from "#components/search-highlight.tsx";
+import { SearchView } from "#views/search.tsx";
+import { Button } from "#components/ui/button.tsx";
 import { ChatSession } from "#components/chat/session.tsx";
 import type { Bot, FileRef, Member } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -121,7 +124,10 @@ function ConnectedShell({ me }: { me: Member }) {
   const currentGroup = chats.data?.find((chat) => chat.id === groupMatch?.params.chatId);
   useNotifications(me, currentGroup?.kind === "group" ? currentGroup.name : currentBot?.name);
   const side = useSidebar(me.id);
-  const hits = useInfiniteQuery(chatQueries.search(side.q, side.scope));
+  useSearchHighlight();
+  const scope = chats.data?.some((chat) => chat.id === side.scope) ? side.scope : undefined;
+  const global = useInfiniteQuery(chatQueries.global(scope ? "" : side.q));
+  const hits = useInfiniteQuery(chatQueries.search(scope ? side.q : "", scope));
   const createChat = useCreateChat();
   const [newBot, setNewBot] = useState(false);
   const [newChat, setNewChat] = useState(false);
@@ -146,6 +152,62 @@ function ConnectedShell({ me }: { me: Member }) {
       members={members.data}
       chats={ready ? chats.data : undefined}
       side={side}
+      globalResults={
+        global.data ? (
+          <>
+            <SearchView
+              key={side.q}
+              q={side.q}
+              now={now}
+              data={{
+                items: global.data.pages.flatMap((page) => page.items),
+                suggestions: global.data.pages[0]?.suggestions ?? [],
+              }}
+              close={(hit) => {
+                const id =
+                  hit.kind === "direct"
+                    ? bots.data?.find((b) => b.id === hit.target)?.chatId
+                    : hit.kind === "group"
+                      ? hit.target
+                      : undefined;
+                if (id && side.prefs.get(id)?.unread) side.change(id, { unread: false });
+                side.clear();
+              }}
+              replace={side.setText}
+            />
+            {global.isFetchNextPageError && (
+              <p className="text-body-sm text-destructive" role="alert">
+                {errorText(global.error)}
+              </p>
+            )}
+            {global.hasNextPage && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={global.isFetching}
+                onClick={() => void global.fetchNextPage({ cancelRefetch: false })}
+              >
+                {global.isFetchingNextPage
+                  ? "正在查找…"
+                  : global.isFetchNextPageError
+                    ? "重试"
+                    : "查找更早的消息"}
+              </Button>
+            )}
+          </>
+        ) : global.isError ? (
+          <div role="alert">
+            {errorText(global.error)}
+            <Button size="sm" variant="outline" onClick={() => void global.refetch()}>
+              重试
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="p-2 text-body-sm text-muted-foreground">
+            正在搜索
+          </p>
+        )
+      }
       search={{
         items: hits.data?.pages.flatMap((page) => page.items) ?? [],
         loading: !side.q || hits.isFetching,

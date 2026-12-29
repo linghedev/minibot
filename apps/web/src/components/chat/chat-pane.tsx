@@ -85,7 +85,7 @@ export function ChatPane({
   const covered = useContext(ChatCovered);
   const atBottom = useAtBottom(state.id);
   const [params] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, state: locationState } = useLocation();
   const navigate = useNavigate();
   const focusId = params.get(MESSAGE_PARAM);
   const previous = useRef({ firstId, ownId });
@@ -127,7 +127,7 @@ export function ChatPane({
     const rest = new URLSearchParams(params);
     rest.delete(MESSAGE_PARAM);
     // 保留凭证卡片的锚点，让卡片继续处理焦点。
-    void navigate({ search: rest.toString(), hash }, { replace: true });
+    void navigate({ search: rest.toString(), hash }, { replace: true, state: locationState });
   });
 
   useLayoutEffect(() => {
