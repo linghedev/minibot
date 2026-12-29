@@ -14,6 +14,7 @@ import {
   infiniteQueryOptions,
   type QueryClient,
   queryOptions,
+  skipToken,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -56,6 +57,13 @@ export const chatQueries = {
       staleTime: 0,
     }),
   allMessages: () => ["messages"] as const,
+  /** 新消息会清掉查询的错误状态，却不能补齐断线期间的记录。只有整份消息重新取到后才撤掉提示。 */
+  syncFailed: (chatId: string) =>
+    queryOptions({
+      queryKey: ["messageSyncFailed", chatId] as const,
+      queryFn: skipToken,
+      initialData: false,
+    }),
   /**
    * 一个对话里的消息，分页：第一页是最新的 50 条，`fetchNextPage` 往前取更早的一页。
    * 数据由 `/ws` 的事件保持最新，不用定时重取；断线重连后整份重取（`refreshAfterConnect`），已经翻过的页一起重取。
@@ -63,13 +71,19 @@ export const chatQueries = {
   messages: (chatId: string) =>
     infiniteQueryOptions({
       queryKey: [...chatQueries.allMessages(), chatId] as const,
-      queryFn: ({ pageParam }) =>
+      queryFn: ({ pageParam, signal }) =>
         api("GET /api/chats/:id/messages", {
+          signal,
+          cache: "no-store",
           params: { id: chatId },
           query: pageParam === undefined ? {} : { before: pageParam },
         }),
       initialPageParam: undefined as string | undefined,
       getNextPageParam: olderCursor,
+      // 断线期间没有事件回放，重连后补读失败可能让已结束的回复一直显示为执行中。
+      retry: (failures, error) =>
+        failures < 2 &&
+        (!(error instanceof ApiFailure) || [0, 408, 502, 503, 504].includes(error.status)),
       // 切回一个看过的对话时不重取：事件一直在改它，重取只会把翻过的页全部再取一遍。
       staleTime: Infinity,
     }),

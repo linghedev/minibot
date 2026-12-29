@@ -24,6 +24,8 @@ export type OlderMessages = {
   loading: boolean;
   error?: string | undefined;
   onLoad: () => void;
+  /** 有旧消息但未能同步时，重新读取当前对话，不重发成员的请求。 */
+  resync?: { pending: boolean; retry: () => void } | undefined;
 };
 
 /** 窄屏详情抽屉盖住对话时仍然接收消息，但不能把新消息标成已读。 */
@@ -114,7 +116,7 @@ export function ChatPane({
   });
   useEffect(() => {
     if (restoring.current) {
-      if (older && !older.loading && !older.error) older.onLoad();
+      if (older && !older.loading && !older.error && !older.resync) older.onLoad();
       return;
     }
     if (!focusId) return;
@@ -150,7 +152,8 @@ export function ChatPane({
     if (!el || restoring.current) return;
     state.remember(position(el));
     reportAtBottom(!covered && !state.position ? state.id : undefined);
-    if (older?.hasMore && !older.loading && !older.error && el.scrollTop < LOAD_AT) older.onLoad();
+    if (older?.hasMore && !older.loading && !older.error && !older.resync && el.scrollTop < LOAD_AT)
+      older.onLoad();
   };
   return (
     // `data-drop-zone`：输入框把拖到这里的文件当附件，提示也盖在这一层上（composer.tsx）。
@@ -197,6 +200,22 @@ export function ChatPane({
             >
               回到最新
             </Button>
+          )}
+          {older?.resync && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-center gap-2 pb-2 text-body-sm text-attention"
+            >
+              消息同步失败，当前内容可能已过时。
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={older.resync.pending}
+                onClick={older.resync.retry}
+              >
+                {older.resync.pending ? "正在同步…" : "重新同步"}
+              </Button>
+            </div>
           )}
           {footer}
         </div>

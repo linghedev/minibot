@@ -66,6 +66,8 @@ export function eventSink(client: QueryClient, memberId: string | undefined) {
   const members = accountQueries.members().queryKey;
   const bots = botQueries.list().queryKey;
   const refresh = new Set<string>();
+  // 未打开的对话要等下次进入才补读。期间收到的局部更新不能让缓存重新变成最新。
+  const stale = new Set<string>();
   let stopped = false;
   const current = () => {
     if (stopped) return false;
@@ -78,8 +80,22 @@ export function eventSink(client: QueryClient, memberId: string | undefined) {
   // 对话 id → 它的消息正在取时收到的事件，`replayDeltas` 是这次取的是不是更早的一页。
   const held = new Map<string, { events: ServerEvent[]; replayDeltas: boolean }>();
 
+  // 同一任务的终态不能退回执行中，未完整保存的标记也不能被更早的失败通知抹掉。重试会换任务编号。
+  function outdatedRun(event: ServerEvent) {
+    if (event.type !== "run" || event.run.resultUnsaved) return false;
+    const data = client.getQueryData(chatQueries.messages(event.chatId).queryKey);
+    return data?.pages.some((page) =>
+      page.messages.some(
+        ({ id, run }) =>
+          id === event.messageId &&
+          run?.id === event.run.id &&
+          (run.resultUnsaved || (run.endedAt !== undefined && event.run.endedAt === undefined)),
+      ),
+    );
+  }
+
   const apply = (event: ServerEvent) => {
-    if (!current()) return;
+    if (!current() || outdatedRun(event)) return;
     if (event.type === "changed" && (event.resource === "members" || event.resource === "bots")) {
       const query = client
         .getQueryCache()
@@ -143,30 +159,66 @@ export function eventSink(client: QueryClient, memberId: string | undefined) {
     const messages = queryKey[0] === chatQueries.allMessages()[0];
     if (e.type === "removed") {
       refresh.delete(queryHash);
-      if (messages) held.delete(String(queryKey[1]));
+      stale.delete(queryHash);
+      if (messages) {
+        const chatId = String(queryKey[1]);
+        held.delete(chatId);
+        client.removeQueries({ queryKey: chatQueries.syncFailed(chatId).queryKey });
+      }
       return;
     }
     if (e.type !== "updated") return;
     const type = e.action.type;
+    if (messages && type === "invalidate") stale.add(queryHash);
+    // 最后一个读者离开会取消请求并恢复缓存。恢复的内容可能已经被局部事件改过，仍需补读。
+    if (messages && type === "setState" && e.query.state.fetchStatus === "idle") {
+      held.delete(String(queryKey[1]));
+      if (stale.has(queryHash)) e.query.invalidate();
+    }
     if (type !== "success" && type !== "error") return;
     // setQueryData 也派发 success，只有真正的请求结束才可以清掉暂存的事件。
-    if (type === "success" && e.action.manual) return;
+    if (type === "success" && e.action.manual) {
+      if (stale.has(queryHash) && !e.query.isActive()) e.query.invalidate();
+      return;
+    }
     const shouldRefresh = refresh.delete(queryHash);
     const chatId = String(queryKey[1]);
     const entry = messages && held.get(chatId);
     if (entry) held.delete(chatId);
-    if (!entry && !shouldRefresh) return;
+    // 首屏失败有独立的错误页，翻页成功也不能证明最新消息已补齐。
+    const full =
+      messages && e.query.state.data !== undefined && !e.query.state.fetchMeta?.fetchMore;
+    if (full && type === "success") stale.delete(queryHash);
+    if (!entry && !shouldRefresh && !full) return;
     // 在缓存的通知里不直接改缓存，等这一轮通知结束。
-    if (type === "success")
-      queueMicrotask(() => {
-        if (!current() || client.getQueryCache().get(queryHash) !== e.query) return;
-        if (entry) for (const event of entry.events) applyMessageEvent(client, event);
-        if (shouldRefresh) void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
-      });
+    queueMicrotask(() => {
+      if (!current() || client.getQueryCache().get(queryHash) !== e.query) return;
+      if (full) {
+        const key = chatQueries.syncFailed(chatId).queryKey;
+        if (type === "error" || client.getQueryData(key))
+          client.setQueryData(key, type === "error");
+      }
+      if (type === "error") return;
+      if (entry) {
+        let recheckBots = false;
+        for (const event of entry.events) {
+          if (outdatedRun(event)) recheckBots = true;
+          else applyMessageEvent(client, event);
+        }
+        // 旧进度到达时还改过侧栏的执行状态。一个 Bot 可能有多个任务，以重新读取的列表为准。
+        if (recheckBots)
+          void client.invalidateQueries({ queryKey: bots }, { cancelRefetch: false });
+      }
+      if (shouldRefresh) void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    });
   });
 
   return {
     connected() {
+      if (!current()) return;
+      // 这次补读会取代上次请求。旧连接的增量先写入当前缓存，旧状态不能再覆盖新快照。
+      flush();
+      held.clear();
       // 首次请求开始于握手之前时，期间缺的消息和进退群事件只能靠再取一次补齐。
       for (const query of client.getQueryCache().findAll({ fetchStatus: "fetching" })) {
         const key = query.queryKey[0];

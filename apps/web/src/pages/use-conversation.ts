@@ -35,7 +35,11 @@ import { ConversationImDraft } from "./im-draft.tsx";
  *   `upload` 交给输入框上传附件
  */
 export function useConversation(chatId: string) {
-  const query = useInfiniteQuery(chatQueries.messages(chatId));
+  const syncFailed = useQuery(chatQueries.syncFailed(chatId));
+  const query = useInfiniteQuery({
+    ...chatQueries.messages(chatId),
+    refetchOnMount: syncFailed.data ? "always" : true,
+  });
   const members = useQuery(accountQueries.members());
   const bots = useQuery(botQueries.list());
   const machines = useQuery(machineQueries.list());
@@ -188,6 +192,13 @@ export function useConversation(chatId: string) {
     loading: query.isFetchingNextPage,
     error: query.isFetchNextPageError ? errorText(query.error) : undefined,
     onLoad: () => void query.fetchNextPage({ cancelRefetch: false }),
+    resync:
+      query.data && (syncFailed.data || query.isRefetchError)
+        ? {
+            pending: query.fetchStatus !== "idle",
+            retry: () => void query.refetch({ cancelRefetch: false }),
+          }
+        : undefined,
   };
   const failed = [query, members].find((q) => q.isError && !q.data);
   return {
