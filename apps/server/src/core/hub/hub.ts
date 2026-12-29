@@ -160,8 +160,9 @@ export type HubListener = {
    * 任务结束时调用一次，不管是 runner 报的 `done`，还是 `stop`、`stopBot`、`kick`、runner 重启让它结束的。
    * 这时 `job.status` 是结束状态，`job.parts` 是最终内容（还在执行的工具调用已经改成 `error`，并各调用过一次 `onPart`），
    * 任务已经不在 `running()` 里，令牌已经收回。带回的 Bot 记忆在这之后才调用 `onMemory`。
+   * @param waitForSave 仅处理 Runner 的 `done` 时提供。同步登记回复的写入，写成功后才允许 Runner 清理本地记录。
    */
-  onJobEnd?: (job: JobState) => void;
+  onJobEnd?: (job: JobState, waitForSave?: (saved: Promise<void>) => void) => void;
 };
 
 /**
@@ -371,7 +372,18 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     { message: Job; stopping?: boolean; disconnectedAt?: number }
   >();
   // 回执在传输中丢失时，重发的 done 仍要确认，已处理的记忆只收一次。
-  const receivedDone = new Map<string, number>();
+  const receivedDone = new Map<string, { expires: number; saved: boolean }>();
+  // 排队写入期间的重复上报只更新应答连接。与有容量上限的历史回执分开，以免写入中途被淘汰。
+  const pendingDone = new Map<string, WebSocket>();
+
+  function rememberDone(key: string, saved: boolean) {
+    const now = Date.now();
+    for (const [oldKey, receipt] of receivedDone) {
+      if (receipt.expires > now && receivedDone.size < RECENT_DONE_LIMIT) break;
+      receivedDone.delete(oldKey);
+    }
+    receivedDone.set(key, { expires: now + JOB_RECOVERY_TTL_MS, saved });
+  }
   // 执行中的任务已经收到的调用：任务 id → `callId` → 结果。任务结束时整个删掉。
   const calls = new Map<string, Map<string, RecordedCall>>();
   // 设备由业务层按持久化的操作号去重。重连时必须重新检查身份，不在通用缓存中保留个人数据。
@@ -602,7 +614,12 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
     }
   }
 
-  function finish(job: JobState, status: JobStatus, error?: string) {
+  function finish(
+    job: JobState,
+    status: JobStatus,
+    error?: string,
+    waitForSave?: (saved: Promise<void>) => void,
+  ) {
     if (status === "succeeded" && job.pendingInputs?.size) {
       status = "partial";
       error = `有 ${job.pendingInputs.size} 条补充消息未确认送达。请在下次对话中核对。`;
@@ -629,7 +646,7 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       job.parts[index] = ended;
       changed(job, { index, part: ended });
     });
-    notify((listener) => listener.onJobEnd?.(job));
+    notify((listener) => listener.onJobEnd?.(job, waitForSave));
   }
 
   // 收到 `hello` 时调用。`onAccepted` 在接受之后调用，交出核对过的 `hello`；拒绝或出错时连接已经关掉，不调用它。
@@ -711,9 +728,12 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       ...(hello.recovering && { recovery: { resume: resume.map((job) => job.jobId), late } }),
     });
     // runner 还留着、这里已经没有的任务：server 重启过，或者任务在它断线期间被停止了。让它停下来；它随后补发的 `done` 只回 `ack`。
-    for (const id of hello.running)
+    for (const id of hello.running) {
+      // Runner 在确认前仍会把已结束的任务放在 running 里。它会重发 done，不必要求停止。
+      if (pendingDone.has(JSON.stringify([hello.machineId, id]))) continue;
       if (jobs.get(id)?.machineId !== hello.machineId || dispatches.get(id)?.stopping)
         send(ws, { type: "abort", jobId: id });
+    }
     // runner 不再报告的任务，说明 runner 进程重启过，任务已经中断。`finish` 会从 `jobs` 里删掉它，Map 允许边遍历边删。
     for (const job of jobs.values())
       if (job.machineId === hello.machineId && !running.has(job.id)) {
@@ -935,26 +955,52 @@ export function createHub(admit: Admit, options: HubOptions = {}) {
       return;
     }
     if (msg.type === "done") {
-      const now = Date.now();
-      const key = JSON.stringify([machineId, msg.jobId]);
-      if (!job && (receivedDone.get(key) ?? 0) > now)
-        return send(ws, { type: "ack", jobId: msg.jobId });
-      for (const [oldKey, expires] of receivedDone) {
-        if (expires > now && receivedDone.size < RECENT_DONE_LIMIT) break;
-        receivedDone.delete(oldKey);
+      const { jobId, memory } = msg;
+      const key = JSON.stringify([machineId, jobId]);
+      if (pendingDone.has(key)) {
+        pendingDone.set(key, ws);
+        return;
       }
-      if (!found || job) receivedDone.set(key, now + JOB_RECOVERY_TTL_MS);
-      // 不认识的任务（server 重启过、已经被停止）也要 ack，否则 runner 一直留着它的缓存。
+      const previous = receivedDone.get(key);
+      if (!job && previous && previous.expires > Date.now()) {
+        if (previous.saved) send(ws, { type: "ack", jobId });
+        return;
+      }
+      // server 重启或主动停止后可能只剩迟到的记忆；保留原有核对流程。
       if (!job) {
-        const { memory } = msg;
-        if (memory !== undefined) notify((l) => l.onLateMemory?.(msg.jobId, memory, machineId));
+        if (!found) rememberDone(key, true);
+        if (memory !== undefined) notify((l) => l.onLateMemory?.(jobId, memory, machineId));
       } else {
+        const writes: Promise<void>[] = [];
         job.seq = msg.seq;
-        finish(job, msg.status, msg.error);
-        const { memory } = msg;
+        finish(job, msg.status, msg.error, (saved) => writes.push(saved));
         if (memory !== undefined) notify((l) => l.onMemory?.(job.botId, memory, machineId));
+        if (writes.length) {
+          pendingDone.set(key, ws);
+          const complete = (saved: boolean) => {
+            const current = pendingDone.get(key);
+            pendingDone.delete(key);
+            rememberDone(key, saved);
+            if (
+              saved &&
+              current &&
+              runners.get(machineId)?.ws === current &&
+              current.readyState === current.OPEN
+            )
+              send(current, { type: "ack", jobId });
+          };
+          // 写入队列负责记录错误。连失败状态都没有写入时，保留 Runner 的记录。
+          void Promise.all(writes)
+            .then(
+              () => complete(true),
+              () => complete(false),
+            )
+            .catch((error: unknown) => console.error("发送任务回执失败：", error));
+          return;
+        }
+        rememberDone(key, true);
       }
-      return send(ws, { type: "ack", jobId: msg.jobId });
+      return send(ws, { type: "ack", jobId });
     }
     if (!job || msg.seq <= job.seq) return;
     job.seq = msg.seq;

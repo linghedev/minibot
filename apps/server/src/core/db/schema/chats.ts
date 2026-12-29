@@ -131,6 +131,8 @@ export const runs = pgTable(
       .notNull()
       .default("running"),
     error: text("error"),
+    // 最终事务失败时，消息里可能只剩旧片段，无法据此判断工具是否已经执行。
+    resultUnsaved: boolean("result_unsaved").notNull().default(false),
     fireId: text("fire_id"),
     samples: jsonb("context_samples").$type<ContextSample[]>(),
     inputTokens: integer("input_tokens").notNull().default(0),

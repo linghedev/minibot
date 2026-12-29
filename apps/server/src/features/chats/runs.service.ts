@@ -68,7 +68,7 @@ export type RunsService = ReturnType<typeof createRunsService>;
  */
 export function createRunsService(deps: RunsServiceDeps) {
   const { db, hub, events, live, attachments, reads } = deps;
-  const finish = createRunFinish({ db, live, events, routing: deps.routing });
+  const finish = createRunFinish({ db, live, routing: deps.routing });
   const streaming = createRunStreaming({ db, hub, events, live, finish: finish.save });
   const history = createHistory({ db, live, attachments });
   const recovery = createRunRecovery(db, deps.routing);
@@ -209,7 +209,7 @@ export function createRunsService(deps: RunsServiceDeps) {
           chatId: message.channelId,
           messageId: message.id,
           botId: run.botId,
-          run: presentRun({ ...run, status: "cancelled", endedAt }),
+          run: presentRun({ ...run, status: "cancelled", endedAt, resultUnsaved: true }),
         });
       return true;
     },

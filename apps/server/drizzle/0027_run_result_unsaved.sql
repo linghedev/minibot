@@ -1,0 +1,1 @@
+ALTER TABLE "runs" ADD COLUMN "result_unsaved" boolean DEFAULT false NOT NULL;

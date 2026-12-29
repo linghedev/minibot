@@ -222,3 +222,13 @@ test("任务通知和对话共用结果，失败优先给出原因，等待凭�
   });
   assert.equal(runNotice({ botName: "助手", reply: waiting })?.body, "等待你的回复 · 48 秒");
 });
+
+test("最终写入失败的通知提示核对，不能把旧片段当作摘要", () => {
+  const current = reply({ parts: [text("中途估算")] });
+  current.run!.status = "failed";
+  current.run!.resultUnsaved = true;
+  const notice = runNotice({ botName: "团队助手", reply: current });
+  assert.ok(notice);
+  assert.match(notice.body, /回复未完整保存，请核对/);
+  assert.doesNotMatch(notice.body, /中途估算/);
+});

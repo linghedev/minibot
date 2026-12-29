@@ -23,6 +23,8 @@ export type Run = {
   id: string;
   /** 独立协作有自己的会话，普通消息不能给它插话。 */
   independent?: boolean;
+  /** 最终回复未确认保存。旧片段无法证明所有操作，须核对记录，不能直接重试。 */
+  resultUnsaved?: true;
   status: RunStatus;
   startedAt: number;
   /** Pi 自动重试的预计时间（Unix 毫秒），恢复输出或任务结束时清除。 */
@@ -274,6 +276,7 @@ export function retryMode(message: Message, memberId: string): "retry" | "review
     message.run.status !== "cancelled"
   )
     return undefined;
+  if (message.run.resultUnsaved) return "review";
   return message.parts.every(
     (part) =>
       part.kind === "retry" ||

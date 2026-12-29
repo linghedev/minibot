@@ -3,7 +3,7 @@
  * （派发、流式推送、结束时落库）共用，所以这几处不用互相引用。不碰数据库：写库的活由调用方作为函数排进来。
  *
  * - 执行中的回复以内存里的为准：一次任务从开始到结果写完库都在这里，取消息、推事件时用它盖过数据库里的回复和状态（`message`、`run`）。
- *   结束之后先发 `run` 事件再写库，写完才从这里删掉，所以这中间取消息看到的也是最终内容。
+ *   写完才从这里删掉。等待写入时正文仍然可见，但不能提前向网页确认成功。
  * - 写库排成一条队列：hub 的回调里不等数据库，同一个任务的几次写入按先后执行。
  *   队列里一条出错只打印，不影响后面的。`settled` 等到当时已经排进去的都执行完。
  */
@@ -37,6 +37,7 @@ export type LiveRun = {
   /** 最初唤醒这个 Bot 的消息，插话不会改写这项。 */
   triggerId?: string;
   endedAt?: Date;
+  resultUnsaved?: true;
   flush?: NodeJS.Timeout | undefined;
 };
 
@@ -51,7 +52,17 @@ export function createLiveRuns(hub: Hub) {
   const runs = new Map<string, LiveRun>();
   let tail: Promise<void> = Promise.resolve();
 
-  const run = (live: LiveRun): Run => presentLiveRun(live, hub.isOnline(live.machineId));
+  function run(live: LiveRun): Run {
+    const result = presentLiveRun(live, hub.isOnline(live.machineId));
+    if (live.resultUnsaved) return { ...result, resultUnsaved: true };
+    if (
+      live.endedAt &&
+      runs.get(live.id) === live &&
+      (result.status === "succeeded" || result.status === "partial")
+    )
+      return { ...result, status: "running", endedAt: undefined };
+    return result;
+  }
 
   return {
     /** 一次任务还在不在内存里；不在时是 `undefined`。 */
@@ -100,11 +111,13 @@ export function createLiveRuns(hub: Hub) {
     },
 
     /**
-     * 把一次写库排进队列。不等它执行完；出错时打印「<what>失败：」和错误，不往外抛。
+     * 把一次写库排进队列。队列记录错误后继续，调用方可等待返回的 Promise 判断本次写入是否成功。
      * @param what 这次写的是什么，出错时打印
      */
-    enqueue(what: string, work: () => Promise<void>): void {
-      tail = tail.then(work).catch((error: unknown) => console.error(`${what}失败：`, error));
+    enqueue(what: string, work: () => Promise<void>): Promise<void> {
+      const result = tail.then(work);
+      tail = result.catch((error: unknown) => console.error(`${what}失败：`, error));
+      return result;
     },
 
     /**

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   findMentions,
+  retryMode,
   sendMessageBodySchema,
   type Message,
   type Part,
@@ -143,4 +144,22 @@ test("长记录保留原任务和所选结果，旧消息缺少任务时明确�
   assert.match(steps[0]!.note!, /没有保存/);
   assert.equal(steps.at(-1)?.output, "连接中断");
   assert.equal(steps.at(-1)?.failed, true);
+});
+
+test("记录不完整的任务不把旧片段当作最终回复，也不能整条重试", () => {
+  const message = reply([{ kind: "text", text: "中途估算" }]);
+  message.run!.status = "failed";
+  message.run!.resultUnsaved = true;
+  assert.equal(retryMode(message, "u"), "review");
+  const steps = replaySteps(message);
+  assert.deepEqual(
+    steps.map((step) => step.title),
+    ["收到任务", "中间回复", "回复未完整保存"],
+  );
+  assert.match(steps.at(-1)!.output!, /操作可能已经生效/);
+  message.run!.status = "cancelled";
+  assert.equal(retryMode(message, "u"), "review");
+  assert.match(replaySteps(message).at(-1)!.title, /已停止.*未完整保存/);
+  message.run!.status = "succeeded";
+  assert.equal(replaySteps(message)[1]!.title, "中间回复");
 });

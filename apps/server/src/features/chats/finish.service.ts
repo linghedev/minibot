@@ -2,15 +2,14 @@
  * 任务结束时落库：把回复和任务的状态、用量写进 `messages` 和 `runs` 表，写完从内存里删掉，再通知 `onEnded` 登记的监听函数。
  * 由流式推送那边（`streaming.service.ts`）在任务结束时排进写库队列（`live-runs.ts`）执行，所以和执行中的定时保存按先后来。
  *
- * 结束时那一次写失败的话，退一步只写任务状态，不让它在库里一直是 `running`。
+ * 最终事务失败时单独写入结束状态和记录不完整的标记。不能根据先前保存的片段判断任务已经完成。
  * Bot 或机器已经被删时这两行可能都不在了（级联删除），更新不到任何行，不算出错；监听函数照样收到通知。
  */
 import type { RunStatus } from "@minibot/protocol/api";
-import type { Db } from "#core/db/client.ts";
-import type { Events } from "#core/ws/events.ts";
+import { type Db, pgErrorCode } from "#core/db/client.ts";
 import type { LiveRun, LiveRuns } from "./live-runs.ts";
 import { updateMessageParts } from "./messages.repository.ts";
-import { finishRun, type RunEnding } from "./runs.repository.ts";
+import { finishRun, finishUnsavedRun, type RunEnding } from "./runs.repository.ts";
 
 /** 一次已经结束并且写完库的任务，`onEnded` 的监听函数收到它。 */
 export type EndedRun = {
@@ -29,7 +28,6 @@ export type EndedRun = {
 export function createRunFinish(deps: {
   db: Db;
   live: LiveRuns;
-  events: Events;
   routing: typeof import("#features/im/delivery.service.ts").routing;
 }) {
   const { db, live } = deps;
@@ -59,26 +57,29 @@ export function createRunFinish(deps: {
           await deps.routing.finish(tx, run.id, run.messageId, job.parts, job.status);
         });
       } catch (error) {
-        console.error(`保存任务 ${run.id} 的回复失败，只保存它的状态：`, error);
-        // 定时存下的片段不代表同事的最终结果。重启后也不能凭成功状态取走这些片段。
-        if (
-          (run.groupCollaboration || run.origin?.kind === "delegated") &&
-          (job.status === "succeeded" || job.status === "partial")
-        ) {
-          ending.status = "failed";
-          ending.error = "未能保存完整的协作回复";
-        }
-        await finishRun(db, run.id, ending);
-        if (ending.status === "failed" && job.status !== "failed") {
-          // 页面收到的首个结束事件早于最终写入。这里用实际保存的状态纠正它。
-          job.status = "failed";
-          deps.events.publish({
-            type: "run",
-            chatId: run.chatId,
-            messageId: run.messageId,
-            botId: run.botId,
-            run: live.run(run),
+        // 驱动的异常里可能包含回复全文，日志只记录任务编号和错误码。
+        console.error(
+          `未能确认任务 ${run.id} 的最终写入`,
+          pgErrorCode(error) ?? "未收到数据库错误码",
+        );
+        const status = job.status === "cancelled" ? "cancelled" : "failed";
+        let saved = false;
+        try {
+          const existing = await finishUnsavedRun(db, run.id, {
+            ...ending,
+            status,
+            error: ending.error || "未能保存完整的回复，请核对已经执行的操作",
           });
+          if (existing && existing.status !== "running") {
+            job.status = ending.status = existing.status;
+            saved = !existing.resultUnsaved;
+          }
+        } finally {
+          // 没存下来的步骤也可能已经生效。连失败标记也写不进去时，仍须阻止网页报成功。
+          if (!saved) {
+            run.resultUnsaved = true;
+            job.status = ending.status = status;
+          }
         }
       } finally {
         live.remove(run.id);

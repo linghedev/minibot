@@ -184,7 +184,7 @@ export function RunReplay({
               key={step.id}
               step={step}
               number={index + 1}
-              resume={bot ? () => resume(index) : undefined}
+              resume={bot && !run.resultUnsaved ? () => resume(index) : undefined}
             />
           ))}
         </ol>

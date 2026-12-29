@@ -72,19 +72,35 @@ export async function finishRun(db: Executor, id: string, ending: RunEnding): Pr
   await db.update(runs).set(ending).where(eq(runs.id, id));
 }
 
+/**
+ * 最终事务报错时只给仍在执行的任务标记回复不完整。提交回执可能在传输中丢失，不能覆盖已提交的结果。
+ * @returns 原先已结束的任务。刚写入失败标记或任务已被删除时返回 `undefined`。
+ */
+export async function finishUnsavedRun(db: Executor, id: string, ending: RunEnding) {
+  const [marked] = await db
+    .update(runs)
+    .set({ ...ending, resultUnsaved: true })
+    .where(and(eq(runs.id, id), eq(runs.status, "running")))
+    .returning({ id: runs.id });
+  return marked ? undefined : findRun(db, id);
+}
+
 /** 一次任务；没有时是 `undefined`。 */
 export async function findRun(db: Executor, id: string): Promise<RunRow | undefined> {
   const [row] = await db.select().from(runs).where(eq(runs.id, id));
   return row;
 }
 
-/** 把一次任务标成已停止，结束时间是 `endedAt`。 */
+/** 停止内存里找不到的任务，标记无法确认的回复。 */
 export async function cancelRun(db: Executor, id: string, endedAt: Date): Promise<void> {
-  await db.update(runs).set({ status: "cancelled", endedAt }).where(eq(runs.id, id));
+  await db
+    .update(runs)
+    .set({ status: "cancelled", endedAt, resultUnsaved: true })
+    .where(eq(runs.id, id));
 }
 
 /**
- * 把库里还是 `running`、又不在 `keep` 里的任务标成失败，原因是 `error`。
+ * 把库里还是 `running`、又不在 `keep` 里的任务标成失败。重启后只能找回部分步骤，不能据此确认所有操作。
  * @returns 标了的任务的 id
  */
 export async function failRunning(
@@ -94,7 +110,7 @@ export async function failRunning(
 ): Promise<string[]> {
   const rows = await db
     .update(runs)
-    .set({ status: "failed", error, endedAt: new Date() })
+    .set({ status: "failed", error, endedAt: new Date(), resultUnsaved: true })
     // `not in` 的列表不能是空的，所以多放一个不会是任务 id 的空字符串。
     .where(and(eq(runs.status, "running"), notInArray(runs.id, ["", ...keep])))
     .returning({ id: runs.id });

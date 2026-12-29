@@ -154,8 +154,9 @@ export function runNotice(input: {
     run && result
       ? `${RUN_STATUS_TEXT[result.kind]} · ${formatDuration((run.endedAt ?? run.startedAt) - run.startedAt)}`
       : "未执行";
-  const snippet =
-    result?.detail && reply.parts.at(-1)?.kind === "notice"
+  const snippet = run?.resultUnsaved
+    ? "回复未完整保存，请核对已执行的操作。"
+    : result?.detail && reply.parts.at(-1)?.kind === "notice"
       ? firstParagraph([{ kind: "notice", text: result.detail }])
       : firstParagraph(reply.parts);
   return {

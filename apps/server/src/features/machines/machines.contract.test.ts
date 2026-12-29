@@ -100,8 +100,11 @@ describe("机器的契约", { skip: skipWithoutDatabase }, () => {
       seq: 1,
       status: "succeeded",
     });
+    const acknowledged = () =>
+      fileServer.sent.some((event) => event.type === "ack" && event.jobId === job.jobId);
+    assert.equal(acknowledged(), false);
+    await until(acknowledged);
     assert.deepEqual(fileServer.sent.at(-1), { type: "ack", jobId: job.jobId });
-    await deps.runs.settled();
     await deps.persist.settled();
     const ended = await machine("m2");
     assert.equal(ended.running, 0);

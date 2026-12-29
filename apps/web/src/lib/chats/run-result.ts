@@ -53,6 +53,12 @@ export function runResult(status: RunStatus, parts: readonly Part[]) {
 export function replyIssue(message: Message) {
   if (message.author.kind !== "bot") return undefined;
   const { run, parts } = message;
+  if (run?.resultUnsaved)
+    return {
+      kind: run.status === "cancelled" ? "cancelled" : "failed",
+      title: run.status === "cancelled" ? "已停止 · 回复未完整保存" : "回复未完整保存",
+      detail: "操作可能已经生效，请先核对文件、工作记录或发送回执，避免重复执行。",
+    } as const;
   if (run?.status === "cancelled")
     return { kind: "cancelled", title: RUN_STATUS_TEXT.cancelled, detail: "" } as const;
   const last = parts.at(-1);

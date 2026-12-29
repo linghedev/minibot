@@ -103,7 +103,9 @@ export function replaySteps(message: Message): ReplayStep[] {
           steps.push({
             id,
             title:
-              run.status === "succeeded" && index === parts.length - 1 ? "最终回复" : "中间回复",
+              !run.resultUnsaved && run.status === "succeeded" && index === parts.length - 1
+                ? "最终回复"
+                : "中间回复",
             output: part.text,
           });
         break;
@@ -137,7 +139,7 @@ export function replaySteps(message: Message): ReplayStep[] {
   if (issue || steps.length === 1 || result.kind === "waiting")
     steps.push({
       id: "end",
-      title: RUN_STATUS_TEXT[result.kind],
+      title: run.resultUnsaved && issue ? issue.title : RUN_STATUS_TEXT[result.kind],
       failed: !!issue && issue.kind !== "cancelled",
       output: issue?.detail || RUN_STATUS_TEXT[result.kind],
     });

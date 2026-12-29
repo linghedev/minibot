@@ -280,13 +280,14 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
     onHost.event(runId, { kind: "text", text: "磁盘 40%，没满。" });
     events.length = 0;
     onHost.done(runId);
+    assert.deepEqual(typesOf(events), []);
+    await deps.runs.settled();
     assert.deepEqual(typesOf(events), ["run", "changed:machines", "changed:bots"]);
     // 上一行的 deepEqual 把 `events` 的类型收窄了，这里换回原来的类型再取。
     const finished = ((events as ServerEvent[])[0] as Extract<ServerEvent, { type: "run" }>).run;
     assert.deepEqual(events[0], { type: "run", ...at, botId: hostBot.id, run: finished });
     assert.equal(finished.status, "succeeded");
     assert.ok(finished.endedAt! >= finished.startedAt);
-    // 写库之前取消息，看到的已经是最终内容。
     assert.equal((await latest(hostBot.chatId)).run?.status, "succeeded");
 
     await deps.runs.settled();
@@ -1005,6 +1006,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
       { kind: "notice", text: "任务失败：server 重启，任务中断" },
     ]);
     assert.equal(after.run?.status, "failed");
+    assert.equal(after.run.resultUnsaved, true);
     const everything = await t.db.select().from(runs).where(eq(runs.status, "running"));
     assert.deepEqual(everything, []);
 
@@ -1055,6 +1057,7 @@ describe("消息和任务的接口", { skip: skipWithoutDatabase }, () => {
         run: {
           id: stuck!.id,
           status: "cancelled",
+          resultUnsaved: true,
           startedAt: row.startedAt.getTime(),
           endedAt: row.endedAt!.getTime(),
         },

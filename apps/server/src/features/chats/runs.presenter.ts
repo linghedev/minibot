@@ -25,10 +25,12 @@ export function presentRun(
   row: Pick<RunRow, "id" | "status" | "startedAt" | "endedAt"> & {
     samples?: ContextSample[] | null;
     origin?: RunRow["origin"];
+    resultUnsaved?: boolean;
   },
 ): Run {
   return {
     id: row.id,
+    ...(row.resultUnsaved && { resultUnsaved: true }),
     ...(row.origin?.kind === "delegated" && { independent: true }),
     ...latest(row.samples),
     status: row.status,

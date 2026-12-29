@@ -182,6 +182,81 @@ test("离线超期的任务不能因进程重启而重投", (t) => {
   assert.equal(hub.job(jobId), undefined);
 });
 
+test("等待保存时重复的 done 和重连共用一次写入，只在新连接确认", async () => {
+  let saved!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    saved = resolve;
+  });
+  let ended = 0;
+  let remembered = 0;
+  const hub = createHub((hello) => ({ ok: true, hello }), {
+    onJobEnd(_job, waitForSave) {
+      ended++;
+      waitForSave?.(writing);
+    },
+    onMemory() {
+      remembered++;
+    },
+    onLateMemory() {
+      remembered++;
+    },
+  });
+  const first = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const job = hub.job(jobId)!;
+  const done = { type: "done", jobId, seq: 1, status: "succeeded", memory: "任务记忆" };
+  first.receive(done);
+  first.receive(done);
+  assert.equal(hub.authorize(job.token), undefined);
+  assert.equal(hub.job(jobId), undefined);
+  assert.equal(
+    first.sent.some((event) => event.type === "ack"),
+    false,
+  );
+  const reconnected = connect(hub, { running: [jobId] });
+  reconnected.receive(done);
+  assert.deepEqual(reconnected.sent, [{ type: "welcome", acked: { [jobId]: 0 } }]);
+  const next = connectRunner(hub, {
+    credential: "proof",
+    recovering: [{ jobId, seq: 1, done: true }],
+  });
+  next.receive(done);
+  assert.equal(
+    next.sent.some((event) => event.type === "ack"),
+    false,
+  );
+  saved();
+  await settled();
+  assert.equal(
+    first.sent.some((event) => event.type === "ack"),
+    false,
+  );
+  assert.deepEqual(next.sent.slice(1), [{ type: "ack", jobId }]);
+  next.receive(done);
+  assert.deepEqual(next.sent.slice(2), [{ type: "ack", jobId }]);
+  assert.equal(ended, 1);
+  assert.equal(remembered, 1);
+});
+
+test("回复和状态都无法保存时，重发 done 也不提前清除 Runner 记录", async () => {
+  const hub = createHub(joinKeyOnly(key), {
+    onJobEnd(_job, waitForSave) {
+      waitForSave?.(Promise.reject(new Error("模拟写库失败")));
+    },
+  });
+  const ws = connect(hub);
+  const jobId = hub.startJob(input)!;
+  const done = { type: "done", jobId, seq: 1, status: "succeeded" };
+  ws.receive(done);
+  await settled();
+  ws.receive(done);
+  await settled();
+  assert.equal(
+    ws.sent.some((event) => event.type === "ack"),
+    false,
+  );
+});
+
 test("已经收到的 done 重发时只回 ack，未知任务的 done 仍交给迟到记忆处理", () => {
   const memory: string[] = [];
   const late: string[] = [];

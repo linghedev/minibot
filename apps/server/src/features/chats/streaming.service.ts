@@ -4,6 +4,7 @@
  * 只管经 `dispatch` 开出来、记在 `live-runs.ts` 里的任务，直接调用 `hub.startJob` 开的任务不过问。
  *
  * - 执行中每隔 `FLUSH_MS` 把写完的段落存一次库（文字增量不存），为的是 server 异常退出后还留着已经输出的部分；任务结束时再整份写一次。
+ * - 成功和部分完成的通知等最终事务结束后再发。失败和停止仍及时通知，若记录不完整，再补发标记。
  * - 失联（PRD 6.5）不落库：任务在库里和 hub 里都还是 `running`，只是给网页的状态按机器是否在线换成 `lost`；
  *   机器断开、连上时各发一次 `run` 事件。
  * - 任务失败时在回复最后加一段 `notice` 写明原因：接口里的 `Run` 没有错误信息这个字段，原因只有放在回复里网页才看得到。
@@ -63,7 +64,7 @@ export function createRunStreaming(deps: {
     run.flush.unref();
   }
 
-  function onJobEnd(job: JobState) {
+  function onJobEnd(job: JobState, waitForSave?: (saved: Promise<void>) => void) {
     const run = live.get(job.id);
     if (!run || run.endedAt) return;
     clearTimeout(run.flush);
@@ -85,11 +86,23 @@ export function createRunStreaming(deps: {
         part,
       });
     }
-    publishRun(run);
-    events.publish({ type: "changed", resource: "machines" });
-    if (!hub.running().some((other) => other.botId === run.botId))
-      events.publish({ type: "changed", resource: "bots" });
-    live.enqueue(`保存任务 ${run.id} 的结果`, () => deps.finish(run));
+    const publishEnd = () => {
+      publishRun(run);
+      events.publish({ type: "changed", resource: "machines" });
+      if (!hub.running().some((other) => other.botId === run.botId))
+        events.publish({ type: "changed", resource: "bots" });
+    };
+    const wait = job.status === "succeeded" || job.status === "partial";
+    if (!wait) publishEnd();
+    const saved = live.enqueue(`保存任务 ${run.id} 的结果`, async () => {
+      try {
+        await deps.finish(run);
+      } finally {
+        if (wait) publishEnd();
+        else if (run.resultUnsaved) publishRun(run);
+      }
+    });
+    waitForSave?.(saved);
   }
 
   // 机器断开或连上：它上面还在执行的任务，给网页的状态在 `lost` 和 `running` 之间变。
