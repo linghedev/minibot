@@ -1,4 +1,4 @@
-/** 工作环境的高级设置。成员先核对目标与例行任务，再提交一次显式的启用或更换。 */
+/** 工作环境的高级设置。成员先核对目标与例行任务，再提交一次显式的更换。 */
 import { useState } from "react";
 import type { Bot, Machine, Routine } from "@minibot/protocol/api";
 import { WorkspaceStatus } from "#components/bots/workspace-status.tsx";
@@ -72,9 +72,7 @@ export function WorkspaceCard({
   const move = useAction(onMove);
   const choices = workspaceOptions(machines.data ?? []);
   const status = workspaceStatus(bot);
-  const pending = status === "pending";
-  const suggested = pending ? choices.find((m) => m.isHost && m.online)?.id : current;
-  const choice = picked?.from === current ? picked.id : suggested;
+  const choice = picked?.from === current ? picked.id : current;
   const target = choices.find((m) => m.id === choice);
   const usable = (m: Machine) => canMoveWorkspace(bot, m);
   const busy = move.pending || bot.running;
@@ -111,7 +109,7 @@ export function WorkspaceCard({
           >
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex min-w-32 flex-1 flex-col gap-1.5">
-                <Label htmlFor="bot-workspace-target">{pending ? "启用环境" : "更换环境"}</Label>
+                <Label htmlFor="bot-workspace-target">更换环境</Label>
                 <Select
                   value={target?.id ?? ""}
                   disabled={busy || !choices.some(usable)}
@@ -136,7 +134,7 @@ export function WorkspaceCard({
               </div>
               <DialogTrigger asChild>
                 <Button variant="outline" disabled={!canSubmit}>
-                  {pending ? "启用…" : "更换…"}
+                  更换…
                 </Button>
               </DialogTrigger>
             </div>
@@ -153,7 +151,7 @@ export function WorkspaceCard({
               className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
               showCloseButton={false}
             >
-              <DialogTitle>{pending ? "启用" : "更换"}工作环境</DialogTitle>
+              <DialogTitle>更换工作环境</DialogTitle>
               <DialogDescription className="wrap-anywhere">
                 {target && (
                   <>
@@ -204,7 +202,7 @@ export function WorkspaceCard({
                   取消
                 </Button>
                 <Button disabled={!canSubmit || !routines.data} onClick={() => void submit()}>
-                  {move.pending ? "正在保存…" : pending ? "确认启用" : "确认更换"}
+                  {move.pending ? "正在保存…" : "确认更换"}
                 </Button>
               </DialogFooter>
             </DialogContent>

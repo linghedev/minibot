@@ -59,10 +59,10 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// 交付成功后给模型的话。图片写明怎么放进回复正文，网页写明成员能直接用；旧版本的 server 不给 `fileId`、`preview`，照旧只说交付了。
+// 交付成功后给模型的话。图片写明怎么放进回复正文，网页写明成员能直接用。
 function deliveredText(done: DeliverResponse): string {
   const head = `已交付 ${done.name}（${formatSize(done.size)}）。`;
-  if (done.preview === "image" && done.fileId)
+  if (done.preview === "image")
     return `${head}这是一张图片，对话里已经出现它的文件卡片。要让图直接显示在回复正文里，在正文里要放图的地方单独写一行（把「一句说明」换成你的话）：\n![一句说明](${fileImageSrc(done.fileId)})\n写进正文之后不再单独显示卡片。`;
   if (done.preview === "html")
     return `${head}对话里已经出现这个文件的卡片，成员点开就能在网页里使用这个页面（脚本会运行），回复里不用再贴它的内容。`;

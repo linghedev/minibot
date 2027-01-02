@@ -4,9 +4,13 @@
  */
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import type { Bot, Provider } from "@minibot/protocol/api";
+import type { AuthMethod, Bot, Provider } from "@minibot/protocol/api";
 import { Icon } from "#components/graphics/icon.tsx";
-import { AddProviderDialog, type ModelLogin } from "#components/models/model-login.tsx";
+import {
+  AddProviderDialog,
+  type ModelLogin,
+  ModelLoginDialog,
+} from "#components/models/model-login.tsx";
 import { ModelSelect } from "#components/models/model-select.tsx";
 import { ProviderMark } from "#components/models/provider-list.tsx";
 import {
@@ -169,22 +173,23 @@ function ProviderNav({
   );
 }
 
-const sources = { apiKey: "API key", oauth: "账号登录", server: "服务器配置" };
-
 function ProviderDetail({
   provider,
   defaultModel,
   bots,
   onDisconnect,
+  onReplace,
   disabled,
   onSelect,
 }: Details & {
+  onReplace: (method: AuthMethod) => void;
   disabled: boolean;
   onSelect: (ref: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const models = providerModels(provider, query, defaultModel);
   const thinking = new Set(provider.thinkingModels);
+  const method = provider.source;
   return (
     <section aria-label={zh`${provider.name}的模型`} className="flex min-h-0 flex-col">
       <div className="flex shrink-0 flex-col gap-3 px-4 py-3 @xl:flex-row @xl:items-center @xl:justify-between @xl:px-5">
@@ -193,11 +198,17 @@ function ProviderDetail({
             <span className="size-1.5 rounded-full bg-online" />
             已接入
           </span>
-          {provider.source && <span>{sources[provider.source]}</span>}
-          {provider.source === "server" ? (
-            <span className="border-l pl-2 text-label-sm">需在服务器上停用</span>
+          {method === "server" ? (
+            <span className="border-l pl-2 text-label-sm">由服务器配置，需在服务器上停用</span>
           ) : (
-            <DisconnectProvider {...{ provider, defaultModel, bots, onDisconnect }} />
+            <>
+              {method && provider.auth.includes(method) && (
+                <Button variant="outline" size="sm" onClick={() => onReplace(method)}>
+                  {method === "apiKey" ? "更换 API key" : "重新登录"}
+                </Button>
+              )}
+              <DisconnectProvider {...{ provider, defaultModel, bots, onDisconnect }} />
+            </>
           )}
         </div>
         {provider.models.length > 0 && (
@@ -288,6 +299,7 @@ export function ModelFields({
   const [params] = useSearchParams();
   const connected = providers.filter((p) => p.connected);
   const active = selectedProvider(providers, params.get("provider"), defaultModel);
+  const [replacing, setReplacing] = useState<AuthMethod>();
   const setModel = useAction(onDefaultModel);
   const refresh = useAction(onRefresh);
   const available = providers.some((p) => !p.connected && p.auth.length);
@@ -335,6 +347,19 @@ export function ModelFields({
         </div>
       </div>
       {refresh.error && <FieldHint error>没有刷新：{refresh.error}</FieldHint>}
+      {replacing && (
+        <ModelLoginDialog
+          provider={login.provider}
+          step={login.step}
+          replace={replacing}
+          onAnswer={login.answer}
+          onRetry={login.retry}
+          onClose={() => {
+            login.close();
+            setReplacing(undefined);
+          }}
+        />
+      )}
       {active ? (
         <>
           <Card className="gap-0 divide-y p-0">
@@ -400,6 +425,10 @@ export function ModelFields({
                 defaultModel={defaultModel}
                 bots={bots}
                 onDisconnect={onDisconnect}
+                onReplace={(method) => {
+                  setReplacing(method);
+                  login.start(active.id, method);
+                }}
                 disabled={setModel.pending}
                 onSelect={select}
               />
@@ -409,10 +438,23 @@ export function ModelFields({
       ) : (
         <Card className="items-center gap-1 px-6 py-10 text-center">
           <h3 className="text-title">
-            {providers.length ? "还没有接入模型提供方" : "服务器没有列出任何提供方"}
+            {defaultModel
+              ? "默认模型已不可用"
+              : providers.length
+                ? "还没有接入模型提供方"
+                : "服务器没有列出任何提供方"}
           </h3>
           <p className="text-body-sm text-muted-foreground">
-            {available ? "添加提供方后，就可以为团队选择默认模型。" : "请先在服务器上配置模型。"}
+            {!available ? (
+              "请先在服务器上配置模型。"
+            ) : defaultModel ? (
+              <>
+                重新接入 <span className="font-mono wrap-anywhere">{defaultModel}</span>{" "}
+                所属的提供方，或添加其他提供方并选择默认模型。
+              </>
+            ) : (
+              "添加提供方，填入 API key 或用账号登录，再选择团队默认模型。"
+            )}
           </p>
         </Card>
       )}

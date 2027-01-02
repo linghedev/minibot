@@ -7,7 +7,7 @@ test("拒绝的原因放得进 WebSocket 的关闭帧（最多 123 个字节）"
     assert.ok(Buffer.byteLength(reason) <= 123, reason);
 });
 
-test("额外工作环境可以用专用密钥首次登记，也可持原凭证重新授权", () => {
+test("工作环境密钥、主机密钥和机器凭证恰好提供一个", () => {
   const hello = {
     type: "hello",
     protocol: PROTOCOL_VERSION,
@@ -23,7 +23,6 @@ test("额外工作环境可以用专用密钥首次登记，也可持原凭证�
   assert.equal(helloSchema.safeParse({ ...hello, workspaceKey: "   " }).success, false);
   const newWorkspace = { ...hello, workspaceKey: "workspace-key" };
   assert.deepEqual(helloSchema.parse(newWorkspace), newWorkspace);
-  const existingWorkspace = { ...newWorkspace, credential: "original-credential" };
-  assert.deepEqual(helloSchema.parse(existingWorkspace), existingWorkspace);
-  assert.equal(helloSchema.safeParse({ ...existingWorkspace, joinKey: "team-key" }).success, false);
+  for (const extra of [{ credential: "c" }, { hostKey: "k" }])
+    assert.equal(helloSchema.safeParse({ ...newWorkspace, ...extra }).success, false);
 });

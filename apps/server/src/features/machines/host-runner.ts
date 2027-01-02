@@ -43,7 +43,7 @@ export function hostRunnerExecArgv(execArgv: readonly string[]): string[] {
 }
 
 /**
- * 从 server 环境中选出主机 Runner 需要的变量。主机加入密钥由启动方另传。
+ * 从 server 环境中选出主机 Runner 需要的变量。主机密钥由启动方另传。
  * @param env server 进程的环境变量
  * @param credentials 被 pi 当成模型凭证的变量名，来自 `core/llm/llm.ts` 的 `credentialEnvNames`
  * @returns 一份新的对象，不改 `env`

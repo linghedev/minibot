@@ -9,7 +9,7 @@ import { machines } from "./machines.ts";
 
 /**
  * Bot。名称全团队唯一，不区分大小写（`@名称` 要能唯一确定一个 Bot）。`model` 是 `provider/id`，为空时用默认模型；
- * `machine_id` 是已分配的机器。`workspace_assignment` 区分旧版未安排、等待默认主机和曾经分配过环境。
+ * `machine_id` 是已分配的机器。`workspace_assignment` 区分等待默认主机和已经分配过环境。
  * `memory` 是 Bot 记忆的主本。保存主本或更换工作环境时递增 `memory_revision`，使此前派发的任务不能再补写记忆。
  * `memory_updated_at` 是 runner 最近一次报回改动的时间。`avatar_shape`、`avatar_color` 是新建时选的头像，
  * 两列同时有值或同时为空；为空的是加这两列之前建的 Bot，网页按 id 算头像。`thinking` 是思考强度（`THINKING_LEVELS` 之一），
@@ -22,9 +22,9 @@ export const bots = pgTable(
     name: text("name").notNull(),
     machineId: text("machine_id").references(() => machines.id, { onDelete: "set null" }),
     workspaceAssignment: text("workspace_assignment")
-      .$type<"pending" | "default" | "assigned">()
+      .$type<"default" | "assigned">()
       .notNull()
-      .default("pending"),
+      .default("default"),
     prompt: text("prompt").notNull().default(""),
     model: text("model"),
     thinking: text("thinking").$type<Thinking>().notNull().default(DEFAULT_BOT_THINKING),

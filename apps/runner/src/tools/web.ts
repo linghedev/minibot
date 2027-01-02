@@ -96,13 +96,13 @@ const storedPage = Type.Object({
   content: Type.String(),
   error: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
-const legacySource = Type.Object({
+const storedSource = Type.Object({
   url: Type.String(),
   title: Type.Optional(Type.String()),
   snippet: Type.Optional(Type.String()),
 });
 
-/** 校验当前和早期版本的网页记录，只读取其中一个查询或网址的纯文字。 */
+/** 校验会话里保存的网页记录，只读取其中一个查询或网址的纯文字。 */
 export function readStored(
   data: unknown,
   queryIndex: number | undefined,
@@ -115,7 +115,7 @@ export function readStored(
       throw new Error("本次搜索结果没有对应的查询编号。");
     if (query.error) throw new Error("该查询没有可用的结果。");
     const sources = (query.results ?? []).slice(0, maxResults).flatMap((source) => {
-      if (!Value.Check(legacySource, source)) return [];
+      if (!Value.Check(storedSource, source)) return [];
       if (!webUrlSchema.safeParse(source.url).success) return [];
       const url = new URL(source.url);
       return [

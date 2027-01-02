@@ -1,10 +1,10 @@
 /**
  * 按任务的开始时间、接话判断的记录时间汇总用量。数据库按团队时区截取自然日、周或月的起点，
- * 按例行任务的触发编号找发生记录，旧数据再查指令。重试替换了原回复也能保留两次执行。
+ * 按例行任务的触发编号找发生记录。重试替换了原回复也能保留两次执行。
  */
 import { randomUUID } from "node:crypto";
 import type { TextUsage } from "#core/llm/short-text.ts";
-import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql, sum } from "drizzle-orm";
+import { and, count, desc, eq, inArray, or, sql, sum } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { UsageQuery, UsageReminder } from "@minibot/protocol/api";
 import { type Executor, pgErrorCode } from "#core/db/client.ts";
@@ -13,7 +13,6 @@ import {
   bots,
   botUsageReminders,
   channels,
-  messages,
   routineOccurrences,
   routines,
   runs,
@@ -75,38 +74,16 @@ function aggregate(columns: Tokens) {
   };
 }
 
-// 发生记录上线之前，需要从触发消息补出这次任务所属的例行任务。按同一个来源归类当前和已删除的执行。
-function routineSource(db: Executor) {
-  const trigger = db
-    .select({ routineId: messages.routineId, routineName: messages.routineName })
-    .from(messages)
-    .where(
-      and(
-        isNotNull(runs.fireId),
-        isNull(routineOccurrences.fireId),
-        eq(messages.fireId, runs.fireId),
-        eq(messages.channelId, runs.channelId),
-        eq(messages.authorKind, "routine"),
-      ),
-    )
-    .orderBy(desc(messages.createdAt), desc(messages.id))
-    .limit(1)
-    .as("trigger_message");
-  const routineId = sql<
-    string | null
-  >`coalesce(${routineOccurrences.routineId}, ${trigger.routineId}, ${runs.origin}->>'routineId')`;
-  const routineName = sql<
-    string | null
-  >`coalesce(${routineOccurrences.name}, ${trigger.routineName})`;
-  return { trigger, routineId, routineName };
-}
+// 分派出去的任务没有自己的发生记录，按来源里记着的编号归到原来的例行任务。
+const routineId = sql<
+  string | null
+>`coalesce(${routineOccurrences.routineId}, ${runs.origin}->>'routineId')`;
 
 /** 调用方在同一事务里紧接着删除指定对象。删 Bot 还会删除它的对话，里面可能有其他同事完成的工作。 */
 export async function preserveRunUsage(
   tx: Executor,
   target: { botId: string } | { chatId: string },
 ) {
-  const { trigger, routineId } = routineSource(tx);
   const scope =
     "chatId" in target
       ? eq(runs.channelId, target.chatId)
@@ -134,7 +111,6 @@ export async function preserveRunUsage(
         })
         .from(runs)
         .leftJoin(routineOccurrences, eq(routineOccurrences.fireId, runs.fireId))
-        .leftJoinLateral(trigger, sql`true`)
         .where(scope),
     )
     .onConflictDoNothing();
@@ -176,7 +152,6 @@ async function archivedUsage(db: Executor, window: Window) {
 
 /** 同一次触发可以唤醒多个 Bot，每个任务只关联一个当时的任务名称。统计期内改过名时优先显示最新的可用名称。 */
 export async function runUsage(db: Executor, window: Window) {
-  const { trigger, routineId, routineName } = routineSource(db);
   const { totals, used } = aggregate({
     input: runs.inputTokens,
     output: runs.outputTokens,
@@ -189,20 +164,19 @@ export async function runUsage(db: Executor, window: Window) {
       botName: bots.name,
       modelRef: runs.modelRef,
       routineId,
-      routineName,
+      routineName: routineOccurrences.name,
       ...totals,
     })
     .from(runs)
     .innerJoin(bots, eq(bots.id, runs.botId))
     .leftJoin(routineOccurrences, eq(routineOccurrences.fireId, runs.fireId))
-    .leftJoinLateral(trigger, sql`true`)
     .where(
       and(
         inPeriod(runs.startedAt, window),
         window.botId ? eq(runs.botId, window.botId) : undefined,
       ),
     )
-    .groupBy(runs.botId, bots.name, runs.modelRef, routineId, routineName, ...used)
+    .groupBy(runs.botId, bots.name, runs.modelRef, routineId, routineOccurrences.name, ...used)
     .orderBy(desc(sql`max(${runs.startedAt})`));
   return [...current, ...(await archivedUsage(db, window))];
 }

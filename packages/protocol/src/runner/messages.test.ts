@@ -26,12 +26,12 @@ test("parseRunnerMessage 接受字段齐全的 hello、event、done", () => {
   assert.deepEqual(parseRunnerMessage(JSON.stringify(done)), done);
 });
 
-test("hello 里加入密钥和机器凭证恰好带一个", () => {
+test("hello 里主机密钥和机器凭证恰好带一个", () => {
   const { credential: _, ...bare } = hello;
-  const joining = { ...bare, joinKey: "k" };
+  const joining = { ...bare, hostKey: "k" };
   assert.deepEqual(parseRunnerMessage(JSON.stringify(joining)), joining);
   assert.equal(parseRunnerMessage(JSON.stringify(bare)), undefined);
-  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, joinKey: "k" })), undefined);
+  assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, hostKey: "k" })), undefined);
   assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, credential: "" })), undefined);
   assert.equal(parseRunnerMessage(JSON.stringify({ ...hello, machineId: "" })), undefined);
   // 机器 id、名称这些短字段不能为空，也不能超过 200 个字符。

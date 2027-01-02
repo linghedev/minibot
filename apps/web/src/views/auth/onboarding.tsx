@@ -5,6 +5,7 @@
  */
 import { type SubmitEvent, type ReactNode, useState } from "react";
 import { BotAvatar, type BotMood } from "#components/graphics/bot-avatar.tsx";
+import { ModelLoginDialog, type ModelLogin } from "#components/models/model-login.tsx";
 import { ModelSelect } from "#components/models/model-select.tsx";
 import { ProviderList } from "#components/models/provider-list.tsx";
 import { WorkingDots } from "#components/status.tsx";
@@ -12,7 +13,7 @@ import { Button } from "#components/ui/button.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
 import { accountBodySchema, loginBodySchema, type Provider } from "@minibot/protocol/api";
 import { schemaProblem } from "#lib/form.ts";
-import { zh } from "#lib/text/spacing.ts";
+import { modelAvailable } from "#lib/settings/providers.ts";
 import { cn } from "#lib/utils.ts";
 
 /** 注册或创建第一个账号时填的内容。 */
@@ -26,19 +27,26 @@ export type AccountDraft = { name: string; email: string; password: string };
 export function EntryCard({
   botId,
   mood = "idle",
+  wide = false,
   title,
   description,
   children,
 }: {
   botId: string;
   mood?: BotMood;
+  wide?: boolean;
   title: string;
   description?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background p-4 sm:py-10">
-      <div className="flex w-full max-w-md flex-col gap-4 rounded-3xl border bg-card p-4 sm:gap-6 sm:p-6 md:p-8">
+      <div
+        className={cn(
+          "flex w-full min-w-0 flex-col gap-4 rounded-3xl border bg-card p-4 sm:gap-6 sm:p-6 md:p-8",
+          wide ? "max-w-2xl" : "max-w-md",
+        )}
+      >
         <div className="flex flex-col items-center gap-3 text-center">
           <BotAvatar id={botId} size={64} mood={mood} />
           <h1 className="text-display">{title}</h1>
@@ -179,69 +187,51 @@ export function LoginView({
   );
 }
 
-const STEPS = ["创建账号", "接入模型", "选默认模型"] as const;
+const STEPS = ["创建账号", "接入提供方", "选默认模型"] as const;
+
+type SetupProps = {
+  hostBotId: string;
+  error?: string | undefined;
+  pending?: boolean;
+} & (
+  | { kind: "account"; onCreateAccount: (account: AccountDraft) => void }
+  | {
+      kind: "models";
+      providers: readonly Provider[] | undefined;
+      login: ModelLogin;
+      onRetry?: (() => void) | undefined;
+      onFinish: (defaultModel: string) => void;
+    }
+);
 
 /**
- * 首次访问的设置向导：创建第一个账号 → 接入一个模型 → 选默认模型 → 进入主机 Bot 的对话。
- * server 上已经有可用的模型时，外层直接从第 3 步开始（PRD D-4）。
- * @param props.step 当前第几步，从 0 开始，由外层在每一步完成后推进
- * @param props.providers provider 列表；还没取到时是 `undefined`，这时第 2、3 步显示正在读取
- * @param props.error 当前这一步请求 server 失败的原因
- * @param props.onRetry 给了就在 `error` 旁边放一个「重试」（第 2、3 步的数据没取到时）
- * @param props.pending 当前这一步正在请求 server，这时不能再提交
- * @param props.onConnect 要接入某个 provider；外层打开 `ModelLoginDialog`
+ * 有可用模型就直接选默认模型，也可以返回接入其他提供方。
+ * 选中的模型暂留在向导里，点「开始使用」才交给外层保存。
  */
-export function SetupView({
-  step,
-  hostBotId,
-  providers,
-  defaultModel,
-  error,
-  onRetry,
-  pending = false,
-  onCreateAccount,
-  onConnect,
-  onNext,
-  onDefaultModel,
-  onFinish,
-}: {
-  step: 0 | 1 | 2;
-  hostBotId: string;
-  providers: readonly Provider[] | undefined;
-  defaultModel: string | undefined;
-  error?: string | undefined;
-  onRetry?: (() => void) | undefined;
-  pending?: boolean;
-  onCreateAccount: (account: AccountDraft) => void;
-  onConnect: (providerId: string) => void;
-  onNext: () => void;
-  onDefaultModel: (model: string) => void;
-  onFinish: () => void;
-}) {
-  const connected = providers?.filter((p) => p.connected) ?? [];
-  const loading = (
-    <p className="flex items-center gap-2 text-body-sm text-muted-foreground">
-      <WorkingDots className="text-brand" /> 正在读取提供方
-    </p>
-  );
-  const failed = error && (
-    <div className="flex flex-wrap items-center gap-3">
-      <p className="min-w-0 flex-1 text-body-sm text-destructive">{error}</p>
-      {onRetry && (
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          重试
-        </Button>
-      )}
-    </div>
-  );
+export function SetupView(props: SetupProps) {
+  const { hostBotId, error, pending = false } = props;
+  const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const providers = props.kind === "models" ? props.providers : undefined;
+  const connected = providers?.some((p) => p.connected && p.models.length > 0);
+  const step = props.kind === "account" ? 0 : connected && !adding ? 2 : 1;
+  const model = selected && providers && modelAvailable(providers, selected) ? selected : undefined;
+  const login = props.kind === "models" ? props.login : undefined;
   return (
     <EntryCard
       botId={hostBotId}
-      mood={step === 2 && defaultModel ? "happy" : "idle"}
-      title="装好就能用"
-      description="设置好后就能和「团队助手」对话。"
+      mood={step === 2 && model ? "happy" : "idle"}
+      wide={step === 1}
+      title="设置 minibot"
+      description={
+        step === 0
+          ? "设置好后就能和「团队助手」对话。"
+          : step === 1
+            ? "选择提供方，填入 API key 或用账号登录。接入的模型供整个团队使用。"
+            : "没有单独选模型的 Bot 会使用团队默认模型。"
+      }
     >
-      <ol className="flex items-center justify-center gap-1 text-label-sm sm:gap-2">
+      <ol className="flex items-center justify-between gap-1 text-label-sm text-muted-foreground">
         {STEPS.map((label, i) => (
           <li
             key={label}
@@ -249,7 +239,7 @@ export function SetupView({
             className={cn(
               "rounded-full px-1.5 py-1 whitespace-nowrap sm:px-2.5",
               i === step
-                ? "bg-primary text-primary-foreground"
+                ? "bg-brand-container text-brand"
                 : i < step
                   ? "text-success"
                   : "text-muted-foreground",
@@ -259,56 +249,77 @@ export function SetupView({
           </li>
         ))}
       </ol>
-      {step === 0 && (
+      {props.kind === "account" ? (
         <AccountForm
           withName
           submitText="创建账号"
           error={error}
           pending={pending}
-          onSubmit={onCreateAccount}
+          onSubmit={props.onCreateAccount}
         />
-      )}
-      {step === 1 && (
+      ) : (
         <div className="flex flex-col gap-3">
-          {!providers && !error && loading}
-          {failed}
-          {connected.some((p) => p.models.length > 0) ? (
-            <>
-              <p className="text-body-sm">{zh`已接入${connected.map((p) => p.name).join("、")}`}</p>
-              <Button onClick={onNext}>下一步</Button>
-            </>
-          ) : (
-            providers && (
-              <>
-                <p className="text-body-sm text-muted-foreground">
-                  选择提供方，填 API key 或用账号登录。
-                </p>
-                <ProviderList providers={providers} onConnect={onConnect} />
-              </>
+          {error && (
+            <div role="alert" className="flex flex-wrap items-center gap-3">
+              <FieldHint error>{error}</FieldHint>
+              {props.onRetry && (
+                <Button variant="outline" size="sm" onClick={props.onRetry}>
+                  重试
+                </Button>
+              )}
+            </div>
+          )}
+          {!providers ? (
+            !error && (
+              <p
+                role="status"
+                className="flex items-center gap-2 text-body-sm text-muted-foreground"
+              >
+                <WorkingDots className="text-brand" /> 正在读取提供方
+              </p>
             )
+          ) : step === 1 ? (
+            <ProviderList
+              providers={providers}
+              onConnect={props.login.start}
+              onCancel={connected ? () => setAdding(false) : undefined}
+            />
+          ) : (
+            <>
+              <Field id="setup-model" label="默认模型">
+                <ModelSelect
+                  id="setup-model"
+                  providers={providers}
+                  value={model}
+                  disabled={pending}
+                  onChange={setSelected}
+                />
+              </Field>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {providers.some((p) => !p.connected && p.auth.length > 0) && (
+                  <Button variant="ghost" disabled={pending} onClick={() => setAdding(true)}>
+                    接入其他提供方
+                  </Button>
+                )}
+                <Button disabled={!model || pending} onClick={() => model && props.onFinish(model)}>
+                  {pending ? "正在保存" : "开始使用"}
+                </Button>
+              </div>
+            </>
           )}
         </div>
       )}
-      {step === 2 && (
-        <div className="flex flex-col gap-4">
-          {providers ? (
-            <Field id="setup-model" label="默认模型">
-              <ModelSelect
-                id="setup-model"
-                providers={providers}
-                value={defaultModel}
-                disabled={pending}
-                onChange={(m) => m && onDefaultModel(m)}
-              />
-            </Field>
-          ) : (
-            !error && loading
-          )}
-          {failed}
-          <Button className="w-full" disabled={!defaultModel || pending} onClick={onFinish}>
-            开始使用
-          </Button>
-        </div>
+      {login && (
+        <ModelLoginDialog
+          provider={login.provider}
+          step={login.step}
+          onAnswer={login.answer}
+          onRetry={login.retry}
+          onClose={() => {
+            if (login.step?.kind === "done") setAdding(false);
+            login.close();
+          }}
+        />
       )}
     </EntryCard>
   );

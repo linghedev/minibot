@@ -47,7 +47,7 @@ function catalog(ctx: FeatureContext): Catalog {
         active = new Set([...names, ...active]);
       }
     } catch {
-      // 旧版或不完整的工作记录没有可恢复的选择，按当前授权重新搜索。
+      // 不完整的工作记录没有可恢复的选择，按当前授权重新搜索。
     }
   }
   const state = { tools: ctx.job.mcpTools, changed: false, active, schedule: connectionQueue() };

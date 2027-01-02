@@ -159,7 +159,7 @@ describe(
         const launch = () =>
           start(["--server", origin, "--name", "主机", "--host"], {
             MINIBOT_HOME: home,
-            MINIBOT_JOIN_KEY: TEST_HOST_KEY,
+            MINIBOT_HOST_KEY: TEST_HOST_KEY,
           });
         const worker = launch();
         await until(() => app.hub.machines().length === 1, debug);

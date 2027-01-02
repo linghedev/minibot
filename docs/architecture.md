@@ -129,7 +129,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
   一个被测文件的测试按场景分成几个文件时，场景名写在 `.test.ts` 前面，如 `bots.routes.thinking.test.ts`。
 - 需要数据库的测试用 `testing/database.ts` 的 `useTestDatabase()`，每个测试文件一个临时库。
 - 要整套 server 的测试用 `testing/app.ts` 的 `testDeps(db)`：它调用 `app.ts` 的 `assemble`，和 `main.ts` 是同一套接线，
-  只把模型、加入密钥、文件目录这几项换成测试的。返回值的 `http` 交给 `testing/client.ts` 的 `testClient` 调接口。
+  只把模型、主机密钥、文件目录这几项换成测试的。返回值的 `http` 交给 `testing/client.ts` 的 `testClient` 调接口。
 - 接口的测试经 HTTP 调接口，断言外部行为。这样拆层、改函数时测试不用跟着改（practica 和 nodebestpractices 推荐的写法）。
 - presenter、校验、提示词这类纯函数直接写单元测试。
 - server 的每个功能有一个契约测试 `<功能>.contract.test.ts`，放在功能目录里：
@@ -291,7 +291,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
   - 挂好全部路由的 HTTP 应用 `http`。
 
   它只建对象，不开始后台的工作，也不监听端口。依赖的先后写在 `app.ts` 开头。
-- `main.ts` 读配置后调用 `assemble`，关闭上次中断的任务和设备操作，排定时、连接 MCP、恢复聊天软件收发、清理文件。启动 HTTP 和三个独立的 WebSocket 通道，再拉起主机工作环境。主机与额外工作环境分别登记，旧团队加入密钥没有登记权限。
+- `main.ts` 读配置后调用 `assemble`，关闭上次中断的任务和设备操作，排定时、连接 MCP、恢复聊天软件收发、清理文件。启动 HTTP 和三个独立的 WebSocket 通道，再拉起主机工作环境。主机与额外工作环境分别登记。
   测试的 `testDeps` 调用同一个 `assemble`，只换 `AppConfig` 里的几项。
 - `createApi(deps)` 在 `/api/*` 下按 cookie 认登录会话。例行任务的 `/hook/:token` 校验随机串，聊天软件的 `/im-hook/:bot/:platform` 按平台校验签名或令牌。
   每个功能的 routes 只收自己的 service，如 `createBotsRoutes(deps.bots)`。

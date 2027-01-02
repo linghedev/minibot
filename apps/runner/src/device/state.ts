@@ -21,7 +21,7 @@ const privateFlags = process.platform === "darwin" ? 0x20000000 : constants.O_NO
 const digestPattern = /^[a-f0-9]{64}$/;
 const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
-/** 配对码和凭证必须是规范编码的 32 字节值，避免接受旧 Runner 的加入密钥。 */
+/** 配对码和凭证必须是规范编码的 32 字节值。 */
 export function validDeviceSecret(value: unknown): value is string {
   return (
     typeof value === "string" &&

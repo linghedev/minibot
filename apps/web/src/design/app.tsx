@@ -18,7 +18,7 @@ import { NewBotDialog, NewChatDialog } from "#components/bots/create-dialogs.tsx
 import { FileTextProvider, FileTextView } from "#components/files/file-preview.tsx";
 import { BotLooksProvider } from "#components/graphics/bot-avatar.tsx";
 import { NotFound, PLACEHOLDER_BOT_ID, Shell } from "#components/layout/layout.tsx";
-import { ModelLoginDialog } from "#components/models/model-login.tsx";
+import type { ModelLogin } from "#components/models/model-login.tsx";
 import { useDesignSidebar } from "./sidebar.ts";
 import type { Briefing } from "@minibot/protocol/api";
 import { briefingChats } from "#lib/briefing/briefing.ts";
@@ -569,17 +569,15 @@ function DesignTeam({ section }: { section: TeamSection }) {
   );
 }
 
-function LoginDialog() {
-  const s = useDesign();
-  return (
-    <ModelLoginDialog
-      provider={s.providers.find((p) => p.id === s.login?.providerId)}
-      step={s.login?.step}
-      onAnswer={actions.answer}
-      onRetry={actions.retryLogin}
-      onClose={actions.closeLogin}
-    />
-  );
+function designLogin(s: ReturnType<typeof useDesign>): ModelLogin {
+  return {
+    provider: s.providers.find((p) => p.id === s.login?.providerId),
+    step: s.login?.step,
+    start: actions.connect,
+    answer: actions.answer,
+    retry: actions.retryLogin,
+    close: actions.closeLogin,
+  };
 }
 
 function DesignSettings({ section }: { section: SettingsSection }) {
@@ -616,14 +614,7 @@ function DesignSettings({ section }: { section: SettingsSection }) {
           bots: s.bots,
           updatedAt,
           onRefresh: () => setUpdatedAt(Date.now()),
-          login: {
-            provider: s.providers.find((p) => p.id === s.login?.providerId),
-            step: s.login?.step,
-            start: actions.connect,
-            answer: actions.answer,
-            retry: actions.retryLogin,
-            close: actions.closeLogin,
-          },
+          login: designLogin(s),
           onDisconnect: actions.disconnect,
           onDefaultModel: actions.setDefaultModel,
         },
@@ -654,22 +645,35 @@ function DesignSettings({ section }: { section: SettingsSection }) {
 function DesignSetup() {
   const s = useDesign();
   const navigate = useNavigate();
-  const [step, setStep] = useState<0 | 1 | 2>(0);
-  return (
-    <>
+  const [created, setCreated] = useState(false);
+  // 向导从没有凭证的状态开始，不使用设置页预先接入的提供方。
+  const [connected, setConnected] = useState<string[]>([]);
+  if (!created)
+    return (
       <SetupView
-        step={step}
+        kind="account"
         hostBotId={PLACEHOLDER_BOT_ID}
-        providers={s.providers}
-        defaultModel={s.defaultModel}
-        onCreateAccount={() => setStep(1)}
-        onConnect={actions.connect}
-        onNext={() => setStep(2)}
-        onDefaultModel={actions.setDefaultModel}
-        onFinish={() => navigate(to.bot("bot-host-35"))}
+        onCreateAccount={() => setCreated(true)}
       />
-      <LoginDialog />
-    </>
+    );
+  return (
+    <SetupView
+      kind="models"
+      hostBotId={PLACEHOLDER_BOT_ID}
+      providers={s.providers.map((p) => ({ ...p, connected: connected.includes(p.id) }))}
+      login={{
+        ...designLogin(s),
+        close() {
+          const login = s.login;
+          if (login?.step.kind === "done") setConnected([...connected, login.providerId]);
+          actions.closeLogin();
+        },
+      }}
+      onFinish={(model) => {
+        actions.setDefaultModel(model);
+        void navigate(to.bot("bot-host-35"));
+      }}
+    />
   );
 }
 

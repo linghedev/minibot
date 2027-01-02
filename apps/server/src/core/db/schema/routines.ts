@@ -32,8 +32,8 @@ export const routines = pgTable(
       .references(() => bots.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     instruction: text("instruction").notNull(),
-    /** 群指令按点名顺序固定接收人。旧任务首次启动时按迁移后的名单补齐。 */
-    mentionBotIds: jsonb("mention_bot_ids").$type<string[]>(),
+    /** 群指令按点名顺序固定接收人。没有点名时为空。 */
+    mentionBotIds: jsonb("mention_bot_ids").$type<string[]>().notNull().default([]),
     revision: integer("revision").notNull().default(1),
     cron: text("cron"),
     cronText: text("cron_text"),

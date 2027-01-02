@@ -9,7 +9,6 @@ import {
   credentialOf,
   joinRunner,
   TEST_HOST_KEY,
-  TEST_JOIN_KEY,
   TEST_WORKSPACE_KEY,
 } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -78,7 +77,7 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
     const intruder = await joinRunner(deps.hub, {
       machineId: "m2",
       host: false,
-      joinKey: undefined,
+      hostKey: undefined,
       workspaceKey: TEST_WORKSPACE_KEY,
       os: "darwin",
     });
@@ -127,22 +126,15 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
     assert.deepEqual(ws.closed, { code: REJECT_CODE, reason: REJECT_REASON.unknown });
   });
 
-  test("加入密钥不对的新机器被拒绝，表里不多出它", async () => {
+  test("主机密钥不对的新机器被拒绝，表里不多出它", async () => {
     const deps = await testDeps(t.db);
-    const ws = await joinRunner(deps.hub, { machineId: "m5", host: false, joinKey: "x" });
-    assert.deepEqual(ws.closed, { code: REJECT_CODE, reason: REJECT_REASON.joinKey });
+    const ws = await joinRunner(deps.hub, { machineId: "m5", host: false, hostKey: "x" });
+    assert.deepEqual(ws.closed, { code: REJECT_CODE, reason: REJECT_REASON.workspace });
     assert.equal(await row("m5"), undefined);
   });
 
-  test("团队加入密钥与旧版协议都不能接入工作环境", async () => {
+  test("协议版本不同的 Runner 不能接入工作环境", async () => {
     const deps = await testDeps(t.db);
-    const team = await joinRunner(deps.hub, {
-      machineId: "team",
-      host: false,
-      joinKey: TEST_JOIN_KEY,
-    });
-    assert.equal(team.closed?.reason, REJECT_REASON.workspace);
-    assert.equal(await row("team"), undefined);
     const old = await joinRunner(deps.hub, { machineId: "old", host: false, protocol: 3 });
     assert.equal(
       old.closed?.reason,
@@ -151,67 +143,21 @@ describe("机器凭证", { skip: skipWithoutDatabase }, () => {
     assert.equal(await row("old"), undefined);
   });
 
-  test("授权旧远端 Runner 需要专用密钥和原凭证，不重置原关联或凭证", async () => {
-    const deps = await testDeps(t.db);
-    const machineId = "legacy";
-    const credential = "original-credential";
-    const hash = hashCredential(credential);
-    await t.db.insert(machines).values({
-      id: machineId,
-      name: "原环境",
-      os: "linux",
-      arch: "x64",
-      runnerVersion: "0",
-      credentialHash: hash,
-    });
-    await t.db
-      .insert(bots)
-      .values({ id: "legacy-bot", name: "旧助手", machineId, workspaceAssignment: "assigned" });
-    const connect = (proof: Parameters<typeof joinRunner>[1]) =>
-      joinRunner(deps.hub, { machineId, host: false, ...proof });
-    assert.equal((await connect({ credential })).closed?.reason, REJECT_REASON.workspace);
-    assert.equal(
-      (await connect({ credential, workspaceKey: TEST_JOIN_KEY })).closed?.reason,
-      REJECT_REASON.workspace,
-    );
-    assert.equal(
-      (await connect({ workspaceKey: TEST_WORKSPACE_KEY })).closed?.reason,
-      REJECT_REASON.taken,
-    );
-    assert.equal(
-      (await connect({ credential: "other", workspaceKey: TEST_WORKSPACE_KEY })).closed?.reason,
-      REJECT_REASON.credential,
-    );
-    assert.equal((await row(machineId))!.workspace, false);
-    assert.equal(deps.hub.isOnline(machineId), false);
-    const authorized = await connect({ credential, workspaceKey: TEST_WORKSPACE_KEY });
-    assert.deepEqual(authorized.sent[0], { type: "welcome", acked: {} });
-    assert.equal((await row(machineId))!.workspace, true);
-    assert.equal((await row(machineId))!.credentialHash, hash);
-    assert.equal(
-      (await t.db.select().from(bots).where(eq(bots.id, "legacy-bot")))[0]!.machineId,
-      machineId,
-    );
-    authorized.close();
-    assert.deepEqual((await connect({ credential })).sent[0], { type: "welcome", acked: {} });
-    await deps.persist.settled();
-  });
-
-  test("主机：只能用主机加入密钥加入；之后是不是主机以库里记的为准，不看 hello", async () => {
+  test("主机：只能用主机密钥加入；之后是不是主机以库里记的为准，不看 hello", async () => {
     const deps = await testDeps(t.db);
     const claimed = await joinRunner(deps.hub, {
       machineId: "fake-host",
       host: true,
-      joinKey: TEST_JOIN_KEY,
+      hostKey: "guess",
     });
     assert.deepEqual(claimed.closed, { code: REJECT_CODE, reason: REJECT_REASON.notHost });
     assert.equal(await row("fake-host"), undefined);
 
-    // 用主机加入密钥加入的一定是主机，即使 hello 里没说。
+    // 用主机密钥加入的一定是主机，即使 hello 里没说。
     const host = await joinRunner(deps.hub, {
       machineId: "h1",
       host: false,
-      joinKey: TEST_HOST_KEY,
+      hostKey: TEST_HOST_KEY,
     });
     assert.equal(host.closed, undefined);
     assert.equal((await row("h1"))!.isHost, true);

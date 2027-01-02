@@ -340,6 +340,33 @@ test("API key：一步密钥输入，存下后就是已接入", async () => {
   assert.equal(t.sent.length, 2);
 });
 
+test("更换 API key：取消或账号授权失败时保留原凭证，保存成功才替换", async () => {
+  const t = await logins("ACME_REPLACE_KEY", async () => {
+    throw new Error("授权已拒绝");
+  });
+  t.logins.start("s1", "acme", { loginId: "first", method: "apiKey" });
+  assert.equal((await t.step(1)).kind, "prompt");
+  t.logins.answer("s1", "first", "original");
+  assert.equal((await t.step(2)).kind, "done");
+
+  t.logins.start("s1", "acme", { loginId: "cancel", method: "apiKey" });
+  assert.equal((await t.step(3)).kind, "prompt");
+  t.logins.cancel("s1", "cancel");
+  assert.equal((await t.step(4)).kind, "error");
+  assert.equal(t.stored().acme.key, "original");
+
+  t.logins.start("s1", "acme", { loginId: "denied", method: "oauth" });
+  assert.equal((await t.step(5)).kind, "error");
+  assert.equal(t.stored().acme.key, "original");
+
+  t.logins.start("s1", "acme", { loginId: "replace", method: "apiKey" });
+  assert.equal((await t.step(6)).kind, "prompt");
+  t.logins.answer("s1", "replace", "updated");
+  assert.equal((await t.step(7)).kind, "done");
+  assert.deepEqual(t.stored().acme, { type: "api_key", key: "updated" });
+  assert.deepEqual(t.connected, ["acme", "acme"]);
+});
+
 test("没指定方式、provider 有两种时先 choose；只有一种时直接开始", async () => {
   const t = await logins("ACME_KEY_2", async () => {});
   t.logins.start("s1", "acme", { loginId: "l1" });

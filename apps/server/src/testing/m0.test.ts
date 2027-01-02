@@ -38,7 +38,7 @@ const ended = new Map<string, JobState>();
 const hub = createHub(
   (hello) => {
     if (hello.credential === "m0-credential") return { ok: true, hello };
-    if (hello.joinKey === "k") return { ok: true, hello, credential: "m0-credential" };
+    if (hello.hostKey === "k") return { ok: true, hello, credential: "m0-credential" };
     return { ok: false, reason: "机器凭证不对" };
   },
   {
@@ -153,9 +153,9 @@ before(async () => {
   close = () => server.close();
 
   const cli = fileURLToPath(new URL("../../../cli/src/cli.ts", import.meta.url));
-  const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", "k"];
+  const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--host"];
   runner = spawn(process.execPath, args, {
-    env: { ...process.env, MINIBOT_HOME: home },
+    env: { ...process.env, MINIBOT_HOME: home, MINIBOT_HOST_KEY: "k" },
     stdio: "inherit",
   });
   await until(() => hub.machines().length === 1);

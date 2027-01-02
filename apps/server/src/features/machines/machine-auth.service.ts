@@ -36,24 +36,21 @@ export function sameSecret(a: string, b: string): boolean {
 /**
  * 创建供 Hub 使用的工作环境鉴权。
  * @param deps `hostKey` 只交给 Server 拉起的主机 Runner；`workspaceKey` 由部署者配置给额外工作环境。
- *   `joinKey` 用于识别旧版团队加入请求，并防止同一把密钥兼任工作环境密钥。
  */
 export function createMachineAuthService(deps: {
   db: Db;
   events: Events;
-  joinKey: () => string;
   hostKey: string;
   workspaceKey?: string | undefined;
 }) {
-  const { db, events, joinKey, hostKey, workspaceKey } = deps;
+  const { db, events, hostKey, workspaceKey } = deps;
 
   function authorizedKey(key: string | undefined): boolean {
     return (
       key !== undefined &&
       workspaceKey !== undefined &&
       workspaceKey.trim() !== "" &&
-      sameSecret(key, workspaceKey) &&
-      !sameSecret(key, joinKey())
+      sameSecret(key, workspaceKey)
     );
   }
 
@@ -62,22 +59,18 @@ export function createMachineAuthService(deps: {
     events.publish({ type: "changed", resource: "bots" });
   }
 
-  async function reconnect(
-    hello: Hello,
-    credential: string,
-    key: string | undefined,
-  ): Promise<Admission> {
+  async function reconnect(hello: Hello, credential: string): Promise<Admission> {
     const id = hello.machineId;
     const row = await findCredential(db, id);
     if (!row) return { ok: false, reason: REJECT_REASON.unknown };
     if (!sameSecret(hashCredential(credential), row.hash))
       return { ok: false, reason: REJECT_REASON.credential };
     if (!row.workspace) {
-      if (!row.isHost && !authorizedKey(key)) return { ok: false, reason: REJECT_REASON.workspace };
+      // 只有主机会在新身份出现时被暂停。原主机带着自己的凭证回来就恢复。
       const restored = await db.transaction(async (tx) => {
-        if (row.isHost) await lockHostBotCreated(tx);
+        await lockHostBotCreated(tx);
         if (!(await enableWorkspace(tx, id, row.hash))) return false;
-        if (row.isHost) await assignDefaultWorkspace(tx, id);
+        await assignDefaultWorkspace(tx, id);
         return true;
       });
       if (!restored) return { ok: false, reason: REJECT_REASON.unknown };
@@ -86,16 +79,11 @@ export function createMachineAuthService(deps: {
     return { ok: true, hello: { ...hello, host: row.isHost } };
   }
 
-  async function join(hello: Hello, key: string | undefined): Promise<Admission> {
-    const host = hello.joinKey !== undefined && sameSecret(hello.joinKey, hostKey);
+  async function join(hello: Hello): Promise<Admission> {
+    const { hostKey: claimed, workspaceKey: key, ...identity } = hello;
+    const host = claimed !== undefined && sameSecret(claimed, hostKey);
     if (!host && hello.host) return { ok: false, reason: REJECT_REASON.notHost };
-    if (!host && !authorizedKey(key)) {
-      const legacy = hello.joinKey !== undefined && sameSecret(hello.joinKey, joinKey());
-      return {
-        ok: false,
-        reason: key !== undefined || legacy ? REJECT_REASON.workspace : REJECT_REASON.joinKey,
-      };
-    }
+    if (!host && !authorizedKey(key)) return { ok: false, reason: REJECT_REASON.workspace };
     const credential = newCredential();
     const id = hello.machineId;
     const name = storable(hello.name);
@@ -132,7 +120,6 @@ export function createMachineAuthService(deps: {
       console.log(`已有同名工作环境「${name}」，请核对原工作环境及它的 Bot 是否需要迁移。`);
     events.publish({ type: "changed", resource: "machines" });
     if (result.assigned > 0) events.publish({ type: "changed", resource: "bots" });
-    const { joinKey: _key, ...identity } = hello;
     return { ok: true, hello: { ...identity, host }, credential };
   }
 
@@ -143,9 +130,7 @@ export function createMachineAuthService(deps: {
      *   拒绝时带有供 Runner 显示的原因，查库失误则让连接按服务端错误处理。
      */
     admit(hello: Hello): Promise<Admission> {
-      const { workspaceKey: key, ...identity } = hello;
-      if (identity.credential !== undefined) return reconnect(identity, identity.credential, key);
-      return join(identity, key);
+      return hello.credential !== undefined ? reconnect(hello, hello.credential) : join(hello);
     },
   };
 }

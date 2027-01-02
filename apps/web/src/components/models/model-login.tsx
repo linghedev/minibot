@@ -18,7 +18,7 @@ import {
   DialogTrigger,
 } from "#components/ui/dialog.tsx";
 import { FieldHint, Input, Label } from "#components/ui/input.tsx";
-import type { LoginStep, Provider } from "@minibot/protocol/api";
+import type { AuthMethod, LoginStep, Provider } from "@minibot/protocol/api";
 import { zh } from "#lib/text/spacing.ts";
 import { cn } from "#lib/utils.ts";
 import { ProviderList, ProviderMark } from "./provider-list.tsx";
@@ -88,12 +88,14 @@ function StepBody({
   onRetry,
   onClose,
   onBack,
+  replaceKey = false,
 }: {
   step: LoginStep;
   onAnswer: (value: string) => void;
   onRetry: () => void;
   onClose: () => void;
   onBack?: () => void;
+  replaceKey?: boolean;
 }) {
   const back = onBack && (
     <DialogFooter>
@@ -131,7 +133,7 @@ function StepBody({
           secret={step.secret}
           placeholder={step.placeholder}
           optional={!step.secret}
-          submitText={step.secret ? "接入" : "下一步"}
+          submitText={step.secret ? (replaceKey ? "保存" : "接入") : "下一步"}
           onAnswer={onAnswer}
           onBack={onBack}
         />
@@ -233,6 +235,7 @@ function StepBody({
 
 /**
  * 接入模型的弹窗。`provider` 为空时关闭。
+ * @param props.replace 更换凭证时沿用原接入方式，保存前不退出提供方
  * @param props.step 当前这一步，由外层按 server 转来的 pi 提问更新
  * @param props.onAnswer 用户对当前这一步的回答：选的方式（`apiKey` / `oauth`）、填的文字、选的项
  * @param props.onRetry 出错后点了「重试」
@@ -241,16 +244,19 @@ function StepBody({
 export function ModelLoginDialog({
   provider,
   step,
+  replace,
   onAnswer,
   onRetry,
   onClose,
 }: {
   provider: Provider | undefined;
   step: LoginStep | undefined;
+  replace?: AuthMethod;
   onAnswer: (value: string) => void;
   onRetry: () => void;
   onClose: () => void;
 }) {
+  const name = provider?.name ?? "";
   return (
     <Dialog open={Boolean(provider && step)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -258,12 +264,28 @@ export function ModelLoginDialog({
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
       >
         <DialogHeader>
-          <DialogTitle>{zh`接入${provider?.name ?? ""}`}</DialogTitle>
+          <DialogTitle>
+            {replace === "apiKey"
+              ? zh`更换${name}的 API key`
+              : replace === "oauth"
+                ? zh`重新登录${name}`
+                : zh`接入${name}`}
+          </DialogTitle>
           <DialogDescription>
-            接入后，团队里所有 Bot 都能选用它的模型。凭证只保存在服务器上。
+            {replace
+              ? "新凭证供整个团队使用。默认模型和各个 Bot 的模型选择会保留。"
+              : "接入后，团队里所有 Bot 都能选用它的模型。凭证只保存在服务器上。"}
           </DialogDescription>
         </DialogHeader>
-        {step && <StepBody step={step} onAnswer={onAnswer} onRetry={onRetry} onClose={onClose} />}
+        {step && (
+          <StepBody
+            step={step}
+            replaceKey={replace === "apiKey"}
+            onAnswer={onAnswer}
+            onRetry={onRetry}
+            onClose={onClose}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -273,7 +295,7 @@ export function ModelLoginDialog({
 export type ModelLogin = {
   provider: Provider | undefined;
   step: LoginStep | undefined;
-  start: (id: string) => void;
+  start: (id: string, method?: AuthMethod) => void;
   answer: (value: string) => void;
   retry: () => void;
   close: () => void;
@@ -354,7 +376,7 @@ export function AddProviderDialog({
           </ol>
         </div>
         <div className={cn("min-h-0 flex-1 flex-col", details ? "hidden" : "flex")}>
-          <ProviderList providers={providers} onConnect={login.start} onCancel={close} />
+          <ProviderList inDialog providers={providers} onConnect={login.start} onCancel={close} />
         </div>
         {provider && step && (
           <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-4 wrap-anywhere sm:p-6">

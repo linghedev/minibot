@@ -24,7 +24,7 @@ const args = runnerArgs();
 const workspaceKey = process.env.MINIBOT_WORKSPACE_KEY || undefined;
 if (args[0] === "pi") {
   delete process.env.MINIBOT_WORKSPACE_KEY;
-  delete process.env.MINIBOT_JOIN_KEY;
+  delete process.env.MINIBOT_HOST_KEY;
   try {
     console.log(await managePiPackages(args.slice(1)));
   } catch (error) {
@@ -38,8 +38,6 @@ const { values, tokens } = parseArgs({
   tokens: true,
   options: {
     server: { type: "string" },
-    // 兼容旧命令行，额外工作环境不会用团队密钥取得授权。
-    key: { type: "string" },
     name: { type: "string", default: hostname() },
     host: { type: "boolean", default: false },
     "install-service": { type: "boolean", default: false },
@@ -72,8 +70,8 @@ try {
   process.exit(REJECTED_EXIT_CODE);
 }
 if (values["install-service"]) {
-  if (values.host || values.key !== undefined) {
-    console.error("工作环境服务不接受 --host 或 --key。首次登记请设置 MINIBOT_WORKSPACE_KEY。");
+  if (values.host) {
+    console.error("工作环境服务不接受 --host。首次登记请设置 MINIBOT_WORKSPACE_KEY。");
     process.exit(REJECTED_EXIT_CODE);
   }
   const named = tokens.some((t) => t.kind === "option" && t.name === "name");
@@ -86,9 +84,9 @@ if (values["install-service"]) {
     }),
   );
 }
-const joinKey = values.key ?? (values.host ? (process.env.MINIBOT_JOIN_KEY ?? "") : "");
+const hostKey = values.host ? process.env.MINIBOT_HOST_KEY || undefined : undefined;
 delete process.env.MINIBOT_WORKSPACE_KEY;
-delete process.env.MINIBOT_JOIN_KEY;
+delete process.env.MINIBOT_HOST_KEY;
 const site = values.host ? "host" : serverUrl;
 const machine = await loadMachine(site).catch(() => {
   console.error(
@@ -96,13 +94,7 @@ const machine = await loadMachine(site).catch(() => {
   );
   process.exit(REJECTED_EXIT_CODE);
 });
-if (machine.unbound && !values.host && !workspaceKey) {
-  console.error(
-    "runner: 旧工作环境升级需要核对 Server 地址，并由部署者配置 MINIBOT_WORKSPACE_KEY。",
-  );
-  process.exit(REJECTED_EXIT_CODE);
-}
-if (!machine.credential && !joinKey && !workspaceKey) {
+if (!machine.credential && !hostKey && !workspaceKey) {
   console.error(`runner: ${missingKeyHint(machineFile)}`);
   process.exit(REJECTED_EXIT_CODE);
 }
@@ -127,10 +119,9 @@ const connection = createConnection({
   serverUrl,
   machineId: machine.id,
   site,
-  unbound: machine.unbound,
   credential: machine.credential,
-  joinKey,
-  workspaceKey: machine.credential && !machine.unbound ? undefined : workspaceKey,
+  hostKey,
+  workspaceKey,
   name: values.name,
   host: values.host,
   version: pkg.version,

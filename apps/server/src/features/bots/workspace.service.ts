@@ -17,8 +17,7 @@ export function botWorkspace(
 ): Workspace {
   const { id, machineId, workspaceAssignment } = bot;
   if (machineId === null) {
-    if (workspaceAssignment === "assigned") return { id, status: "confirm" };
-    return { id, status: workspaceAssignment === "pending" ? "pending" : "unavailable" };
+    return { id, status: workspaceAssignment === "assigned" ? "confirm" : "unavailable" };
   }
   if (!authorized) return { id, status: "confirm" };
   return { id, status: hub.isOnline(machineId) ? "ready" : "offline" };
@@ -26,7 +25,6 @@ export function botWorkspace(
 
 const problem = {
   offline: "工作环境已离线，请等它恢复后重试",
-  pending: "这个 Bot 的工作环境待启用，请在高级设置中确认工作环境",
   confirm: "原工作环境待确认，请恢复原环境或在高级设置中明确更换",
   unavailable: "工作环境暂不可用，请等默认工作环境接入后重试",
 };

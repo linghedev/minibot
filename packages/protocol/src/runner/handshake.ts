@@ -8,30 +8,28 @@ import { piCatalogSchema } from "#common/pi.ts";
 import { count, filled, looseObject } from "#common/fields.ts";
 
 /** 协议版本。消息格式有不兼容的改动时加一，server 会拒绝版本不同的 runner。 */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** 任务离线恢复和已结束任务回执的最长保留时间，单位为毫秒。 */
 export const JOB_RECOVERY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * server 拒绝 runner 时用的关闭码：加入密钥或机器凭证不对、这台机器已被移除、协议版本不同，或同一台机器有了新连接。
+ * server 拒绝 runner 时用的关闭码：密钥或机器凭证不对、这台机器已被移除、协议版本不同，或同一台机器有了新连接。
  * runner 收到后退出，不重连。原因写在关闭帧里，WebSocket 限制它最多 123 个字节（一个汉字占 3 个）。
  */
 export const REJECT_CODE = 4001;
 
 /**
  * 握手时被拒绝的几种原因，server 原样写进关闭帧，runner 按它们打印接下来该怎么做。
- * - `joinKey`：新机器带的加入密钥不对。
  * - `credential`：报的机器在 server 上有，但机器凭证不对。
  * - `unknown`：带着机器凭证，但 server 上没有这台机器：已经被移除，或者凭证是别的 server 发的。
  * - `taken`：新机器报的机器 id 在 server 上已经有一台机器。
- * - `notHost`：用加入密钥加入时说自己是主机。主机 runner 只能由 server 自己拉起。
- * - `workspace`：注册工作环境需要部署者的专用密钥，旧机器还需要原凭证。
+ * - `notHost`：没有主机密钥却说自己是主机。主机 runner 只能由 server 自己拉起。
+ * - `workspace`：登记工作环境需要部署者的专用密钥。
  * - `hostRecovery`：新身份与已登记主机不同，需要恢复原数据目录。
  * - `removed`：连着的时候被成员在网页上移除。
  */
 export const REJECT_REASON = {
-  joinKey: "加入密钥不对",
   credential: "机器凭证不对",
   unknown: "server 上没有这台机器：已被移除，或者凭证不是这个 server 发的",
   taken: "这个机器 id 已经有一台机器，要用它的机器凭证连接",
@@ -50,15 +48,15 @@ const short = filled.refine((text) => text.length <= 200, "最多 200 个字符"
  * `host` 表示这是 server 自己拉起的主机 runner；`running` 是当前进程里还没收到 `ack` 的任务 id。
  * `recovering` 是上个进程留在本机的任务、最后写入的序号和是否已经有 `done`。它们要等 server 确认后才能恢复。
  *
- * 已加入的机器用 `credential` 证明身份，不能同时带 `joinKey`。主机首次接入用 `joinKey`。
- * 额外工作环境通过 `workspaceKey` 注册。旧远端机器须同时带 `credential` 和 `workspaceKey` 才能授权。
+ * 身份证明三选一：已加入的机器带 `credential`，主机首次接入带 `hostKey`（server 每次启动生成，只交给自己拉起的 runner），
+ * 额外工作环境首次登记带部署者的 `workspaceKey`。
  *
  * 不检查 `protocol` 是否等于 `PROTOCOL_VERSION`，由 server 检查并给出拒绝原因。
  */
 export const helloSchema = looseObject({
   type: z.literal("hello"),
   protocol: count,
-  joinKey: z.string().optional(),
+  hostKey: filled.optional(),
   credential: filled.optional(),
   workspaceKey: filled.optional(),
   machineId: short,
@@ -72,10 +70,9 @@ export const helloSchema = looseObject({
   recovering: z.array(looseObject({ jobId: short, seq: count, done: z.boolean() })).optional(),
 }).refine(
   (hello) =>
-    hello.credential === undefined
-      ? hello.joinKey !== undefined || hello.workspaceKey !== undefined
-      : hello.joinKey === undefined,
-  "需要加入密钥、工作环境密钥或机器凭证；加入密钥和机器凭证不能同时提供",
+    [hello.credential, hello.hostKey, hello.workspaceKey].filter((v) => v !== undefined).length ===
+    1,
+  "主机密钥、工作环境密钥和机器凭证要恰好提供一个",
 );
 
 /** runner 连上后发的第一条消息，字段的含义见 `helloSchema`。 */
@@ -85,7 +82,7 @@ export type Hello = z.infer<typeof helloSchema>;
  * server 对 `hello` 的回复。`acked` 是当前进程的任务和获准恢复的任务里 server 已收到的最大 `seq`，不认识的任务是 0。
  * `recovery.resume` 中的任务会在握手后重新下发；`recovery.late` 中的任务可以只补发保存好的 `done`，由 server 核对迟到的 Bot 记忆。
  * 其余 `recovering` 中的任务应清理本机数据。
- * `credential` 只在一台新机器用加入密钥加入时有：这台机器的机器凭证，server 只存它的哈希，不会再发第二次，
+ * `credential` 只在一台新机器首次加入时有：这台机器的机器凭证，server 只存它的哈希，不会再发第二次，
  * runner 要存下来，以后每次连接都用它。
  */
 export const welcomeSchema = looseObject({

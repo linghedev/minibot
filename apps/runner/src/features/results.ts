@@ -1,6 +1,6 @@
 /**
  * 只在当前会话回读公开结果。MCP 原文留在 server，每次回读都要核对最新授权；
- * 本地网页同时兼容早期会话日志里的网页记录。
+ * 本地网页从会话日志里的网页记录读取。
  */
 import { readResultSchema, readResultPage } from "@minibot/protocol";
 import { readStored } from "#tools/web.ts";

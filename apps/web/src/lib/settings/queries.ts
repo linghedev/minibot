@@ -8,7 +8,7 @@ import { api } from "#lib/api.ts";
 
 /** 设置这一类数据的查询，每一项直接交给 `useQuery`。 */
 export const settingsQueries = {
-  /** 设置：默认模型、默认时区、加入密钥、机器连 server 用的地址。 */
+  /** 设置：默认模型、默认时区、机器连 server 用的地址。 */
   settings: () =>
     queryOptions({ queryKey: ["settings"] as const, queryFn: () => api("GET /api/settings") }),
   /** pi 支持的全部 provider 和各自是否已接入。 */

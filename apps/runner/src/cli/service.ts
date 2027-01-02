@@ -20,7 +20,7 @@ import { isExecutable, runnerArgs, runnerCommand } from "./launch.ts";
 const INSTALLED = "/usr/local/bin/minibot-runner";
 
 /**
- * runner 被 server 拒绝（加入密钥、机器凭证或协议版本不对、这台机器已经被移除）、或者既没有机器凭证也没有加入密钥时的退出码。
+ * runner 被 server 拒绝（密钥、机器凭证或协议版本不对、这台机器已经被移除）、或者既没有机器凭证也没有登记密钥时的退出码。
  * 重启也连不上，所以服务遇到它不再重启，要等人按 runner 打印的说明改好。取 sysexits 里表示配置有误的 78。
  */
 export const REJECTED_EXIT_CODE = 78;
@@ -59,7 +59,7 @@ export function runnerServiceSpec(input: RunnerServiceInput): ServiceSpec {
       MINIBOT_WORKSPACE_KEY: input.workspaceKey,
       MINIBOT_HOME: input.home ? resolve(input.home) : undefined,
     },
-    // 只有新环境和旧版本的首次确认需要密钥。身份由实际运行服务的账号检查。
+    // 只有新环境首次登记需要密钥。身份由实际运行服务的账号检查。
     required: {},
     ...(input.executable ? { binary: { from: input.executable, to: INSTALLED } } : {}),
     rerun: input.rerun,

@@ -24,11 +24,14 @@ test("存下的机器凭证只有自己能读写（600），之后读回同一�
 });
 
 test("权限被放宽过的凭证文件，读的时候改回 600", async () => {
-  writeFileSync(machineFile, JSON.stringify({ id: "m-2", credential: "c" }), { mode: 0o644 });
+  writeFileSync(
+    machineFile,
+    JSON.stringify({ id: "m-2", credential: "c", server: "https://one.example" }),
+    { mode: 0o644 },
+  );
   assert.deepEqual(await loadMachine("https://one.example"), {
     id: "m-2",
     credential: "c",
-    unbound: true,
   });
   assert.equal(statSync(machineFile).mode & 0o777, 0o600);
 });
@@ -46,6 +49,8 @@ test("不向其他站点或主机角色交出凭证，损坏或链接文件不�
   await assert.rejects(loadMachine(site));
   unlinkSync(machineFile);
   writeFileSync(machineFile, JSON.stringify({ id: "m-3" }));
+  await assert.rejects(loadMachine(site), /损坏/);
+  writeFileSync(machineFile, JSON.stringify({ id: "m-3", credential: "c" }));
   await assert.rejects(loadMachine(site), /损坏/);
   writeFileSync(machineFile, "{坏了");
   await assert.rejects(loadMachine(site));

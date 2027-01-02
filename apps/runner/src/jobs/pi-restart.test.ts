@@ -192,8 +192,7 @@ for (const { crash, name, replay } of scenarios) {
       }
       assert.deepEqual(await run(crash), [null, "SIGKILL"]);
       if (name === "browser") {
-        const legacyDir = join(home, "durable");
-        const durable = join(legacyDir, "sealed-v1");
+        const durable = join(home, "durable", "sealed-v1");
         const files = (await readdir(durable)).filter((file) => file.endsWith(".jsonl"));
         assert.ok(files.includes("main.jsonl"));
         assert.ok(files.some((file) => file.startsWith("task-")));
@@ -202,13 +201,6 @@ for (const { crash, name, replay } of scenarios) {
             await readFile(join(durable, file), "utf8"),
             /private\.invalid|私密工具返回|cHJpdmF0ZS1zY3JlZW5zaG90|this-token-must-stay-in-memory/,
           );
-        if (crash === "tool") {
-          // 用同一份 Pi 记录模拟旧版明文目录，验证尚未完成的工具也能迁移后恢复。
-          const checkpoint = await checkpointFiles(legacyDir, token, "job", true);
-          for (const file of files)
-            await writeFile(join(legacyDir, file), await checkpoint.read(join(durable, file)));
-          await rm(durable, { recursive: true });
-        }
       }
       if (name === "computer") {
         const root = join(home, "durable");
@@ -216,41 +208,14 @@ for (const { crash, name, replay } of scenarios) {
         const files = (await readdir(checkpoint.directory)).filter((file) =>
           file.endsWith(".jsonl"),
         );
-        const originals = new Map<string, string>();
         for (const file of files) {
           const plaintext = Buffer.from(
             await checkpoint.read(join(checkpoint.directory, file)),
           ).toString();
           assert.doesNotMatch(plaintext, new RegExp(computerText + "|" + computerImage));
-          originals.set(file, plaintext);
         }
         if (crash === "model") {
           assert.match(requests.at(-1)!, new RegExp(computerImage));
-          // 旧版可能把截图随工具结果写入检查点。遇到这样的记录，恢复也只能使用安全投影。
-          let seeded = false;
-          for (const [file, plaintext] of originals) {
-            const legacy =
-              plaintext
-                .trim()
-                .split("\n")
-                .map((line) =>
-                  JSON.stringify(
-                    JSON.parse(line, (_key, value) => {
-                      if (value?.role === "toolResult" && value.toolName === "computer") {
-                        seeded = true;
-                        value.content = [
-                          { type: "image", data: computerImage, mimeType: "image/png" },
-                        ];
-                      }
-                      return value;
-                    }),
-                  ),
-                )
-                .join("\n") + "\n";
-            await writeFile(join(root, file), legacy);
-          }
-          assert.equal(seeded, true);
-          await rm(checkpoint.directory, { recursive: true });
         }
       }
       assert.deepEqual(await run("resume"), [0, null]);

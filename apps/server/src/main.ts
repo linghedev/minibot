@@ -4,10 +4,11 @@
  * 各模块之间怎么接不在这里定，见 `app.ts`；这里只管进程：配置、端口、后台工作的开始和停止、主机 runner 这个子进程、退出信号。
  * 开始监听之前先收拾上次进程退出时没结束的任务（`runs.recover`），再把例行任务排上定时（`routines.start`）。
  *
- * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`HOST`（监听哪个地址，不设就监听全部；放在反向代理后面时设成 `127.0.0.1`）、`MINIBOT_HOME`（数据目录）、`MINIBOT_JOIN_KEY`（兼容旧配置）、`MINIBOT_WORKSPACE_KEY`（部署者额外登记工作环境）、
+ * 环境变量：`DATABASE_URL`（必填）、`PORT`（默认 3000）、`HOST`（监听哪个地址，不设就监听全部；放在反向代理后面时设成 `127.0.0.1`）、`MINIBOT_HOME`（数据目录）、`MINIBOT_WORKSPACE_KEY`（部署者额外登记工作环境）、
  * `MINIBOT_URL`（设备和外部系统访问 server 用的地址，如 `https://bot.example.com`；不设时按网页的请求推断）。
  */
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -17,7 +18,6 @@ import { createModels, credentialEnvNames, settleCredentials } from "#core/llm/l
 import { mountSockets } from "#core/ws/sockets.ts";
 import { startSweeping } from "#features/files/files.service.ts";
 import { hostRunnerEnv, hostRunnerExecArgv } from "#features/machines/host-runner.ts";
-import { createJoinKeyService, newJoinKey } from "#features/settings/join-key.service.ts";
 import { loadSettings } from "#features/settings/settings.service.ts";
 import { assemble } from "./app.ts";
 
@@ -51,19 +51,13 @@ const { db } = await openDatabase(process.env.DATABASE_URL).catch((error: unknow
   console.error(error instanceof DatabaseSetupError ? error.message : error);
   process.exit(1);
 });
-// 加入密钥存在数据库里，第一次启动时生成，可以在网页上更换。环境变量可以盖过它（不改数据库里的值），这时不能在网页上更换。
-const settings = await loadSettings(db);
-const joinKey = createJoinKeyService({
-  db,
-  stored: settings.joinKey,
-  env: process.env.MINIBOT_JOIN_KEY,
-});
+await loadSettings(db);
 const serverUrl = readServerUrl(process.env.MINIBOT_URL);
 const models = await createModels();
 // 主机 runner 不继承这些环境变量：上面的 Bot 执行的命令不应该读到模型的凭证。
 const credentialEnv = await credentialEnvNames(models);
-// 主机加入密钥：每次启动生成，只交给自己拉起的主机 runner，凭它以主机加入（团队的加入密钥不能）。不存库、不打印。
-const hostKey = newJoinKey();
+// 主机密钥：每次启动生成，只交给自己拉起的主机 runner，凭它以主机加入。不存库、不打印。
+const hostKey = randomBytes(16).toString("hex");
 const port = Number(process.env.PORT ?? 3000);
 // 不设时监听全部地址。主机 runner 连本机：监听的是某一个具体地址时连那个地址，否则连回环地址。
 const host = process.env.HOST?.trim() || undefined;
@@ -77,7 +71,6 @@ function runnerAddress() {
 const app = assemble({
   db,
   models,
-  joinKey,
   hostKey,
   workspaceKey: process.env.MINIBOT_WORKSPACE_KEY,
   serverUrl,
@@ -102,7 +95,6 @@ if (existsSync(webRoot)) {
   app.http.get("*", serveStatic({ root: webRoot, path: "index.html" }));
 }
 
-// 加入密钥不打印：日志（装成服务后是 journal）比网页的设置页有更多人看得到。
 const server = serve({ fetch: app.http.fetch, port, ...(host && { hostname: host }) }, () => {
   console.log(`server: http://${host ?? "localhost"}:${port}（设备请在网页的「设备」里配对）`);
   spawnHostRunner();
@@ -133,9 +125,9 @@ function spawnHostRunner() {
     "主机",
     "--host",
   ];
-  // 主机加入密钥经环境变量给：写在参数里的话，这台机器上的所有用户用 ps 都看得到。runner 读进去之后会从自己的环境里去掉。
+  // 主机密钥经环境变量给：写在参数里的话，这台机器上的所有用户用 ps 都看得到。runner 读进去之后会从自己的环境里去掉。
   // 只有首次登记可以创建主机。已有主机的数据目录丢失时，要求恢复原身份。
-  const env = { ...hostRunnerEnv(process.env, credentialEnv), MINIBOT_JOIN_KEY: hostKey };
+  const env = { ...hostRunnerEnv(process.env, credentialEnv), MINIBOT_HOST_KEY: hostKey };
   hostRunner = spawn(process.execPath, args, { stdio: "inherit", env });
   hostRunner.on("exit", (code) => {
     // 78 表示凭证或工作环境需要人工恢复，循环注册只会反复创建待核对的身份。

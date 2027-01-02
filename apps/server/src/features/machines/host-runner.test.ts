@@ -37,7 +37,7 @@ test("主机 Runner 不继承模型密钥、代理和预加载脚本", () => {
     LC_ALL: "zh_CN.UTF-8",
     HTTPS_PROXY: "http://proxy:8080",
     MINIBOT_WORKSPACE_KEY: "workspace-secret",
-    MINIBOT_JOIN_KEY: "team-join-marker",
+    MINIBOT_HOST_KEY: "team-join-marker",
     NODE_OPTIONS: "--import=./server-only-marker.mjs",
     NODE_EXTRA_CA_CERTS: "/server-only/ca.pem",
     LD_PRELOAD: "/server-only/marker.so",

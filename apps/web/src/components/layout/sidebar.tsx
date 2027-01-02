@@ -166,7 +166,8 @@ export function Sidebar({
     >
       {collapsed ? (
         <>
-          <Logo className="size-8 text-foreground group-hover:hidden group-focus-visible:hidden pointer-coarse:hidden" />
+          {/* logo 的圆点在右上角，画布居中时 m 会偏左约 3px，这里把 m 对齐下面的加号和头像。 */}
+          <Logo className="size-8 translate-x-0.75 text-foreground group-hover:hidden group-focus-visible:hidden pointer-coarse:hidden" />
           <Icon
             name="chevron-right"
             className="hidden group-hover:block group-focus-visible:block pointer-coarse:block"

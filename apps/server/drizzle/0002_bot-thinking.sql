@@ -1,1 +1,0 @@
-ALTER TABLE "bots" ADD COLUMN "thinking" text DEFAULT 'off' NOT NULL;

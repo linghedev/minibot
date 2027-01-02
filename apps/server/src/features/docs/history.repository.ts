@@ -66,31 +66,21 @@ async function atRevision(db: Executor, row: DocumentRecord, seq: number): Promi
   const [base] = frozen
     ? [frozen]
     : await db.select({ snapshot: o.snapshot }).from(o).where(eq(o.docId, row.id));
-  // 旧库只有最新状态和反向变更，缺少初始快照时从最新状态向前还原。
-  let doc = base?.snapshot ?? (await docRepo.snapshot(db, row));
-  const forward = doc.seq <= seq;
+  if (!base) throw new AppError("conflict", "历史记录不完整，无法还原");
+  let doc = base.snapshot;
   while (doc.seq !== seq) {
     const changes = await db
-      .select({ seq: c.seq, delta: forward ? c.delta : c.inverse })
+      .select({ seq: c.seq, delta: c.delta })
       .from(c)
-      .where(
-        and(
-          eq(c.docId, row.id),
-          gt(c.seq, Math.min(seq, doc.seq)),
-          lte(c.seq, Math.max(seq, doc.seq)),
-        ),
-      )
-      .orderBy(forward ? c.seq : desc(c.seq))
+      .where(and(eq(c.docId, row.id), gt(c.seq, doc.seq), lte(c.seq, seq)))
+      .orderBy(c.seq)
       .limit(64);
     if (!changes.length) throw new AppError("conflict", "历史记录不完整，无法还原");
     for (const [index, change] of changes.entries()) {
-      if (change.seq !== (forward ? doc.seq + index + 1 : doc.seq - index))
+      if (change.seq !== doc.seq + index + 1)
         throw new AppError("conflict", "历史记录不完整，无法还原");
     }
-    doc = replayChanges(
-      doc,
-      forward ? changes : changes.map(({ seq: position, delta }) => ({ seq: position - 1, delta })),
-    );
+    doc = replayChanges(doc, changes);
   }
   return doc;
 }

@@ -108,7 +108,7 @@ describe("用量统计", { skip: skipWithoutDatabase }, () => {
     assert.equal((await usage.read({ period: "today" })).total.selections, 3);
   });
 
-  test("同一次触发的多个执行者、已删除的例行任务、协作、换模型重试与旧记录", async () => {
+  test("同一次触发的多个执行者、已删除的例行任务、协作、换模型重试与未记录模型", async () => {
     const usage = await service("2033-03-20T12:00:00Z");
     const base = {
       botId: "a",
@@ -128,18 +128,21 @@ describe("用量统计", { skip: skipWithoutDatabase }, () => {
       { ...base, id: "old", status: "failed", modelRef: "faux/m" },
       { ...base, id: "retry" },
       { ...base, id: "child", botId: "b", origin: { kind: "delegated", parentId: "retry" } },
-      { ...base, id: "legacy", modelRef: null },
+      { ...base, id: "unknown", modelRef: null },
     ]);
+    await t.db.insert(routineOccurrences).values({
+      botId: "a",
+      channelId: "group",
+      routineId: "gone",
+      revision: 1,
+      name: "月报",
+      instruction: "汇总",
+      timezone: "Asia/Shanghai",
+      via: "schedule",
+      fireId: "fire",
+      status: "succeeded",
+    });
     await t.db.insert(messages).values([
-      {
-        channelId: "group",
-        authorId: "a",
-        authorKind: "routine",
-        fireId: "fire",
-        routineId: "gone",
-        routineName: "月报",
-        routineVia: "schedule",
-      },
       { channelId: "group", authorId: "a", authorKind: "bot", fireId: "fire", runId: "owner" },
       { channelId: "group", authorId: "b", authorKind: "bot", fireId: "fire", runId: "also" },
       { channelId: "group", authorId: "a", authorKind: "bot", runId: "retry" },

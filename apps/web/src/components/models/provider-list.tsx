@@ -118,10 +118,12 @@ export function ProviderList({
   providers,
   onConnect,
   onCancel,
+  inDialog = false,
 }: {
   providers: readonly Provider[];
   onConnect: (id: string) => void;
-  onCancel?: () => void;
+  onCancel?: (() => void) | undefined;
+  inDialog?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [choice, setChoice] = useState<string>();
@@ -154,7 +156,7 @@ export function ProviderList({
         if (selected) onConnect(selected.id);
       }}
     >
-      <div className={cn("shrink-0 pb-3", onCancel && "px-4 pt-4 sm:px-6")}>
+      <div className={cn("shrink-0 pb-3", inDialog && "px-4 pt-4 sm:px-6")}>
         <div className="relative">
           <Icon
             name="search"
@@ -176,7 +178,7 @@ export function ProviderList({
         aria-label="选择提供方"
         className={cn(
           "min-h-0 space-y-5 overflow-y-auto overscroll-contain py-1",
-          onCancel ? "flex-1 px-4 pb-5 sm:px-6" : "h-[clamp(10rem,calc(100dvh-26rem),20rem)] px-1",
+          inDialog ? "flex-1 px-4 pb-5 sm:px-6" : "h-[clamp(10rem,calc(100dvh-26rem),20rem)] px-1",
         )}
       >
         {featured.length > 0 && grid(featured)}
@@ -213,7 +215,7 @@ export function ProviderList({
       <div
         className={cn(
           "flex shrink-0 items-center justify-end gap-2",
-          onCancel ? "border-t px-4 py-3 sm:px-6" : "pt-3",
+          inDialog ? "border-t px-4 py-3 sm:px-6" : "pt-3",
         )}
       >
         {selected && (
@@ -227,7 +229,7 @@ export function ProviderList({
           </Button>
         )}
         <Button type="submit" disabled={!selected}>
-          {onCancel ? "下一步" : "接入"}
+          下一步
         </Button>
       </div>
     </form>

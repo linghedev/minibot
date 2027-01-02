@@ -20,10 +20,8 @@ export const isSafeId = (id: string) => /^[\w-]{1,100}$/.test(id);
 /** 每份工作环境独享这份凭证，不能随意删除或复制给另一个站点。 */
 export const machineFile = join(dataDir, "machine.json");
 
-/** 只在没有文件时生成新身份。旧凭证在原 Server 确认后补记站点，损坏或站点不符时要求恢复。 */
-export async function loadMachine(
-  site: string,
-): Promise<{ id: string; credential?: string; unbound?: boolean }> {
+/** 只在没有文件时生成新身份，损坏或站点不符时要求恢复。 */
+export async function loadMachine(site: string): Promise<{ id: string; credential?: string }> {
   const file = await open(
     machineFile,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -44,10 +42,16 @@ export async function loadMachine(
     if ((metadata.mode & 0o777) !== 0o600) await file.chmod(0o600);
     const value: unknown = JSON.parse(await file.readFile("utf8"));
     const { id, credential, server } = (value ?? {}) as Record<string, unknown>;
-    if (typeof id !== "string" || !isSafeId(id) || typeof credential !== "string" || !credential)
+    if (
+      typeof id !== "string" ||
+      !isSafeId(id) ||
+      typeof credential !== "string" ||
+      !credential ||
+      typeof server !== "string"
+    )
       throw new Error("工作环境身份文件损坏");
-    if (server !== undefined && server !== site) throw new Error("工作环境身份属于其他站点");
-    return { id, credential, ...(server === undefined && { unbound: true }) };
+    if (server !== site) throw new Error("工作环境身份属于其他站点");
+    return { id, credential };
   } finally {
     await file.close();
   }

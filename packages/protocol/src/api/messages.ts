@@ -85,12 +85,9 @@ export type Part =
       state: "running" | "ok" | "error";
       /** 只有允许公开内容的工具才带输出。 */
       output?: string;
-      /** 旧版工作记录只存下了部分输出。 */
-      truncated?: boolean;
       /**
        * 只有 `routine` 工具成功创建、修改、删除了一条例行任务时才有，由 server 在工具调用结束时填上：
-       * 做了什么，和这条例行任务操作之后的名称（删除的是删除前的名称）。查看列表、失败、还在执行的没有；
-       * 加这个字段之前存下的消息也没有，这时只能看 `target`。
+       * 做了什么，和这条例行任务操作之后的名称（删除的是删除前的名称）。查看列表、失败、还在执行的没有。
        */
       routine?: { action: "create" | "update" | "delete"; name: string };
       /**

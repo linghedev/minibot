@@ -164,15 +164,14 @@ export function nextPlan(row: Schedule, timezone: string, after: number): NextPl
 }
 
 /**
- * 先核对停机前留下的时刻。旧库没有计划版本和时区时，仍按当时保存的下次时间识别。
+ * 先核对停机前留下的时刻，计划版本或时区已经变了的不算漏跑。
  * 反向查最后一个到点时刻，不逐分钟遍历停机期间的全部计划。
  */
 export function missedPlan(row: Schedule & NextPlan, timezone: string, now: number) {
   const zone = row.timezone ?? timezone;
   const scheduledAt = row.nextAt ?? row.onceAt;
   if (!row.enabled || !scheduledAt || scheduledAt.getTime() > now) return;
-  if (row.nextRevision !== null && row.nextRevision !== row.revision) return;
-  if (row.nextTimezone !== null && row.nextTimezone !== zone) return;
+  if (row.nextAt && (row.nextRevision !== row.revision || row.nextTimezone !== zone)) return;
   if (row.onceAt?.getTime() === scheduledAt.getTime()) return { scheduledAt, timezone: zone };
   if (!row.cron) return;
   const cron = cronJob(row.cron, zone);

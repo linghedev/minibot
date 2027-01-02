@@ -4,9 +4,8 @@ import { REJECT_REASON } from "@minibot/protocol";
 /** 已知原因给出本机可执行的恢复步骤。未知的原因由连接直接显示。 */
 export function rejectHint(reason: string, file: string): string | undefined {
   switch (reason) {
-    case REJECT_REASON.joinKey:
     case REJECT_REASON.workspace:
-      return "团队加入密钥不能登记工作环境。请部署者设置 MINIBOT_WORKSPACE_KEY 后重启，个人设备请用 minibot runner device 配对。";
+      return "登记工作环境需要部署者的专用密钥。请设置 MINIBOT_WORKSPACE_KEY 后重启，个人设备请用 minibot runner device 配对。";
     case REJECT_REASON.hostRecovery:
     case REJECT_REASON.credential:
     case REJECT_REASON.unknown:

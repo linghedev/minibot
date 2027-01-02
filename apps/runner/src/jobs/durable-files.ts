@@ -8,7 +8,6 @@ import {
   lstat,
   mkdir,
   mkdtemp,
-  readdir,
   readFile,
   rename,
   rm,
@@ -19,8 +18,6 @@ import { basename, join, resolve } from "node:path";
 
 const SEALED = "sealed-v1";
 const HEAD = ".main-head";
-const FILE = /^(?:main|(?:doc|task)-\d+)\.jsonl$/;
-const RECLAIM = /^(?:doc|task)-\d+\.jsonl\.reclaim$/;
 const NONCE_SIZE = 12;
 const TAG_SIZE = 16;
 const ENVELOPE = /^[\w-]+$/;
@@ -82,7 +79,7 @@ async function sizeOf(path: string): Promise<number | undefined> {
 }
 
 /**
- * 用原任务令牌打开检查点。旧版明文记录先写到独立的加密目录，整体换名后再清理旧文件。
+ * 用原任务令牌打开检查点。恢复时缺少加密目录或确认长度都会抛错。
  * 对外读写仍以未加密的 JSONL 字节计数，截断只能落在已读过的完整行之后。
  */
 export async function checkpointFiles(
@@ -97,28 +94,17 @@ export async function checkpointFiles(
   const head = join(directory, HEAD);
   const codec = fileCodec(token, jobId);
   await mkdir(base, { recursive: true, mode: 0o700 });
-  const files = await readdir(base, { withFileTypes: true });
-  const legacy = files.filter(({ name }) => FILE.test(name) || RECLAIM.test(name));
-  const sealed = files.find(({ name }) => name === SEALED);
+  const sealed = await lstat(directory).catch((error: unknown) => {
+    if (!missing(error)) throw error;
+  });
   if (sealed && !sealed.isDirectory()) throw invalid();
   if (!sealed) {
-    if (recovering && !legacy.some(({ name }) => name === "main.jsonl")) throw invalid();
+    if (recovering) throw invalid();
+    // 先在旁边写好确认长度再换名，不会留下缺少它的目录。
     const staging = await mkdtemp(join(base, ".checkpoint-"));
     try {
-      let size = 0;
-      for (const { name } of legacy) {
-        if (!FILE.test(name)) continue;
-        const old = join(base, name);
-        if ((await sizeOf(old)) === undefined) throw invalid();
-        const raw = await readFile(old);
-        const target = join(staging, name);
-        const complete = raw.subarray(0, raw.lastIndexOf(0x0a) + 1);
-        const encoded = codec.encode(target, complete);
-        await writeFile(target, encoded, { mode: 0o600 });
-        if (name === "main.jsonl") size = encoded.length;
-      }
       const marker = join(staging, HEAD);
-      await writeFile(marker, codec.encode(marker, `${size}\n`), { mode: 0o600 });
+      await writeFile(marker, codec.encode(marker, "0\n"), { mode: 0o600 });
       await rename(staging, directory);
     } finally {
       await rm(staging, { recursive: true, force: true });
@@ -132,7 +118,6 @@ export async function checkpointFiles(
   if (!/^\d+\n$/.test(recorded) || !Number.isSafeInteger(committed)) throw invalid();
   const mainSize = (await sizeOf(main)) ?? 0;
   if (mainSize < committed || (recovering && mainSize === 0)) throw invalid();
-  for (const { name } of legacy) await rm(join(base, name), { force: true });
 
   const boundaries = new Map<string, Map<number, number>>();
   return {

@@ -58,7 +58,7 @@ test(
       (hello) => {
         if (hello.credential === "credential" && hello.machineId === machineId)
           return { ok: true, hello };
-        if (hello.joinKey !== "join" || machineId !== undefined)
+        if (hello.hostKey !== "join" || machineId !== undefined)
           return { ok: false, reason: "鉴权失败" };
         machineId = hello.machineId;
         return { ok: true, hello, credential: "credential" };
@@ -106,8 +106,14 @@ test(
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const cli = fileURLToPath(new URL("../../../../cli/src/cli.ts", import.meta.url));
     function start() {
-      const runner = spawn(process.execPath, [cli, "runner", "--server", url, "--key", "join"], {
-        env: { ...process.env, HOME: home, MINIBOT_HOME: home, PI_CODING_AGENT_DIR: pi },
+      const runner = spawn(process.execPath, [cli, "runner", "--server", url, "--host"], {
+        env: {
+          ...process.env,
+          HOME: home,
+          MINIBOT_HOME: home,
+          MINIBOT_HOST_KEY: "join",
+          PI_CODING_AGENT_DIR: pi,
+        },
         stdio: "inherit",
       });
       const exit = once(runner, "exit");

@@ -47,13 +47,7 @@ function toolStep(part: Extract<Part, { kind: "tool" }>): ReplayStep {
           : label,
     input: part.delegation?.task ?? full,
     output: part.output ?? "",
-    note: part.truncated
-      ? "这条记录只保存了部分输出。"
-      : part.output
-        ? ""
-        : failed
-          ? "没有记录失败原因"
-          : "没有记录输出",
+    note: part.output ? "" : failed ? "没有记录失败原因" : "没有记录输出",
   };
 }
 

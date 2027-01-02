@@ -19,7 +19,7 @@ import { createHub } from "#core/hub/hub.ts";
 import { createEvents } from "#core/ws/events.ts";
 import { mountSockets } from "#core/ws/sockets.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
-import { FakeSocket, joinKeyOnly } from "#testing/runner.ts";
+import { FakeSocket, hostKeyOnly } from "#testing/runner.ts";
 import { createDeviceIdentity } from "./identity.service.ts";
 
 const digest = (key: string) => createHash("sha256").update(key).digest("hex");
@@ -71,7 +71,7 @@ async function fixture(t: TestContext, db: Db) {
   const server = createServer();
   const attached: WebSocket[] = [];
   const sockets = mountSockets(server, {
-    hub: createHub(joinKeyOnly(legacyKey)),
+    hub: createHub(hostKeyOnly(legacyKey)),
     events,
     authenticate: async () => undefined,
     deviceIdentity: {
@@ -253,7 +253,7 @@ describe("设备身份", { skip: skipWithoutDatabase }, () => {
       [{ type: "device.pair", code: legacyKey, protocol: PROTOCOL_VERSION }, "auth"],
       [{ ...hello(), credential: legacyKey }, "auth"],
       [{ ...hello(), credential: legacyKey, protocol: PROTOCOL_VERSION - 1 }, "upgrade"],
-      [{ type: "hello", joinKey: legacyKey, protocol: PROTOCOL_VERSION }, "invalid"],
+      [{ type: "hello", hostKey: legacyKey, protocol: PROTOCOL_VERSION }, "invalid"],
       [{ type: "device.result", operationId: randomUUID(), outcome: { kind: "ok" } }, "invalid"],
     ] as const) {
       const ws = await connect();

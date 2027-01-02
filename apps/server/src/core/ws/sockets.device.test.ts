@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { WebSocket } from "ws";
 import { createHub } from "#core/hub/hub.ts";
-import { joinKeyOnly } from "#testing/runner.ts";
+import { hostKeyOnly } from "#testing/runner.ts";
 import { createEvents } from "./events.ts";
 import { mountSockets } from "./sockets.ts";
 
@@ -19,7 +19,7 @@ test("设备入口拒绝 Origin 和未经保护的转发，仅允许直连回环
     }
   });
   const sockets = mountSockets(server, {
-    hub: createHub(joinKeyOnly("测试密钥")),
+    hub: createHub(hostKeyOnly("测试密钥")),
     events: createEvents(),
     authenticate: async () => undefined,
     deviceIdentity: {

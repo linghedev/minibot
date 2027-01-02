@@ -108,9 +108,28 @@ describe("模型接入的接口", { skip: skipWithoutDatabase }, () => {
     // 别的网页只收到 changed，收不到这次接入的任何一步。
     assert.deepEqual(theirs.sent, [{ type: "changed", resource: "providers" }]);
 
-    assert.equal((await webco()).connected, true);
+    assert.equal((await webco()).source, "apiKey");
+    assert.equal((await web.get<Settings>("/api/settings")).body.defaultModel, undefined);
     const picked = await web.patch<Settings>("/api/settings", { defaultModel: "webco/w1" });
     assert.equal(picked.body.defaultModel, "webco/w1");
+  });
+
+  test("更换 API key 时不退出提供方，团队默认模型保持不变", async () => {
+    mine.sent.length = 0;
+    theirs.sent.length = 0;
+    const loginId = "replace";
+    const res = await web.post("/api/providers/webco/login", { loginId, method: "apiKey" });
+    assert.equal(res.status, 200);
+    await until(() => mine.sent.length === 1);
+    assert.equal(mine.sent[0].step.kind, "prompt");
+    assert.equal((await webco()).connected, true);
+
+    mine.receive({ type: "login.answer", loginId, value: "replacement" });
+    await until(() => mine.sent.length === 3);
+    assert.equal(mine.sent[1].step.kind, "done");
+    assert.deepEqual(theirs.sent, [{ type: "changed", resource: "providers" }]);
+    assert.equal((await webco()).source, "apiKey");
+    assert.equal((await web.get<Settings>("/api/settings")).body.defaultModel, "webco/w1");
   });
 
   test("退出：删掉凭证，清空它的默认模型，发两个 changed", async () => {

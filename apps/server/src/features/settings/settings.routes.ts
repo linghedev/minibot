@@ -1,5 +1,5 @@
 /**
- * 设置接口负责读取和更新团队配置、更换加入密钥，以及按任务令牌调用团队的网页服务。
+ * 设置接口负责读取和更新团队配置，以及按任务令牌调用团队的网页服务。
  * 请求体由 protocol 的 schema 校验；业务规则在 `settings.service.ts`。
  * 响应里的 `serverUrl` 在没设 `MINIBOT_URL` 时按这次请求的请求头推断，所以把取请求头的函数交给 service。
  */
@@ -29,8 +29,5 @@ export function createSettingsRoutes(settings: SettingsService, hub: Hub) {
     .patch("/settings", async (c) => {
       const body = await parseBody(c, updateSettingsBodySchema);
       return c.json((await settings.update(body, headerOf(c))) satisfies Settings);
-    })
-    .post("/settings/join-key", async (c) =>
-      c.json((await settings.rotateJoinKey(headerOf(c))) satisfies Settings),
-    );
+    });
 }

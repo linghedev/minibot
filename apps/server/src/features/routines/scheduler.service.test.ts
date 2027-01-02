@@ -400,6 +400,8 @@ describe("发生记录和重启", { skip: skipWithoutDatabase }, () => {
       instruction: "汇总",
       cron: "* * * * *",
       nextAt: new Date(START),
+      nextRevision: 1,
+      nextTimezone: "Asia/Shanghai",
     });
     const { service } = f.start();
     await service.start();
@@ -684,7 +686,7 @@ describe("发生记录和重启", { skip: skipWithoutDatabase }, () => {
     assert.equal(f.dispatched.length, 1);
   });
 
-  test("启动时忽略已更换的时区或版本和手动停用的定义，旧库按存下的计划识别", async (context) => {
+  test("启动时忽略已更换的时区或版本和手动停用的定义，其余按存下的计划识别", async (context) => {
     const f = await fixture(t.db, context);
     const { service } = f.start();
     const common = {
@@ -693,18 +695,20 @@ describe("发生记录和重启", { skip: skipWithoutDatabase }, () => {
       instruction: "汇总",
       cron: "* * * * *",
       nextAt: new Date(START),
+      nextRevision: 1,
+      nextTimezone: "Asia/Shanghai",
     };
     await t.db.insert(routines).values([
       { ...common, name: "已换版", revision: 2, nextRevision: 1 },
       { ...common, name: "已换时区", nextTimezone: "Europe/Paris" },
       { ...common, name: "已停用", enabled: false },
-      { ...common, name: "旧库" },
+      { ...common, name: "仍有效" },
     ]);
     await service.start();
     const history = await service.history(f.botId);
     assert.deepEqual(
       history.items.map((row) => row.name),
-      ["旧库"],
+      ["仍有效"],
     );
     assert.equal(service.scheduled().size, 3);
     assert.equal(f.dispatched.length, 0);

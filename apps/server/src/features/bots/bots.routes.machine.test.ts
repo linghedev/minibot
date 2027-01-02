@@ -70,7 +70,7 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     await t.db.update(settings).set({ defaultModel: "faux/m" });
   });
 
-  test("新建省略机器时分配主机；旧请求中的空值和不存在的机器报错", async () => {
+  test("新建省略机器时分配主机；空值和不存在的机器报错", async () => {
     const res = await web.post<Bot>("/api/bots", { name: "备份助手" });
     assert.equal(res.status, 200);
     assert.equal(res.body.prompt, "");
@@ -78,11 +78,8 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     idle = res.body;
     assert.equal(idle.machineId, "m1");
     assert.deepEqual(idle.workspace, { id: idle.id, status: "ready" });
-    // 后续使用旧版「先不安排」升级后的状态，验证成员明确启用的流程。
-    await t.db
-      .update(bots)
-      .set({ machineId: null, workspaceAssignment: "pending" })
-      .where(eq(bots.id, idle.id));
+    // 后续模拟原机器被移除后的状态，验证成员明确更换的流程。
+    await t.db.update(bots).set({ machineId: null }).where(eq(bots.id, idle.id));
     const missing = await web.post("/api/bots", { name: "x", prompt: "", machineId: "nope" });
     assert.deepEqual(
       [missing.status, missing.body],
@@ -95,11 +92,11 @@ describe("Bot 和机器（D1）", { skip: skipWithoutDatabase }, () => {
     group = (await web.post<Chat>("/api/chats", { name: "巡检" })).body;
   });
 
-  test("旧 Bot 待启用时保留草稿；群聊里的其他 Bot 照常执行", async () => {
+  test("原环境待确认时保留草稿；群聊里的其他 Bot 照常执行", async () => {
     const pending = await send(idle.chatId, "你好");
     assert.deepEqual(
       [pending.status, pending.body],
-      [409, { error: "这个 Bot 的工作环境待启用，请在高级设置中确认工作环境" }],
+      [409, { error: "原工作环境待确认，请恢复原环境或在高级设置中明确更换" }],
     );
     assert.deepEqual(await page(idle.chatId), []);
 

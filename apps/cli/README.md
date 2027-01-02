@@ -27,7 +27,7 @@ minibot reset-password <邮箱>
 ```
 
 - `minibot server`：启动 server（网页、接口、模型转发），并在本机自动拉起一个 runner，装好就有一个可以对话的「团队助手」。
-- `minibot runner` 用于额外的工作环境。部署者在 Server 和待登记的 Runner 上设置独立的 `MINIBOT_WORKSPACE_KEY`。首次确认后保留原数据目录及 `machine.json`，不要删除凭证或复用旧的团队加入密钥。
+- `minibot runner` 用于额外的工作环境。部署者在 Server 和待登记的 Runner 上设置独立的 `MINIBOT_WORKSPACE_KEY`。首次确认后保留原数据目录及 `machine.json`，不要删除凭证。
 - `minibot runner device` 在设备所有者的 Mac 上运行。通过网页「设备 → 接入设备」选择范围并复制命令，按终端提示单独输入配对码。
 - `minibot reset-password`：谁都登不上网页时，在 server 那台机器上给某个成员生成一条重置密码的链接（24 小时有效、只能用一次）。直接连数据库，不需要 server 正在运行，用和 server 一样的 `DATABASE_URL`、`MINIBOT_URL`、`PORT`。能登录的话，更简单的办法是让同事在「设置」的成员列表里生成。
 - `minibot runner pi` 供部署者管理本机 Pi 包。Bot 不加载这些本机扩展。可在网页对话开头输入 `/` 查看可用技能。
@@ -74,7 +74,7 @@ DATABASE_URL=postgres://用户:密码@127.0.0.1:5432/minibot minibot server
 
 打开 `http://localhost:3000`，创建第一个账号、接入一个模型、选默认模型，然后就可以和「团队助手」对话。
 
-本构建使用协议 5。升级前先停止派发并备份原程序、数据库、Server 和各 Runner 的数据目录。Server、网页和全部 Runner 必须一起升级。只替换全局命令不会重启服务，启动新版 Server 时才会执行数据库迁移。
+本构建使用协议 9，不能沿用更早版本的数据库和数据目录，见[部署说明](https://github.com/linghedev/minibot/blob/main/docs/deploy.md#81-升级)。以后升级前先停止派发并备份原程序、数据库、Server 和各 Runner 的数据目录。Server、网页和全部 Runner 必须一起升级。只替换全局命令不会重启服务，启动新版 Server 时才会执行数据库迁移。
 
 0.1.0 的库结构不同，请保留原安装并单独安排迁移。
 

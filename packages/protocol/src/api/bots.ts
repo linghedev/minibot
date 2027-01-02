@@ -39,8 +39,8 @@ export type Bot = {
   /** 新建时选的头像。没有时（选这个功能之前建的 Bot）网页按 id 算一个，同一个 id 总是同一个头像。 */
   avatar?: BotAvatarLook;
   machineId?: string | undefined;
-  /** `id` 沿用 Bot ID。旧版未安排为 `pending`，需核对旧环境为 `confirm`，等待默认环境为 `unavailable`。 */
-  workspace?: { id: string; status: "ready" | "offline" | "pending" | "confirm" | "unavailable" };
+  /** `id` 沿用 Bot ID。原环境需要核对为 `confirm`，等待默认环境为 `unavailable`。 */
+  workspace?: { id: string; status: "ready" | "offline" | "confirm" | "unavailable" };
   prompt: string;
   model?: string | undefined;
   thinking: Thinking;

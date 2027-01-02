@@ -274,7 +274,6 @@ function WorkOutput({ part }: { part: ToolPart }) {
       >
         {output.slice(edge(current * size), edge((current + 1) * size)) ||
           (part.state === "running" ? "还没有输出" : "没有输出")}
-        {part.truncated && "\n\n这条旧记录只保存了部分输出。"}
       </pre>
       {pages > 1 && (
         <div className="flex items-center gap-3 text-label-sm text-muted-foreground">

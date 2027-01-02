@@ -96,7 +96,6 @@ import {
   type RoutinesService,
 } from "#features/routines/routines.service.ts";
 import { type Clock, createScheduler } from "#features/routines/scheduler.service.ts";
-import type { JoinKeyService } from "#features/settings/join-key.service.ts";
 import { createProvidersRoutes } from "#features/settings/providers.routes.ts";
 import {
   createProvidersService,
@@ -127,9 +126,7 @@ export type AppConfig = {
   db: Db;
   /** pi 的模型运行时。 */
   models: Models;
-  /** 实际生效的加入密钥（环境变量 `MINIBOT_JOIN_KEY` 盖过数据库里的那一把时是环境变量的值）和更换它。 */
-  joinKey: JoinKeyService;
-  /** 主机加入密钥：只交给 server 自己拉起的主机 runner，凭它以主机加入。 */
+  /** 主机密钥：只交给 server 自己拉起的主机 runner，凭它以主机加入。 */
   hostKey: string;
   /** 仅部署者配置，用于登记额外的工作环境。 */
   workspaceKey?: string | undefined;
@@ -183,8 +180,6 @@ type Modules = {
   account: AccountService;
   /** 全团队的设置（settings）。 */
   settings: SettingsService;
-  /** 实际生效的加入密钥和更换它（settings）。由 `main.ts` 建好放在 `AppConfig` 里交进来。 */
-  joinKey: JoinKeyService;
   /** 模型接入（settings）。 */
   providers: ProvidersService;
   /** 机器的列表、改名、移除（machines）。 */
@@ -224,7 +219,7 @@ export type App = Modules & {
  * 不开始任何后台的工作，也不监听端口。
  */
 export function assemble(config: AppConfig): App {
-  const { db, models, joinKey, serverUrl } = config;
+  const { db, models, serverUrl } = config;
   const events = createEvents();
   const hostBot = createHostBotService({ db, events });
   const persist = createPersistService({ db, events, hostBot });
@@ -232,7 +227,6 @@ export function assemble(config: AppConfig): App {
   const machineAuth = createMachineAuthService({
     db,
     events,
-    joinKey: joinKey.current,
     hostKey: config.hostKey,
     workspaceKey: config.workspaceKey,
   });
@@ -375,7 +369,6 @@ export function assemble(config: AppConfig): App {
     db,
     models,
     events,
-    joinKey,
     serverUrl,
     timezoneChanged: (ids) => routines.timezoneChanged(ids),
     grantsRevoked: devices.grantsRevoked,
@@ -428,7 +421,6 @@ export function assemble(config: AppConfig): App {
     hostBot,
     account,
     settings,
-    joinKey,
     providers,
     machines,
     devices,

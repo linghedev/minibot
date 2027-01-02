@@ -1,1 +1,0 @@
-ALTER TABLE "routines" ADD COLUMN "mention_bot_ids" jsonb;

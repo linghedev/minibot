@@ -317,8 +317,7 @@ server（`minibot server`）读的：
 | `HOST` | 监听哪个地址。放在同一台机器的反向代理后面时设成 `127.0.0.1` | 不设，监听全部网络接口 | 一般不设 |
 | `MINIBOT_URL` | 公开站点根地址，如 `https://bot.example.com`。网页、配对命令和 webhook 使用同一站点，不能带账号、路径、查询或片段 | 本机可省略 | 远程配对必须配置 HTTPS |
 | `MINIBOT_HOME` | 数据目录：模型凭证在 `<数据目录>/pi/`，主机 runner 的数据也在这里 | `~/.minibot` | 想放在别处时 |
-| `MINIBOT_JOIN_KEY` | 兼容旧配置，不授予工作环境或设备权限 | 旧库值 | 无需为新部署设置 |
-| `MINIBOT_WORKSPACE_KEY` | 部署者登记额外工作环境的独立随机密钥，不能与团队旧密钥相同。只在 Server 和待登记的 Runner 上配置 | 不开放额外登记 | 新增或首次确认远端工作环境时 |
+| `MINIBOT_WORKSPACE_KEY` | 部署者登记额外工作环境的独立随机密钥。只在 Server 和待登记的 Runner 上配置 | 不开放额外登记 | 新增远端工作环境时 |
 | 模型的环境变量 | pi 认的 provider 环境变量，例如 `OPENCODE_API_KEY`、`ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`DEEPSEEK_API_KEY`、`OPENROUTER_API_KEY`。设了的 provider 自动算「已接入」 | 不设 | 想用环境变量而不是网页接入模型时（[3.2](#32-接入模型)） |
 
 主机 Runner 只继承运行路径、语言、临时目录和 `MINIBOT_HOME` 等必要变量，以及[可选组件](#410-可选组件)列明的七个配置项。Server 不向它转发数据库地址、模型密钥、部署者密钥或 Node 预加载参数。
@@ -510,7 +509,7 @@ Office 组件需要非 root 的 macOS，依赖系统的 `/usr/bin/sandbox-exec` 
 
 仅把可信的常开电脑登记为工作环境。它会接收完整任务、相关消息和附件。临时使用个人文件请直接看[设备配对](#48-设备配对和撤销)。
 
-1. 部署者生成独立的高熵随机值，安全保存在 Server 和准备登记的 Runner 的环境变量 `MINIBOT_WORKSPACE_KEY`。不得复用旧团队加入密钥。不要把值写到命令行、聊天或日志里。重启 Server 使配置生效。
+1. 部署者生成独立的高熵随机值，安全保存在 Server 和准备登记的 Runner 的环境变量 `MINIBOT_WORKSPACE_KEY`。不要把值写到命令行、聊天或日志里。重启 Server 使配置生效。
 2. 在目标机上设置独立的 `MINIBOT_HOME`。确认 `--server` 是正确的 HTTPS 站点根地址，再启动工作环境。如下命令假定密钥已经通过受保护的环境配置注入。
 
 ```sh
@@ -562,8 +561,6 @@ chmod +x minibot-runner
 | `--install-service`、`--service-user` | Linux systemd 工作环境安装选项，见[第 5 节](#5-注册成系统服务linux-systemd) |
 | `--host` | 仅由 Server 拉起主机 Runner 时内部使用 |
 | `--root`、`--allow`、`--computer-app`、`--revoke` | 设备专用，见[4.8](#48-设备配对和撤销) |
-
-旧参数 `--key` 和环境变量 `MINIBOT_JOIN_KEY` 无法授予额外工作环境或设备权限。
 
 ### 4.5 数据目录里有什么
 
@@ -888,7 +885,7 @@ node /opt/minibot/apps/cli/dist/cli.mjs server --service-user minibot --install-
 
 （`/opt/minibot` 换成你的仓库目录。全局装了 `minibot` 命令的，用 `minibot server --install-service`。）
 
-安装程序会写入已提供的 `DATABASE_URL`、`PORT`、`HOST`、`MINIBOT_HOME`、`MINIBOT_URL`、`MINIBOT_WORKSPACE_KEY` 和兼容旧配置的 `MINIBOT_JOIN_KEY`。缺少数据库地址会提示 `缺少 DATABASE_URL。请先导出该变量，再执行 sudo --preserve-env=DATABASE_URL minibot server --install-service`。有旧变量时检查合并后的配置，登记密钥不要长期保留。
+安装程序会写入已提供的 `DATABASE_URL`、`PORT`、`HOST`、`MINIBOT_HOME`、`MINIBOT_URL` 和 `MINIBOT_WORKSPACE_KEY`。缺少数据库地址会提示 `缺少 DATABASE_URL。请先导出该变量，再执行 sudo --preserve-env=DATABASE_URL minibot server --install-service`。登记密钥不要长期保留。
 
 **模型的 API key 不会自动写进去**，要用环境变量接入模型的话手动加，然后重启（安装时没带上 `MINIBOT_URL` 的也可以这样补）：
 
@@ -938,7 +935,7 @@ sudo --preserve-env=MINIBOT_WORKSPACE_KEY ./minibot-runner-linux-x64 \
 
 使用 `minibot runner` 或 `node <仓库目录>/apps/cli/dist/cli.mjs runner` 时参数相同。服务直接使用当前的 Node 和入口文件。
 
-- 仅在登记新工作环境或首次确认旧远端环境时，通过安全的配置导出部署者的 `MINIBOT_WORKSPACE_KEY`。安装程序将其写到 `/etc/minibot/minibot-runner.env`。登记成功后 `sudoedit` 移除密钥和遗留的 `MINIBOT_JOIN_KEY`，重启并验证仅凭原工作环境身份就能上线。以后用同一账号和目录重装时可省去 `--preserve-env=MINIBOT_WORKSPACE_KEY`。服务不接受 `--host` 或 `--key`。
+- 仅在登记新工作环境时，通过安全的配置导出部署者的 `MINIBOT_WORKSPACE_KEY`。安装程序将其写到 `/etc/minibot/minibot-runner.env`。登记成功后 `sudoedit` 移除密钥，重启并验证仅凭原工作环境身份就能上线。以后用同一账号和目录重装时可省去 `--preserve-env=MINIBOT_WORKSPACE_KEY`。服务不接受 `--host`。
 - 给了 `--name` 才写进启动命令；不给时每次启动用当时的主机名。重新安装时要再给一遍 `--name`，否则会被去掉。
 - 设了 `MINIBOT_HOME` 时，它的绝对路径也写进环境变量文件。
 
@@ -1138,36 +1135,18 @@ curl 'https://bot.example.com/hook/<随机串>?alert=disk&host=db-01'
 
 ### 8.1 升级
 
-协议 8 增加群内协作、业务资料读取、变化提醒、团队简报和外发草稿。等在途任务结束，备份 PostgreSQL 和各工作环境的数据目录，再成套升级 Server、网页、各工作环境、命令行设备和作为设备使用的桌面端。旧协议连接会被拒绝。Server 重启会将仍在执行的任务标记为失败。
+**协议 9 不兼容更早的数据。** 数据库迁移合并成了一份初始结构，旧库、旧工作环境凭证和旧检查点都不能继续使用。从协议 8 或更早的版本换过来时，新建空数据库，把 `MINIBOT_HOME` 指向新目录，重新创建账号、Bot 和连接，并重新登记工作环境、配对设备。对旧库启动会提示 `数据库迁移失败` 并退出，不会改动其中的数据。需要留底时，先保存旧库、旧数据目录和当时的程序。
 
-Server 启动时按顺序运行迁移。`0019_task_device_selection` 保留任务选机范围。`0020_harness_delivery` 增加插话进度和部分完成状态，旧消息不补造回执。`0021_result_archive` 保存 MCP 原文和授权版本，`0022_context_samples` 保存请求统计，`0023_skill_drafts` 保存草案、版本和可撤销的旧文件。`0024_group_collaboration_and_routines` 增加群成员、提及、协作回报、执行记录、监控基准、外发草稿与模型用量。`0025_preserve_run_usage` 在删除群聊或 Bot 时保留执行编号、关联的 Bot 和任务编号、模型、开始时间及四类 token 数，统计不复制名称、指令或聊天内容。`0026_routine_mention_recipients` 保存例行任务中点名的 Bot 编号。升级后首次启动时，旧指令按当时的群名单识别接收人。如果之前有 Bot 改名或重名，升级前请核对例行任务指令。回退时使用升级前的配套备份。
+以后的版本按下面的步骤升级。Server、网页、全部 Runner 和桌面端须使用同一协议，旧协议的连接会被拒绝。
 
-原群的编号、成员、负责人、历史、未读和例行任务保持不变。新建含 Bot 的群默认自动接话，旧群可自行开启。需要判定时，Server 把近期群聊文字和候选 Bot 的名称、部分职责发给团队默认模型，未设置默认模型时尝试群内 Bot 的模型。可在管理群聊中改为「仅点名或引用」。重启后请在「待处理」核对已错过的计划和失败回复。外发结果不明时先查看目标会话，避免重复发送。
+升级时先核对 [CLI 版本](../apps/cli/package.json)和[协议版本](../packages/protocol/src/runner/handshake.ts)，同时更新 Server、网页和全部 Runner。先在测试副本上演练。升级前保留旧版安装包或备份原程序、全局命令链接和依赖。程序备份不能替代数据库和数据目录备份。
 
-迁移 `0016` 为 Bot 记忆和新任务记录版本。已有记忆与任务历史保留。升级前应先让运行中的任务结束并完成回传。旧任务没有派发时的版本，升级后补发的记忆无法核对，不会覆盖主本。
-
-从 `0.4.0-rc.1` 升级时，电脑操作改用 [Minibot Computer Use](#电脑操作)。新设备 Runner 不会查找 DSH。保持原有设备凭证和配对关系，按新流程安装、启用和授权。其他工具无需安装电脑组件。
-
-升级时先核对 [CLI 版本](../apps/cli/package.json)和[协议版本](../packages/protocol/src/runner/handshake.ts)，同时更新 Server、网页和全部 Runner。先在测试副本上演练。升级前保留旧版安装包或备份原程序、全局命令链接和依赖。程序备份不能替代数据库和数据目录备份。旧的 0.1.0 使用另一套库结构，不支持按本节原地升级，请保留原安装并单独安排数据迁移。
-
-1. **清点与停派**。核对当前迁移、旧程序、启动账号、数据目录、模型凭证和每个 Runner 的版本。限制网页和 webhook 入口，记录各任务的启用状态，选好无定时触发的维护窗口。对迁移记录止于 0003、0011 或 0012 的库运行[只读清单](workspace-devices/pre-upgrade.sql)，确认受影响的 Bot、例行任务和工作环境。等待在途任务结束，确认外部写入情况，再停所有进程。实际使用的数据库连接通过 PostgreSQL 的 `PGHOST`、`PGPORT`、`PGUSER`、`PGDATABASE` 和受保护的密码文件设置，先核对指向。
-
-   ```sh
-   psql -X -v ON_ERROR_STOP=1 -f docs/workspace-devices/pre-upgrade.sql
-   ```
-
+1. **清点与停派**。核对当前迁移、旧程序、启动账号、数据目录、模型凭证和每个 Runner 的版本。限制网页和 webhook 入口，记录各任务的启用状态，选好无定时触发的维护窗口。等待在途任务结束，确认外部写入情况，再停所有进程。
 2. **备份与演练**。按 [8.2](#82-备份和恢复) 同时备份数据库和全部目录。测试副本使用独立的库、目录、服务地址和端口，禁止访问真实设备、模型、连接、webhook 和生产网络。含在用凭证、计划任务的副本也有执行能力，绝不能直接把它连到正式服务。先在副本里验证升级前后清单、资料及恢复步骤，确认没有重复启动例行任务。
-3. **升级程序**。按 [2.1](#21-从源码安装) 从同一份源码构建，或安装同一版本且协议匹配的发布包及对应 Runner。原地保留数据目录、权限和服务账号。检查旧脚本与 systemd 环境，去掉用于登记的 `--key` 和过时的加入密钥，按[第 5 节](#5-注册成系统服务linux-systemd) 重新生成服务，防止沿用旧的后台进程设置。Server 启动时按序自动执行尚未应用的 Drizzle 迁移，包括群聊成员、工作环境、设备授权和成员范围。先启动 Server，检查主机 Runner，再逐一确认额外的工作环境。
+3. **升级程序**。按 [2.1](#21-从源码安装) 从同一份源码构建，或安装同一版本且协议匹配的发布包及对应 Runner。原地保留数据目录、权限和服务账号。按[第 5 节](#5-注册成系统服务linux-systemd) 重新生成服务，防止沿用旧的后台进程设置。Server 启动时按序自动执行尚未应用的 Drizzle 迁移。先启动 Server，检查主机 Runner，再逐一确认额外的工作环境。
 4. **核验归属**。刷新网页，检查 Bot 详情、工作环境、例行任务状态、历史对话、记忆、技能、连接、附件与交付。对照清单，检查本地工作文件、会话和摘要。重启一次，确认没有新增第二个团队助手或重复关联。确认无误才恢复入口和维护前的任务状态。
 
-| 原有 Bot | 升级后的操作 |
-| --- | --- |
-| 在主机上，包括团队助手 | 保留原 ID、原会话和原文件。用同一份主机数据与凭证启动。主机身份异常先停机恢复，不能用空目录代替 |
-| 绑定其他机器 | 显示「原工作环境待确认」。用原目录和凭证核对原 Server，再由部署者按 [4.2](#42-额外工作环境) 首次授权。也可在高级设置中明确更换，原工作文件、会话和摘要留在原机 |
-| 未安排，或原机器已移除 | 保留「待启用」。核对影响的例行任务，成员明确选择工作环境后才启用 |
-| 旧群聊 | 原成员范围继续生效。限定成员的群移除最后一位 Bot 后仍然受限，需明确允许全部才会开放 |
-
-工作环境不可用时不改派，受阻的触发不会在恢复后补跑。旧的加入密钥、旧机器和原 Bot 关联都不授予设备权限。需要操作个人电脑时，另行配对并在设备页核对范围。升级前核对已启用的 MCP 地址和凭证，Server 启动时也会尝试连接此前受 IP 限制的 HTTPS 服务。旧 Pi 包及本地扩展不再随 Bot 自动加载。旧工作日志、`ledger.md` 和 `oplog.jsonl` 可留存备查，勿放入可读资源目录。
+工作环境不可用时不改派，受阻的触发不会在恢复后补跑。需要操作个人电脑时，另行配对并在设备页核对范围。
 
 重启 Server 会中断仍在执行的任务。正常停止 Runner 也会中止任务。意外退出时，原工作环境可尝试凭检查点续接 Server 仍认可的原任务。设备执行结果未知时先核对本机文件和操作记录，禁止把重发当作核实手段。
 
@@ -1200,16 +1179,9 @@ pg_dump -Fc --no-owner --no-privileges -f minibot.dump
 pg_restore --exit-on-error --no-owner --no-privileges -d minibot_restore_test minibot.dump
 ```
 
-**回退**时封闭入口并停止所有新旧 Runner 和 Server。单独留存未决操作和最新回执，核验设备和外部系统是否已经发生写入。数据库恢复不会撤销外部操作。用同一备份点的程序、配置、数据库和各工作环境目录恢复，先隔离验证再开放访问。不要让旧程序直接读新库。回到协议 4 以前的版本会恢复旧版宽泛的系统权限，保留隔离并重新评估可访问的文件、身份与网络。
+**回退**时封闭入口并停止所有新旧 Runner 和 Server。单独留存未决操作和最新回执，核验设备和外部系统是否已经发生写入。数据库恢复不会撤销外部操作。用同一备份点的程序、配置、数据库和各工作环境目录恢复，先隔离验证再开放访问。不要让旧程序直接读新库。
 
-**恢复协议 4 至 6 的库**时，保持设备和外部入口断开。在新建的 `minibot_restore_` 开头的副本库上，启动程序前执行[授权清理脚本](workspace-devices/isolate-restored.sql)。它会撤销配对码、设备和持续授权，清理已登录会话，让未用的邀请和密码重置链接失效，并将未完成的设备操作标成已取消或结果未知。仅限恢复演练或正式恢复所用的新副本，不能对在线库执行。
-
-```sh
-psql -X -v ON_ERROR_STOP=1 -d minibot_restore_test -v restore_database=minibot_restore_test \
-  -f docs/workspace-devices/isolate-restored.sql
-```
-
-再核对账号、工作环境凭证、分享和 webhook 链接、连接密钥、旧任务与设备回执。由所有者重新配对。不要恢复旧设备身份或让生产与副本同时派发任务。
+恢复后核对账号、工作环境凭证、分享和 webhook 链接、连接密钥、旧任务与设备回执。由所有者重新配对。不要恢复旧设备身份或让生产与副本同时派发任务。
 
 ### 8.3 卸载
 
@@ -1245,7 +1217,7 @@ npm uninstall -g @linghe28322/minibot   # 装过全局命令的
 | 原因或现象 | 处理 |
 | --- | --- |
 | `协议版本不同：server X，runner Y` | 使用同一版 Server 和 Runner，刷新网页 |
-| `工作环境未授权，请由部署者提供工作环境密钥`、`加入密钥不对` | 用 [4.2](#42-额外工作环境) 的部署密钥登记。旧环境还需要原有凭证。个人设备改用设备配对 |
+| `工作环境未授权，请由部署者提供工作环境密钥` | 用 [4.2](#42-额外工作环境) 的部署密钥登记。个人设备改用设备配对 |
 | `主机身份已变，请恢复原数据目录或迁移 Bot 工作环境`、`机器凭证不对`、找不到凭证或无法使用 `machine.json` | 先停止进程。核对站点、运行账号、数据路径、权限与备份，恢复原凭证和全部工作文件 |
 | 机器不存在、已移除或 ID 已占用 | 检查站点和数据库是否正确，针对原身份核对备份。若需改用新环境，在高级设置中明确更换 |
 | `只有 server 自己拉起的 runner 能作为主机加入` | 去掉手动指定的 `--host`，主机由 Server 启动 |

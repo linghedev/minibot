@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { eq, sql } from "drizzle-orm";
 import { assertVersion, DatabaseSetupError, openDatabase } from "./client.ts";
@@ -110,70 +109,6 @@ describe("迁移和约束", { skip: skipWithoutDatabase }, () => {
     );
     const again = await openDatabase(t.url);
     await again.close();
-  });
-
-  test("旧库升级时归档机器台账，机器表不再保留这两列", async () => {
-    const migration = readFileSync(
-      new URL("../../../drizzle/0004_retire-machine-ledger.sql", import.meta.url),
-      "utf8",
-    );
-    await t.db.transaction(async (tx) => {
-      // 只在单独的模式里重现旧表，避免改动这组测试共用的机器。
-      await tx.execute(sql`create schema legacy`);
-      await tx.execute(sql`set local search_path to legacy`);
-      await tx.execute(
-        sql`create table machines (id text, name text, ledger text, ledger_synced_at timestamptz)`,
-      );
-      await tx.execute(
-        sql`insert into machines values ('m1', '机器一', '历史记录', '2026-01-01Z'), ('m2', '机器二', '', null)`,
-      );
-      for (const statement of migration.split("--> statement-breakpoint"))
-        await tx.execute(sql.raw(statement));
-      const archive = await tx.execute(
-        sql`select machine_id, machine_name, ledger, ledger_synced_at = '2026-01-01Z'::timestamptz as synced from machine_ledger_archive`,
-      );
-      assert.deepEqual(
-        [...archive],
-        [{ machine_id: "m1", machine_name: "机器一", ledger: "历史记录", synced: true }],
-      );
-      const rows = await tx.execute(sql`select * from machines order by id`);
-      assert.deepEqual(
-        [...rows],
-        [
-          { id: "m1", name: "机器一" },
-          { id: "m2", name: "机器二" },
-        ],
-      );
-    });
-  });
-
-  test("旧库升级时给成果补上交付者名称，之后删除 Bot 仍保留原成果和文件引用", async () => {
-    const migration = readFileSync(
-      new URL("../../../drizzle/0006_team-deliverables.sql", import.meta.url),
-      "utf8",
-    );
-    await t.db.transaction(async (tx) => {
-      await tx.execute(sql`create schema legacy_deliverables`);
-      await tx.execute(sql`set local search_path to legacy_deliverables`);
-      await tx.execute(sql`create table bots (id text primary key, name text not null)`);
-      await tx.execute(sql`create table deliverables (
-        id text primary key, file_id text not null, bot_id text not null
-          constraint deliverables_bot_id_bots_id_fk references bots(id) on delete cascade
-      )`);
-      await tx.execute(sql`insert into bots values ('b1', '巡检'), ('b2', '财务')`);
-      await tx.execute(sql`insert into deliverables values ('d1', 'f1', 'b1'), ('d2', 'f2', 'b2')`);
-      for (const statement of migration.split("--> statement-breakpoint"))
-        await tx.execute(sql.raw(statement));
-      await tx.execute(sql`delete from bots where id = 'b1'`);
-      const rows = await tx.execute(sql`select * from deliverables order by id`);
-      assert.deepEqual(
-        [...rows],
-        [
-          { id: "d1", file_id: "f1", bot_id: "b1", bot_name: "巡检" },
-          { id: "d2", file_id: "f2", bot_id: "b2", bot_name: "财务" },
-        ],
-      );
-    });
   });
 
   test("Bot 名全团队唯一，不区分大小写", async () => {

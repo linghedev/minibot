@@ -2,7 +2,7 @@
 import { DEFAULT_BOT_THINKING } from "@minibot/protocol";
 import type { DesignState } from "./fixtures.ts";
 
-/** 补上升级后待启用、待确认的 Bot，保留原环境事件供消息界面展示。 */
+/** 补上暂不可用、待确认的 Bot，保留原环境事件供消息界面展示。 */
 export function withMachineFixtures(s: DesignState): DesignState {
   const backup = s.bots.find((b) => b.id === "bot-backup-23");
   const first = backup && s.messages.find((m) => m.chatId === backup.chatId);
@@ -20,7 +20,7 @@ export function withMachineFixtures(s: DesignState): DesignState {
       {
         id: "bot-log-7",
         name: "翻译助手",
-        workspace: { id: "bot-log-7", status: "pending" },
+        workspace: { id: "bot-log-7", status: "unavailable" },
         prompt: "",
         thinking: DEFAULT_BOT_THINKING,
         chatId: "c-bot-log-7",

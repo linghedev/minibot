@@ -16,20 +16,15 @@ async function directory(t: TestContext) {
   return root;
 }
 
-test("主记录和 sidecar 都迁移为加密文件，原令牌仍可恢复完整记录", async (t) => {
+test("主记录和 sidecar 加密保存，只有原令牌和原任务能恢复", async (t) => {
   const root = await directory(t);
-  const legacyMain = join(root, "main.jsonl");
-  const legacySidecar = join(root, "task-7.jsonl");
-  await writeFile(legacyMain, mainRow + '{"未写完"');
-  await writeFile(legacySidecar, sideRow);
-  await writeFile(join(root, "doc-3.jsonl.reclaim"), sideRow);
-  const migrated = await checkpointFiles(root, token, job, true);
-  for (const old of [legacyMain, legacySidecar, join(root, "doc-3.jsonl.reclaim")])
-    await assert.rejects(readFile(old), { code: "ENOENT" });
+  await assert.rejects(checkpointFiles(root, token, job, true), /无法验证任务检查点/);
+  const created = await checkpointFiles(root, token, job, false);
+  await created.append(join(created.directory, "main.jsonl"), mainRow);
+  await created.write(join(created.directory, "task-7.jsonl"), sideRow);
   const files = await checkpointFiles(root, token, job, true);
   const main = join(files.directory, "main.jsonl");
   const sidecar = join(files.directory, "task-7.jsonl");
-  assert.equal(migrated.directory, files.directory);
   assert.equal(Buffer.from(await files.read(main)).toString(), mainRow);
   assert.equal(Buffer.from(await files.read(sidecar)).toString(), sideRow);
   for (const path of [main, sidecar])

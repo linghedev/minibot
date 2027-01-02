@@ -2,7 +2,7 @@
  * 和 server 的连接：主动连上 `/ws/runner`，先发 `hello` 握手，收到 `welcome` 才算连上；断线后按 1 秒到 30 秒退避重连，
  * 执行中的任务不受影响。被 server 拒绝（`REJECT_CODE`）时打印下一步怎么做，以 `REJECTED_EXIT_CODE` 退出，不再重连。
  *
- * 第一次连接用加入密钥加入，server 在 `welcome` 里发来机器凭证，存进数据目录（`machine/home.ts` 的 `machineFile`），以后都用它连接。
+ * 第一次连接用主机密钥或工作环境密钥加入，server 在 `welcome` 里发来机器凭证，存进数据目录（`machine/home.ts` 的 `machineFile`），以后都用它连接。
  * 收到 `welcome` 后先补发每个任务的发件箱里 server 还没收到的部分（`jobs/job-state.ts`），再重发还在等结果的工具调用（`calls.ts`）。
  * 收到的每条消息先经 `@minibot/protocol` 的 `parseServerMessage` 校验，再按种类交给任务（`jobs/jobs.ts`）或 `calls.ts`。
  */
@@ -31,12 +31,12 @@ type ConnectionOptions = {
   /** server 的地址，不带结尾的 `/`。 */
   serverUrl: string;
   site: string;
-  unbound: boolean | undefined;
   machineId: string;
-  /** 机器凭证。还没有时用 `joinKey` 加入，加入后由 `welcome` 填上。 */
+  /** 机器凭证。还没有时用下面两把密钥之一加入，加入后由 `welcome` 填上。 */
   credential?: string | undefined;
-  joinKey: string;
-  /** 仅额外工作环境第一次登记或升级时需要。 */
+  /** 仅 server 拉起的主机第一次登记时有。 */
+  hostKey?: string | undefined;
+  /** 仅额外工作环境第一次登记时需要。 */
   workspaceKey?: string | undefined;
   name: string;
   host: boolean;
@@ -66,9 +66,8 @@ type JobHandlers = {
  */
 export function createConnection(options: ConnectionOptions) {
   const { serverUrl, machineId } = options;
-  // 加入之后由 `welcome` 填上；有它时不再用加入密钥。
+  // 加入之后由 `welcome` 填上；有它时不再用登记密钥。
   let credential = options.credential;
-  let unbound = options.unbound;
   let ws: WebSocket | undefined;
   let ready = false;
   let retryMs = 1000;
@@ -102,7 +101,7 @@ export function createConnection(options: ConnectionOptions) {
         socket.close();
         return;
       }
-      if (!credential || unbound) {
+      if (!credential) {
         try {
           await saveMachine(machineId, verified, options.site);
         } catch (error) {
@@ -113,7 +112,6 @@ export function createConnection(options: ConnectionOptions) {
           process.exit(REJECTED_EXIT_CODE);
         }
         credential = verified;
-        unbound = false;
         console.log(`runner: 已确认工作环境，凭证保存在 ${machineFile}`);
       }
       if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
@@ -136,9 +134,11 @@ export function createConnection(options: ConnectionOptions) {
     const hello: Hello = {
       type: "hello",
       protocol: PROTOCOL_VERSION,
-      ...(credential ? { credential } : options.workspaceKey ? {} : { joinKey: options.joinKey }),
-      ...((!credential || unbound) &&
-        options.workspaceKey && { workspaceKey: options.workspaceKey }),
+      ...(credential
+        ? { credential }
+        : options.hostKey
+          ? { hostKey: options.hostKey }
+          : { workspaceKey: options.workspaceKey }),
       machineId,
       name: options.name,
       os: platform(),

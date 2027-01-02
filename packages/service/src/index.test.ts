@@ -15,8 +15,8 @@ const spec: ServiceSpec = {
   exec: ["/usr/local/bin/minibot-runner", "--server", "http://10.0.0.2:3000"],
   user: "deploy",
   keepChildren: true,
-  env: { MINIBOT_JOIN_KEY: "k1", MINIBOT_HOME: undefined },
-  required: { MINIBOT_JOIN_KEY: "缺少加入密钥" },
+  env: { MINIBOT_TEST_KEY: "k1", MINIBOT_HOME: undefined },
+  required: { MINIBOT_TEST_KEY: "缺少密钥" },
   rerun: ["/home/deploy/minibot-runner", "--server", "http://10.0.0.2:3000", "--install-service"],
 };
 
@@ -92,11 +92,11 @@ test("环境变量文件：第一次生成", () => {
 
 test("环境变量文件：重新安装时替换同名的、保留其他行", () => {
   const before =
-    "# 我的备注\nMINIBOT_JOIN_KEY=old\nOPENCODE_API_KEY=sk-1\nMINIBOT_JOIN_KEY=older\n";
-  const after = mergeEnvFile(before, { MINIBOT_JOIN_KEY: "new", MINIBOT_HOME: "/data/minibot" });
+    "# 我的备注\nMINIBOT_TEST_KEY=old\nOPENCODE_API_KEY=sk-1\nMINIBOT_TEST_KEY=older\n";
+  const after = mergeEnvFile(before, { MINIBOT_TEST_KEY: "new", MINIBOT_HOME: "/data/minibot" });
   assert.equal(
     after,
-    "# 我的备注\nMINIBOT_JOIN_KEY=new\nOPENCODE_API_KEY=sk-1\nMINIBOT_HOME=/data/minibot\n",
+    "# 我的备注\nMINIBOT_TEST_KEY=new\nOPENCODE_API_KEY=sk-1\nMINIBOT_HOME=/data/minibot\n",
   );
 });
 
@@ -126,7 +126,7 @@ test("不是 Linux、没有 systemd、不是 root 时给出原因", () => {
 test("sudo 提示：带上来自当前环境的变量，不带值", () => {
   const withEnv = {
     ...spec,
-    env: { MINIBOT_JOIN_KEY: "k1", MINIBOT_HOME: "/data/my bot", MINIBOT_WORKSPACE_KEY: "private" },
+    env: { MINIBOT_TEST_KEY: "k1", MINIBOT_HOME: "/data/my bot", MINIBOT_WORKSPACE_KEY: "private" },
   };
   assert.equal(
     sudoCommand(withEnv, {

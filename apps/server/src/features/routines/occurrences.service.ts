@@ -16,7 +16,6 @@ import {
   unfinishedOccurrences,
 } from "./history.repository.ts";
 import {
-  bindLegacyMentions,
   deleteFiredOnce,
   failRunning,
   lockRoutine,
@@ -57,7 +56,7 @@ const STALE_WATCH = new Error("监控检查已失效");
 
 /** 只比较显式点名的对象。查看漏跑和领取时均要核对，避免群内另一位同名 Bot 替人接单。 */
 export async function mentionProblem(db: Executor, row: RoutineRow) {
-  if (!row.mentionBotIds || !row.instruction.includes("@")) return;
+  if (!row.instruction.includes("@")) return;
   const actual = await currentRoutineMentions(db, row.channelId, row.instruction);
   if (!isDeepStrictEqual(actual, row.mentionBotIds))
     return "指令中点名的 Bot 已变更，请核对群聊名单和指令";
@@ -230,12 +229,6 @@ export function createOccurrenceLog(db: Db, now: () => number) {
       return db.transaction(async (tx) => {
         const row = await lockRoutine(tx, id);
         if (!row) return;
-        if (row.mentionBotIds === null)
-          await bindLegacyMentions(
-            tx,
-            id,
-            await currentRoutineMentions(tx, row.channelId, row.instruction),
-          );
         const at = Math.max(now(), firedAt ?? -Infinity);
         if (!paused) {
           // 静默检查没有发生记录，原计划仍指向刚检查的这一刻。只登记它之后跨过的周期。

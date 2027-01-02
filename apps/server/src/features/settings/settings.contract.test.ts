@@ -1,12 +1,11 @@
 /**
- * 设置（默认模型、默认时区、加入密钥）和模型接入（provider 的列表、接入、退出，`/ws` 上的回答和取消）的契约测试：
- * 只经 HTTP 接口和 `/ws` 的事件断言现在的行为，补的是 `settings.routes.test.ts`、`settings.routes.join-key.test.ts`、`providers.routes.test.ts`
+ * 设置（默认模型、默认时区）和模型接入（provider 的列表、接入、退出，`/ws` 上的回答和取消）的契约测试：
+ * 只经 HTTP 接口和 `/ws` 的事件断言现在的行为，补的是 `settings.routes.test.ts`、`providers.routes.test.ts`
  * 没有逐字断言的报错原文、校验的先后和接入过程中的几种结束方式。
  */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import type { Provider, ServerEvent, SessionState, Settings } from "@minibot/protocol/api";
-import { settings } from "#core/db/schema/index.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
@@ -16,8 +15,6 @@ import { FakeSocket } from "#testing/runner.ts";
 const boss = { name: "老板", email: "boss@example.com", password: "correct horse" };
 // 只能填 API key 的假 provider，和 `providers.routes.test.ts` 用的不是同一个环境变量。
 const ENV = "MINIBOT_TEST_CONTRACT_KEYCO_KEY";
-
-type JoinKey = NonNullable<NonNullable<Parameters<typeof testDeps>[1]>["joinKey"]>;
 
 async function until(check: () => boolean | Promise<boolean>, ms = 5000) {
   const end = Date.now() + ms;
@@ -223,31 +220,5 @@ describe("设置和模型接入的契约", { skip: skipWithoutDatabase }, () => 
       error: "模型不能超过 200 个字符",
     });
     assert.deepEqual(mine.sent, []);
-  });
-
-  test("POST /settings/join-key：加入密钥来自环境变量时 409，原文逐字，不发事件、不改库", async () => {
-    const [before] = await t.db.select().from(settings);
-    const fromEnv: JoinKey = {
-      current: () => "from-env",
-      fromEnv: true,
-      rotate: () => Promise.reject(new Error("不能更换")),
-    };
-    const envDeps = await testDeps(t.db, { joinKey: fromEnv });
-    const client = testClient(envDeps.http);
-    const signedIn = await client.post<SessionState>("/api/login", boss);
-    const page = new FakeSocket();
-    const who = await envDeps.authenticate(cookieOf(signedIn.setCookie));
-    envDeps.events.attach(page.asWebSocket(), who!);
-    expect(await client.post("/api/settings/join-key"), 409, {
-      error:
-        "加入密钥来自环境变量 MINIBOT_JOIN_KEY，不能在网页上更换。要换，改 server 的环境变量后重启 server",
-    });
-    assert.deepEqual(page.sent, []);
-    const [unchanged] = await t.db.select().from(settings);
-    assert.equal(unchanged!.joinKey, before!.joinKey);
-    const shown = (await client.get<Settings>("/api/settings")).body;
-    assert.deepEqual(["joinKey" in shown, shown.joinKeyFromEnv], [false, true]);
-    // 原来那套 server 的加入密钥不受影响。
-    assert.equal("joinKey" in (await web.get<Settings>("/api/settings")).body, false);
   });
 });

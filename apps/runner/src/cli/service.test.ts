@@ -20,7 +20,6 @@ test("可执行文件：拷到固定位置，从那里启动，密钥不在启�
   assert.equal(spec.env.MINIBOT_WORKSPACE_KEY, "k1");
   assert.ok(!spec.exec.includes("k1"));
   assert.equal(spec.keepChildren, false);
-  assert.equal(spec.env.MINIBOT_JOIN_KEY, undefined);
   assert.deepEqual(spec.noRestartExitCodes, [REJECTED_EXIT_CODE]);
 });
 

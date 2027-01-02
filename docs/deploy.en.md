@@ -64,7 +64,7 @@ npm downloads the package dependencies during installation. A standalone Runner 
 | `HOST`, `PORT` | Server | Defaults to all interfaces on port 3000. Bind to `127.0.0.1` behind a local proxy. |
 | `MINIBOT_URL` | Server | Canonical site root such as `https://bot.example.com`. Needed for remote pairing and externally usable links. Omit user info, paths, queries and fragments. |
 | `MINIBOT_HOME` | Server and each Runner | The local data directory, default `~/.minibot`. Keep the same account and path when restarting. Give separate installations separate directories. |
-| `MINIBOT_WORKSPACE_KEY` | Server and an extra workspace's first connection | Operator-controlled registration secret. `MINIBOT_JOIN_KEY` grants neither workspace nor device access. |
+| `MINIBOT_WORKSPACE_KEY` | Server and an extra workspace's first connection | Operator-controlled registration secret. |
 | `MINIBOT_DEVICE_HOME` | Device Runner | Separate device identity directory, default `~/.minibot-device`. Keep it outside the workspace and allowed device roots. |
 
 ### Models and MCP
@@ -293,9 +293,9 @@ The installer prints the privileged command with the environment variable names 
 
 ## Upgrade and restore
 
-Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together for protocol 8. Restarting the server marks active tasks as failed. Migrations run on startup. Migration `0019` preserves device selection, `0020` adds follow-up delivery and partial completion, `0021` adds MCP results and access versions, `0022` adds per-request statistics and `0023` adds reviewable skill drafts and version history.
+Wait for running tasks to finish and back up PostgreSQL and workspace data directories. Upgrade the server, web UI, all Runners and enrolled desktop clients together. Restarting the server marks active tasks as failed.
 
-Migration `0024_group_collaboration_and_routines` adds group participants, mentions, bot handoffs, routine history, watch baselines, outgoing drafts and model usage. Migration `0025_preserve_run_usage` retains run, bot and routine IDs, the model, start time and token counts when deleting a group or bot. It excludes message text, instructions and display names. Migration `0026_routine_mention_recipients` records the bot IDs mentioned in routine instructions. At first startup, existing instructions are matched against the current group roster. Review those instructions before upgrading if any bot names have changed hands. Existing groups keep their reply settings, history, unread positions and routines. New groups with bots default to automatic replies. An automatic reply decision can send recent group text and candidate bot names and role excerpts to the team default model, or to a group bot’s model if no default is set. Select mention or quote only (仅点名或引用) to disable these requests. After a restart, review missed runs under Pending (待处理). Check the destination before resending a message with an unknown delivery status.
+New groups with bots default to automatic replies. An automatic reply decision can send recent group text and candidate bot names and role excerpts to the team default model, or to a group bot’s model if no default is set. Select mention or quote only (仅点名或引用) to disable these requests. After a restart, review missed runs under Pending (待处理). Check the destination before resending a message with an unknown delivery status.
 
 Workspace Runners store web and local results under `bots/<botId>/results/<sessionId>/`. The server stores redacted MCP results in PostgreSQL and checks current access on each read. Each store keeps up to 128 results and 64 MiB per bot and session. References expire after seven days. Quotas can remove older results sooner. Work logs and conversation histories have separate lifetimes. Direct fetch accepts responses up to 4 MiB and provider responses are limited to 2 MiB.
 
@@ -308,7 +308,9 @@ Workspace Runners store web and local results under `bots/<botId>/results/<sessi
 
 </details>
 
-1. **Inventory and drain.** Record program versions, the [protocol](../packages/protocol/src/runner/handshake.ts), OS accounts, data directories, routine schedules and migration history. Stop new user and webhook requests. Wait for running jobs and external writes to finish. For databases ending at migration `0003`, `0011` or `0012`, use the [read-only inventory](workspace-devices/pre-upgrade.sql). The old 0.1.0 database layout requires separate migration planning.
+**Protocol 9 does not accept older data.** Migrations were merged into one initial schema, so earlier databases, workspace credentials and checkpoints cannot be reused. Coming from protocol 8 or earlier, create an empty database, point `MINIBOT_HOME` at a new directory, then set up accounts, bots, workspaces and devices again. Starting against an old database fails the migration and leaves its data unchanged. Later versions follow the steps below.
+
+1. **Inventory and drain.** Record program versions, the [protocol](../packages/protocol/src/runner/handshake.ts), OS accounts, data directories, routine schedules and migration history. Stop new user and webhook requests. Wait for running jobs and external writes to finish.
 2. **Stop and back up together.** Stop the server and all Runners. Preserve PostgreSQL, the entire server `MINIBOT_HOME`, every workspace directory including credentials and checkpoints, configuration and the exact old binaries. Device owners should protect local files and identities separately. Keep permissions intact and restrict access to backups.
 3. **Rehearse offline.** Use a separate database instance, paths, ports and credentials. Block access to production, devices, model providers, MCP services, messaging accounts and webhooks. A restored copy can contain live credentials and runnable schedules. Do not let both copies dispatch jobs.
 4. **Upgrade together.** Install the matching server, web app and Runners. Keep existing workspace directories and accounts. Start the server, verify migrations and the host Runner, then reconnect extra workspaces. Check bot assignments, documents, grants and a sample reply before reopening the site. Graceful shutdown and server restart do not automatically replay interrupted jobs.
@@ -326,14 +328,7 @@ createdb minibot_restore_test
 pg_restore --exit-on-error --no-owner --no-privileges -d minibot_restore_test minibot.dump
 ```
 
-For a protocol 4 or 5 backup, before starting the restored app, run the [grant cleanup script](workspace-devices/isolate-restored.sql) only against the isolated copy. It requires a database named `minibot_restore_*` without other client connections. It invalidates sessions, invitations, reset links, pairings and grants, and marks pending device operations cancelled or unknown.
-
-```sh
-psql -X -v ON_ERROR_STOP=1 -d minibot_restore_test -v restore_database=minibot_restore_test \
-  -f docs/workspace-devices/isolate-restored.sql
-```
-
-For other schema versions, check the matching version's recovery instructions before reconnecting anything. Review accounts, workspaces, credentials, shared links, past receipts and schedules. Pair devices again. To roll back, restore the old binaries **and** all data from the same backup point. Rolling back a database cannot undo actions already taken on devices or third-party services.
+Before reconnecting anything, review accounts, workspaces, credentials, shared links, past receipts and schedules. Pair devices again. To roll back, restore the old binaries **and** all data from the same backup point. Rolling back a database cannot undo actions already taken on devices or third-party services.
 
 ## Troubleshooting
 

@@ -3,8 +3,7 @@ import { describe, test } from "node:test";
 import type { Chat, Settings, TeamMemory } from "@minibot/protocol/api";
 import { eq } from "drizzle-orm";
 import { bots, channels, messages, settings, users } from "#core/db/schema/index.ts";
-import { createJoinKeyService } from "./join-key.service.ts";
-import { joinRunner, FakeSocket, TEST_JOIN_KEY } from "#testing/runner.ts";
+import { joinRunner, FakeSocket } from "#testing/runner.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
 import { testClient } from "#testing/client.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
@@ -111,7 +110,7 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     assert.equal((await t.db.select().from(settings))[0]!.teamMemory, text);
   });
 
-  test("读设置：不下发加入密钥、按请求推断的 server 地址；还没选默认模型时没有这个字段", async () => {
+  test("读设置：按请求推断的 server 地址；还没选默认模型时没有这个字段", async () => {
     const res = await web.get<Settings>("/api/settings");
     assert.equal(res.status, 200);
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -120,18 +119,17 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
       serverUrl: "http://localhost",
     });
 
-    // 设了 MINIBOT_URL、环境变量盖过了加入密钥时，返回的是实际生效的值。
+    // 设了 MINIBOT_URL 时返回它的值。
     const configured = testClient(
       (
         await testDeps(t.db, {
           serverUrl: "https://bot.example.com",
-          joinKey: createJoinKeyService({ db: t.db, stored: TEST_JOIN_KEY, env: "from-env" }),
         })
       ).http,
     );
     await configured.post("/api/login", boss);
     const fixed = (await configured.get<Settings>("/api/settings")).body;
-    assert.deepEqual([fixed.serverUrl, "joinKey" in fixed], ["https://bot.example.com", false]);
+    assert.equal(fixed.serverUrl, "https://bot.example.com");
   });
 
   test("改默认模型和默认时区：只改写了的字段，成功后发 changed", async () => {
@@ -148,7 +146,7 @@ describe("对话、团队记忆、设置的接口", { skip: skipWithoutDatabase 
     const both = await web.patch<Settings>("/api/settings", {
       defaultModel: "faux/m2",
       timezone: "Asia/Shanghai",
-      joinKey: "不能改",
+      hostKey: "不能改",
       serverUrl: "不能改",
     });
     assert.deepEqual(both.body, {

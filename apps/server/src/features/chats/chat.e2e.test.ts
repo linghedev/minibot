@@ -96,9 +96,9 @@ describe("对话的端到端流程", { skip: skipWithoutDatabase }, () => {
     const { port } = server.address() as AddressInfo;
 
     const cli = fileURLToPath(new URL("../../../../cli/src/cli.ts", import.meta.url));
-    const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`, "--key", TEST_HOST_KEY];
+    const args = [cli, "runner", "--server", `http://127.0.0.1:${port}`];
     runner = spawn(process.execPath, [...args, "--name", "主机", "--host"], {
-      env: { ...process.env, MINIBOT_HOME: home },
+      env: { ...process.env, MINIBOT_HOME: home, MINIBOT_HOST_KEY: TEST_HOST_KEY },
       stdio: "inherit",
     });
     await until(() => deps.hub.machines().length === 1);

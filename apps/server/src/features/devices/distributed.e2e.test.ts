@@ -131,7 +131,7 @@ describe("多台设备端到端", { skip }, () => {
       app.events.attach(observer.asWebSocket(), session);
       launch(["--server", origin, "--name", "主机", "--host"], {
         MINIBOT_HOME: workspace,
-        MINIBOT_JOIN_KEY: TEST_HOST_KEY,
+        MINIBOT_HOST_KEY: TEST_HOST_KEY,
       });
       await wait(() => app.hub.machines().length === 1);
       await app.persist.settled();

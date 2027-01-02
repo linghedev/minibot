@@ -10,7 +10,6 @@ export function workspaceStatus(bot: Pick<Bot, "workspace">) {
 export const WORKSPACE_LABELS = {
   ready: "在线",
   offline: "离线",
-  pending: "待启用",
   confirm: "待确认",
   unavailable: "暂不可用",
 } satisfies Record<ReturnType<typeof workspaceStatus>, string>;
@@ -22,8 +21,6 @@ export function workspaceProblem(bot: Pick<Bot, "workspace">): string | undefine
       return undefined;
     case "offline":
       return "工作环境离线，等它重新上线后可以继续。";
-    case "pending":
-      return "这个 Bot 升级前没有安排工作环境。请在高级设置中确认启用。";
     case "confirm":
       return "原工作环境需要确认。请恢复原环境，或在高级设置中确认更换。";
     case "unavailable":
@@ -40,7 +37,7 @@ export function workspaceOptions(machines: readonly Machine[]) {
     );
 }
 
-/** 只有已登记且在线的目标可以提交。待启用或待确认时也允许显式确认同一个 id。 */
+/** 只有已登记且在线的目标可以提交。待确认时也允许显式确认同一个 id。 */
 export function canMoveWorkspace(
   bot: Pick<Bot, "workspace" | "machineId" | "running">,
   target: Machine | undefined,
@@ -50,7 +47,7 @@ export function canMoveWorkspace(
     !bot.running &&
     target?.workspace === true &&
     target.online &&
-    (target.id !== bot.machineId || status === "pending" || status === "confirm")
+    (target.id !== bot.machineId || status === "confirm")
   );
 }
 

@@ -83,7 +83,14 @@ describe("Bot 的例行任务执行记录接口", { skip: skipWithoutDatabase },
     const saved = await t.db
       .insert(routines)
       .values([
-        { ...base, name: "报名统计", cron: "* * * * *", nextAt: new Date(NOW - MINUTE) },
+        {
+          ...base,
+          name: "报名统计",
+          cron: "* * * * *",
+          nextAt: new Date(NOW - MINUTE),
+          nextRevision: 1,
+          nextTimezone: "Asia/Shanghai",
+        },
         { ...base, name: "截止提醒", onceAt: new Date(NOW + 10_000) },
         { ...base, name: "收到报名", webhookToken: "sign-up" },
       ])

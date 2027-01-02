@@ -9,7 +9,7 @@ Bot 继续在自己的工作环境里执行任务。工作环境可以单独安�
 ```mermaid
 flowchart TD
     UI[团队对话] --> S[Server · 确定成员、Bot、工作环境和模型]
-    S -->|协议 8 · job| J[工作环境 Runner · 一次任务]
+    S -->|协议 9 · job| J[工作环境 Runner · 一次任务]
     J --> P[Pi · 选择工具和下一步]
     P --> F[features · 解析参数和整理结果]
     F --> O[office · 操作授权文件的副本]
@@ -62,7 +62,7 @@ flowchart TD
 
 ### macOS 本机自检
 
-用 `minibot --version` 和 `minibot runner --version` 核对同一构建。当前源码使用协议 8，Server、客户端与两类 Runner 应成套升级。独立 Runner 只执行后者，省略命令中的 `runner`。下面四个入口都不连接团队 Server，不读写设备身份，也不经过模型。
+用 `minibot --version` 和 `minibot runner --version` 核对同一构建。当前源码使用协议 9，Server、客户端与两类 Runner 应成套升级。独立 Runner 只执行后者，省略命令中的 `runner`。下面四个入口都不连接团队 Server，不读写设备身份，也不经过模型。
 
 | 命令 | 执行范围 |
 | --- | --- |

@@ -238,13 +238,6 @@ export type Api = ExtensionApi &
     "GET /api/settings": { response: Settings };
     /** 改默认模型或默认时区。模型不在可用的模型里、时区不是合法的 IANA 时区名时 400。 */
     "PATCH /api/settings": { body: UpdateSettingsBody; response: Settings };
-    /**
-     * 兼容旧客户端轮换团队加入密钥，不改变现有工作环境的凭证，也不授予工作环境或设备权限。
-     * 加入密钥来自环境变量 `MINIBOT_JOIN_KEY` 时返回 409。
-     * 成功后发 `changed: settings`。
-     */
-    "POST /api/settings/join-key": { response: Settings };
-
     /** pi 支持的全部 provider 和各自是否已接入。 */
     "GET /api/providers": { response: Provider[] };
     /** 开始接入一个 provider。立即返回，过程中的每一步从 `/ws` 的 `login` 事件来。 */

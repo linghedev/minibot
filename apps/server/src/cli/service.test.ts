@@ -25,7 +25,6 @@ test("server 的服务设置：抄环境变量，必须有 DATABASE_URL，等数
     DATABASE_URL: "postgres://db/minibot",
     PORT: "8080",
     MINIBOT_HOME: undefined,
-    MINIBOT_JOIN_KEY: undefined,
     MINIBOT_BROWSER_PYTHON: "/srv/browser/bin/python",
     MINIBOT_BROWSER_ORIGINS: "https://example.org",
     MINIBOT_WORKSPACE_KEY: "external-workspace",

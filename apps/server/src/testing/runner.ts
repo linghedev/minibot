@@ -1,7 +1,7 @@
 /**
  * 只给测试用：假的 WebSocket 连接，以及用它假扮一台 runner 连上 hub、走一遍握手。正式代码不引用。
  *
- * 两种握手：`connectRunner` 只发 `hello` 不等结果，给同步鉴权的 hub（`joinKeyOnly`）用；`joinRunner` 和真的 runner 一样等 `welcome`，
+ * 两种握手：`connectRunner` 只发 `hello` 不等结果，给同步鉴权的 hub（`hostKeyOnly`）用；`joinRunner` 和真的 runner 一样等 `welcome`，
  * 记下拿到的机器凭证，同一台机器下次自动用凭证连接，给 `testDeps` 建的 hub 用。
  */
 import { EventEmitter } from "node:events";
@@ -10,22 +10,21 @@ import type { WebSocket } from "ws";
 import type { Db } from "#core/db/client.ts";
 import type { Admission, Hub } from "#core/hub/hub.ts";
 
-/** `testDeps` 里的加入密钥，测试里假扮 runner 发 `hello` 时用。 */
-export const TEST_JOIN_KEY = "test-join-key";
-
-/** `testDeps` 里的主机加入密钥（正式运行时每次启动随机生成，只交给主机 runner）。 */
+/** `testDeps` 里的主机密钥（正式运行时每次启动随机生成，只交给主机 runner）。 */
 export const TEST_HOST_KEY = "test-host-key";
 
 /** 部署者为测试中的额外工作环境配置的专用密钥。 */
 export const TEST_WORKSPACE_KEY = "test-workspace-key";
 
 /**
- * 只核对加入密钥、不碰数据库的握手鉴权，给不连数据库的 hub 测试用：加入密钥对的一律接受，带机器凭证的一律拒绝。
- * @param joinKey 加入密钥
+ * 只核对主机密钥、不碰数据库的握手鉴权，给不连数据库的 hub 测试用：主机密钥对的一律接受，带机器凭证的一律拒绝。
+ * @param hostKey 主机密钥
  */
-export function joinKeyOnly(joinKey: string): (hello: Hello) => Admission {
+export function hostKeyOnly(hostKey: string): (hello: Hello) => Admission {
   return (hello) =>
-    hello.joinKey === joinKey ? { ok: true, hello } : { ok: false, reason: REJECT_REASON.joinKey };
+    hello.hostKey === hostKey
+      ? { ok: true, hello }
+      : { ok: false, reason: REJECT_REASON.workspace };
 }
 
 /**
@@ -57,16 +56,16 @@ export class FakeSocket extends EventEmitter {
 }
 
 /**
- * 假扮一台 runner 连上 hub 并发 `hello`，不等握手鉴权的结果，给同步鉴权的 hub（`joinKeyOnly`）用。
- * 默认是机器 `m1`、名称「主机」、带 `host`、加入密钥 `TEST_JOIN_KEY`。
- * @param over 要换掉的 `hello` 字段；给了 `credential` 时不带加入密钥
+ * 假扮一台 runner 连上 hub 并发 `hello`，不等握手鉴权的结果，给同步鉴权的 hub（`hostKeyOnly`）用。
+ * 默认是机器 `m1`、名称「主机」、带 `host`、主机密钥 `TEST_HOST_KEY`。
+ * @param over 要换掉的 `hello` 字段；给了 `credential` 时不带主机密钥
  * @returns 这条假连接：`sent[0]` 是 hub 回的 `welcome`；被拒绝时 `closed` 有值
  */
 export function connectRunner(hub: Hub, over: Partial<Hello> = {}): FakeSocket {
   const hello: Hello = {
     type: "hello",
     protocol: PROTOCOL_VERSION,
-    ...(over.credential === undefined && { joinKey: TEST_JOIN_KEY }),
+    ...(over.credential === undefined && { hostKey: TEST_HOST_KEY }),
     machineId: "m1",
     name: "主机",
     os: "linux",
@@ -111,13 +110,13 @@ export async function joinRunner(hub: Hub, over: Partial<Hello> = {}): Promise<F
   const known = credentialsOf(hub);
   const saved = known.get(machineId);
   const proof =
-    over.joinKey !== undefined || over.credential !== undefined || over.workspaceKey !== undefined
-      ? { joinKey: undefined }
+    over.hostKey !== undefined || over.credential !== undefined || over.workspaceKey !== undefined
+      ? { hostKey: undefined }
       : saved !== undefined
         ? { credential: saved }
         : over.host === false
-          ? { joinKey: undefined, workspaceKey: TEST_WORKSPACE_KEY }
-          : { joinKey: TEST_HOST_KEY };
+          ? { hostKey: undefined, workspaceKey: TEST_WORKSPACE_KEY }
+          : { hostKey: TEST_HOST_KEY };
   const ws = connectRunner(hub, { ...proof, ...over });
   const deadline = Date.now() + 5000;
   while (ws.sent.length === 0 && !ws.closed) {

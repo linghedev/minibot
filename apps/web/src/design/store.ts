@@ -435,8 +435,6 @@ async function finishLogin(providerId: string) {
   }));
 }
 
-// 假的加入密钥的一段：4 个大写字母或数字。
-
 /** 设计稿里能做的全部操作，和将来调 server 接口一一对应。 */
 export const actions = {
   /** 在对话里发一条消息，并唤醒该回答的 Bot。 */
@@ -782,24 +780,24 @@ export const actions = {
       };
     });
   },
-  /** 打开接入弹窗。只有一种接入方式时直接进入那种方式的第一步。 */
-  connect(providerId: string) {
+  /** 更换凭证时沿用指定的接入方式。首次接入且有多种方式时先选择。 */
+  connect(providerId: string, method?: AuthMethod) {
     const p = state.providers.find((x) => x.id === providerId)!;
-    const step: LoginStep =
-      p.auth.length > 1
-        ? {
-            kind: "choose",
-            options: [
-              {
-                id: "oauth",
-                label: "用账号登录",
-                hint: `用 ${p.name} 的订阅账号授权，不需要 API key`,
-              },
-              { id: "apiKey", label: "填 API key", hint: "按用量付费的 key" },
-            ],
-          }
-        : loginSteps(providerId, p.auth[0]!);
-    set(() => ({ login: { providerId, step, via: p.auth.length > 1 ? undefined : p.auth[0] } }));
+    const via = method ?? (p.auth.length === 1 ? p.auth[0] : undefined);
+    const step: LoginStep = via
+      ? loginSteps(providerId, via)
+      : {
+          kind: "choose",
+          options: [
+            {
+              id: "oauth",
+              label: "用账号登录",
+              hint: `用 ${p.name} 的订阅账号授权，不需要 API key`,
+            },
+            { id: "apiKey", label: "填 API key", hint: "按用量付费的 key" },
+          ],
+        };
+    set(() => ({ login: { providerId, step, via } }));
     autoFinish(providerId, step);
   },
   /** 回答接入弹窗当前这一步。API key 填 `wrong` 可以看到出错的样子。 */

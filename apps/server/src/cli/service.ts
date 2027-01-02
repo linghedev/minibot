@@ -42,7 +42,6 @@ export function serverServiceSpec(
       DATABASE_URL: env.DATABASE_URL,
       PORT: env.PORT,
       MINIBOT_HOME: env.MINIBOT_HOME ? resolve(env.MINIBOT_HOME) : undefined,
-      MINIBOT_JOIN_KEY: env.MINIBOT_JOIN_KEY,
       MINIBOT_WORKSPACE_KEY: env.MINIBOT_WORKSPACE_KEY,
       MINIBOT_URL: env.MINIBOT_URL,
       HOST: env.HOST,

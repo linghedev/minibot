@@ -22,14 +22,13 @@ export const DELIVER_PATH = "/api/runner/deliver";
 
 /**
  * 交付成功时的响应。`id` 是这份成果的 id；`fileId` 是存下的文件的 id，`preview` 是网页打开它的方式（不能预览的没有），
- * runner 据此告诉模型怎么把图片写进回复正文（`fileImageSrc`）。`fileId`、`preview` 是后来加的，旧版本的 server 不给，
- * runner 没收到时照旧只说交付了哪个文件。
+ * runner 据此告诉模型怎么把图片写进回复正文（`fileImageSrc`）。
  */
 export type DeliverResponse = {
   id: string;
   name: string;
   size: number;
-  fileId?: string;
+  fileId: string;
   preview?: FilePreview;
 };
 

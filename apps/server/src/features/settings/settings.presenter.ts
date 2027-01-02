@@ -1,18 +1,14 @@
 /**
- * 把 `settings` 表的那一行转成接口里的 `Settings`。读设置、改设置、更换加入密钥的响应都用它。
+ * 把 `settings` 表的那一行转成接口里的 `Settings`。读设置、改设置的响应都用它。
  */
 import type { Settings } from "@minibot/protocol/api";
 import type { SettingsRow } from "./settings.repository.ts";
 
 /**
- * 把设置的那一行转成接口里的 `Settings`。还没选默认模型时没有 `defaultModel`；加入密钥不来自环境变量时没有 `joinKeyFromEnv`。
- * @param extra 行里没有的：`joinKeyFromEnv` 只说明旧密钥是否来自环境变量，
- *   `serverUrl` 是机器连 server 用的地址
+ * 把设置的那一行转成接口里的 `Settings`。还没选默认模型时没有 `defaultModel`。
+ * @param extra 行里没有的：`serverUrl` 是机器连 server 用的地址
  */
-export function presentSettings(
-  row: SettingsRow,
-  extra: { joinKeyFromEnv: boolean; serverUrl: string },
-): Settings {
+export function presentSettings(row: SettingsRow, extra: { serverUrl: string }): Settings {
   return {
     ...(row.defaultModel !== null && { defaultModel: row.defaultModel }),
     ...(row.webTools && {
@@ -30,6 +26,5 @@ export function presentSettings(
     }),
     timezone: row.defaultTimezone,
     serverUrl: extra.serverUrl,
-    ...(extra.joinKeyFromEnv && { joinKeyFromEnv: true as const }),
   };
 }

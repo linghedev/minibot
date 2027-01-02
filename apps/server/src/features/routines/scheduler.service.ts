@@ -397,7 +397,7 @@ export function createScheduler(deps: SchedulerDeps) {
             ? webhookText(instruction, request)
             : instruction,
         mentionsIn: watchFailure ? "" : row.instruction,
-        ...(!watchFailure && row.mentionBotIds && { routineMentionBotIds: row.mentionBotIds }),
+        ...(!watchFailure && { routineMentionBotIds: row.mentionBotIds }),
         routineRevision: row.revision,
         fireId,
         sessionId: randomUUID(),

@@ -54,18 +54,13 @@ export function routineTargetText(target: RoutineTarget): string {
 }
 
 const ACTION_TEXT = { create: "已创建", update: "已修改", delete: "已删除" } as const;
-// 加 `routine` 字段之前存下的消息里，按 id 修改、删除的工具调用 `target` 是 id，不能当名称显示。
-const ROUTINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Bot 的 `routine` 工具调用在对话里显示成居中事件行时的文字（DESIGN.md「居中的事件行」）。
- * @returns 成功创建、修改、删除时是「已创建例行任务「每日提醒」」这样的一句；旧消息没有 `routine` 字段，
- *   `target` 是名称时写「例行任务「每日提醒」已保存」。别的工具、查看列表、还在执行、失败、只有 id 的旧消息返回
- *   `undefined`，照常显示成一行工具调用
+ * @returns 成功创建、修改、删除时是「已创建例行任务「每日提醒」」这样的一句。别的工具、查看列表、还在执行、失败的返回 `undefined`，照常显示成一行工具调用
  */
 export function routineEventText(part: Extract<Part, { kind: "tool" }>): string | undefined {
   if (part.tool !== "routine" || part.state !== "ok") return undefined;
   if (part.routine) return `${ACTION_TEXT[part.routine.action]}例行任务「${part.routine.name}」`;
-  if (part.target && !ROUTINE_ID.test(part.target)) return `例行任务「${part.target}」已保存`;
   return undefined;
 }

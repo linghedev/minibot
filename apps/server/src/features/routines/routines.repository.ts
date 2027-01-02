@@ -41,14 +41,6 @@ export async function lockRoutine(tx: Executor, id: string) {
   return row;
 }
 
-/** 启动时已锁定定义。为旧指令补接收人，不改变设备授权、计划版本或漏跑记录。 */
-export async function bindLegacyMentions(tx: Executor, id: string, mentionBotIds: string[]) {
-  await tx
-    .update(routines)
-    .set({ mentionBotIds })
-    .where(and(eq(routines.id, id), isNull(routines.mentionBotIds)));
-}
-
 /** 这个 Bot 名下的一条例行任务；不是它名下的、没有这一条时是 `undefined`。 */
 export async function findBotRoutine(
   db: Executor,
@@ -153,7 +145,7 @@ export async function findRunChat(db: Executor, runId: string): Promise<string |
 
 /**
  * 在新建和改名的事务中先锁所属 Bot，再按不区分大小写的名称查重。
- * 锁住 Bot 而非任务，第一次新建时也能串行检查，旧库的重名任务仍可以改名。
+ * 锁住 Bot 而非任务，第一次新建时也能串行检查。
  * @returns 没有时是 `undefined`
  */
 export async function lockAndFindSameName(

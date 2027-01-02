@@ -90,7 +90,7 @@ describe("时间和文字", () => {
     assert.equal(missedPlan({ ...row, cron: "0 10 * * *" }, SH, last.getTime()), undefined);
   });
 
-  test("旧库长时间停机只记一段范围，不能把不符合原表达式的旧时间当作漏跑", () => {
+  test("长时间停机只记一段范围，不能把不符合原表达式的时间当作漏跑", () => {
     const scheduledAt = new Date("2025-01-01T00:00:00Z");
     const missedThrough = new Date("2028-02-29T23:59:00Z");
     const row = {
@@ -100,8 +100,8 @@ describe("时间和文字", () => {
       cron: "* * * * *",
       onceAt: null,
       nextAt: scheduledAt,
-      nextRevision: null,
-      nextTimezone: null,
+      nextRevision: 1,
+      nextTimezone: "UTC",
     };
     assert.deepEqual(missedPlan(row, "UTC", missedThrough.getTime() + 58_500), {
       scheduledAt,

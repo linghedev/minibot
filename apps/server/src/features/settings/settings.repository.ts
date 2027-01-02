@@ -1,6 +1,6 @@
 /**
- * 全团队设置的数据库查询：`settings` 表里唯一的那一行。读、第一次启动时插入、改默认模型和默认时区、换加入密钥、
- * 退出 provider 时清掉默认模型。本功能的 `settings.service.ts`、`join-key.service.ts`、`providers.service.ts` 共用。
+ * 全团队设置的数据库查询：`settings` 表里唯一的那一行。读、第一次启动时插入、改默认模型和默认时区、
+ * 退出 provider 时清掉默认模型。本功能的 `settings.service.ts`、`providers.service.ts` 共用。
  */
 import { sql } from "drizzle-orm";
 import type { Executor } from "#core/db/client.ts";
@@ -19,7 +19,7 @@ export type SettingsChanges = {
 /** 插入那一行；已经有了时什么都不做，所以多个进程同时第一次启动也只有一行。 */
 export async function insertSettingsRow(
   db: Executor,
-  values: { joinKey: string; defaultTimezone: string },
+  values: { defaultTimezone: string },
 ): Promise<void> {
   await db.insert(settings).values(values).onConflictDoNothing();
 }
@@ -37,11 +37,6 @@ export async function findSettingsRow(
 /** 只更新传入的团队配置。`changes` 不能是空的（空的 `set` 是一条不合法的 SQL）。 */
 export async function updateSettingsRow(db: Executor, changes: SettingsChanges): Promise<void> {
   await db.update(settings).set(changes);
-}
-
-/** 换存着的加入密钥。 */
-export async function updateJoinKey(db: Executor, joinKey: string): Promise<void> {
-  await db.update(settings).set({ joinKey });
 }
 
 /**

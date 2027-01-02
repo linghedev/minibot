@@ -3,7 +3,7 @@
  * 本功能的 `bots.service.ts`（Bot 的增删改查）和 `host-bot.service.ts`（首次初始化时建主机 Bot）共用。
  * 数据库拒绝写入时的错误码（重名、外键）在这里换成 `AppError`。
  */
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { type Executor, pgErrorCode } from "#core/db/client.ts";
 import { bots, channels, machines, settings, users } from "#core/db/schema/index.ts";
 import { AppError } from "#core/errors.ts";
@@ -172,12 +172,12 @@ export async function findHostMachineId(db: Executor): Promise<string | undefine
   return host?.id;
 }
 
-/** 持有 `settings` 行锁时，把等候默认环境的 Bot 分配到已获准的主机。旧版未安排的 Bot 不受影响。 */
+/** 持有 `settings` 行锁时，把等候默认环境的 Bot 分配到已获准的主机。 */
 export async function assignDefaultWorkspace(db: Executor, machineId: string): Promise<number> {
   const rows = await db
     .update(bots)
     .set({ machineId, workspaceAssignment: "assigned" })
-    .where(eq(bots.workspaceAssignment, "default"))
+    .where(and(eq(bots.workspaceAssignment, "default"), isNull(bots.machineId)))
     .returning({ id: bots.id });
   return rows.length;
 }

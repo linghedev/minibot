@@ -121,6 +121,7 @@
 | 2026-12-29 | 断线重连后自动补读对话，持续失败时保留消息和草稿，并提供「重新同步」（C-8、6.1 节）。 |
 | 2026-12-29 | 单聊和群聊输入框移除设备选择。成员在「设备」页配置权限，Bot 按需请求操作（N-15、6.1、6.3 节）。 |
 | 2027-01-02 | 工作环境去掉强制沙盒：文件和命令以 runner 账号的权限直接执行，macOS 和 Linux 行为相同。设备文件副本移到工作区旁边。Office 引擎和个人设备操作保留系统隔离（D-6、D-7、N-5、6.1、6.3 节及风险）。 |
+| 2027-01-02 | 协议 9，不再兼容更早的数据。移除团队加入密钥、`runner --key`、未绑定站点的机器凭证、Bot 的「待启用」状态、明文检查点转换和旧记录的补齐逻辑，数据库迁移合并成一份初始结构（D-5、N-10、6.1、6.3、6.4 节）。 |
 
 ## 产品原则
 
@@ -208,7 +209,7 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 | D-2 | 部署文档说明如何安装 PostgreSQL 16+ 并建库；产品本身不提供安装数据库的命令 | P0 |
 | D-3 | server 启动时检查数据库连接与版本，失败时给出明确错误和安装指引；自动执行迁移 | P0 |
 | D-4 | 首次访问：创建第一个账号；在网页里接入一个模型（选 provider，填 API key 或用账号登录，见 M-5）并选为默认模型；完成后直接进入主机 Bot 的对话。server 上已经有可用的模型时，跳过接入这一步，只选默认模型 | P0 |
-| D-5 | 额外工作环境由部署者通过独立的 `MINIBOT_WORKSPACE_KEY` 登记，之后以本地 `machine.json` 和站点身份连接。旧远端必须同时有原凭证。团队加入密钥不能登记工作环境或授权设备。设备通过 Mac 客户端或 `minibot runner device` 接入，使用短期配对码和本机确认 | P0 |
+| D-5 | 额外工作环境由部署者通过独立的 `MINIBOT_WORKSPACE_KEY` 登记，之后以本地 `machine.json` 和站点身份连接。设备通过 Mac 客户端或 `minibot runner device` 接入，使用短期配对码和本机确认 | P0 |
 | D-6 | Server 使用 Node 22.19+。Runner 可由 Node 启动，也可使用 Bun 编译的独立文件（Linux x64、Linux arm64、macOS arm64）。Linux 支持注册工作环境的 systemd 服务。工作环境的文件和命令在 macOS 和 Linux 上直接执行，行为相同 | P0 |
 | D-7 | 进一步支持 Linux 上的 Office 和个人设备操作、Windows 和其他系统的服务注册 | P1 |
 | D-9 | 官方支持的安装方式：server 用 npm（D-1），runner 用可执行文件或 npm（D-5）。用户也可以从源码运行（克隆仓库、`pnpm install`、`pnpm build`），或者自己打包成 Docker 镜像；官方不提供镜像和 compose 文件。自己用容器跑时要知道：容器里的 Bot 只能操作容器内部 | P0 |
@@ -262,7 +263,7 @@ minibot 是面向小团队的通用 Bot 平台。每个 Bot 有名称、职责�
 | N-7 | 团队的「网页搜索与获取」可添加、编辑和移除 DeepSeek、Tavily、Exa 或自建 SearXNG。搜索和获取分别选择提供方。搜索自动选择第一项，没有配置时使用内置 Exa。SearXNG 只支持搜索。网页获取默认由工作环境直接读取 HTTP 或 HTTPS 网址。密钥只由 Server 保管和使用 | P1 |
 | N-8 | Browser Use 使用每次任务独享的本地浏览器，默认可访问本机、内网和公网，支持 HTTP、HTTPS 和 WebSocket。部署者可以限定可访问的 HTTPS 站点。可导航、读取结构、截图和切换标签页。点击、输入和文件传输须由部署者另行开放。不得复用用户的登录资料 | P1 |
 | N-9 | 在 Web 上查看每个 Bot 每天的 token 用量（数据来自 M-4） | P1 |
-| N-10 | 旧 Bot 未安排时待启用，曾绑定远端时待确认。默认环境未注册时显示暂不可用。离线和未就绪都不向其他环境改派，不补跑，不影响查看历史和编辑草稿 | P0 |
+| N-10 | 原工作环境被移除或未获授权时待确认。默认环境未注册时显示暂不可用。离线和未就绪都不向其他环境改派，不补跑，不影响查看历史和编辑草稿 | P0 |
 | N-11 | 设备只执行批准的一步。单文件读取、创建、替换、删除、磁盘检查和限定命令分别校验。本机策略限定上限。成员的持续许可只允许特定 Bot、接收对话、工作环境、模型和目录内的读取，最长 30 天。写入、删除和命令须逐次同意。操作版本、终端或接收范围变化时旧许可无效 | P0 |
 | N-12 | 设备所有者配对时可单独选择「操作 Mac 应用」，指定 1 至 5 个不同的应用 Bundle ID。只有本人在使用支持图片输入模型的 Bot 直接对话里能请求本人已开启的应用窗口。每次操作均需网页批准和 Mac 上的原生弹窗确认，确认后复核窗口，截图交给当前模型前说明数据去向。插话、撤销、过期或画面失效后不可沿用旧授权。群聊、委派、定时或 webhook 不接受电脑操作 | P0 |
 | N-13 | 部署者可按工作环境检查、安装、启停及移除托管组件。默认不安装引擎，使用时不自行下载。macOS 可用示例文档验证 Office 读写、渲染和重算。设备所有者按需安装、启用、停用和移除 `computer`。通过 `permissions computer` 单独申请系统权限，`doctor computer` 仅读取会话、能力与权限状态。缺少某项时其他工具和问答照常使用 | P0 |
@@ -462,7 +463,7 @@ Bot 是 24 小时在岗的员工：不管在哪里找它，找到的都是同一
 
 | 组件 | 形态 | 主要依赖 |
 |---|---|---|
-| 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 8 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
+| 发布物 | `@linghe28322/minibot` 提供 `server`、`runner`、`runner device`、`runner components`、`auth` 和 `reset-password`。另可编译独立 Runner，执行设备模式时使用 `minibot-runner device` | 用 `minibot --version` 核对版本，按协议 9 成套更新，升级与回退见[部署说明](../deploy.md#81-升级) |
 | `server` | Node 22.19+ | Hono 5 + `@hono/node-server`、`ws`、Drizzle ORM + `postgres`、`croner`、`yaml`（解析 `SKILL.md` 的 frontmatter，0.2 起）；模型转发用 `@earendil-works/pi-coding-agent` 里的 `ModelRuntime` |
 | `@minibot/doc` | 独立 ESM 包，在其他应用使用时运行 `pnpm --filter @minibot/doc pack:local` 生成本地安装包 | Zod、marked、fflate、@noble/hashes，阅读器按需使用 React 19 |
 | `web` | 静态文件，打进 npm 包由 server 托管 | React 19、Vite 8、TanStack Query、react-router、Tailwind 4、quickjs-wasi（隔离代码组件）；shadcn/ui 组件用到时再逐个拷入（带来 `radix-ui`、`class-variance-authority`、`clsx`、`tailwind-merge`） |
@@ -486,7 +487,7 @@ AGENTS.md                 写代码的规则：命令、注释、提交、反复
 DESIGN.md                 界面规范
 docs/architecture.md      代码结构与写法：目录、分层、zod 校验、# 别名、错误、测试、lint 守住的规定
 docs/deploy.md            启动、站点、登记工作环境、设备、凭证、系统服务、HTTPS 和升级恢复
-docs/workspace-devices/   设计、验收、升级前只读清单和恢复副本授权清理脚本
+docs/workspace-devices/   设计和验收
 apps/
   cli/                    发布的包 @linghe28322/minibot（命令 minibot）
     src/cli.ts            入口：server | runner | auth | reset-password（auth 直接转给 pi 的 `auth` 命令）
@@ -627,7 +628,7 @@ packages/
     src/index.ts          本仓库自己的 oxlint 规则，检查注释、图标及模块依赖方向
 ```
 
-本次交付为协议 8。群聊、协作和旧群迁移见[设计](../architecture/20-group-chat.md)。业务场景与暂缓范围见[产品取舍](next.md)。多台设备的执行位置与授权见[多设备架构](../architecture/18-distributed-devices.md)。设备和工作环境的目标与限制见[设计](../workspace-devices/README.md)和[验收](../workspace-devices/acceptance.md)。`.squad/` 只是开发时的任务分工，不决定产品模型和权限。下面的 0.2 验证结果仅记载当时版本。
+当前为协议 9。群聊和协作见[设计](../architecture/20-group-chat.md)。业务场景与暂缓范围见[产品取舍](next.md)。多台设备的执行位置与授权见[多设备架构](../architecture/18-distributed-devices.md)。设备和工作环境的目标与限制见[设计](../workspace-devices/README.md)和[验收](../workspace-devices/acceptance.md)。`.squad/` 只是开发时的任务分工，不决定产品模型和权限。下面的 0.2 验证结果仅记载当时版本。
 
 0.2 的七条功能（D1 ～ D7）已经实现（2026-12-18）：Bot 属于团队、换机器、没有机器，Bot 记忆的主本在 server；成果和附件（文件存在 `<数据目录>/files/`）；未读和浏览器通知；技能；连接（MCP）和凭证卡片；团队记忆由 Bot 用 `team_memory` 维护；看板。验证到的程度：
 
@@ -697,7 +698,7 @@ tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `
 
 ### 6.3 runner ↔ server 协议
 
-协议 8 通过 WebSocket 交换 JSON。`packages/protocol/src/runner/` 分别定义工作环境和设备消息，在入口校验版本和角色。网页用 `/ws` 和登录会话，检查浏览器 Origin。两类 Runner 均主动出站，远端须走 TLS。
+协议 9 通过 WebSocket 交换 JSON。`packages/protocol/src/runner/` 分别定义工作环境和设备消息，在入口校验版本和角色。网页用 `/ws` 和登录会话，检查浏览器 Origin。两类 Runner 均主动出站，远端须走 TLS。
 
 网页发送消息时省略 `deviceTargets`，Bot 按现有权限查找设备。协议仍支持带限制的请求和旧任务重试。空数组禁止设备操作，非空数组限定每台设备的 ID 和可请求能力。Server 在每一步重新核对成员、Bot、对话、模型、工作环境和设备权限。本机还要核对身份、目标和策略版本。
 
@@ -705,15 +706,14 @@ tsdown 把 Server、Runner、protocol 和 `deps.onlyBundle` 中的依赖打进 `
 
 | 原因（原文） | 什么时候 |
 |---|---|
-| 加入密钥不对 | 主机登记密钥不匹配 |
 | 工作环境未授权，请由部署者提供工作环境密钥 | 新登记或旧远端确认时缺少独立的工作环境密钥，或旧身份没有原凭证 |
 | 主机身份已变，请恢复原数据目录或迁移 Bot 工作环境 | 试图以新身份替换已有主机 |
 | 机器凭证不对 | 报的机器 id 在 server 上有，凭证对不上 |
 | server 上没有这台机器：已被移除，或者凭证不是这个 server 发的 | 带着机器凭证，但报的机器 id 在 server 上没有 |
-| 这个机器 id 已经有一台机器，要用它的机器凭证连接 | 带着加入密钥，报的机器 id 已经有一台机器 |
-| 只有 server 自己拉起的 runner 能作为主机加入 | 用团队的加入密钥加入，却带了 `--host` |
+| 这个机器 id 已经有一台机器，要用它的机器凭证连接 | 带着登记密钥，报的机器 id 已经有一台机器 |
+| 只有 server 自己拉起的 runner 能作为主机加入 | 没有主机密钥，却带了 `--host` |
 | 这台机器已经从 minibot 里移除，它的机器凭证已作废 | 旧机器身份失效。历史兼容提示，移除个人设备不影响工作环境 |
-| 协议版本不同：server 8，runner 7，请升级到配套版本 | 旧工作环境连接使用协议 8 的 Server |
+| 协议版本不同：server 9，runner 8，请升级到配套版本 | 旧工作环境连接使用协议 9 的 Server |
 | 同一台机器有了新的连接 | 同一个机器 id 又连上了一条，旧的这条被关掉 |
 
 | 方向 | 消息 | 说明 |
@@ -805,7 +805,7 @@ sequenceDiagram
 | `invites` | 邀请：随机串的哈希、谁建的、过期时间、被谁用了。7 天有效，一条只能注册一个账号 |
 | `password_resets` | 重置密码的链接：随机串的哈希、给哪个成员、谁生成的（空表示命令行生成的）、过期时间、用掉的时间、作废的时间。24 小时有效，一次性 |
 | `machines` | 工作环境的原始 ID、系统、版本、主机标记、凭证摘要、最后在线时间和 `workspace` 登记状态。上线由实时连接判断，旧记录不自动变成设备 |
-| `bots` | 全团队唯一名称、头像、职责、可选模型、思考强度（默认 `high`）、记忆、更新时间和版本 `memory_revision`。`machine_id` 和 `workspace_assignment` 区分等待默认环境、待启用及已有归属 |
+| `bots` | 全团队唯一名称、头像、职责、可选模型、思考强度（默认 `high`）、记忆、更新时间和版本 `memory_revision`。`machine_id` 和 `workspace_assignment` 区分等待默认环境和已有归属 |
 | `channels` | 单个 Bot 的对话或群聊。`restrict_users` 和 `restrict_bots` 分别指定人员与 Bot 名单规则。`auto_reply` 与 `lead_bot_id` 表示接话方式 |
 | `chat_members` | 群聊的 Bot 成员和排列顺序。清空成员不自动解除已有的范围限制 |
 | `chat_users` | 限定群的参与者或全员群里已退出的人 |
@@ -821,7 +821,7 @@ sequenceDiagram
 | `selection_usage` | 群接话模型和用量，按成员消息去重 |
 | `archived_run_usage` | 删除群聊或 Bot 时留下的执行编号、归属编号、模型、时间与 token 计数 |
 | `bot_usage_reminders` | 已开启的月度 token 提醒值，删除 Bot 时移除 |
-| `settings` | 团队记忆、模型、时区、旧加入密钥和团队助手一次性创建标记。部署者登记密钥不写入团队设置 |
+| `settings` | 团队记忆、模型、时区和团队助手一次性创建标记。部署者登记密钥不写入团队设置 |
 | `device_pairs`、`devices` | 配对码摘要和过期时间。设备绑定所有者、身份摘要和本机策略，另存共享、暂停、已启用能力、版本与撤销时间 |
 | `device_grants` | 绑定设备版本、成员或例行任务、指定工作环境、Bot、对话和资源范围，记录过期与撤销时间 |
 | `device_operations`、`device_calls` | 记录任务、调用 ID 对应的操作、范围摘要、决策版本、结果分类和时间。原始内容与私有命令不持久化到此处 |
@@ -910,7 +910,7 @@ running → succeeded | partial | failed | cancelled
 | 需要自己安装 PostgreSQL | 部署门槛高于一条命令 | 文档说明如何安装和建库；server 启动时自检，连不上时提示怎么做 |
 | 网页、附件、同事结果或技能包含误导指令 | 模型可能据此尝试错误的外部操作 | 内置规则要求不照做资料里的指令，但没有沙盒兜底，要靠低权限账号限制影响。设备授权由 Server 和本机强制校验。明示资料来源，审核团队技能和连接 |
 | Bot 被诱导经连接把 server 的密钥发出去 | 连接的地址和请求头由 Bot 定，Bot 可能被读到的内容诱导。如果请求头能引用 server 的环境变量，一条请求头就能把数据库地址、加入密钥、模型的 key 发到任意地址；跟随重定向的话，发给正常地址的凭证也会被带到别处 | 不能引用 server 的环境变量（X-4）；不跟随重定向（X-7） |
-| 工作环境登记密钥泄露 | 其他人可能注册受信环境。原团队加入密钥不再有此权力 | 使用短期、独立的部署者密钥，登记后移除。核对站点和目标环境再更换 |
+| 工作环境登记密钥泄露 | 其他人可能注册受信环境 | 使用短期、独立的部署者密钥，登记后移除。核对站点和目标环境再更换 |
 | 工作环境凭证缺少自助轮换 | 持有人可能冒充已确认工作环境 | 隔离泄漏的主机与入口，由部署者验证数据并迁移或恢复，不能丢弃原凭证自动认领 |
 | 设备文件已带回或外部操作已经执行 | 取消和撤权不能收回已经披露的内容或撤销已发生的写入 | 审批前显示明确资源、变更和结果去向。只把可共享的信息带回团队。回执缺失时先查证 |
 | 服务环境文件含敏感配置 | 安装程序会合并旧变量 | 文件权限 `0600`，安装后删除不再需要的登记密钥，再核对原身份重连 |
