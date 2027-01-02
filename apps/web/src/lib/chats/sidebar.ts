@@ -16,7 +16,7 @@ export type Preference = {
 };
 
 /** 读本机保存的分组时忽略损坏的条目，不能把任意缓存内容交给 React 渲染。 */
-export function readPreferences(raw: string | null): Map<string, Preference> {
+function readPreferences(raw: string | null): Map<string, Preference> {
   const prefs = new Map<string, Preference>();
   if (!raw) return prefs;
   try {

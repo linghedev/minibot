@@ -50,7 +50,7 @@ export function applyRead(cache: EventCache, event: Extract<ServerEvent, { type:
  * 一条新消息会不会让对话变成未读：当前成员自己发的不会，Bot 还在执行的回复（任务开始时发出的那条空回复）不会，其余都会。
  * @param meId 当前成员的 id；不知道时（还没取到登录状态）按别人发的算
  */
-export function makesUnread(message: Message, meId: string | undefined): boolean {
+function makesUnread(message: Message, meId: string | undefined): boolean {
   if (message.author.kind === "member") return message.author.id !== meId;
   if (message.run && (message.run.status === "running" || message.run.status === "lost"))
     return false;

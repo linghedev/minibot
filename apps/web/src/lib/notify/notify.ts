@@ -17,11 +17,11 @@ import { zh } from "#lib/text/spacing.ts";
 // 回复的第一段最多这么多个字。
 const SNIPPET_MAX = 80;
 /** 合并窗口的长度，毫秒。 */
-export const BURST_MS = 30_000;
+const BURST_MS = 30_000;
 /** 一个合并窗口里最多单独弹几条。 */
-export const BURST_MAX = 3;
+const BURST_MAX = 3;
 /** 合并成一条时用的 `tag`。 */
-export const SUMMARY_TAG = "minibot-more";
+const SUMMARY_TAG = "minibot-more";
 
 /**
  * 这个浏览器现在发通知的情况：`unsupported` 是没有通知接口，或不是安全上下文（用 HTTP 打开、地址不是 localhost）；

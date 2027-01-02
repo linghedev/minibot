@@ -60,7 +60,7 @@ function setDeviceConnection(next: DeviceConnection | undefined) {
 type Delta = Extract<ServerEvent, { type: "part.delta" }>;
 
 /** 把事件改进缓存并通知订阅者，同时处理「消息正在取」的那段时间。返回 `flush` 和 `stop`。 */
-export function eventSink(client: QueryClient, memberId: string | undefined) {
+function eventSink(client: QueryClient, memberId: string | undefined) {
   const documents = docNotices(client);
   const listKey = chatQueries.list().queryKey;
   const members = accountQueries.members().queryKey;

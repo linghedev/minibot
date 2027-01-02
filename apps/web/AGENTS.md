@@ -22,11 +22,11 @@ React 19、Vite、TanStack Query、react-router、Tailwind 4。有哪些页面�
   - `models/`：接入模型的弹窗、选模型、provider 列表。
   - `bots/` 管理新建、头像、群聊成员、负责人和工作环境展示。`devices/` 为设备页和对话提供同一套私有审批卡片。
   - 根目录：不属于任何领域的通用零件（状态标签、可复制的内容、Markdown、时区选择）。
-  - 只给一个组件用的纯逻辑放在它旁边的 `<组件文件名>.logic.ts`，测试是 `<组件文件名>.logic.test.ts`，如 `chat/composer.logic.ts`。`views/` 里也一样，如 `views/chat/chat-menu.logic.ts`。
+  - 只给一个组件用的纯逻辑放在它旁边的 `<组件文件名>.logic.ts`，如 `chat/composer.logic.ts`。`views/` 里也一样，如 `views/chat/chat-menu.logic.ts`。
 - `src/lib/`：不含界面的代码，不引用 `components/`、`views/`、`pages/`。
   - 根目录是全站共用的：`api.ts` 是唯一发 HTTP 请求的地方，接口用 `@minibot/protocol/api` 里 `Api` 的键指定，如 `api("PATCH /api/bots/:id", { params, body })`，参数和响应的类型由键推出；出错抛 `errors.ts` 的 `ApiFailure`（状态码加一句可以直接显示的中文），界面用 `errors.ts` 的 `errorText` 取出那句话。表单校验用 `form.ts` 的 `schemaProblem`：按 `@minibot/protocol/api` 里请求体的 schema 检查，取第一条原因，和 server 返回的一字不差。另有 `query-client.ts`、`paths.ts`、`theme.ts`、`use-action.ts`、`use-now.ts` 等。
   - 领域目录，名字和 server 的 `features/` 一致：`account/`、`bots/`、`chats/`、`devices/`、`machines/`、`files/`、`skills/`、`connections/`、`routines/`、`team-memory/`、`settings/`；另有 `notify/`（浏览器通知，server 没有对应的功能）。每个领域的 `queries.ts` 是一个 query factory（`botQueries`、`chatQueries`……）：只有键的条目（`skillQueries.all()`、`chatQueries.allMessages()`）用来分层和作废缓存，其余条目是交给 `useQuery` 的 `queryOptions`（`botQueries.list()`）；修改是同一文件里的 `useXxx()`，成功后改缓存或作废相关的键。查询键没有集中的文件，改键时注意 `lib/live/events.ts` 里 `changed` 事件对应的那张表。领域目录里别的文件是这类资源的纯函数。
-  - `live/`：`/ws` 分三层：`socket.ts` 是会重连的连接；`events.ts` 是「事件怎么改缓存」的纯函数，缓存键取自各领域的 `queries.ts`；`live.ts` 把两者接到 QueryClient。新事件的处理加在 `events.ts` 并写测试。
+  - `live/`：`/ws` 分三层：`socket.ts` 是会重连的连接；`events.ts` 是「事件怎么改缓存」的纯函数，缓存键取自各领域的 `queries.ts`；`live.ts` 把两者接到 QueryClient。新事件的处理加在 `events.ts`。网页不写自动测试，改这一层后要手动验证断线重连和换账号。
   - `text/`：和业务无关的文字处理：时间格式、中英文空格（`spacing.ts`）、Markdown、时区、shell 命令的高亮。
   - 对话：消息缓存的结构和纯函数在 `chats/messages.ts`。流式增量按帧合并、重取期间的事件重新用一遍，这两处特别处理写在 `live/live.ts` 开头的注释里，改之前先读。
   - 取数据的代码只给 `pages/` 用：`api.ts`、`query-client.ts`、各领域的 `queries.ts`、`live/`，以及会发请求或读写缓存的 hook（`chats/use-read-tracking.ts`、`notify/use-notifications.ts`、`settings/use-model-login.ts`）。`views/`、`components/` 引用它们时 lint 报错。新写这类 hook 时，把它加进 `.oxlintrc.json` 里那条规则的名单。

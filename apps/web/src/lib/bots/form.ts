@@ -21,7 +21,7 @@ export function nameProblem(taken: Iterable<string>, name: string): string | und
  * `name` 是不是已经被用了。和 server 一样不区分大小写，不算首尾的空白。
  * 最终以 server 为准（重名时 409），这里只是让人在提交之前就看到。
  */
-export function nameTaken(taken: Iterable<string>, name: string): boolean {
+function nameTaken(taken: Iterable<string>, name: string): boolean {
   const wanted = name.trim().toLowerCase();
   for (const other of taken) if (other.trim().toLowerCase() === wanted) return true;
   return false;

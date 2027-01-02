@@ -20,7 +20,7 @@ export type SocketOptions = {
 };
 
 /** 第 `attempt` 次重连前等多久（毫秒），从 0 数起：1 秒起每次翻倍，最多 30 秒。 */
-export function retryDelay(attempt: number): number {
+function retryDelay(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
 }
 

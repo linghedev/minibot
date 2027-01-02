@@ -19,7 +19,7 @@ export const usageQueries = {
 };
 
 /** 先写入服务端。成功后即使重取用量失败，当前页面仍显示已经保存的提醒。 */
-export async function saveUsageReminder(client: QueryClient, body: UsageReminder) {
+async function saveUsageReminder(client: QueryClient, body: UsageReminder) {
   await api("PUT /api/usage/reminder", { body });
   for (const botId of [undefined, body.botId]) {
     const { queryKey } = usageQueries.report({ period: "month", botId });

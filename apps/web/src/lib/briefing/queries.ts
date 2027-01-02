@@ -26,7 +26,7 @@ export const briefingQueries = {
 };
 
 /** 只关心任务和待处理的状态变化。私有设备事件已经由设备查询处理。 */
-export function affectsBriefing(event: ServerEvent) {
+function affectsBriefing(event: ServerEvent) {
   switch (event.type) {
     case "run":
       return true;

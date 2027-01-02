@@ -22,7 +22,7 @@ export function isFileDelivery(part: Extract<Part, { kind: "tool" }>) {
  * 正文里显示成图片的文件：各段文字里单独一行、地址指向 server 上文件的图片。
  * @returns 文件 id
  */
-export function inlineImageFiles(parts: readonly Part[]): ReadonlySet<string> {
+function inlineImageFiles(parts: readonly Part[]): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const part of parts) {
     // 多数回复里没有图片，先看一眼有没有这种地址，没有就不解析。

@@ -17,8 +17,3 @@ export type Thinking = z.infer<typeof thinkingSchema>;
 
 /** 新建 Bot 时使用。任务里省略 `thinking` 表示不指定强度，不能用这个值补齐。 */
 export const DEFAULT_BOT_THINKING = "high" satisfies Thinking;
-
-/** 是不是 `THINKING_LEVELS` 里的一档。别的字符串（包括 pi 的 `minimal`、`xhigh`）和非字符串都不算。 */
-export function isThinking(value: unknown): value is Thinking {
-  return thinkingSchema.safeParse(value).success;
-}

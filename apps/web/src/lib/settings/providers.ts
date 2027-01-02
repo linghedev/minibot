@@ -61,14 +61,14 @@ export function providerLogo(id: string): string | undefined {
 /**
  * 已接入的排在前面，其余保持 server 给的顺序（按名称排好的）。
  */
-export function sortProviders(providers: readonly Provider[]): Provider[] {
+function sortProviders(providers: readonly Provider[]): Provider[] {
   return providers.toSorted((a, b) => Number(b.connected) - Number(a.connected));
 }
 
 /**
  * 按提供方名称、标识或模型名筛选。用户只知道模型名时也能找到提供方。
  */
-export function filterProviders(providers: readonly Provider[], query: string): Provider[] {
+function filterProviders(providers: readonly Provider[], query: string): Provider[] {
   const wanted = query.trim().toLowerCase().replaceAll(" ", "");
   if (!wanted) return [...providers];
   const matches = (s: string) => s.toLowerCase().replaceAll(" ", "").includes(wanted);

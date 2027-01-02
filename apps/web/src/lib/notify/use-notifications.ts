@@ -132,7 +132,7 @@ async function currentChat(client: QueryClient, chatId: string, memberId: string
 }
 
 /** 按当前登录账号和最新群名单决定是否通知，必要时等加载完成或补取消息。 */
-export async function contentFor(
+async function contentFor(
   client: QueryClient,
   event: ServerEvent,
   memberId: string,
