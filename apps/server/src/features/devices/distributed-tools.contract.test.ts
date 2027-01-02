@@ -258,7 +258,7 @@ describe("工作环境请求设备浏览器、Git 和 Office", { skip: skipWitho
       });
       assert.deepEqual(
         [result.status, result.body],
-        [409, { error: "所选设备不可用，请重新选择设备。" }],
+        [409, { error: "设备不可用，请到「设备」页检查状态和权限。" }],
       );
       assert.deepEqual(await history(chatId), before);
     }

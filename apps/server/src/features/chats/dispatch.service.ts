@@ -534,7 +534,7 @@ export function createDispatcher(deps: {
           !run.endedAt,
       )
     )
-      throw new AppError("conflict", "当前任务尚未结束，请在新任务中选择设备。");
+      throw new AppError("conflict", "当前任务尚未结束，不能更改设备范围。");
     deps.checkDevices(memberId, devices, chat.botId !== null);
   }
 

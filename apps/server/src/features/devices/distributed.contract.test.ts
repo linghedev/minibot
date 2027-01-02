@@ -15,16 +15,40 @@ const computer = {
   window: "个人窗口",
   step: { kind: "observe" },
 } as const;
-const unavailable = { error: "所选设备不可用，请重新选择设备。" };
-const busy = { error: "当前任务尚未结束，请在新任务中选择设备。" };
+const unavailable = { error: "设备不可用，请到「设备」页检查状态和权限。" };
+const busy = { error: "当前任务尚未结束，不能更改设备范围。" };
 
 function ids(result: Result) {
   assert.ok(result.ok, JSON.stringify(result));
   return (JSON.parse(result.content) as { id: string }[]).map((entry) => entry.id).toSorted();
 }
 
-describe("成员发消息时为本次任务选择设备", { skip: skipWithoutDatabase }, () => {
+describe("成员消息的设备权限和任务范围", { skip: skipWithoutDatabase }, () => {
   const team = distributedTeam();
+
+  test("普通消息按设备页的设置请求操作，暂停的设备不可用，启用的操作仍需授权", async () => {
+    const { pair, start, pending, decide, owner } = team();
+    const mac = await pair();
+    const paused = await pair();
+    await mac.change(false, false, ["disk"]);
+    await paused.change(false, true);
+    const task = await start();
+    assert.equal(task.job.deviceTargets, undefined);
+    const list = await task.list();
+    assert.ok(list.ok);
+    assert.deepEqual(JSON.parse(list.content), [
+      { id: mac.id, name: mac.name, online: true, capabilities: ["disk"] },
+    ]);
+    assert.equal((await task.request(paused.id, disk)()).ok, false);
+    assert.equal((await task.request(mac.id, { action: "read", path: "订单.csv" })()).ok, false);
+    assert.equal(paused.prepares().length + mac.prepares().length, 0);
+    const result = task.request(mac.id, disk);
+    const request = await pending(await mac.ready());
+    assert.equal((await decide(request, owner, "deny")).status, 200);
+    assert.equal((await result()).ok, false);
+    assert.equal(mac.executes().length, 0);
+    await task.finish();
+  });
 
   test("选择一台不会展示或预检另一台同名设备，下一条普通消息恢复自动选择", async () => {
     const { pair, start, history, observer } = team();

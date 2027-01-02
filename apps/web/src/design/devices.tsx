@@ -15,7 +15,6 @@ import { useSearchParams } from "react-router";
 import type { DeviceDecision } from "#components/devices/request-card.tsx";
 import { DeviceApprovalsProvider } from "#components/devices/requests.tsx";
 import { Button } from "#components/ui/button.tsx";
-import { deviceChoices } from "#lib/devices/targets.ts";
 import { DeviceGrantDialog } from "#views/devices/grant-form.tsx";
 import { DevicesView } from "#views/devices/index.tsx";
 import { DeviceManagement, type OwnedDevice } from "#views/devices/manage.tsx";
@@ -246,12 +245,6 @@ function useVisibleDevices() {
       }),
     [devices, variant],
   );
-}
-
-/** 设备管理和输入框共享同一份模拟列表。更改权限或解绑后要同步更新可选目标。 */
-export function useDesignTaskDevices() {
-  const devices = useVisibleDevices();
-  return useMemo(() => ({ data: deviceChoices(devices) }), [devices]);
 }
 
 function changeStatus(id: string, status: DeviceStatus) {

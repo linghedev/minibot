@@ -505,7 +505,7 @@ export function createDeviceIdentity({
           policyWrites.has(id) ||
           !capabilities.every((value) => available.includes(value))
         )
-          throw new AppError("conflict", "所选设备不可用，请重新选择设备。");
+          throw new AppError("conflict", "设备不可用，请到「设备」页检查状态和权限。");
       }
     },
 

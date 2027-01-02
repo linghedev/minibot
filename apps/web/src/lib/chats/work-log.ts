@@ -119,6 +119,12 @@ export function delegationResult(part: ToolPart, source: Message, reply: Message
   } as const;
 }
 
+/** 第一步出现后保持展开到任务结束，避免两次工具调用之间反复收起。没有任务信息时才看步骤状态。 */
+export function workLogOpenByDefault(run: Run | undefined, steps: readonly ToolPart[]): boolean {
+  if (!run) return steps.some((step) => step.state === "running");
+  return steps.length > 0 && (run.status === "running" || run.status === "lost");
+}
+
 /** 只给仍在处理或失联的任务计时。旧消息缺少结束时间时不拿当前时刻推算。 */
 export function workDuration(run: Run, now: number): string | undefined {
   const end = run.endedAt ?? (run.status === "running" || run.status === "lost" ? now : undefined);

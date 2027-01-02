@@ -3,7 +3,6 @@
  * 以及交给 view 的操作：发送、填凭证、上传附件。
  * 消息缓存由 `/ws` 的事件保持最新（`lib/live/events.ts`），这里只把它摊平成一串交给 view。看着这个对话时标记已读（D3）也挂在这里。
  */
-import type { GroupMention, TaskDeviceTarget } from "@minibot/protocol/api";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import type { OlderMessages } from "#components/chat/chat-pane.tsx";
@@ -13,15 +12,13 @@ import { accountQueries } from "#lib/account/queries.ts";
 import { botMentionCandidate, workspaceStatus } from "#lib/bots/workspace.ts";
 import { botQueries } from "#lib/bots/queries.ts";
 import { unavailableModels } from "#lib/chats/availability.ts";
+import type { Send } from "#lib/chats/draft.ts";
 import { flattenMessages } from "#lib/chats/messages.ts";
 import { chatQueries, useRetryMessage, useSendMessage } from "#lib/chats/queries.ts";
 import { useMarkReadWhenSeen } from "#lib/chats/use-read-tracking.ts";
 import { connectionQueries, useFillSecret } from "#lib/connections/queries.ts";
-import { deviceQueries } from "#lib/devices/queries.ts";
-import { deviceChoices } from "#lib/devices/targets.ts";
 import { ApiFailure, errorText } from "#lib/errors.ts";
 import { uploadFile } from "#lib/files/queries.ts";
-import { useDeviceConnection } from "#lib/live/live.ts";
 import { settingsQueries } from "#lib/settings/queries.ts";
 import { onlinePi } from "#lib/skills/skills.ts";
 import { skillQueries, useDecideDraft } from "#lib/skills/queries.ts";
@@ -48,49 +45,29 @@ export function useConversation(chatId: string) {
   const providers = useQuery(settingsQueries.providers());
   const session = useQuery(accountQueries.session());
   const meId = session.data?.state === "signedIn" ? session.data.member.id : "";
-  const connection = useDeviceConnection();
-  const connected = !!meId && connection?.memberId === meId;
-  const devices = useQuery({
-    ...deviceQueries.list(connected ? meId : ""),
-    enabled: connected,
-    select: deviceChoices,
-  });
   const send = useSendMessage(chatId);
   const { mutateAsync: onRetry } = useRetryMessage(chatId);
   const fill = useFillSecret();
   const { mutateAsync: sendBody } = send;
   const { refetch: refetchBots } = bots;
-  const { refetch: refetchDevices } = devices;
   const refreshWorkspace = useCallback(() => refetchBots({ throwOnError: true }), [refetchBots]);
-  const onSend = useCallback(
-    async (
-      text: string,
-      attachments: string[],
-      replyTo: string | undefined,
-      clientMessageId: string,
-      deviceTargets?: TaskDeviceTarget[],
-      mentions?: GroupMention[],
-    ) => {
+  const onSend = useCallback<Send>(
+    async (text, attachments, replyTo, clientMessageId, mentions) => {
       try {
         return await sendBody({
           text,
           ...(replyTo && { replyTo }),
           ...(attachments.length > 0 && { attachments }),
-          ...(deviceTargets && { deviceTargets }),
           ...(mentions && { mentions }),
           clientMessageId,
         });
       } catch (error) {
         // 点发送到请求到达期间，工作环境可能刚断线。重新读取 Bot 状态，草稿由输入框保留。
-        if (error instanceof ApiFailure && error.status === 409) {
-          void refetchBots();
-          if (deviceTargets?.length && connection && !connection.signal.aborted)
-            void refetchDevices();
-        }
+        if (error instanceof ApiFailure && error.status === 409) void refetchBots();
         throw error;
       }
     },
-    [refetchBots, sendBody, connection, refetchDevices],
+    [refetchBots, sendBody],
   );
 
   const messages = useMemo(() => flattenMessages(query.data), [query.data]);
@@ -129,13 +106,6 @@ export function useConversation(chatId: string) {
         retry: () => void refetchDraft(),
         decide: decideDraft,
       },
-      devices: connected
-        ? {
-            data: devices.error ? undefined : devices.data,
-            error: devices.error ? errorText(devices.error) : undefined,
-            onRetry: () => void refetchDevices(),
-          }
-        : { data: undefined, error: "连接恢复后才能选择设备。" },
       onRetry,
       refreshWorkspace,
       providers: providers.data ?? [],
@@ -160,10 +130,6 @@ export function useConversation(chatId: string) {
     draftError,
     refetchDraft,
     decideDraft,
-    connected,
-    devices.data,
-    devices.error,
-    refetchDevices,
     onRetry,
     refreshWorkspace,
     bots.data,

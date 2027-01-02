@@ -63,6 +63,7 @@ export function EventLine({
 
 /**
  * 回复末尾保留执行状态和需要成员处理的结果。正常完成只在正文上方显示耗时。
+ * 重试和失联时保留工作中头像的高度，避免切换状态时整列消息上下移动。
  * @param props.showDuration 正文上方没有工作时间时，耗时跟在状态后面。
  */
 export function RunLine({
@@ -83,7 +84,7 @@ export function RunLine({
   if (run.status === "running" && run.retryAt !== undefined) {
     const seconds = Math.ceil((run.retryAt - now) / 1000);
     return (
-      <span className="px-1 text-label-md text-muted-foreground tabular-nums">
+      <span className="flex min-h-5.5 items-center px-1 text-label-md text-muted-foreground tabular-nums">
         {seconds > 0 ? `${seconds} 秒后自动重试` : "正在重试…"}
       </span>
     );
@@ -102,7 +103,7 @@ export function RunLine({
     );
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-1 px-1 text-label-sm">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-attention">
+      <div className="flex min-h-5.5 flex-wrap items-center gap-x-2 gap-y-1 text-attention">
         <BotAvatar id={botId} size={20} mood="idle" />
         <span>
           {label}

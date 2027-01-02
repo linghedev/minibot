@@ -16,7 +16,6 @@ import {
   useEffectEvent,
   useId,
   useLayoutEffect,
-  useMemo,
   useSyncExternalStore,
   useRef,
   useState,
@@ -33,9 +32,7 @@ import type { ConversationDirectory } from "./conversation.tsx";
 import { usePaths } from "#lib/paths.ts";
 import { createPortal } from "react-dom";
 import { AttachmentChip, DropOverlay } from "./attachments.tsx";
-import { TaskDevicePicker, TaskDeviceSummary } from "#components/devices/task-picker.tsx";
 import { workspaceStatus } from "#lib/bots/workspace.ts";
-import { taskDeviceProblem, taskDevices } from "#lib/devices/targets.ts";
 import { useAction } from "#lib/use-action.ts";
 import { Icon } from "#components/graphics/icon.tsx";
 import { Button } from "#components/ui/button.tsx";
@@ -123,7 +120,6 @@ export function Composer({
     reference,
     action,
     review,
-    deviceTargets,
   } = useSyncExternalStore(draft.subscribe, draft.snapshot);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -288,16 +284,11 @@ export function Composer({
       (requested &&
         dir.pi &&
         skillChoices(dir.skills ?? [], dir.pi, []).some((s) => s.name === requested)));
-  const steering = targets.some((id) => running?.has(id));
-  const choices = dir?.devices?.data;
-  const devices = useMemo(() => choices && taskDevices(choices, !!botId), [choices, botId]);
-  const deviceIssue = taskDeviceProblem(deviceTargets, devices, targets.length > 0, steering);
   const ready =
     outside === undefined &&
     !resolved?.stale &&
     !needsBot &&
     (!botId || !blocked.length) &&
-    !deviceIssue &&
     canSend(text, attached);
   const outsideBot = outside === undefined ? undefined : dir?.bots.get(outside)?.name;
   const available = targets.filter((id) => !blocked.some(({ bot }) => bot.id === id));
@@ -477,11 +468,6 @@ export function Composer({
           {error}
         </p>
       )}
-      {deviceIssue && !pending && !open && (
-        <p role="status" className="px-5 pb-2 text-label-sm text-attention wrap-anywhere">
-          {deviceIssue}
-        </p>
-      )}
       {open && active && caret !== null && (
         <ComposerSuggestions
           active={active}
@@ -536,12 +522,6 @@ export function Composer({
             </Button>
           </div>
         )}
-        <TaskDeviceSummary
-          selected={deviceTargets}
-          devices={devices}
-          disabled={pending}
-          onSelect={draft.selectDevices}
-        />
         {attached.length > 0 && (
           <ul aria-label="待发送的附件" className="flex flex-wrap gap-1.5 px-1 pt-0.5">
             {attached.map((item) => (
@@ -595,15 +575,6 @@ export function Composer({
             >
               @
             </Button>
-          )}
-          {dir?.devices && !steering && (!people || candidates.length > 0 || deviceTargets) && (
-            <TaskDevicePicker
-              source={dir.devices}
-              selected={deviceTargets}
-              devices={devices}
-              disabled={pending}
-              onSelect={draft.selectDevices}
-            />
           )}
           <textarea
             ref={area}

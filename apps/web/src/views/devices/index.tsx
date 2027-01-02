@@ -142,7 +142,7 @@ export function DevicesView({
           <div className="min-w-0 space-y-6">
             <DeviceList
               title="我的设备"
-              empty="接入自己的 Mac 后，可以在对话里选择它，让 Bot 请求读取文件、网页或操作应用。"
+              empty="接入 Mac 后，你可以在这里管理 Bot 读取文件、访问网页和操作应用的权限。"
               devices={devices.filter((device) => device.owner)}
               selectedId={selectedId}
               onSelect={onSelect}

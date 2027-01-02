@@ -1,6 +1,6 @@
 /**
  * 回复上方的工作时间。点击耗时展开整次任务的步骤，再点某一步查看命令和输出。
- * 有步骤在执行时默认展开，全部结束后默认收起。成员手动选择后沿用对话里保存的展开状态。
+ * 第一步出现后默认展开，整次任务结束后收起。成员手动选择后沿用对话里保存的展开状态。
  */
 import { useState } from "react";
 import { Link } from "react-router";
@@ -11,7 +11,12 @@ import { useExpanded } from "./session.tsx";
 import { Icon, type IconName } from "#components/graphics/icon.tsx";
 import { WorkingDots } from "#components/status.tsx";
 import { highlightShell, type ShellTokenKind } from "#lib/text/shell-highlight.ts";
-import { stepText, type ToolPart, workDuration } from "#lib/chats/work-log.ts";
+import {
+  stepText,
+  type ToolPart,
+  workDuration,
+  workLogOpenByDefault,
+} from "#lib/chats/work-log.ts";
 import { useNow } from "#lib/use-now.ts";
 import { cn } from "#lib/utils.ts";
 
@@ -116,8 +121,10 @@ export function WorkLog({
 }) {
   const now = useNow(run?.status === "running" || run?.status === "lost");
   const duration = run && workDuration(run, now);
-  const running = steps.some((step) => step.state === "running");
-  const { open, toggle } = useExpanded(`work:${messageId ?? run?.id ?? steps[0]?.id}`, running);
+  const { open, toggle } = useExpanded(
+    `work:${messageId ?? run?.id ?? steps[0]?.id}`,
+    workLogOpenByDefault(run, steps),
+  );
   const expandable = steps.length > 0 || !!run?.context || !!run?.inputs?.length;
   if (!expandable && !duration) return null;
   const label = duration ? `工作了 ${duration}` : "执行步骤";

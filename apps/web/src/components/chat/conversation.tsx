@@ -39,7 +39,6 @@ import { splitWork } from "#lib/chats/work-log.ts";
 import { replyIssue } from "#lib/chats/run-result.ts";
 import { Button } from "#components/ui/button.tsx";
 import { useAction } from "#lib/use-action.ts";
-import type { DeviceChoices } from "#lib/devices/targets.ts";
 
 /** 排对话时要查的名字。 */
 export type ConversationDirectory = {
@@ -48,7 +47,6 @@ export type ConversationDirectory = {
   group?: { joined: boolean; onStop: (runId: string) => Promise<unknown> | void };
   drafts?: import("./skill-draft.tsx").DraftReview;
   ImDraft?: ComponentType<ImDraftViewer>;
-  devices?: DeviceChoices;
   im?: ImConversation;
   providers: readonly Provider[];
   defaultModel: string | undefined;
