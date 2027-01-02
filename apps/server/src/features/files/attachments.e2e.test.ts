@@ -22,7 +22,7 @@ import { serve } from "@hono/node-server";
 import { WebSocketServer } from "ws";
 import { createModels } from "#core/llm/llm.ts";
 import { skipWithoutDatabase, useTestDatabase } from "#testing/database.ts";
-import { TEST_HOST_KEY, skipWorkspaceFiles } from "#testing/runner.ts";
+import { TEST_HOST_KEY } from "#testing/runner.ts";
 import { testDeps, type TestDeps } from "#testing/app.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-attach-e2e-"));
@@ -69,7 +69,7 @@ async function until(check: () => boolean | Promise<boolean>, ms = 15_000) {
   }
 }
 
-describe("附件的端到端流程", { skip: skipWithoutDatabase || skipWorkspaceFiles }, () => {
+describe("附件的端到端流程", { skip: skipWithoutDatabase }, () => {
   const t = useTestDatabase();
   let runner: ChildProcess | undefined;
   let closeServer: (() => void) | undefined;

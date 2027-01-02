@@ -29,14 +29,18 @@ import { mountSockets } from "#core/ws/sockets.ts";
 import { testDeps } from "#testing/app.ts";
 import { testClient } from "#testing/client.ts";
 import { useTestDatabase, skipWithoutDatabase } from "#testing/database.ts";
-import { FakeSocket, skipWorkspaceFiles, TEST_HOST_KEY } from "#testing/runner.ts";
+import { FakeSocket, TEST_HOST_KEY } from "#testing/runner.ts";
 
 const cli = fileURLToPath(new URL("../../../../cli/src/cli.ts", import.meta.url));
 const git = [
   "/Library/Developer/CommandLineTools/usr/bin/git",
   "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
 ].find((path) => existsSync(path));
-const skip = skipWithoutDatabase || skipWorkspaceFiles || (!git && "需要系统 Git");
+const supported = process.platform === "darwin" && !!process.getuid?.();
+const skip =
+  skipWithoutDatabase ||
+  (!supported && "需要非 root 的 macOS 系统隔离") ||
+  (!git && "需要系统 Git");
 const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
   fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
 const say = (text: string) => fauxAssistantMessage(fauxText(text));
@@ -179,13 +183,13 @@ describe("多台设备端到端", { skip }, () => {
         },
         ({ messages }) => {
           const delivered = JSON.stringify(messages.at(-1)).match(
-            /device\/[a-f0-9-]+\/订单\.csv/u,
+            /\/[^\s：]+\/device\/[a-f0-9-]+\/订单\.csv/u,
           )?.[0];
           return delivered ? call("read", { path: delivered }) : say("未收到文件");
         },
         ({ messages }) => {
           seen.push(JSON.stringify(messages.at(-1)));
-          return call("bash", { command: "exec /bin/cat */*/*.csv" });
+          return call("bash", { command: "cat */*/*.csv; grep -r order- ." });
         },
         ({ messages }) => {
           seen.push(JSON.stringify(messages.at(-1)));

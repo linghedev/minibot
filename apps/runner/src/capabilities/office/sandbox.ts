@@ -1,15 +1,18 @@
-/** Office 子进程只看到一次调用的临时文件和运行时。Seatbelt 策略失败时直接结束调用。 */
+/**
+ * 引擎要解析来源不明的文档，而且个人设备也用它，所以 Office 保留 macOS 的系统隔离，没有隔离时关闭。
+ * Office 子进程只看到一次调用的临时文件和运行时。Seatbelt 策略失败时直接结束调用。
+ */
 import { accessSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { dataDir } from "#machine/home.ts";
+import { officeIsolationAvailable, SANDBOX } from "#runtime/isolation.ts";
 import { runProcess } from "#runtime/process.ts";
-import { WORKSPACE_UNAVAILABLE, workspaceIsolationAvailable } from "#tools/bash.ts";
 
-const SANDBOX = "/usr/bin/sandbox-exec";
 const SHELL = "/bin/bash";
 const SYSTEM_LIBRARIES = ["/usr/lib", "/System/Library", "/private/var/db/dyld"];
 const FILE_LIMIT = 'ulimit -c 0 && ulimit -f 65536 && ulimit -t 30 && exec "$@"';
+const UNAVAILABLE = "当前环境没有可用的系统隔离，Office 功能不可用";
 let active = 0;
 
 /** 每次调用有一个只读输入目录和一个供引擎写入的临时目录，调用结束时一并删除。 */
@@ -19,7 +22,7 @@ export type OfficeScratch = { root: string; incoming: string; outgoing: string }
 export async function withOfficeScratch<T>(
   use: (scratch: OfficeScratch) => Promise<T>,
 ): Promise<T> {
-  if (!workspaceIsolationAvailable()) throw new Error(WORKSPACE_UNAVAILABLE);
+  if (!officeIsolationAvailable()) throw new Error(UNAVAILABLE);
   if (active >= 2) throw new Error("Office 正在处理其他文件，请稍后重试");
   active++;
   let root: string | undefined;
@@ -115,7 +118,7 @@ export function runOfficeProcess(options: {
   timeoutMs: number;
   maxBytes: number;
 }): Promise<string> {
-  if (!workspaceIsolationAvailable()) throw new Error(WORKSPACE_UNAVAILABLE);
+  if (!officeIsolationAvailable()) throw new Error(UNAVAILABLE);
   const {
     scratch,
     program,

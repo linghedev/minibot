@@ -84,7 +84,7 @@ function withoutPiPrefix(name: string): string {
 }
 
 /**
- * 导入的设备文件放在工作区的 device 目录，直接访问它的步骤隐藏文件名与输出。
+ * 导入的设备文件放在工作区旁边的 device 目录，直接访问它的步骤隐藏文件名与输出。
  * args 可以是原始参数或已存入工作记录的目标。缺少路径时可能是已脱敏的调用，不能重新公开结果。
  */
 export function usesDeviceCopy(name: string, args: unknown): boolean {

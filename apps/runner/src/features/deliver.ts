@@ -1,5 +1,5 @@
 /**
- * D2 成果：`deliver` 工具，把工作区的一个文件交付给团队。runner 读出文件，经 HTTP 上传给 server（`@minibot/protocol` 的
+ * D2 成果：`deliver` 工具，把一个文件交付给团队。runner 读出文件，经 HTTP 上传给 server（`@minibot/protocol` 的
  * `DELIVER_PATH`，任务令牌鉴权，上限 `FILE_MAX_BYTES`）；server 存下并在回复里加一张成果卡片。
  *
  * 能在本地判断的错误（不是普通文件、读不了、超过上限）不发给 server，直接抛给模型，并写明怎么办（目录先打包、太大的压缩或拆开）。
@@ -9,7 +9,6 @@
  */
 import { basename, extname } from "node:path";
 import { readWorkspaceFile } from "#machine/workspace.ts";
-import { workspaceIsolationAvailable } from "#tools/bash.ts";
 import {
   DELIVER_PATH,
   type DeliverResponse,
@@ -74,18 +73,16 @@ const tooLarge = (size: number) =>
   `文件有 ${formatSize(size)}，超过了 ${formatSize(FILE_MAX_BYTES)} 的上限。可以先压缩（如 gzip、zip），或者拆成几个文件分别交付，也可以只交付其中要紧的部分`;
 
 /**
- * 读出工作区里要交付的普通文件；超过上限、越界或打不开时抛错。
+ * 读出要交付的普通文件；超过上限或打不开时抛错。
  */
 export async function readDeliverable(botId: string, path: string, signal?: AbortSignal) {
-  const file = await readWorkspaceFile(botId, path, FILE_MAX_BYTES, undefined, signal).catch(
+  const file = await readWorkspaceFile(botId, path, FILE_MAX_BYTES, signal).catch(
     (error: Error) => {
       if (error.message.includes("是一个目录"))
         throw new Error(
           `${path} 是一个目录，不能直接交付。先打包成一个文件（如 tar czf 名称.tar.gz -C 上级目录 目录名）`,
           { cause: error },
         );
-      if (error.message.includes("No such file"))
-        throw new Error(`${path} 不存在`, { cause: error });
       throw error;
     },
   );
@@ -99,7 +96,7 @@ const parameters = {
     path: {
       type: "string",
       description:
-        "要交付的文件在工作区的路径。相对路径以 Bot 工作区为起点。必须是一个普通文件：目录要先打包成一个文件",
+        "要交付的文件路径。相对路径以 Bot 工作区为起点。必须是一个普通文件：目录要先打包成一个文件",
     },
     note: {
       type: "string",
@@ -116,7 +113,7 @@ const parameters = {
 export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): ToolDef {
   return {
     name: "deliver",
-    description: `把工作区的一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，也能在侧栏和这个 Bot 的「资料库」里找到。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
+    description: `把一个文件交付给团队：文件会上传到 server，在对话里显示成一张文件卡片，成员可以直接预览（文本、Markdown、图片、网页）和下载，也能在侧栏和这个 Bot 的「资料库」里找到。单个文件最多 ${formatSize(FILE_MAX_BYTES)}；目录要先打包成一个文件，太大的先压缩或拆开。一次任务里可以交付多个文件，每个文件调用一次。`,
     parameters,
     async execute(params, signal, toolCallId) {
       const path = typeof params.path === "string" ? params.path.trim() : "";
@@ -160,5 +157,5 @@ export function deliverTool(ctx: Pick<FeatureContext, "serverUrl" | "job">): Too
 
 /** 成果这条功能：每个任务一个 `deliver` 工具。 */
 export const deliverFeature: Feature = {
-  tools: (ctx) => (workspaceIsolationAvailable() ? [deliverTool(ctx)] : []),
+  tools: (ctx) => [deliverTool(ctx)],
 };

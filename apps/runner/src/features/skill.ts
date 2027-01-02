@@ -24,7 +24,6 @@ import {
   prepareWorkspace,
   writeWorkspaceResource,
 } from "#machine/workspace.ts";
-import { WORKSPACE_UNAVAILABLE, workspaceIsolationAvailable } from "#tools/bash.ts";
 import { readReference, skillBody } from "#skills/builtin.ts";
 import type { ToolDef } from "#tools/shared.ts";
 
@@ -50,7 +49,7 @@ export async function readSkillFolder(
   async function walk(dir: string, prefix: string, depth: number) {
     if (depth > 64 || directories++ > SKILL_FILES_MAX)
       throw new Error("技能的目录数量或嵌套层数超过上限");
-    const entries = await listWorkspaceDirectory(botId, dir, signal);
+    const entries = await listWorkspaceDirectory(botId, dir);
     for (const { name, kind } of entries) {
       const rel = prefix ? `${prefix}/${name}` : name;
       const full = join(dir, name);
@@ -59,10 +58,10 @@ export async function readSkillFolder(
         if (name !== ".git") await walk(full, rel, depth + 1);
         continue;
       }
-      if (kind !== "file") throw new Error(`${rel} 不是单链接的普通文件`);
+      if (kind !== "file") throw new Error(`${rel} 不是普通文件`);
       if (files.length >= SKILL_FILES_MAX)
         throw new Error(`文件超过 ${SKILL_FILES_MAX} 个，一条技能最多这么多`);
-      const file = await readWorkspaceFile(botId, full, SKILL_FILE_MAX_BYTES, undefined, signal);
+      const file = await readWorkspaceFile(botId, full, SKILL_FILE_MAX_BYTES, signal);
       if (!file.data)
         throw new Error(
           `${rel} 有 ${(file.size / MB).toFixed(1)} MB，单个文件最多 ${SKILL_FILE_MAX_BYTES / MB} MB`,
@@ -159,7 +158,7 @@ const parameters = {
       type: "string",
       enum: ["reference", "use", "list", "install", "draft", "remove", "move"],
       description:
-        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出团队和你自己安装的成员技能；install 把当前工作区内的一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；draft 把已验证的流程写成待成员确认的文字草案，需 name、description、inputs、steps、exceptions、example；remove 删除一条；move 改归属",
+        "reference 读取内置参考文件；use 取用一条成员技能（取回全部文件，给出 SKILL.md 正文和目录）；list 列出团队和你自己安装的成员技能；install 把一个文件夹装成技能（同名同归属的已经有了就覆盖，修改技能就是改完再装一次）；draft 把已验证的流程写成待成员确认的文字草案，需 name、description、inputs、steps、exceptions、example；remove 删除一条；move 改归属",
     },
     name: { type: "string", description: "use、draft、remove、move 必填：技能的名称" },
     description: { type: "string", maxLength: 1024 },
@@ -170,7 +169,7 @@ const parameters = {
     path: {
       type: "string",
       description:
-        "reference 必填：内置技能列出的 references/ 文件路径；install 必填：技能文件夹在工作区的路径。文件夹名要和 SKILL.md 里的 name 相同，最外层要有 SKILL.md",
+        "reference 必填：内置技能列出的 references/ 文件路径；install 必填：技能文件夹的路径。文件夹名要和 SKILL.md 里的 name 相同，最外层要有 SKILL.md",
     },
     owner: {
       type: "string",
@@ -190,7 +189,6 @@ export async function getMemberSkill(
   asked?: OwnerArg,
   signal?: AbortSignal,
 ) {
-  if (!workspaceIsolationAvailable()) throw new Error(WORKSPACE_UNAVAILABLE);
   const auth = { authorization: `Bearer ${ctx.job.token}` };
   async function fetchSkill(owner: OwnerArg) {
     const url = `${ctx.serverUrl}${SKILL_PATH}/${encodeURIComponent(name)}?owner=${owner}`;
@@ -242,7 +240,7 @@ export function skillTool(ctx: FeatureContext): ToolDef {
   const auth = { authorization: `Bearer ${ctx.job.token}` };
   async function install(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
     const path = text(p.path);
-    if (!path) throw new Error("install 需要 path：技能文件夹在工作区的路径");
+    if (!path) throw new Error("install 需要 path：技能文件夹的路径");
     const files = await readSkillFolder(ctx.job.bot.id, path, signal);
     const bundle: SkillBundle = {
       folder: basename(path),
@@ -278,7 +276,7 @@ export function skillTool(ctx: FeatureContext): ToolDef {
     return `已取用技能 ${name}（${ownerText(owner)}），文件都在 ${dir}：
 ${list}
 
-照下面 SKILL.md 的正文去做。正文里提到的文件路径相对上面这个目录，需要时用 read 读；要运行 Bash 脚本可用 Bash 内建命令 source。文件是只读副本，要改技能就先复制到工作区，改完再 install。
+照下面 SKILL.md 的正文去做。正文里提到的文件路径相对上面这个目录，需要时用 read 读；脚本用 bash 执行。这里是下载的副本，要改技能就先复制到工作区，改完再 install。
 
 ---- SKILL.md 正文 ----
 ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`;
@@ -287,18 +285,7 @@ ${md ? skillBody(md.content.toString("utf8")).trim() : "（没有 SKILL.md）"}`
   return {
     name: "skill",
     description: "读取内置参考文件，或取用和维护 server 上的成员技能。技能文件由当前 Bot 读取。",
-    parameters: workspaceIsolationAvailable()
-      ? parameters
-      : {
-          ...parameters,
-          properties: {
-            ...parameters.properties,
-            action: {
-              ...parameters.properties.action,
-              enum: ["reference", "list", "draft", "remove", "move"],
-            },
-          },
-        },
+    parameters,
     async execute(params, signal, toolCallId) {
       const action = params.action;
       if (action === "draft") {

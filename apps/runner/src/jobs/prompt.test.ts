@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Job } from "@minibot/protocol";
 import { loadFiles } from "#skills/files.ts";
-import { workspaceIsolationAvailable } from "#tools/bash.ts";
 
 // 提示词里有数据目录下的路径，它在模块加载时就定了：先设好再引入，快照才不随机器变。
 process.env.MINIBOT_HOME = "/home/team/.minibot";
@@ -72,25 +71,8 @@ test("模型看到的全部固定文字和快照一致：改了提示词或工�
     `==== 工具 ====\n\n${tools.join("\n\n")}`,
     `==== 压缩上下文 ====\n\n${SUMMARY_PROMPT}`,
   ].join("\n\n")}\n`;
-  if (process.env.UPDATE_PROMPT) {
-    assert.ok(workspaceIsolationAvailable(), "请在支持工作区文件工具的机器上生成完整快照");
-    writeFileSync(SNAPSHOT, now);
-  }
-  const expected = readFileSync(SNAPSHOT, "utf8");
-  if (workspaceIsolationAvailable()) return assert.equal(now, expected);
-  // 不支持本地工具时，保留同一份快照，在预期结果中移除禁用的操作。
-  const limited = expected.replace(
-    /^### (\w+)\n\n([^\n]+)\n\n(\{[\s\S]*?^\})\n\n/gm,
-    (block: string, name: string, desc: string, json: string) => {
-      if (["bash", "read", "write", "edit", "deliver"].includes(name)) return "";
-      const schema = JSON.parse(json);
-      if (name === "doc") delete schema.properties.path;
-      if (name === "skill")
-        schema.properties.action.enum = ["reference", "list", "draft", "remove", "move"];
-      return `### ${name}\n\n${desc}\n\n${JSON.stringify(schema, null, 2)}\n\n`;
-    },
-  );
-  assert.equal(now, limited);
+  if (process.env.UPDATE_PROMPT) writeFileSync(SNAPSHOT, now);
+  assert.equal(now, readFileSync(SNAPSHOT, "utf8"));
 });
 
 test("普通工作环境不声明可选工具，已启用时才向模型公开", () => {

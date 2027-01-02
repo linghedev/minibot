@@ -8,7 +8,7 @@ Run one server for one trusted team. It serves the web app and API, opens Postgr
 
 ## New installation
 
-Use a dedicated non-root OS account. The server needs Node.js 22.19+ and PostgreSQL 16+. A source build also needs Git and pnpm 12.23.0. Linux supports ordinary chat. Workspace file operations, shell commands and device execution require a supported macOS sandbox running under a non-root account. A model provider may charge for requests.
+Use a dedicated non-root OS account. The server needs Node.js 22.19+ and PostgreSQL 16+. A source build also needs Git and pnpm 12.23.0. Workspace file tools and shell commands run directly on macOS and Linux with all permissions of the Runner's OS account, without a sandbox. The host Runner shares the server's account, so bot commands can read server credentials. Register a workspace on another machine to keep them apart. Office components and device operations require macOS and a non-root account. A model provider may charge for requests.
 
 ### Prepare PostgreSQL
 
@@ -201,7 +201,7 @@ The device starts out private. Sharing allows team requests. The owner reviews t
 
 Before sending a message, choose Use devices (使用设备) to limit that task to particular capabilities on up to eight devices. Workspace only (仅工作环境) disables device requests for the task. Retrying rechecks the same selection. Selection and sharing still require the owner's authorization. Messages from external groups cannot request device operations.
 
-The bot can use `read` to inspect approved file copies in the workspace's `device/` directory. The workspace blocks `bash` access to this directory.
+The bot can use `read` to inspect approved file copies in the `device/` directory next to the workspace. Searches inside the workspace do not reach it, and steps that access it directly stay out of the shared log.
 
 You can allow `git` for local status, the last 20 commits and up to 100 local branches, or `office` for a text summary of a document up to 4 MiB. Enable Office on the device first. The summary covers at most the first 20 DOCX paragraphs, the first 20 PPTX slides or cells A1:H20 of the first XLSX worksheet. The `command` capability only supports `df -h .`, `uname -m`, `uname -s`, `date -u`, `sw_vers -productVersion` and `true` with fixed arguments.
 

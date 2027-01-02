@@ -1,14 +1,14 @@
 /**
- * read 读取工作区内的文本，当前任务的记忆和日志按各自的绝对路径额外授权。
+ * read 读取本机的文本文件，相对路径从 Bot 工作区开始。
  */
 import { readWorkspaceFile } from "#machine/workspace.ts";
 import type { ToolDef } from "./shared.ts";
 
 /** 文本大小有上限；没有读全文件时，结果末尾写明总行数和实际范围。 */
-export function readTool(botId: string, sessionId: string): ToolDef {
+export function readTool(botId: string): ToolDef {
   return {
     name: "read",
-    description: "读取工作区内的文本文件。可以用 offset（从 1 开始的行号）和 limit 分段读。",
+    description: "读取文本文件。可以用 offset（从 1 开始的行号）和 limit 分段读。",
     parameters: {
       type: "object",
       properties: {
@@ -19,17 +19,8 @@ export function readTool(botId: string, sessionId: string): ToolDef {
       required: ["path"],
     },
     async execute(params, signal) {
-      const file = await readWorkspaceFile(
-        botId,
-        String(params.path),
-        20 * 1024 * 1024,
-        {
-          kind: "read",
-          sessionId,
-        },
-        signal,
-      );
-      if (!file.data) throw new Error("文本文件超过 20 MB，请先在工作区拆分成小文件");
+      const file = await readWorkspaceFile(botId, String(params.path), 20 * 1024 * 1024, signal);
+      if (!file.data) throw new Error("文本文件超过 20 MB，用 bash 只取需要的部分");
       const lines = file.data.toString("utf8").split("\n");
       const start = Math.max(1, Number(params.offset ?? 1));
       const end = Math.min(lines.length, start - 1 + Number(params.limit ?? 2000));

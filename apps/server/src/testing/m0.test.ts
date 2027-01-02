@@ -27,7 +27,6 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { WebSocketServer } from "ws";
 import { type CallSource, createHub, type JobState } from "#core/hub/hub.ts";
-import { skipWorkspaceFiles } from "./runner.ts";
 import { createModels, findJobModel, streamHandler } from "#core/llm/llm.ts";
 
 const home = mkdtempSync(join(tmpdir(), "minibot-m0-"));
@@ -196,7 +195,7 @@ const state = (id: string) => hub.job(id) ?? ended.get(id);
 const finished = (id: string) => () => ended.has(id);
 const lastText = (id: string) => state(id)?.parts.findLast((p) => p.kind === "text");
 
-test("两个 Bot 并发执行，插话和停止生效", { skip: skipWorkspaceFiles }, async () => {
+test("两个 Bot 并发执行，插话和停止生效", async () => {
   const a = start("bot-a", "[A] 写文件");
   const b = start("bot-b", "[B] 跑命令");
   const c = start("bot-c", "[C] 跑很久");
@@ -239,30 +238,26 @@ test("同一会话的下一个任务带着之前的上下文", async () => {
   assert.deepEqual(lastText(other), { kind: "text", text: "看到 1 条任务" });
 });
 
-test(
-  "Bot 写的记忆在任务结束时上报，下一个任务的提示词里带着它",
-  { skip: skipWorkspaceFiles },
-  async () => {
-    const id = start("bot-m", "[M] 记一下");
-    await until(finished(id));
-    assert.equal(state(id)?.status, "succeeded", state(id)?.error);
-    assert.deepEqual(memories, [["bot-m", "老板喜欢简短的回复"]]);
+test("Bot 写的记忆在任务结束时上报，下一个任务的提示词里带着它", async () => {
+  const id = start("bot-m", "[M] 记一下");
+  await until(finished(id));
+  assert.equal(state(id)?.status, "succeeded", state(id)?.error);
+  assert.deepEqual(memories, [["bot-m", "老板喜欢简短的回复"]]);
 
-    // 下一个任务带着 server 存下的主本，没改就不再报回。
-    const next = start("bot-m", "[M2] 还记得吗", "t9", "老板喜欢简短的回复");
-    await until(finished(next));
-    assert.deepEqual(lastText(next), { kind: "text", text: "记得" });
-    assert.equal(memories.length, 1);
+  // 下一个任务带着 server 存下的主本，没改就不再报回。
+  const next = start("bot-m", "[M2] 还记得吗", "t9", "老板喜欢简短的回复");
+  await until(finished(next));
+  assert.deepEqual(lastText(next), { kind: "text", text: "记得" });
+  assert.equal(memories.length, 1);
 
-    // 主本在 server（D1）：这台机器上从没写过记忆的 Bot（刚换过来），下发的记忆写成本地文件，系统提示词里带着它。
-    const moved = start("bot-n", "[M2] 还记得吗", "t10", "老板喜欢简短的回复");
-    await until(finished(moved));
-    assert.deepEqual(lastText(moved), { kind: "text", text: "记得" });
-    const written = join(home, "bots", "bot-n", "memory.md");
-    assert.equal(readFileSync(written, "utf8"), "老板喜欢简短的回复");
-    assert.equal(memories.length, 1);
-  },
-);
+  // 主本在 server（D1）：这台机器上从没写过记忆的 Bot（刚换过来），下发的记忆写成本地文件，系统提示词里带着它。
+  const moved = start("bot-n", "[M2] 还记得吗", "t10", "老板喜欢简短的回复");
+  await until(finished(moved));
+  assert.deepEqual(lastText(moved), { kind: "text", text: "记得" });
+  const written = join(home, "bots", "bot-n", "memory.md");
+  assert.equal(readFileSync(written, "utf8"), "老板喜欢简短的回复");
+  assert.equal(memories.length, 1);
+});
 
 test("Bot 调用 routine：server 的处理函数收到参数，Bot 看到它返回的内容", async () => {
   const id = start("bot-r", "[R] 以后每个工作日 9 点巡检", "t-routine");

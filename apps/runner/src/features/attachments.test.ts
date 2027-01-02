@@ -1,28 +1,17 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import {
-  mkdir,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { workspaceIsolationAvailable } from "#tools/bash.ts";
 import type { JobAttachment, JobModel } from "@minibot/protocol";
 
 // 数据目录在模块加载时确定，先设好再导入。
 const home = mkdtempSync(join(tmpdir(), "minibot-attach-"));
 process.env.MINIBOT_HOME = home;
 after(() => rm(home, { recursive: true, force: true }));
-const skip = !workspaceIsolationAvailable();
 const attachments = join(home, "bots", "b1", "workspace-resources", "attachments");
 const { describeAttachments, formatSize, localNames, planCleanup, receiveAttachments, safeName } =
   await import("./attachments.ts");
@@ -140,68 +129,56 @@ const att = (id: string, name: string, body: Buffer, mime = "text/plain", messag
   return { id, messageId, name, size: body.length, mime };
 };
 
-test(
-  "receiveAttachments 下载到 attachments/<消息 id>/，同名的都在，失败的照常说明",
-  { skip },
-  async () => {
-    const list = [
-      att("f1", "错误 日志.log", Buffer.from("502 Bad Gateway")),
-      att("f2", "错误 日志.log", Buffer.from("第二份")),
-      att("f3", "../escape.txt", Buffer.from("x")),
-      { id: "gone", messageId: "msg1", name: "gone.log", size: 3, mime: "text/plain" },
-    ];
-    const out = await receiveAttachments("b1", url, "tok", textModel, list);
-    const dir = await realpath(join(attachments, "msg1"));
-    assert.deepEqual((await readdir(dir)).toSorted(), ["f1", "f2", "f3"]);
-    assert.equal(await readFile(join(dir, "f1", "错误 日志.log"), "utf8"), "502 Bad Gateway");
-    assert.equal(await readFile(join(dir, "f2", "错误 日志 (2).log"), "utf8"), "第二份");
-    assert.equal(await readFile(join(dir, "f3", ".._escape.txt"), "utf8"), "x");
-    assert.ok(out.text.includes(`- ${join(dir, "f1", "错误 日志.log")}（15 B，text/plain）`));
-    assert.match(
-      out.text,
-      /「gone\.log」没有拿到：没有这个附件，或者它不在这次任务的附件里。需要的话请成员重新发送。/,
-    );
-    assert.deepEqual(out.images, []);
-  },
-);
+test("receiveAttachments 下载到 attachments/<消息 id>/，同名的都在，失败的照常说明", async () => {
+  const list = [
+    att("f1", "错误 日志.log", Buffer.from("502 Bad Gateway")),
+    att("f2", "错误 日志.log", Buffer.from("第二份")),
+    att("f3", "../escape.txt", Buffer.from("x")),
+    { id: "gone", messageId: "msg1", name: "gone.log", size: 3, mime: "text/plain" },
+  ];
+  const out = await receiveAttachments("b1", url, "tok", textModel, list);
+  const dir = await realpath(join(attachments, "msg1"));
+  assert.deepEqual((await readdir(dir)).toSorted(), ["f1", "f2", "f3"]);
+  assert.equal(await readFile(join(dir, "f1", "错误 日志.log"), "utf8"), "502 Bad Gateway");
+  assert.equal(await readFile(join(dir, "f2", "错误 日志 (2).log"), "utf8"), "第二份");
+  assert.equal(await readFile(join(dir, "f3", ".._escape.txt"), "utf8"), "x");
+  assert.ok(out.text.includes(`- ${join(dir, "f1", "错误 日志.log")}（15 B，text/plain）`));
+  assert.match(
+    out.text,
+    /「gone\.log」没有拿到：没有这个附件，或者它不在这次任务的附件里。需要的话请成员重新发送。/,
+  );
+  assert.deepEqual(out.images, []);
+});
 
-test(
-  "receiveAttachments 同一条消息的两个任务同时来：只下载一次，共用文件；已经有了的不再下载",
-  { skip },
-  async () => {
-    const list = [att("shared", "a.log", Buffer.from("shared"), "text/plain", "msg2")];
-    const [a, b] = await Promise.all([
-      receiveAttachments("b1", url, "tok", textModel, list),
-      receiveAttachments("b1", url, "tok", textModel, list),
-    ]);
-    assert.equal(a.text, b.text);
-    assert.equal(hits.get("shared"), 1);
-    await receiveAttachments("b1", url, "tok", textModel, list);
-    assert.equal(hits.get("shared"), 1);
-  },
-);
+test("receiveAttachments 同一条消息的两个任务同时来：只下载一次，共用文件；已经有了的不再下载", async () => {
+  const list = [att("shared", "a.log", Buffer.from("shared"), "text/plain", "msg2")];
+  const [a, b] = await Promise.all([
+    receiveAttachments("b1", url, "tok", textModel, list),
+    receiveAttachments("b1", url, "tok", textModel, list),
+  ]);
+  assert.equal(a.text, b.text);
+  assert.equal(hits.get("shared"), 1);
+  await receiveAttachments("b1", url, "tok", textModel, list);
+  assert.equal(hits.get("shared"), 1);
+});
 
-test(
-  "receiveAttachments 图片：模型支持时给图片内容，不支持时只给路径并说明",
-  { skip },
-  async () => {
-    const list = [att("img", "截图.png", PNG, "image/png", "msg3")];
-    const seen = await receiveAttachments("b1", url, "tok", imageModel, list);
-    assert.deepEqual(seen.images, [{ mime: "image/png", data: PNG.toString("base64") }]);
-    assert.match(seen.text, /图片内容已经一并给你看了/);
-    const blind = await receiveAttachments("b1", url, "tok", textModel, list);
-    assert.deepEqual(blind.images, []);
-    assert.match(blind.text, /你现在用的模型看不了图片，只给了路径/);
-    assert.match(blind.text, /换一个支持图片的模型/);
-    // 消息 id 不安全的不下载。
-    const bad = await receiveAttachments("b1", url, "tok", textModel, [
-      { ...list[0]!, messageId: "../x" },
-    ]);
-    assert.match(bad.text, /没有拿到：消息 id 含有不允许的字符/);
-  },
-);
+test("receiveAttachments 图片：模型支持时给图片内容，不支持时只给路径并说明", async () => {
+  const list = [att("img", "截图.png", PNG, "image/png", "msg3")];
+  const seen = await receiveAttachments("b1", url, "tok", imageModel, list);
+  assert.deepEqual(seen.images, [{ mime: "image/png", data: PNG.toString("base64") }]);
+  assert.match(seen.text, /图片内容已经一并给你看了/);
+  const blind = await receiveAttachments("b1", url, "tok", textModel, list);
+  assert.deepEqual(blind.images, []);
+  assert.match(blind.text, /你现在用的模型看不了图片，只给了路径/);
+  assert.match(blind.text, /换一个支持图片的模型/);
+  // 消息 id 不安全的不下载。
+  const bad = await receiveAttachments("b1", url, "tok", textModel, [
+    { ...list[0]!, messageId: "../x" },
+  ]);
+  assert.match(bad.text, /没有拿到：消息 id 含有不允许的字符/);
+});
 
-test("receiveAttachments 顺带清掉 7 天没动过的附件目录", { skip }, async () => {
+test("receiveAttachments 顺带清掉 7 天没动过的附件目录", async () => {
   // 清理一小时最多一次，前面的用例已经清过；这里换一个新的模块实例来测。
   const stale = join(attachments, "stale");
   await mkdir(stale, { recursive: true });
@@ -217,16 +194,8 @@ test("receiveAttachments 顺带清掉 7 天没动过的附件目录", { skip }, 
   assert.ok(left.includes("msg1") && left.includes("msg4"));
 });
 
-test("附件路径按 Bot 隔离，预置的缓存链接无法重定向下载", { skip }, async () => {
-  const marker = join(home, "attachment-marker");
-  await writeFile(marker, "NO");
-  const list = [att("cached", "x.txt", Buffer.from("OK"), "text/plain", "msg-link")];
-  const planted = join(attachments, "msg-link", "cached");
-  await mkdir(planted, { recursive: true });
-  await symlink(marker, join(planted, "x.txt"));
-  const blocked = await receiveAttachments("b1", url, "tok", textModel, list);
-  const allowed = await receiveAttachments("b2", url, "tok", textModel, list);
-  assert.match(blocked.text, /没有拿到/);
-  assert.match(allowed.text, /bots\/b2\/workspace-resources/);
-  assert.equal(await readFile(marker, "utf8"), "NO");
+test("附件按 Bot 分开保存", async () => {
+  const list = [att("own", "x.txt", Buffer.from("OK"), "text/plain", "msg-own")];
+  const out = await receiveAttachments("b2", url, "tok", textModel, list);
+  assert.match(out.text, /bots\/b2\/workspace-resources/);
 });

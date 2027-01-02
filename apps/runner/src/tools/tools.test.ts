@@ -1,35 +1,29 @@
 import assert from "node:assert/strict";
-import {
-  link,
-  lstat,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { createServer } from "node:net";
+import { chmod, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { workspaceIsolationAvailable } from "./bash.ts";
 import { truncate } from "./shared.ts";
 
 const home = await mkdtemp(join(tmpdir(), "minibot-tools-"));
 process.env.MINIBOT_HOME = home;
 after(() => rm(home, { recursive: true, force: true }));
 const { workspaceTools } = await import("./tools.ts");
-const { importDeviceFile, workspaceDir, workspaceResourcesDir, writeWorkspaceResource } =
+const { importDeviceFile, workspaceDir, writeWorkspaceResource } =
   await import("#machine/workspace.ts");
 const dir = workspaceDir("alpha");
-const tool = (name: string, botId = "alpha") =>
-  workspaceTools(botId, "s1").find((t) => t.name === name)!;
-const skip = !workspaceIsolationAvailable();
+const tool = (name: string, botId = "alpha") => workspaceTools(botId).find((t) => t.name === name)!;
+const alive = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    // 进程已经不在。
+    return false;
+  }
+};
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
-test("bash 返回输出，退出码不为 0 时抛错", { skip }, async () => {
+test("bash 返回输出，退出码不为 0 时抛错", async () => {
   assert.equal(await tool("bash").execute({ command: "echo 你好" }), "你好\n");
   await assert.rejects(
     tool("bash").execute({ command: "echo 坏了; exit 3" }),
@@ -37,17 +31,53 @@ test("bash 返回输出，退出码不为 0 时抛错", { skip }, async () => {
   );
 });
 
-test("bash 禁止创建子进程，停止会结束命令", { skip }, async () => {
-  await assert.rejects(tool("bash").execute({ command: "sleep 30 & wait" }), /fork/);
-  const abort = new AbortController();
-  const started = Date.now();
-  const run = tool("bash").execute({ command: "exec /bin/sleep 30" }, abort.signal);
-  setTimeout(() => abort.abort(), 250);
-  await assert.rejects(run, /已停止/);
-  assert.ok(Date.now() - started < 5000);
+test("bash 能用管道和子进程，在工作区里执行，用得到本机的程序", async () => {
+  const bash = tool("bash");
+  assert.equal(await bash.execute({ command: "printf 'b\\na\\n' | sort | head -1" }), "a\n");
+  assert.equal(String(await bash.execute({ command: "pwd -P" })).trim(), await realpath(dir));
+  const node = `${quote(process.execPath)} -p '20 + 22'`;
+  assert.equal(await bash.execute({ command: node }), "42\n");
+  assert.equal(await bash.execute({ command: "true" }), "（没有输出）");
 });
 
-test("edit 只替换唯一的一处，不唯一或找不到时抛错", { skip }, async () => {
+test("bash 停止和超时会结束整个进程组，保留已有的输出", async () => {
+  const abort = new AbortController();
+  const started = Date.now();
+  const run = tool("bash").execute(
+    { command: "sleep 30 & echo $! > child.pid; echo 开始; wait" },
+    abort.signal,
+  );
+  setTimeout(() => abort.abort(), 1000);
+  await assert.rejects(run, /开始[\s\S]*已停止/);
+  const pid = Number(await readFile(join(dir, "child.pid"), "utf8"));
+  assert.ok(pid > 0);
+  // 被结束的进程要等系统回收，才查不到。
+  for (let i = 0; i < 50 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50));
+  assert.ok(!alive(pid));
+  await assert.rejects(tool("bash").execute({ command: "sleep 30", timeout: 1 }), /超时（1 秒）/);
+  assert.ok(Date.now() - started < 10_000);
+});
+
+test("bash 正常结束后不等后台进程，也不结束它", async () => {
+  const started = Date.now();
+  const out = String(await tool("bash").execute({ command: "sleep 20 & echo $!" }));
+  const pid = Number(out);
+  try {
+    assert.ok(Date.now() - started < 10_000);
+    assert.ok(alive(pid));
+  } finally {
+    process.kill(pid, "SIGKILL");
+  }
+});
+
+test("bash 输出过长时保留开头和结尾", async () => {
+  const command = `${quote(process.execPath)} -e 'process.stdout.write("头" + "x".repeat(5e6) + "尾")'`;
+  const out = String(await tool("bash").execute({ command }));
+  assert.ok(out.startsWith("头") && out.endsWith("尾"));
+  assert.match(out, /省略 \d+ 个字节/);
+  assert.ok(out.length < 2.1 * 1024 * 1024);
+});
+test("edit 只替换唯一的一处，不唯一或找不到时抛错", async () => {
   const file = join(dir, "a.conf");
   await tool("write").execute({ path: file, content: "port=80\nhost=a\nhost=b\n" });
   await tool("edit").execute({ path: file, oldText: "port=80", newText: "port=$&8080" });
@@ -59,7 +89,7 @@ test("edit 只替换唯一的一处，不唯一或找不到时抛错", { skip },
   );
 });
 
-test("同一个文件上并行的几次 edit 都生效，不会互相覆盖", { skip }, async () => {
+test("同一个文件上并行的几次 edit 都生效，不会互相覆盖", async () => {
   const file = join(dir, "b.conf");
   await tool("write").execute({ path: file, content: "listen 9090;\nsize 200m;\nname a;\n" });
   await Promise.all([
@@ -70,7 +100,7 @@ test("同一个文件上并行的几次 edit 都生效，不会互相覆盖", { 
   assert.equal(await readFile(file, "utf8"), "listen 8080;\nsize 50m;\nname b;\n");
 });
 
-test("工作区跨工具和任务复用，同名的另一个 Bot 文件独立", { skip }, async () => {
+test("工作区跨工具和任务复用，同名的另一个 Bot 文件独立", async () => {
   const path = "sub/临时.txt";
   await Promise.all([
     tool("write").execute({ path, content: "1\n2\n3" }),
@@ -81,218 +111,69 @@ test("工作区跨工具和任务复用，同名的另一个 Bot 文件独立", 
     /^2\n\n（共 3 行，以上是第 2–2 行）/,
   );
   assert.equal(await tool("read", "beta").execute({ path }), "4\n5\n6");
-  assert.equal(await tool("bash").execute({ command: `exec /bin/cat ${quote(path)}` }), "1\n2\n3");
+  assert.equal(await tool("bash").execute({ command: `cat ${quote(path)}` }), "1\n2\n3");
 });
 
-test("命令拒绝跨 Bot、宿主凭证、控制端口和宿主进程访问", { skip }, async (t) => {
-  const fixtures = [
-    join(home, "machine.json"),
-    join(home, "pi", "auth.json"),
-    join(workspaceDir("beta"), "marker"),
-  ];
-  for (const file of fixtures) {
-    await mkdir(join(file, ".."), { recursive: true });
-    await writeFile(file, "PRIVATE_MARKER");
-    await assert.rejects(
-      tool("bash").execute({ command: `exec /bin/cat ${quote(file)}` }),
-      /permitted/,
-    );
-  }
-  let connections = 0;
-  const server = createServer((socket) => {
-    connections++;
-    socket.destroy();
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  t.after(() => server.close());
-  const port = (server.address() as { port: number }).port;
-  await assert.rejects(
-    tool("bash").execute({ command: `echo forbidden > /dev/tcp/127.0.0.1/${port}` }),
-  );
-  assert.equal(connections, 0);
-  t.mock.method(process as typeof process & { getuid: () => number }, "getuid", () => 0);
-  assert.deepEqual(workspaceTools("alpha", "s1"), []);
-});
-
-test("命令进程不继承凭证，不能检查宿主进程或申请非工作区写入", { skip }, async () => {
-  process.env.MINIBOT_SANDBOX_FIXTURE = "INHERITED_MARKER";
+test("命令不继承 runner 的 MINIBOT_ 设置", async () => {
+  process.env.MINIBOT_TEST_SECRET = "INHERITED_MARKER";
   try {
-    assert.equal(
-      await tool("bash").execute({ command: 'printf "%s" "${MINIBOT_SANDBOX_FIXTURE:-clean}"' }),
-      "clean",
-    );
+    const command = 'printf "%s" "${MINIBOT_TEST_SECRET:-clean}"';
+    assert.equal(await tool("bash").execute({ command }), "clean");
   } finally {
-    delete process.env.MINIBOT_SANDBOX_FIXTURE;
+    delete process.env.MINIBOT_TEST_SECRET;
   }
-  await assert.rejects(tool("bash").execute({ command: `kill -0 ${process.pid}` }), /permitted/);
-  await assert.rejects(tool("bash").execute({ command: "exec /bin/ps -E -p " + process.pid }));
-  await assert.rejects(
-    tool("bash").execute({ command: `printf 'no' > ${quote(join(home, "machine.json"))}` }),
-  );
-  assert.equal(await readFile(join(home, "machine.json"), "utf8"), "PRIVATE_MARKER");
 });
 
-test("Bash 与文件工具都拒绝越界链接，资源只读，日志仅开放当前会话", { skip }, async () => {
-  const bot = join(home, "bots", "alpha");
-  const marker = join(bot, "memory.md");
-  await writeFile(marker, "MEMORY");
-  await mkdir(join(bot, "sessions"));
-  await writeFile(join(bot, "sessions/s1.jsonl"), "ACTIVE_LOG");
-  await writeFile(join(bot, "sessions/s2.jsonl"), "PRIVATE_LOG");
-  await symlink(marker, join(dir, "alias"));
-  await assert.rejects(tool("read").execute({ path: "alias" }), /无法打开普通文件/);
-  await assert.rejects(
-    tool("write").execute({ path: "alias", content: "changed" }),
-    /无法打开普通文件/,
-  );
-  await assert.rejects(tool("bash").execute({ command: "exec /bin/cat alias" }), /permitted/);
-  await assert.rejects(tool("bash").execute({ command: "echo changed > alias" }), /permitted/);
-  assert.equal(await tool("read").execute({ path: marker }), "MEMORY");
-  await tool("edit").execute({ path: marker, oldText: "MEMORY", newText: "UPDATED" });
-  assert.equal(await readFile(marker, "utf8"), "UPDATED");
-  assert.equal(await tool("read").execute({ path: join(bot, "sessions/s1.jsonl") }), "ACTIVE_LOG");
-  await assert.rejects(tool("read").execute({ path: join(bot, "sessions/s2.jsonl") }), /超出/);
-  await assert.rejects(
-    tool("write").execute({ path: join(bot, "sessions/s1.jsonl"), content: "changed" }),
-    /超出/,
-  );
-  const resource = await writeWorkspaceResource(
-    "alpha",
-    "skills/helper.sh",
-    Buffer.from("echo data"),
-  );
-  assert.equal(await tool("read").execute({ path: resource }), "echo data");
-  assert.equal(await tool("bash").execute({ command: `source ${quote(resource)}` }), "data\n");
-  await assert.rejects(
-    tool("bash").execute({ command: `echo changed > ${quote(resource)}` }),
-    /permitted/,
-  );
-  await assert.rejects(
-    tool("read", "beta").execute({
-      path: join(workspaceResourcesDir("alpha"), "skills/helper.sh"),
-    }),
-    /超出/,
-  );
+test("文件工具能读写工作区以外的路径，改写时保留权限和链接", async () => {
+  const outside = join(home, "service.conf");
+  const alias = join(dir, "alias.conf");
+  await writeFile(outside, "port=80\n");
+  await chmod(outside, 0o640);
+  await symlink(outside, alias);
+  assert.equal(await tool("read").execute({ path: outside }), "port=80\n");
+  await tool("edit").execute({ path: "alias.conf", oldText: "80", newText: "8080" });
+  assert.equal(await readFile(outside, "utf8"), "port=8080\n");
+  assert.equal((await stat(outside)).mode & 0o777, 0o640);
+  await assert.rejects(tool("read").execute({ path: "nope" }), /nope 不存在/);
+  await assert.rejects(tool("read").execute({ path: home }), /是一个目录/);
 });
 
-test("硬链接不会被读写，目录替换期间不会接触外部文件", { skip }, async () => {
-  const botId = "links";
-  const work = workspaceDir(botId);
-  await mkdir(work, { recursive: true });
-  const outside = join(home, "outside");
-  await mkdir(outside);
-  await writeFile(join(outside, "file"), "OUTSIDE");
-  await link(join(outside, "file"), join(work, "hard"));
-  await assert.rejects(tool("read", botId).execute({ path: "hard" }), /单链接/);
-  await assert.rejects(tool("write", botId).execute({ path: "hard", content: "LEAK" }), /单链接/);
-  await assert.rejects(tool("bash", botId).execute({ command: "exec /bin/cat hard" }), /硬链接/);
-  await rm(join(work, "hard"));
-  const flip = join(work, "flip");
-  await mkdir(flip);
-  await writeFile(join(flip, "file"), "INSIDE");
-  const swap = (async () => {
-    let replaced = 0;
-    for (let i = 0; i < 30; i++) {
-      const old = join(work, "old-" + i);
-      await rename(flip, old);
-      // 写入工具允许新建缺失的父目录，两个替换间隙都可能已经有了新的工作区目录。
-      try {
-        await symlink(outside, flip);
-      } catch (error) {
-        assert.equal((error as NodeJS.ErrnoException).code, "EEXIST");
-        assert.ok((await lstat(flip)).isDirectory());
-        continue;
-      }
-      replaced++;
-      await rm(flip);
-      try {
-        await rename(old, flip);
-      } catch (error) {
-        assert.match((error as NodeJS.ErrnoException).code ?? "", /^(EEXIST|ENOTEMPTY)$/);
-        assert.ok((await lstat(flip)).isDirectory());
-      }
-    }
-    assert.ok(replaced > 0);
-  })();
-  const reads = Promise.allSettled(
-    Array.from({ length: 8 }, () => tool("read", botId).execute({ path: "flip/file" })),
-  );
-  const writes = Promise.allSettled(
-    Array.from({ length: 8 }, () =>
-      tool("write", botId).execute({ path: "flip/file", content: "INSIDE" }),
-    ),
-  );
-  const [results] = await Promise.all([reads, swap, writes]);
-  for (const result of results) {
-    if (result.status === "fulfilled") assert.equal(result.value, "INSIDE");
-    else assert.doesNotMatch(String(result.reason), /OUTSIDE/);
-  }
-  await symlink(outside, join(work, "escaped"));
-  await assert.rejects(tool("read", botId).execute({ path: "escaped/file" }));
-  await assert.rejects(tool("write", botId).execute({ path: "escaped/file", content: "LEAK" }));
-  assert.equal(await readFile(join(outside, "file"), "utf8"), "OUTSIDE");
+test("读命名管道时报错，不会一直等", { timeout: 10_000 }, async () => {
+  await tool("bash").execute({ command: "mkfifo pipe" });
+  await assert.rejects(tool("read").execute({ path: "pipe" }), /不是普通文件/);
+  await rm(join(dir, "pipe"));
 });
 
-test("设备文件原子创建，相同重传复用，拒绝不同内容或借链接写入", { skip }, async () => {
+test("下载的脚本保留可执行位，可以直接运行", async () => {
+  const script = Buffer.from("#!/bin/sh\necho data\n");
+  const path = await writeWorkspaceResource("alpha", "skills/helper.sh", script, true);
+  assert.equal(await tool("bash").execute({ command: quote(path) }), "data\n");
+  await assert.rejects(writeWorkspaceResource("alpha", "../x", script), /资源路径无效/);
+});
+
+test("设备文件原子创建，相同重传复用，不同内容不覆盖", async () => {
   const data = Buffer.from("已授权数据");
   const path = await importDeviceFile("alpha", "op1", "数据.csv", data);
-  assert.equal(path, "device/op1/数据.csv");
+  assert.equal(path, join(home, "bots", "alpha", "device", "op1", "数据.csv"));
   assert.equal(await importDeviceFile("alpha", "op1", "数据.csv", data), path);
   assert.equal(await tool("read").execute({ path }), data.toString());
   await assert.rejects(
     importDeviceFile("alpha", "op1", "数据.csv", Buffer.from("不同")),
     /内容不同/,
   );
-  const where = join(dir, path);
-  await rm(where);
-  await symlink(join(home, "machine.json"), where);
-  await assert.rejects(importDeviceFile("alpha", "op1", "数据.csv", data), /无法打开普通文件/);
-  assert.equal(await readFile(join(home, "machine.json"), "utf8"), "PRIVATE_MARKER");
+  assert.equal(await readFile(path, "utf8"), data.toString());
+});
+
+test("在工作区里搜索碰不到设备副本", async () => {
+  await importDeviceFile("alpha", "op2", "私人.txt", Buffer.from("synthetic-private-content"));
+  const found = await tool("bash").execute({
+    command: "grep -r synthetic-private-content . || true; find . -name '私人*'",
+  });
+  assert.equal(found, "（没有输出）");
 });
 
 test("truncate 保留开头和结尾", () => {
   const out = truncate(`${"a".repeat(50)}${"b".repeat(50)}`, 30);
   assert.ok(out.startsWith("a".repeat(10)) && out.endsWith("b".repeat(20)));
   assert.match(out, /省略 70 个字符/);
-});
-
-test("Bash 不能列出、读取或改写设备副本，其他工作区文件仍可使用", { skip }, async () => {
-  const botId = "device-scope";
-  const work = workspaceDir(botId);
-  const name = "synthetic-private-name.csv";
-  const content = "synthetic-private-content";
-  await mkdir(join(work, "DEVICE"), { recursive: true });
-  const path = await importDeviceFile(botId, "op1", name, Buffer.from(content));
-  await writeFile(join(work, "public.txt"), "合成普通文件");
-  await symlink(path, join(work, "alias"));
-  await symlink("device/op1", join(work, "directory-alias"));
-  await symlink("directory-alias/" + name, join(work, "nested-alias"));
-  await symlink("public.txt", join(work, "public-alias"));
-  const bash = (command: string) => tool("bash", botId).execute({ command });
-  for (const command of [
-    "printf '%s\n' device/*/*",
-    "exec /bin/ls -la device",
-    "exec /bin/ls -la DEVICE",
-    "exec /usr/bin/find . -type f",
-    'folder=device; exec /bin/cat "$folder"/op1/*',
-    "exec /bin/cat alias",
-    "exec /bin/ls -l alias",
-    "exec /bin/ls -l nested-alias",
-    "exec /bin/ls -l directory-alias/",
-    'set -- device/op1/*; printf changed > "$1"',
-    "exec /bin/cp -R device output",
-  ]) {
-    try {
-      const output = await bash(command);
-      assert.doesNotMatch(String(output), new RegExp(name + "|" + content));
-    } catch (error) {
-      if (error instanceof assert.AssertionError) throw error;
-      assert.doesNotMatch(String(error), new RegExp(name + "|" + content));
-    }
-  }
-  assert.equal(await tool("read", botId).execute({ path }), content);
-  assert.equal(await bash("exec /bin/cat public.txt"), "合成普通文件");
-  assert.equal(await bash("exec /bin/cat public-alias"), "合成普通文件");
-  assert.match(String(await bash("exec /bin/ls -l public-alias")), /public-alias -> public.txt/);
-  await assert.rejects(lstat(join(work, "output", "op1", name)), { code: "ENOENT" });
 });

@@ -1,115 +1,121 @@
 /**
- * 在可信的 macOS 手段可用时才启动隔离子进程。Seatbelt 拒绝派生进程，所以取消时只需结束启动的这一个进程。
+ * `bash` 工具：以 runner 所在账号的权限在本机直接执行命令，工作目录是 Bot 的工作区。macOS 和 Linux 行为相同。
+ * 命令启动的后台进程在命令正常结束后继续运行，停止和超时会结束整个进程组。
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
-import { join } from "node:path";
+import { prepareWorkspace } from "#machine/workspace.ts";
+import type { ToolDef } from "./shared.ts";
 
-const SANDBOX = "/usr/bin/sandbox-exec";
-const PERL = "/usr/bin/perl";
+const OUTPUT_BYTES = 2 * 1024 * 1024;
+const HEAD_BYTES = Math.floor(OUTPUT_BYTES / 3);
+const DEFAULT_TIMEOUT = 120;
+const MAX_TIMEOUT = 3600;
+const BACKGROUND_GRACE_MS = 250;
 
-/** 当前进程是否可以尝试启用隔离。启动或策略校验失败时由工具直接报错。 */
-export function workspaceIsolationAvailable(): boolean {
-  if (process.platform !== "darwin" || !process.getuid?.() || !process.geteuid?.()) return false;
-  try {
-    accessSync(SANDBOX, constants.X_OK);
-    accessSync(PERL, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
+// runner 自己的设置可能含密钥，不传给命令。
+function commandEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("MINIBOT_")),
+  );
 }
 
-/** 缺少受支持的系统隔离时给模型的说明。 */
-export const WORKSPACE_UNAVAILABLE = "当前工作环境没有可用的系统隔离，文件和命令工具不可用";
-
-/** 为 Seatbelt 生成路径过滤器，路径通过参数传入，不拼进策略源码。 */
-export function sandboxPaths(kind: "literal" | "subpath", paths: readonly string[], offset = 0) {
-  return paths.map((_, index) => `(${kind} (param "PATH_${kind}_${offset + index}"))`).join(" ");
-}
-
-/** 启动参数只接受可信调用方生成的策略、可执行路径和工作目录。外部数据仅交给已隔离的进程。 */
-export async function runSandboxProcess(options: {
-  profile: string;
-  literals: readonly string[];
-  subpaths: readonly string[];
-  program: string;
-  args: string[];
-  cwd: string;
-  input?: string;
-  outputBytes: number;
-  timeoutMs: number;
-  keepOutputTail?: boolean;
-  signal?: AbortSignal | undefined;
-}): Promise<string> {
-  if (!workspaceIsolationAvailable()) throw new Error(WORKSPACE_UNAVAILABLE);
-  options.signal?.throwIfAborted();
+function run(command: string, cwd: string, seconds: number, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
-    const { literals, subpaths, cwd, signal } = options;
-    const parameters = [
-      ...literals.flatMap((value, i) => ["-D", `PATH_literal_${i}=${value}`]),
-      ...subpaths.flatMap((value, i) => ["-D", `PATH_subpath_${i}=${value}`]),
-    ];
-    const child = spawn(
-      SANDBOX,
-      ["-p", options.profile, ...parameters, options.program, ...options.args],
-      {
-        cwd,
-        env: { HOME: cwd, PATH: "/usr/bin:/bin", LC_ALL: "C", TMPDIR: join(cwd, ".tmp") },
-        detached: true,
-        stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-      },
-    );
-    let reason = "";
+    // detached 让命令自成一个进程组，停止时能连同它启动的子进程一起结束。
+    const child = spawn("bash", ["-lc", command], {
+      cwd,
+      env: commandEnv(),
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    // 只留开头和最近的输出，命令输出再多也不会占满内存。
     const head: Buffer[] = [];
     let kept = 0;
     let tail = Buffer.alloc(0);
     let dropped = 0;
-    const stop = (message: string) => {
-      reason ||= message;
-      child.kill("SIGKILL");
-    };
     function collect(chunk: Buffer) {
-      const headMax = options.keepOutputTail
-        ? Math.floor(options.outputBytes / 3)
-        : options.outputBytes;
-      const take = Math.min(chunk.length, headMax - kept);
+      const take = Math.min(chunk.length, HEAD_BYTES - kept);
       if (take) {
         head.push(chunk.subarray(0, take));
         kept += take;
       }
-      const rest = chunk.subarray(take);
-      if (!rest.length) return;
-      if (!options.keepOutputTail) {
-        stop("输出超过上限");
-        return;
-      }
-      const output = Buffer.concat([tail, rest]);
-      const skip = Math.max(0, output.length - (options.outputBytes - headMax));
+      if (take === chunk.length) return;
+      const output = Buffer.concat([tail, chunk.subarray(take)]);
+      const skip = Math.max(0, output.length - (OUTPUT_BYTES - HEAD_BYTES));
       dropped += skip;
       tail = output.subarray(skip);
     }
-    child.stdout!.on("data", collect);
-    child.stderr!.on("data", collect);
-    child.stdin?.on("error", () => {
-      // 子进程先退出时输入管道会关闭，退出事件提供实际原因。
-    });
-    child.stdin?.end(options.input);
+    child.stdout.on("data", collect);
+    child.stderr.on("data", collect);
+
+    let reason = "";
+    function stop(why: string) {
+      reason ||= why;
+      if (child.pid === undefined) return;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // 进程组已经退出。
+      }
+    }
     const onAbort = () => stop("已停止");
     signal?.addEventListener("abort", onAbort, { once: true });
-    if (signal?.aborted) onAbort();
-    const timer = setTimeout(() => stop("超时"), options.timeoutMs);
-    child.once("error", reject);
-    child.once("close", (code, exitSignal) => {
+    const timer = setTimeout(() => stop(`超时（${seconds} 秒）`), seconds * 1000);
+    let grace: NodeJS.Timeout | undefined;
+    function finish() {
       clearTimeout(timer);
+      clearTimeout(grace);
       signal?.removeEventListener("abort", onAbort);
+    }
+    child.once("exit", () => {
+      clearTimeout(timer);
+      // 后台进程可能还占着输出管道，不关掉就等不到 close。
+      grace = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, BACKGROUND_GRACE_MS);
+    });
+    child.once("error", (error) => {
+      finish();
+      reject(error);
+    });
+    child.once("close", (code, exitSignal) => {
+      finish();
       const omitted = dropped ? `\n…（省略 ${dropped} 个字节）…\n` : "";
-      const output = Buffer.concat(head, kept).toString() + omitted + tail.toString();
-      if (reason)
-        reject(new Error(`隔离进程${reason}${options.keepOutputTail ? "\n" + output : ""}`));
+      const output = Buffer.concat(head).toString() + omitted + tail.toString();
+      if (reason) reject(new Error(`${output}\n\n命令${reason}`.trim()));
       else if (code !== 0)
-        reject(new Error(`${output.trim()}\n退出码 ${code ?? exitSignal}`.trim()));
-      else resolve(output);
+        reject(new Error(`${output.trim()}\n\n退出码 ${code ?? exitSignal}`.trim()));
+      else resolve(output || "（没有输出）");
     });
   });
+}
+
+/** 退出码不为 0、超时和被停止时抛错，错误信息带着已有的输出。 */
+export function bashTool(botId: string): ToolDef {
+  return {
+    name: "bash",
+    description:
+      "在工作环境这台机器上用 bash 执行命令，工作目录是 Bot 工作区。返回标准输出和标准错误，过长时只保留开头和结尾。退出码不为 0 时算失败。要留在后台的进程用 & 启动，并把输出重定向到文件。",
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "要执行的命令" },
+        timeout: {
+          type: "number",
+          description: `超时秒数，默认 ${DEFAULT_TIMEOUT}，最多 ${MAX_TIMEOUT}`,
+        },
+      },
+      required: ["command"],
+    },
+    // 同一轮里先写文件再执行时，要等前面的工具做完。
+    policy: { execution: "sequential", replay: "never", visibility: "public" },
+    async execute(params, signal) {
+      const { work } = await prepareWorkspace(botId);
+      signal?.throwIfAborted();
+      const timeout = Number(params.timeout);
+      const seconds = timeout > 0 ? Math.min(timeout, MAX_TIMEOUT) : DEFAULT_TIMEOUT;
+      return run(String(params.command), work, seconds, signal);
+    },
+  };
 }

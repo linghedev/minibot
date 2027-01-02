@@ -10,7 +10,7 @@
 
 - **版本要配套。** 用本次源码构建 Server 和 Runner，或使用协议匹配、来自同一标签的发布物。文中的 `node apps/cli/dist/cli.mjs` 在全局安装后可写成 `minibot`。
 - **runner 的可执行文件可以下载**：在 [GitHub 的发布页](https://github.com/linghedev/minibot/releases)，Linux x64、Linux arm64、macOS（Apple 芯片）各一个文件（[4.3](#43-方式二可执行文件机器上不用装-node)）。
-- **可用平台。** 本次在 Apple 芯片的 macOS 上验证了工作区文件、命令和设备操作。Linux 构建可用于问答等无需本地文件的任务，相关本地工具保持关闭。systemd 服务文件和参数有测试，未实际安装到 Linux 主机。
+- **可用平台。** 工作环境的文件和命令在 macOS 和 Linux 上都能用。Office 组件和个人设备操作只支持 macOS。systemd 服务文件和参数有测试，未实际安装到 Linux 主机。
 - **用订阅账号登录模型没有走到底**：只验证到「去浏览器授权」那一步。用 API key 接入是完整验证过的，建议先用 API key。
 - **授权范围。** 所有成员都能使用团队 Bot，查看对话和成果。设备所有者单独决定允许哪些操作。请只接纳可信成员，使用非 root 专用账号。部署者、Server 和管理数据的 Runner 进程均须可信。webhook 地址、连接凭证、工作区和备份需要单独保护。
 
@@ -502,7 +502,9 @@ Home Assistant 的 `ENTITIES` 用逗号分隔实体编号，ntfy 的 `TOPIC` 应
 
 Server 自动启动主机 Runner。创建 Bot 时只要名称，无需先接入个人设备。普通问答和例行任务由工作环境 Runner 执行。个人电脑合盖不影响在另一台常开主机上的日报。
 
-文件和命令目前只在通过检查的非 root macOS 进程开放。工作区依赖系统的 `/usr/bin/sandbox-exec` 和 `/usr/bin/perl`，设备文件操作依赖系统 Ruby 和 Fiddle，命令另受 Seatbelt 限制。缺少必要条件时关闭相关能力。Linux 可运行不依赖本地文件或命令的任务。不要为启用工具而提权。
+Bot 在工作环境里直接读写文件、执行命令，macOS 和 Linux 相同，没有沙盒，权限就是 Runner 所在系统账号的全部权限。主机 Runner 和 Server 用同一个账号，所以 Bot 的命令能读到 Server 的配置、数据库地址和模型凭证。请用非 root 的专用账号运行。不希望 Bot 接触 Server 所在的机器时，在另一台机器上登记[额外工作环境](#42-额外工作环境)，把 Bot 安排过去。
+
+Office 组件需要非 root 的 macOS，依赖系统的 `/usr/bin/sandbox-exec` 和 `/usr/bin/perl`。设备文件操作依赖系统 Ruby 和 Fiddle，命令另受 Seatbelt 限制。缺少必要条件时只关闭对应能力。
 
 ### 4.2 额外工作环境
 
@@ -638,7 +640,7 @@ minibot runner device --server https://bot.example.com \
 
 发送消息前点输入框旁的「使用设备」。默认「自动选择」允许 Bot 按现有权限查找设备。「仅工作环境」禁止请求个人设备。也可以勾选最多 8 台电脑，分别指定本次可请求的操作。例如在办公 Mac 选 Git，在仓库 Mac 选 Office。选择不会跳过审批，插话不能改派，重试仍需重新核对原来的范围。设备掉线或拒绝后不会自动改用其他电脑。
 
-外部群消息不能发起设备操作。设备读取的文件副本保存在 Bot 工作区的 `device/` 目录。Bot 可以用 `read` 读取获准的副本，工作环境的 `bash` 无权访问该目录。
+外部群消息不能发起设备操作。设备读取的文件副本保存在 Bot 工作区旁边的 `device/` 目录。Bot 用 `read` 读取获准的副本，在工作区里搜索碰不到它们，直接访问该目录的步骤不写进共享记录。
 
 | 本机能力 | 允许的操作 |
 | --- | --- |
@@ -721,7 +723,7 @@ minibot runner components status
 
 #### Office 编辑和渲染
 
-两项都需要[支持隔离的工作环境](#41-默认工作环境)。编辑需要带 `venv` 和 `pip` 的 Python 3，建议使用 3.11 或 3.12。渲染需要 Node 22.19 或更新版本以及 npm，即使 Runner 使用 Bun 独立可执行文件也是如此。`--npm` 指向 `npm-cli.js` 或它的符号链接。只安装需要的部分。
+两项都需要[非 root 的 macOS 工作环境](#41-默认工作环境)。编辑需要带 `venv` 和 `pip` 的 Python 3，建议使用 3.11 或 3.12。渲染需要 Node 22.19 或更新版本以及 npm，即使 Runner 使用 Bun 独立可执行文件也是如此。`--npm` 指向 `npm-cli.js` 或它的符号链接。只安装需要的部分。
 
 ```sh
 minibot runner components install office --python "$(command -v python3)"
@@ -749,7 +751,7 @@ minibot runner components enable browser
 minibot runner components status
 ```
 
-使用 [browser-use 1.0.12](https://pypi.org/project/browser-use/1.0.12/) 连接专用 Chromium。每次任务新建临时用户目录，不连接个人浏览器或继承登录状态。仅浏览时只放行 `GET`、`HEAD` 和 `OPTIONS` 请求，禁用点击、输入和文件传输。确需这些操作时配置 `MINIBOT_BROWSER_ACTIONS=1` 并重启。上传可能把工作区文件发给网页，下载只写入获准的工作区。文件操作仍受工作区隔离条件限制。
+使用 [browser-use 1.0.12](https://pypi.org/project/browser-use/1.0.12/) 连接专用 Chromium。每次任务新建临时用户目录，不连接个人浏览器或继承登录状态。仅浏览时只放行 `GET`、`HEAD` 和 `OPTIONS` 请求，禁用点击、输入和文件传输。确需这些操作时配置 `MINIBOT_BROWSER_ACTIONS=1` 并重启。上传可能把工作区文件发给网页，下载写入 Bot 工作区。
 
 默认由 Chromium 直接访问 HTTP、HTTPS 和 WebSocket，包括工作环境本机、内网和使用代理的站点。若要限定浏览器访问范围，可设置 `MINIBOT_BROWSER_ORIGINS=https://example.org,https://static.example.org:8443`。显式设置后，浏览器只访问列出的 HTTPS 站点，停用明文 HTTP 和 WebSocket。站点不带路径、末尾斜线、查询、账号、通配符或默认端口。子域、跨站跳转、资源域名和非标准端口要逐个列出。此变量只限定工作环境浏览器，网页直接获取和搜索服务各自使用上述网页设置。
 

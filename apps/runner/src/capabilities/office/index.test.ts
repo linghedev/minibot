@@ -1,22 +1,12 @@
 /** 在独立的临时数据目录验证 Office 能力及其系统隔离。 */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import {
-  chmod,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { officeArgsSchema, officeConversions } from "@minibot/protocol";
+import { officeIsolationAvailable } from "#runtime/isolation.ts";
 import { runProcess } from "#runtime/process.ts";
-import { workspaceIsolationAvailable } from "#tools/bash.ts";
 import { officeFixture as fixture, zipOfficeFixture } from "./fixture.ts";
 
 const temporary = await mkdtemp("/tmp/minibot-office-test-");
@@ -30,7 +20,7 @@ const { inspectOfficeArchive } = await import("./files.ts");
 const { installedPath, runOfficeProcess, withOfficeScratch } = await import("./sandbox.ts");
 const { storeWorkspaceOutput, workspaceDir, writeWorkspaceResource } =
   await import("#machine/workspace.ts");
-const skip = !workspaceIsolationAvailable();
+const skip = !officeIsolationAvailable();
 const botId = "office-test";
 const sessionId = "s1";
 const python = process.env.MINIBOT_TEST_OFFICE_PYTHON;
@@ -270,9 +260,6 @@ test(
       });
       assert.match(JSON.stringify(await run({ op: "read", path: copy.path })), /周报终稿/);
       assert.deepEqual(await readFile(attachment), bytes);
-      const link = join(workspaceDir(botId), `${randomUUID()}.docx`);
-      await symlink(attachment, link);
-      await assert.rejects(run({ op: "read", path: link }), /无法打开普通文件/);
       const workbook = await run({
         op: "create",
         format: "xlsx",

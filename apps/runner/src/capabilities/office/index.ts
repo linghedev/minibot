@@ -1,6 +1,6 @@
 /** Office 能力负责工作区授权、文件检查和成果导入。适配器只收到当前调用的临时文件。 */
 import { writeFile } from "node:fs/promises";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { join } from "node:path";
 import {
   FILE_MAX_BYTES,
   officeExtension,
@@ -8,13 +8,8 @@ import {
   type OfficeFormat,
 } from "@minibot/protocol";
 import { isSafeId } from "#machine/home.ts";
-import {
-  prepareWorkspace,
-  readWorkspaceFile,
-  storeWorkspaceOutput,
-  workspaceResourcesDir,
-} from "#machine/workspace.ts";
-import { workspaceIsolationAvailable } from "#tools/bash.ts";
+import { officeIsolationAvailable } from "#runtime/isolation.ts";
+import { readWorkspaceFile, storeWorkspaceOutput } from "#machine/workspace.ts";
 import { checkDocuments, checkRecalculation, checkRendering } from "./doctor.ts";
 import { createLibreOffice } from "./dsoffice.ts";
 import { inspectOfficeArchive, readOfficeOutput } from "./files.ts";
@@ -40,20 +35,7 @@ const exportMimes = {
 };
 
 async function sourceBytes(botId: string, path: string, signal?: AbortSignal): Promise<Buffer> {
-  let resources = false;
-  if (isAbsolute(path)) {
-    const canonical = (await prepareWorkspace(botId)).resources;
-    resources = [canonical, resolve(workspaceResourcesDir(botId))].some((root) =>
-      resolve(path).startsWith(root + sep),
-    );
-  }
-  const file = await readWorkspaceFile(
-    botId,
-    path,
-    FILE_MAX_BYTES,
-    resources ? { kind: "read" } : undefined,
-    signal,
-  );
+  const file = await readWorkspaceFile(botId, path, FILE_MAX_BYTES, signal);
   if (!file.data) throw new Error("Office 文件不能超过 20 MB");
   return file.data;
 }
@@ -135,7 +117,7 @@ export async function checkOffice(
     signal?.throwIfAborted();
     if (options.python === undefined && options.dsoffice === undefined)
       return { ok: false, lines: ["请先安装并启用 office 或 office-render 组件。"] };
-    if (!workspaceIsolationAvailable())
+    if (!officeIsolationAvailable())
       return { ok: false, lines: ["请在支持系统隔离的 macOS 上运行 Office 自检。"] };
 
     const office = createPythonOffice(options.python);
@@ -209,7 +191,7 @@ export function createOffice(options: {
   node?: string | undefined;
 }): Office | undefined {
   const { botId, sessionId } = options;
-  if (!workspaceIsolationAvailable() || !isSafeId(botId) || !isSafeId(sessionId)) return;
+  if (!officeIsolationAvailable() || !isSafeId(botId) || !isSafeId(sessionId)) return;
   const office = createPythonOffice(options.python);
   const layout = createLibreOffice(options.node, options.dsoffice);
   if (!office && !layout) return;

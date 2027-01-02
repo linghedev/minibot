@@ -86,7 +86,7 @@ A **workspace Runner** runs bots with Pi Durable. Each bot has its own working d
 
 ## Before you deploy
 
-- **Platforms.** Linux supports ordinary chat. Workspace file tools, shell commands and device operations require a supported macOS sandbox and a non-root account. Browser, Office and Mac app control are optional components. Set `MINIBOT_BROWSER_ORIGINS` to restrict sites. Without it, the workspace browser may reach local and internal services.
+- **Platforms.** Workspace file tools and shell commands work on macOS and Linux. They run directly with the permissions of the Runner's OS account, without a sandbox, so use a dedicated non-root account. Office and device operations require macOS. Browser, Office and Mac app control are optional components. Set `MINIBOT_BROWSER_ORIGINS` to restrict sites. Without it, the workspace browser may reach local and internal services.
 - **Data.** The server manages model credentials. Task content, approved files and screenshots may reach your provider. MCP credentials and web provider keys are stored in plaintext in PostgreSQL. Protect the database, logs and backups. Connect only to services you trust. For MCP, `localhost` refers to the server. For direct page retrieval, it refers to the workspace.
 - **Access.** Treat webhook URLs as credentials. Sharing a device lets teammates request access. Its owner decides what to authorize. Revoking access cannot recall delivered data or undo completed actions. See [Data and permissions](docs/guide.en.md#data-and-permissions).
 

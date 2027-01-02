@@ -2,7 +2,7 @@
 import { constants } from "node:fs";
 import { workspaceEngineEnv } from "@minibot/service";
 import { workspaceBrowserOrigins } from "#runtime/browser-origins.ts";
-import { workspaceIsolationAvailable } from "#tools/bash.ts";
+import { officeIsolationAvailable } from "#runtime/isolation.ts";
 import {
   componentDirectory,
   componentInstallations,
@@ -107,7 +107,7 @@ export async function componentConfiguration(dataDir: string, input: NodeJS.Proc
     config.MINIBOT_BROWSER_ORIGINS?.split(",").map((entry) => entry.trim()) ?? [],
   );
   const actions = config.MINIBOT_BROWSER_ACTIONS;
-  const isolated = workspaceIsolationAvailable();
+  const isolated = officeIsolationAvailable();
   const isolationIssue = "Office 需要具备系统隔离的非 root macOS 工作环境";
   const officeIssues: string[] = [];
   const renderIssues: string[] = [];

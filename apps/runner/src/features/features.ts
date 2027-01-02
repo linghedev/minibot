@@ -78,7 +78,7 @@ const FEATURES: Feature[] = [
 /** 这次任务的全部工具：已启用的基本工具在前，之后按 `FEATURES` 的顺序。 */
 export function jobTools(ctx: FeatureContext): ToolDef[] {
   return [
-    ...workspaceTools(ctx.job.bot.id, ctx.job.sessionId),
+    ...workspaceTools(ctx.job.bot.id),
     ...FEATURES.flatMap((feature) => feature.tools?.(ctx) ?? []),
   ];
 }

@@ -92,6 +92,8 @@ test("组件安装要显式启用，外部路径独立生效，移除不会追�
       else process.env[key] = before;
     });
   }
+  // 数据目录在首次导入时确定。确认用的是临时目录，避免改到真实的组件安装。
+  assert.equal((await import("#machine/home.ts")).dataDir, home);
   const { runComponents } = await import("./components.ts");
   t.mock.method(console, "log", () => {});
   const report = t.mock.method(console, "error", () => {});

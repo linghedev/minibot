@@ -16,7 +16,7 @@
       ],
     },
     // 可执行文件的入口：只有 build.ts 里的 bun build 命令用到它，knip 看不出来。
-    "apps/runner": { "entry": ["src/bin.ts", "eval-sandbox.ts"] },
+    "apps/runner": { "entry": ["src/bin.ts"] },
     // pi、聊天 SDK 和工具的 Schema 依赖不打进 bundle，是发布包的运行时依赖。
     "apps/cli": {
       "ignoreDependencies": [

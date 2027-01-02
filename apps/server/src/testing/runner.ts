@@ -10,12 +10,6 @@ import type { WebSocket } from "ws";
 import type { Db } from "#core/db/client.ts";
 import type { Admission, Hub } from "#core/hub/hub.ts";
 
-/** 只有通过生产隔离验证的平台才能在真实 Runner 用例中执行本地文件和命令工具。 */
-export const skipWorkspaceFiles =
-  process.platform === "darwin" && !!process.getuid?.() && !!process.geteuid?.()
-    ? false
-    : "需要非 root 的 macOS 系统隔离";
-
 /** `testDeps` 里的加入密钥，测试里假扮 runner 发 `hello` 时用。 */
 export const TEST_JOIN_KEY = "test-join-key";
 

@@ -19,7 +19,6 @@ import {
   prepareWorkspace,
   writeWorkspaceResource,
 } from "#machine/workspace.ts";
-import { WORKSPACE_UNAVAILABLE, workspaceIsolationAvailable } from "#tools/bash.ts";
 
 /** 单张图片附件超过这么大时只给路径，不作为图片内容交给模型。 */
 const IMAGE_TO_MODEL_MAX = 5 * 1024 * 1024;
@@ -204,9 +203,7 @@ async function download(
   size: number,
 ): Promise<Buffer> {
   const path = join(workspaceResourcesDir(botId), local);
-  const cached = await readWorkspaceFile(botId, path, FILE_MAX_BYTES, { kind: "read" }).catch(
-    () => undefined,
-  );
+  const cached = await readWorkspaceFile(botId, path, FILE_MAX_BYTES).catch(() => undefined);
   if (cached?.data && cached.size === size) return cached.data;
   const running = inFlight.get(path);
   if (running) return running;
@@ -221,7 +218,7 @@ async function download(
 }
 
 /**
- * 准备这次任务获准访问的附件。隔离不可用时只能交给支持图片的模型直接读取合规图片。
+ * 准备这次任务获准访问的附件：下载到本机，合规的图片同时交给支持图片的模型。
  * @param steer 为真时是插话带来的附件
  */
 export async function receiveAttachments(
@@ -233,15 +230,14 @@ export async function receiveAttachments(
   steer = false,
 ): Promise<Required<Prepared>> {
   if (!list.length) return { text: "", images: [] };
-  const isolated = workspaceIsolationAvailable();
   const seesImages = model.input?.includes("image") ?? false;
   const byMessage = new Map<string, JobAttachment[]>();
   for (const a of list) byMessage.set(a.messageId, [...(byMessage.get(a.messageId) ?? []), a]);
   const received = new Map<JobAttachment, Received>();
   const images = new Map<JobAttachment, Required<Prepared>["images"][number]>();
   const active = new Set([...byMessage.keys()].filter(isSafeId));
-  const storage = isolated ? await prepareWorkspace(botId) : undefined;
-  if (storage) await cleanup(botId, active);
+  const { resources } = await prepareWorkspace(botId);
+  await cleanup(botId, active);
   for (const [messageId, group] of byMessage) {
     const names = localNames(group.map((a) => a.name));
     for (const [i, a] of group.entries()) {
@@ -253,15 +249,9 @@ export async function receiveAttachments(
         const isImage = IMAGE_MIMES.has(a.mime);
         const showImage = isImage && seesImages && a.size <= IMAGE_TO_MODEL_MAX;
         const url = `${serverUrl}${ATTACHMENT_PATH}/${encodeURIComponent(a.id)}`;
-        let bytes: Buffer;
-        if (storage) {
-          const local = join("attachments", messageId, a.id, names[i]!);
-          bytes = await download(botId, local, url, token, a.size);
-          result.path = join(storage.resources, local);
-        } else {
-          if (!showImage) throw new Error(WORKSPACE_UNAVAILABLE);
-          bytes = await load(url, token, a.size);
-        }
+        const local = join("attachments", messageId, a.id, names[i]!);
+        const bytes = await download(botId, local, url, token, a.size);
+        result.path = join(resources, local);
         if (showImage) {
           images.set(a, { mime: a.mime, data: bytes.toString("base64") });
           result.image = "shown";
@@ -273,11 +263,9 @@ export async function receiveAttachments(
       }
     }
   }
-  if (isolated) {
-    await changeAttachmentCache(botId, "touch", [...active]).catch((error: Error) => {
-      console.error("runner: 更新附件缓存时间失败：", error.message);
-    });
-  }
+  await changeAttachmentCache(botId, "touch", [...active]).catch((error: Error) => {
+    console.error("runner: 更新附件缓存时间失败：", error.message);
+  });
   return {
     text: describeAttachments(
       list.map((a) => received.get(a)!),

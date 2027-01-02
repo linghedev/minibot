@@ -48,6 +48,5 @@ export function sandboxed(
     "(allow signal (target same-sandbox))",
     '(deny process-exec (literal "/usr/bin/sudo") (literal "/bin/launchctl") (literal "/usr/bin/osascript"))',
   ].join("\n");
-  const supervisor = fileURLToPath(new URL("../../../runner/eval-sandbox.ts", import.meta.url));
-  return [process.execPath, supervisor, profile, ...nodeArgs];
+  return [SANDBOX, "-p", profile, process.execPath, ...nodeArgs];
 }

@@ -1,5 +1,5 @@
 /**
- * edit 把工作区文件里唯一的一段原文换成新内容。读和写在同一 Bot 的任务队列中执行。
+ * edit 把文件里唯一的一段原文换成新内容。读和写在同一 Bot 的任务队列中执行。
  */
 import { readWorkspaceFile, workspaceOperation, writeWorkspaceFile } from "#machine/workspace.ts";
 import type { ToolDef } from "./shared.ts";
@@ -9,7 +9,7 @@ export function editTool(botId: string): ToolDef {
   return {
     name: "edit",
     description:
-      "替换工作区文件中的一段文字。oldText 必须和文件内容逐字一致，并且只出现一次；不唯一时多带几行上下文。",
+      "替换文件中的一段文字。oldText 必须和文件内容逐字一致，并且只出现一次；不唯一时多带几行上下文。",
     parameters: {
       type: "object",
       properties: {
@@ -21,16 +21,11 @@ export function editTool(botId: string): ToolDef {
     },
     execute: (params, signal) =>
       workspaceOperation(botId, async () => {
+        signal?.throwIfAborted();
         const path = String(params.path);
         const oldText = String(params.oldText);
-        const file = await readWorkspaceFile(
-          botId,
-          path,
-          20 * 1024 * 1024,
-          { kind: "write" },
-          signal,
-        );
-        if (!file.data) throw new Error("文本文件超过 20 MB，请先在工作区拆分成小文件");
+        const file = await readWorkspaceFile(botId, path, 20 * 1024 * 1024, signal);
+        if (!file.data) throw new Error("文本文件超过 20 MB，用 bash 修改");
         const text = file.data.toString("utf8");
         const count = oldText ? text.split(oldText).length - 1 : 0;
         if (count === 0)
@@ -41,7 +36,6 @@ export function editTool(botId: string): ToolDef {
           botId,
           path,
           Buffer.from(text.replace(oldText, () => String(params.newText))),
-          signal,
         );
         return `已修改 ${file.path}`;
       }),

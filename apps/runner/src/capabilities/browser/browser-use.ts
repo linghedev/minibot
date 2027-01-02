@@ -196,7 +196,6 @@ export function browserUseDriver(
               options.botId,
               args.path,
               limit,
-              undefined,
               operationSignal,
             ).catch(() => {
               throw new BrowserActionError("无法读取此工作区文件");

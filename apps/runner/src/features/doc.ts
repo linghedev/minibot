@@ -4,7 +4,6 @@
  */
 import { docArgsSchema } from "@minibot/protocol";
 import { readWorkspaceFile } from "#machine/workspace.ts";
-import { workspaceIsolationAvailable } from "#tools/bash.ts";
 import type { Feature } from "./features.ts";
 
 const parameters = {
@@ -40,7 +39,7 @@ async function collect(
   if (path !== undefined) {
     if (typeof path !== "string" || !path.trim() || extra !== undefined)
       throw new Error("请提供 args 或 JSON 文件路径 path，二选一");
-    const file = await readWorkspaceFile(botId, path, 1_000_000, undefined, signal);
+    const file = await readWorkspaceFile(botId, path, 1_000_000, signal);
     if (!file.data) throw new Error("请提供不超过 1 MB 的 JSON 文件");
     extra = JSON.parse(file.data.toString("utf8"));
   }
@@ -76,16 +75,7 @@ export const docFeature: Feature = {
       name: "doc",
       description:
         "报告、架构图、看板默认用 Minibot Doc，先读 references/doc.md。create 后用 deliver 发在线卡片，patch 局部更新，publish 固定版本。只要报告文件用 export（传 document 或 docId，默认 .mdoc）。receipt 回写业务回执。",
-      parameters: workspaceIsolationAvailable()
-        ? parameters
-        : {
-            ...parameters,
-            properties: {
-              op: parameters.properties.op,
-              docId: parameters.properties.docId,
-              args: parameters.properties.args,
-            },
-          },
+      parameters,
       execute: async (input, signal, toolCallId) =>
         (await ctx.call("doc", await collect(ctx.job.bot.id, input, signal, toolCallId), signal))
           .content,

@@ -345,7 +345,7 @@ apps/runner/src/
 │   ├── sessions.ts    会话文件和上下文压缩
 │   └── prompt.ts      把内置技能正文和本次任务的资料拼在一起；prompt.snapshot.txt 是测试样例
 ├── skills/          files.ts 读 Markdown，builtin.ts 提供内置技能和压缩提示词
-├── tools/           文件、命令、隔离进程和公开网页索引查询
+├── tools/           文件、命令和公开网页索引查询
 │   ├── bash.ts  read.ts  write.ts  edit.ts
 │   ├── results.ts     按会话存取网页和本地原文，目录在工作区之外
 │   ├── shared.ts      共用的零件：ToolDef、截断过长的输出、解析路径、同一个文件上的写入排队
@@ -360,7 +360,7 @@ apps/runner/src/
 │   └── computer/       ComputerDriver 接口、原生程序调用和单窗口结果校验
 ├── runtime/         通用子进程、stdio MCP、生命周期和公网地址检查
 ├── machine/         本机的数据：home.ts（数据目录、机器凭证）、
-│                    memory.ts（Bot 记忆同步）、workspace.ts（工作区、授权资源与安全导入）
+│                    memory.ts（Bot 记忆同步）、workspace.ts（工作区、下载的资源和设备文件副本）
 └── cli/             运行入口参数、服务安装、组件管理和启动状态检查
     ├── component-doctor.ts  只在本机显式调用 Office 或 Mac 设备的自检、授权引导
     ├── computer-component.ts  安装、验证和定位受管理的 Mac 原生应用
@@ -373,8 +373,8 @@ apps/runner/src/
 - `features/` 里的功能之间不互相引用。Bot 记忆（`machine/memory.ts`）不是一条 `Feature`：由 `jobs/jobs.ts` 在任务开始和结束时同步。`features/team-memory.ts` 还提供 `memory_search`，按关键词读取 Bot 和团队的完整记忆。
 - 可选工具从 `FeatureContext` 取得任务实例。能力的 `index.ts` 实际装配驱动并公开接口，跨能力只引用这个入口。具体引擎的 SDK 与参数只出现在适配器中。不要把模型参数当成本地程序、启动选项或脚本。
 - `ToolDef.policy` 声明顺序、重放和可见性。默认不自动重放。共享记录的可见性还受协议包中 `tool-metadata.ts` 的约束。新增工具同时测试正向流程、无权限、取消、恢复和清理。
-- 工作区隔离进程由 `tools/bash.ts` 启动，设备文件和命令使用 `device/process.ts`，可选组件使用 `runtime/process.ts`。本地 MCP 只接收已选定的程序与参数，团队远程 MCP 连接仍归 Server 管理。
-- 文件、交付、技能打包、文档、命令及附件要遵循同一工作区范围。不可用时禁用需要本地隔离的工具。设备只接收指定操作，执行前复核本机策略与实际目标，无法确认结果时查询回执，禁止自动重做。
+- Bot 的命令由 `tools/bash.ts` 直接启动，设备文件和命令使用 `device/process.ts`，可选组件使用 `runtime/process.ts`。本地 MCP 只接收已选定的程序与参数，团队远程 MCP 连接仍归 Server 管理。
+- 文件、交付、技能打包和文档都经 `machine/workspace.ts` 定位路径，相对路径从 Bot 工作区开始，绝对路径不限制。设备文件副本放在工作区旁边的 `device/`，不要移进工作区，否则搜索命令会把个人设备的内容带进共享记录。Office 的系统隔离由 `runtime/isolation.ts` 判断。设备只接收指定操作，执行前复核本机策略与实际目标，无法确认结果时查询回执，禁止自动重做。
 - Server 在派发和每次设备操作时校验当前来源、工作环境、模型和接收对话。成员、例行任务和分派分别处理。共享消息只存可公开的设备状态，审批详情按所有者查询。文件内容使用独立的受限上传和任务下载接口。
 - 电脑工具从工作环境经 Server 到成员设备。只有设备端能调用 `ComputerDriver`。`apps/computer-use/macos` 自己构建 Minibot Computer Use.app，负责单窗口检查、系统授权与每步弹窗。Swift 不读团队凭证和设备配对信息。原生程序与 Runner 只交换一条请求和一条回执。完整过程见[电脑操作](architecture/17-runner-capabilities.md#computer-use)。
 - 开发版按 `pnpm test:computer`、`pnpm build:computer`、`pnpm build`、`pnpm build:runner darwin-arm64` 的顺序构建。前两步仅需要电脑组件时执行。CLI 和独立 Runner 编译时读取同一份清单，启动后不信任外部传入的清单。正式分发步骤见[原生构建和公证](../apps/computer-use/macos/README.md)。

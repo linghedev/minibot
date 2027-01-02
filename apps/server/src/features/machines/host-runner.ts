@@ -1,6 +1,6 @@
 /**
  * 主机 runner 的启动参数和环境变量（PRD D-8、M-2）。`main.ts` 用同一个 Node、同一个入口文件把它起成子进程，
- * 子进程只继承目录、语言和部署者显式指定的引擎配置。Runner 的工具隔离另行限制文件访问和子进程权限。
+ * 子进程只继承目录、语言和部署者显式指定的引擎配置。Bot 的命令会继承它们，所以 Server 的密钥和数据库地址不能传过去。
  */
 import { workspaceEngineEnv } from "@minibot/service";
 

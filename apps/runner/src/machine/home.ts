@@ -1,6 +1,6 @@
 /**
- * 工作环境的可信进程管理机器凭证、会话、摘要和记忆。各 Bot 的可写工作区和只读缓存位于自己的目录内，
- * 由 workspace.ts 检验访问权限。旧缓存不作为新任务的输入。设备身份保存在另一份数据目录。
+ * 工作环境的可信进程管理机器凭证、会话、摘要和记忆。各 Bot 的工作区和下载缓存位于自己的目录内，
+ * 由 workspace.ts 读写。设备身份保存在另一份数据目录。
  */
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";

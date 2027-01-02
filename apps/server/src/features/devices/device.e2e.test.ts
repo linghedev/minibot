@@ -229,7 +229,7 @@ describe(
           ({ messages }) => {
             const text = JSON.stringify(messages.at(-1));
             inputs.push(text);
-            const path = text.match(/device\/[a-f0-9-]+\/销售数据\.csv/)?.[0];
+            const path = text.match(/\/[^\s：]+\/device\/[a-f0-9-]+\/销售数据\.csv/)?.[0];
             return path ? call("read", { path }) : say("未能领取文件");
           },
           ({ messages }) => {
@@ -307,7 +307,7 @@ describe(
         assert.equal(records[0]?.status, "succeeded");
         assert.equal(await readFile(join(work, filename), "utf8"), "amount\n9999\n");
         assert.equal(
-          await readFile(join(work, "device", request.id, filename), "utf8"),
+          await readFile(join(work, "..", "device", request.id, filename), "utf8"),
           "amount\n245\n120\n",
         );
         assert.equal(await readFile(join(work, "标记.txt"), "utf8"), "日报保留");

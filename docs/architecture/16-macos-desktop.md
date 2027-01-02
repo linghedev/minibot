@@ -271,7 +271,7 @@ apps/desktop/
 - 首版按 **macOS 直接下载的 DMG** 设计。先用 Apple Silicon 打通完整路径。Intel Mac 使用同一工程独立构建和验收。最低系统版本以所选 Electron 和实际文件执行器共同满足的范围为准，不能从可启动窗口推断工具可用。
 - 构建 Web 后分别构建桌面入口及三个 worker。用 `process.resourcesPath` 定位随包的只读资源，保证 Web、迁移 SQL、PGlite 的 WASM 和数据文件、Pi 运行依赖及内置技能均可访问。需要真实路径的文件放在 ASAR 外，所有可写内容进入用户目录。锁定 Electron 版本并核对其内置 Node 与项目和 Pi 的兼容性。
 - 使用 [Electron Forge 签名流程](https://www.electronjs.org/docs/latest/tutorial/code-signing)，为应用和内嵌可执行文件配置 Developer ID 签名及 Hardened Runtime，按 [Apple 公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) 对分发物公证并附加票据。首版支持用户下载新版、退出并替换应用，保留数据目录。自动更新和 Mac App Store 分发另行规划。
-- macOS 实际可用能力以进程自检为准。[工作区](../../apps/runner/src/tools/bash.ts) 依赖 `sandbox-exec` 和 Perl，[设备](../../apps/runner/src/device/process.ts) 依赖系统 Ruby、Fiddle，命令还需要 Seatbelt。网页沙箱与工具进程隔离各自验证。系统权限被拒或隔离不可用时关闭对应能力，保留可用功能，不执行无隔离命令。
+- macOS 实际可用能力以进程自检为准。[工作区命令](../../apps/runner/src/tools/bash.ts)直接执行，[Office](../../apps/runner/src/runtime/isolation.ts) 依赖 `sandbox-exec` 和 Perl，[设备](../../apps/runner/src/device/process.ts) 依赖系统 Ruby、Fiddle，命令还需要 Seatbelt。网页沙箱与工具进程隔离各自验证。系统权限被拒或隔离不可用时关闭对应能力，保留可用功能。
 
 ### 开发顺序与验收标准
 
