@@ -313,7 +313,7 @@ main.ts → app.ts → routes、tool → service → repository、presenter → 
 | `connections/` | connections | mcp、mcp-tool | connections、pool（进程里和 MCP 服务的连接） | connections | connections | mcp-client（MCP 客户端）、rules（名称和设置的检查、`${secret:…}` 的展开） |
 | `routines/` | routines（含 webhook 入口 `/hook/:token`） | routine | routines、scheduler（定时和触发） | routines | routines | schedule（cron 和时区换算）、webhook（请求内容和发进对话的文字） |
 | `team-memory/` | team-memory | team-memory | team-memory | team-memory | team-memory | — |
-| `settings/` | settings、providers | — | settings、join-key、providers | settings | settings | timezone（时区名的校验） |
+| `settings/` | settings、providers | — | settings、providers | settings | settings | timezone（时区名的校验） |
 
 表里只写了文件名的前半部分：分层的文件是 `<名字>.<层>.ts`，例如 `features/chats/runs.service.ts`；不碰数据库的模块是 `<名字>.ts`，例如 `features/chats/prompt.ts`。
 - 一个文件太大时按职责再拆，只要遵守上面的分层就行。chats 的任务就拆成了几个 service：`runs` 是对外的那一层，`dispatch` 唤醒和派发，`history` 找背景，`streaming` 流式推送，`finish` 结束时落库，每个文件开头写着自己的规则。

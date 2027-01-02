@@ -14,13 +14,13 @@
 
 | 范围 | 已验证的行为 | 复查入口 |
 | --- | --- | --- |
-| W1–W4 | 团队助手只创建一次，删除后不重建。新建只填名称。工作环境离线时保留草稿、引用、附件，恢复后同一消息只派发一次。群内点名、引用、负责人、子任务、插话和例行任务遵守各自来源 | [工作环境](../../apps/server/src/features/bots/bots.workspace.test.ts)、[群聊](../../apps/server/src/features/chats/chats.routes.team.test.ts)、[分派](../../apps/server/src/features/chats/delegation.test.ts) |
+| W1–W4 | 团队助手只创建一次，删除后不重建。新建只填名称。工作环境离线时保留草稿、引用、附件，恢复后同一消息只派发一次。群内点名、引用、负责人、子任务、插话和例行任务遵守各自来源 | [工作环境](../../apps/server/src/features/bots/bots.routes.machine.test.ts)、[群聊](../../apps/server/src/features/chats/chats.routes.team.test.ts)、[分派](../../apps/server/src/features/chats/delegation.test.ts) |
 | W5–W6 | 两个 Bot 并发写入，重启后可读各自文件。路径、链接、命令、交付和技能打包不能越过工作区。关闭隔离时仍可问答，相关能力停用 | [工具隔离](../../apps/runner/src/tools/tools.test.ts)、[工作区](../../apps/runner/src/machine/workspace.ts) |
 | D1–D4 | 一次性配对、角色限制、所有者审批、并发决定、过期和目标变更。成员移出群后重新加入、换模型再改回、移除同名环境后重接均不能复用旧授权 | [设备身份](../../apps/server/src/features/devices/identity.service.test.ts)、[权限与去重](../../apps/server/src/features/devices/operations.test.ts) |
 | D5–D8 | 设备再次核对目标、本地策略和操作范围。拒绝文件替换、链接、越界路径和伪造回执。换账号、跨成员插话、撤权和成员移除会阻止继续借用授权 | [本机操作](../../apps/runner/src/device/operations.test.ts) |
 | D9–D11 | 手动、定时、webhook 分开授权。定义变更、时区影响实际调度或改绑文档后，原版本失效。磁盘仅带回约定字段，设备操作的共享记录不含原始参数、输出或错误标记。验证实际文件及执行次数 | [授权测试](../../apps/server/src/features/devices/operations.test.ts)、[文件中转](../../apps/server/src/features/devices/transfer.service.test.ts) |
 | R1–R5 | 拒绝、超时、断线、停任务、删除、重启和迟到回执不会复活旧审批。重试核对稳定操作编号，未知结果不自动补做。停止 API 仍可用于取消，网页没有停止按钮，Esc 不打断 Bot | [Runner 恢复](../../apps/runner/src/jobs/pi-restart.test.ts)、[派发恢复](../../apps/server/src/core/hub/hub.recovery.test.ts)、[设备端到端](../../apps/server/src/features/devices/device.e2e.test.ts) |
-| M1–M2 | 0011 和 0012 测试库分别升级后启动两次。主机归属保持，远端待确认，未安排待启用。核对协议拒绝、原身份恢复、运行中禁止更换、历史与旧会话保留、无补跑 | [迁移测试](../../apps/server/src/features/bots/bots.workspace.test.ts)、[部署与恢复](../deploy.md#8-升级备份卸载) |
+| M1–M2 | 0011 和 0012 测试库分别升级后启动两次。主机归属保持，远端待确认，未安排待启用。核对协议拒绝、原身份恢复、运行中禁止更换、历史与旧会话保留、无补跑 | 迁移测试已随旧版兼容逻辑移除、[部署与恢复](../deploy.md#8-升级备份卸载) |
 
 ## 构建与交付
 

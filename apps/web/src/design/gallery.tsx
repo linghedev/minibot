@@ -322,7 +322,7 @@ export function Gallery() {
     {
       to: `${paths.home}/reads`,
       title: "未读和通知",
-      note: "侧栏的未读标记（含执行中、离线、待启用），设置页「通知」的几种状态（C-13、C-14）",
+      note: "侧栏的未读标记（含执行中、离线、暂不可用），设置页「通知」的几种状态（C-13、C-14）",
     },
     { to: paths.setup, title: "首次访问", note: "创建账号、接入模型、选默认模型（D-4）" },
     { to: paths.login, title: "登录", note: "密码填 wrongpass 可以看到出错的样子（A-1）" },
