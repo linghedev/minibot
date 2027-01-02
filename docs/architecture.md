@@ -71,7 +71,7 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 ### 导入
 
 - 同一目录里的文件：`./x.ts`。
-- 本包里跨目录：用 `#` 别名，不写 `../`。别名在本包 `package.json` 的 `imports` 里定义，一个顶层目录一项。Node、tsc、Vite、tsdown、Bun 都能直接解析，网页的单元测试也能用；做法来自 Matt Pocock 对「Node 直接跑 `.ts`」的建议。
+- 本包里跨目录：用 `#` 别名，不写 `../`。别名在本包 `package.json` 的 `imports` 里定义，一个顶层目录一项。Node、tsc、Vite、tsdown、Bun 都能直接解析；做法来自 Matt Pocock 对「Node 直接跑 `.ts`」的建议。
 
   | 包 | 别名 |
   |---|---|
@@ -124,13 +124,14 @@ packages/lint-rules  本仓库自己的 oxlint 规则
 
 ### 测试
 
+- 网页（`apps/web`）不写自动测试，改完手动验证。下面几条说的是其余的包。
 - 测试放在被测文件旁边，文件名是 `<被测文件名>.test.ts`，不建 `__tests__` 目录（t3code、outline 的做法）。
   一个被测文件的测试按场景分成几个文件时，场景名写在 `.test.ts` 前面，如 `bots.routes.thinking.test.ts`。
 - 需要数据库的测试用 `testing/database.ts` 的 `useTestDatabase()`，每个测试文件一个临时库。
 - 要整套 server 的测试用 `testing/app.ts` 的 `testDeps(db)`：它调用 `app.ts` 的 `assemble`，和 `main.ts` 是同一套接线，
   只把模型、加入密钥、文件目录这几项换成测试的。返回值的 `http` 交给 `testing/client.ts` 的 `testClient` 调接口。
 - 接口的测试经 HTTP 调接口，断言外部行为。这样拆层、改函数时测试不用跟着改（practica 和 nodebestpractices 推荐的写法）。
-- presenter、校验、提示词、`*.logic.ts` 这类纯函数直接写单元测试。
+- presenter、校验、提示词这类纯函数直接写单元测试。
 - server 的每个功能有一个契约测试 `<功能>.contract.test.ts`，放在功能目录里：
   - 只经网页接口、`/ws` 事件、假 runner（`testing/runner.ts`）和任务令牌接口来测，不直接调用 service 和 repository；
   - 逐字断言报错原文、几处校验的先后和发出的事件，把对外的行为固定下来；
@@ -443,8 +444,8 @@ apps/web/src/
   - 写法：`lib/<领域>/queries.ts` 导出 `<领域>Queries`，如 `botQueries.list()`、`chatQueries.messages(chatId)`；只有键的条目叫 `all` 或 `allXxx`，如 `skillQueries.all()`、`chatQueries.allMessages()`。修改（`useXxx()`）写在同一个文件里。
   - 键的值不按领域加前缀，用资源本身的名字，如设置这个领域的两个键是 `["settings"]` 和 `["providers"]`。`changed` 的每种资源作废哪个键，写在 `lib/live/events.ts` 的一张表里。
 - 会发请求、读写缓存的 hook 也只给 `pages/` 用（`chats/use-read-tracking.ts`、`notify/use-notifications.ts`、`settings/use-model-login.ts`），lint 按文件名列出它们。
-- `/ws` 推来的事件由纯函数合进缓存，形式是 `(旧数据, 事件) => 新数据`，并写测试（t3code 的 `shellReducer`、outline 的 WebsocketProvider）。
-- 只给一个组件用的纯逻辑，放在这个组件旁边的 `<组件名>.logic.ts`，测试写在它旁边（t3code 的做法）。
+- `/ws` 推来的事件由纯函数合进缓存，形式是 `(旧数据, 事件) => 新数据`（t3code 的 `shellReducer`、outline 的 WebsocketProvider）。
+- 只给一个组件用的纯逻辑，放在这个组件旁边的 `<组件名>.logic.ts`（t3code 的做法）。
 - 依赖方向：
   - `lib/` 不引用 `components/`、`views/`、`pages/`；
   - `views/`、`components/` 不引用取数据的代码；
@@ -485,7 +486,7 @@ packages/protocol/src/
 - 一个领域一个文件（t3code 的 `packages/contracts`）。测试放在被测文件旁边。
 - 跨目录用 `#common/*`、`#runner/*`，同目录用 `./`。`api/` 里的文件只引用同目录的文件和 `common/`，所以没有 `#api/*` 别名。
 - 当前协议 8。工作环境用 `/ws/runner`，设备用 `/ws/device` 和 `runner/device.ts` 两个方向各自的严格 schema，版本不一致明确拒绝。网页用 `/ws`。凭证、令牌、授权和可见事件不可跨通道通用。
-- [多设备任务](architecture/18-distributed-devices.md)用 `common/device-selection.ts` 表示自动选择、仅工作环境或各台设备可请求的操作。Server 在消息、任务和重试中保留原范围，派发和执行时重新核对。
+- [多设备任务](architecture/18-distributed-devices.md)按设备页的权限请求操作。网页发消息时省略 `deviceTargets`。协议用 `common/device-selection.ts` 校验带有额外限制的请求，Server 在派发、执行和重试时保留并核对原范围。
 
 ### 什么写成 schema
 

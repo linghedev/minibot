@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="742" viewBox="0 0 768 742" xml:lang="zh-CN" role="img" aria-labelledby="title desc">
+  <title id="title">minibot server 模块架构</title>
+  <desc id="desc">请求经 HTTP 或 WebSocket 进入各功能。任务由 chats 经 hub 下发给工作环境 Runner，模型请求由 llm 转发。</desc>
+  <style>
+    svg { --fg:#1d2737; --bg:#ffffff; --blue:#2056c5; --sub:#5a616d; --hair:#d6d8db; --line:#858a93; --face:#f6f7f8 }
+    @media (prefers-color-scheme: dark) { svg { --fg:#eef2f8; --bg:#11171f; --blue:#88adff; --sub:#b2b7bd; --hair:#393e46; --line:#888d94; --face:#20262e } }
+    text { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, sans-serif; font-size: 12px; fill: var(--fg) }
+    .t { font-weight: 600; font-size: 13px }
+    .m { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11px }
+    .s { fill: var(--sub); font-size: 11.5px }
+    .c { text-anchor: middle }
+    .b { fill: var(--face); stroke: var(--hair) }
+    .x { fill: none; stroke: var(--line); stroke-dasharray: 4 3 }
+    .f { fill: none; stroke: var(--line) }
+    .k { fill: var(--face); stroke: var(--blue); stroke-width: 2 }
+    .l { fill: none; stroke: var(--line); stroke-width: 1.2 }
+    .p { fill: none; stroke: var(--blue); stroke-width: 2 }
+  </style>
+  <rect width="100%" height="100%" rx="14" fill="var(--bg)"/>
+  <g transform="translate(20 16)">
+    <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--line)"/></marker>
+    <marker id="q" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--blue)"/></marker></defs>
+    <rect class="x" x="16" y="8" width="150" height="44" rx="6"/><text class="t c" x="91" y="35">网页 / 桌面端</text>
+    <rect class="x" x="178" y="8" width="150" height="44" rx="6"/><text class="t c" x="253" y="35">聊天平台 / Webhook</text>
+    <rect class="x" x="340" y="8" width="108" height="44" rx="6"/><text class="t c" x="394" y="35">设备 Runner</text>
+    <rect class="x" x="500" y="8" width="212" height="44" rx="6"/><text class="t c" x="606" y="35">工作环境 Runner</text>
+    <rect class="f" x="4" y="96" width="720" height="488" rx="10"/><text class="m" x="712" y="116" text-anchor="end">apps/server</text>
+    <path class="l" d="M61 128V53" marker-end="url(#a)"/><text class="m" x="67" y="78">/ws</text>
+    <path class="l" d="M142 52V127" marker-end="url(#a)"/><text class="m" x="148" y="78">/api/*</text>
+    <path class="l" d="M253 52V127" marker-end="url(#a)"/><text class="m" x="259" y="78">/hook /im-hook</text>
+    <path class="l" d="M394 53V243" marker-start="url(#a)" marker-end="url(#a)"/><text class="m" x="400" y="78">/ws/device</text>
+    <path class="p" d="M540 53V127" marker-start="url(#q)" marker-end="url(#q)"/><text class="m" x="546" y="78">/ws/runner</text>
+    <path class="l" d="M634 52V419" marker-end="url(#a)"/><text class="m" x="640" y="78">/api/stream</text>
+    <rect class="b" x="16" y="128" width="90" height="48" rx="6"/><text class="t c" x="61" y="149">events</text><text class="s c" x="61" y="166">推给网页</text>
+    <rect class="b" x="118" y="128" width="210" height="48" rx="6"/><text class="t c" x="223" y="149">HTTP 接口（Hono）</text><text class="s c" x="223" y="166">认登录会话 → 各功能 routes</text>
+    <path class="l" d="M61 216V177" marker-end="url(#a)"/><text class="s" x="67" y="200">变更事件</text>
+    <path class="l" d="M223 176V215" marker-end="url(#a)"/><text class="s" x="229" y="200">调 service</text>
+    <rect class="f" x="16" y="216" width="432" height="270" rx="8"/><text class="m" x="28" y="234">features/（17 个功能）</text>
+    <rect class="b" x="28" y="244" width="94" height="44" rx="6"/><text class="t c" x="75" y="263">im</text><text class="s c" x="75" y="280">聊天平台收发</text>
+    <rect class="b" x="132" y="244" width="94" height="44" rx="6"/><text class="t c" x="179" y="263">routines</text><text class="s c" x="179" y="280">定时与触发</text>
+    <rect class="b" x="236" y="244" width="94" height="44" rx="6"/><text class="t c" x="283" y="263">docs</text><text class="s c" x="283" y="280">共享文档</text>
+    <rect class="b" x="340" y="244" width="96" height="44" rx="6"/><text class="t c" x="388" y="263">devices</text><text class="s c" x="388" y="280">授权与操作</text>
+    <path class="l" d="M75 288V329" marker-end="url(#a)"/><path class="l" d="M179 288V329" marker-end="url(#a)"/><path class="l" d="M283 288V329" marker-end="url(#a)"/><text class="s" x="81" y="313">发消息唤醒</text><text class="s" x="185" y="313">到点派发</text><text class="s" x="289" y="313">交给 Bot</text>
+    <rect class="k" x="28" y="330" width="408" height="52" rx="6"/><text class="t c" x="232" y="352">chats</text><text class="s c" x="232" y="370">存消息 → 选 Bot → 建任务 → 下发 → 回复落库</text>
+    <rect class="b" x="28" y="394" width="129" height="82" rx="6"/><text class="t" x="38" y="414">团队与配置</text><text class="s" x="38" y="433">account · bots</text><text class="s" x="38" y="450">machines</text><text class="s" x="38" y="467">settings</text>
+    <rect class="b" x="167" y="394" width="130" height="82" rx="6"/><text class="t" x="177" y="414">Bot 能力与资料</text><text class="s" x="177" y="433">skills · connections</text><text class="s" x="177" y="450">sources · files</text><text class="s" x="177" y="467">team-memory</text>
+    <rect class="b" x="307" y="394" width="129" height="82" rx="6"/><text class="t" x="317" y="414">查看与统计</text><text class="s" x="317" y="433">briefing</text><text class="s" x="317" y="450">search</text><text class="s" x="317" y="467">usage</text>
+    <rect class="k" x="500" y="128" width="116" height="262" rx="6"/><text class="t c" x="558" y="150">hub</text><text class="s c" x="558" y="176">Runner 连接</text><text class="s c" x="558" y="196">执行中的任务</text><text class="s c" x="558" y="216">任务令牌</text><text class="s c" x="558" y="236">事件去重、拼回复</text><text class="s c" x="558" y="270">工具按 tools.ts</text><text class="s c" x="558" y="287">分发给各功能</text>
+    <path class="l" d="M500 274H449" marker-end="url(#a)"/><text class="s c" x="474" y="266">工具</text>
+    <path class="p" d="M436 346H499" marker-end="url(#q)"/><text class="s c" x="474" y="338">任务</text>
+    <path class="p" d="M500 368H437" marker-end="url(#q)"/><text class="s c" x="474" y="384">回复</text>
+    <rect class="b" x="500" y="420" width="212" height="66" rx="6"/><text class="t c" x="606" y="443">llm</text><text class="s c" x="606" y="462">模型凭证和目录</text><text class="s c" x="606" y="478">核对任务令牌后转发</text>
+    <path class="l" d="M448 453H499" marker-end="url(#a)"/><text class="s c" x="474" y="445">调用</text>
+    <path class="l" d="M83 486V521" marker-end="url(#a)"/><text class="s" x="89" y="508">repository</text>
+    <rect class="b" x="16" y="522" width="134" height="44" rx="6"/><text class="t c" x="83" y="541">db</text><text class="s c" x="83" y="558">Drizzle、迁移</text>
+    <path class="l" d="M83 566V625" marker-end="url(#a)"/><path class="l" d="M229 486V625" marker-end="url(#a)"/><path class="l" d="M378 486V625" marker-end="url(#a)"/><path class="l" d="M606 486V625" marker-end="url(#a)"/>
+    <text class="s" x="235" y="548">files 读写</text><text class="s" x="384" y="540">connections、</text><text class="s" x="384" y="556">im、sources</text><text class="s" x="612" y="548">模型请求</text>
+    <rect class="x" x="16" y="626" width="134" height="48" rx="6"/><text class="t c" x="83" y="655">PostgreSQL</text>
+    <rect class="x" x="162" y="626" width="134" height="48" rx="6"/><text class="t c" x="229" y="647">数据目录</text><text class="s c" x="229" y="664">附件和成果的内容</text>
+    <rect class="x" x="308" y="626" width="140" height="48" rx="6"/><text class="t c" x="378" y="647">外部服务</text><text class="s c" x="378" y="664">MCP、聊天平台、GitHub</text>
+    <rect class="x" x="500" y="626" width="212" height="48" rx="6"/><text class="t c" x="606" y="655">模型 provider</text>
+    <text class="s" x="16" y="704">粗线是一次 Bot 任务的主路径，虚线框在 server 进程之外。events、hub、llm、db 都在 core/ 里。</text>
+  </g>
+</svg>

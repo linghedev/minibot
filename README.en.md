@@ -72,7 +72,9 @@ The [health endpoint](http://127.0.0.1:3000/api/health) returns `{"ok":true}` wh
 
 Sign in, then choose Devices → Connect this Mac (设备 → 接入这台 Mac…). Pick a dedicated directory and allow just the operations you need. You can also [pair from the CLI](docs/deploy.en.md#pair-a-device). Sign-in alone grants no device access.
 
-Choose Use devices (使用设备) beside the message box to limit a task to specific operations on up to eight devices. The bot can read a Git log on one Mac and a spreadsheet summary on another. For signed-in sites, the owner sets up a dedicated browser on the device and reviews each excerpt before sharing it.
+Open Devices → Manage (设备 → 管理) to set which operations a bot can request. In chat, ask the bot to compare a Git log on one Mac with a spreadsheet on another. The owner reviews the requested operations and where the results will go. For signed-in sites, the owner sets up a dedicated browser on the device and reviews each excerpt before sharing it.
+
+If a retry reports that a device is unavailable, open Devices and check that the original Mac is online, active and still allows the requested operations.
 
 Let active tasks finish and back up PostgreSQL and the workspace data directories before upgrading. Existing groups retain their reply settings. Automatic replies in new groups can incur additional model usage. Protocol 8 requires matching Server, workspace Runner, device Runner and desktop device builds. See [upgrade and restore](docs/deploy.en.md#upgrade-and-restore).
 

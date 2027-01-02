@@ -199,7 +199,9 @@ minibot runner device --server https://bot.example.com \
 
 The device starts out private. Sharing allows team requests. The owner reviews the operation and destination. Web controls can narrow the locally declared scope. Scheduled, manual and webhook runs require separate, limited read-only grants. Review them again after changing a routine, its document or its effective time zone.
 
-Before sending a message, choose Use devices (使用设备) to limit that task to particular capabilities on up to eight devices. Workspace only (仅工作环境) disables device requests for the task. Retrying rechecks the same selection. Selection and sharing still require the owner's authorization. Messages from external groups cannot request device operations.
+In chat, name the device, describe the task and give any paths relative to its dedicated folder. The bot can request operations enabled under Devices → Manage (设备 → 管理). Owners can review requests in the conversation or on the Devices page. Messages from external groups cannot request device operations.
+
+Retries respect the original task’s device restrictions. If a device is unavailable, check its connection, pause status, permissions and sharing settings. Older clients cannot change the device restrictions of a running task.
 
 The bot can use `read` to inspect approved file copies in the `device/` directory next to the workspace. Searches inside the workspace do not reach it, and steps that access it directly stay out of the shared log.
 

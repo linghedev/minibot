@@ -2,6 +2,10 @@
 
 **当前运行架构** · [简体中文](runtime.md) · [English](runtime.en.md) · [本地交互版](runtime.html)
 
+**模块关系总图** · [SVG](minibot-architecture.svg) · [PNG](minibot-architecture.png) · 从 Server 派发任务到 Pi Durable 调用工具，查看 Skills、MCP、设备和数据存储之间的关系。
+
+**Server 模块图** · [SVG](server-modules.svg) · 看请求从哪个入口进来，`features/` 里的功能怎样经 `chats` 和 `hub` 下发任务，以及 `core/` 各模块连接哪些外部依赖。写法和分层见[代码结构](../architecture.md#3-server)。
+
 | 想了解什么 | 中文图 | English |
 |---|---|---|
 | 客户端、Server 和两类 Runner 如何连接 | [系统总览](runtime/overview.svg) | [Overview](runtime/overview.en.svg) |
@@ -20,7 +24,7 @@ macOS 当前实现见 [16 的单团队客户端方案](16-macos-desktop.md)。12
 | 文件 | 内容 | 状态 |
 |---|---|---|
 | [20-group-chat.md](20-group-chat.md) | 从群成员、点名、引用和自动接话到 Bot 公开协作与回报。[P0 与后续设计](../prd/next.md) | 当前实现，协议 8 |
-| [18-distributed-devices.md](18-distributed-devices.md) | 多个 Bot 按任务选择设备，桌面端接入本机，Browser Use 在指定电脑执行 | 当前实现，协议 8 |
+| [18-distributed-devices.md](18-distributed-devices.md) | 多个 Bot 按需请求设备操作，桌面端接入本机，Browser Use 在指定电脑执行 | 当前实现，协议 8 |
 | [17-runner-capabilities.html](17-runner-capabilities.html) | 切换 Browser Use、Office 和设备端 Computer Use，查看正常执行、缺少组件、权限受限和任务中断时的调用顺序。[实现、授权与恢复规则](17-runner-capabilities.md) | 协议 5 的交互示例 |
 | [15-im-gateway.html](15-im-gateway.html) | 模拟跨平台插话、群内话题、重试和例行任务投递，点模块查看职责。详见[接入设计与平台清单](15-im-gateway.md) | 消息网关 |
 | [10-skill-arch.html](10-skill-arch.html) | 2026-12-26 的程序架构。展示内置技能、按需参考文件和成员技能的加载方式，可展开查看报名汇总报告的执行流程 | 技能架构 |

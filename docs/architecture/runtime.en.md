@@ -40,7 +40,7 @@ Suppose you write “@Research summarize the feedback. @Review flag claims that 
 
 ## Device access
 
-Members [pair a Mac](../deploy.en.md#pair-a-device) from the desktop client or the CLI. A task can select up to eight devices and restrict operations on each. The bot runs in its workspace. A device executes one approved operation at a time for that request. Website sign-in stays on the Mac and the owner reviews each excerpt before sharing it.
+Members [pair a Mac](../deploy.en.md#pair-a-device) from the desktop client or the CLI. Owners manage sharing and permitted operations on the Devices page. The bot runs in its workspace and requests device access when needed. Each device executes one approved operation at a time. Website sign-in stays on the Mac and the owner reviews each excerpt before sharing it.
 
 ![A file request goes through server checks, a device preflight and owner approval. A temporary transfer delivers a copy to the workspace.](runtime/device.en.svg)
 

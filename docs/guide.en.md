@@ -121,8 +121,9 @@ Under Settings → Team → [Web search and page retrieval](deploy.en.md#web-sea
 ## Use two devices in one task
 
 1. Sign in on each Mac and choose Devices → Connect this Mac (设备 → 接入这台 Mac…). Pick a dedicated folder and the operations you want to allow. You can also [pair by CLI](deploy.en.md#pair-a-device).
-2. In a conversation, choose Use devices (使用设备) beside the message box. For example, allow Git on one Mac and Office on another. Ask the bot to compare the last 20 commits with cells A1:H20 of the first worksheet in a project spreadsheet. Give the paths relative to the folders you shared.
-3. Check each request before approving. A selection limits the task to the chosen operations on up to eight devices. Choose Workspace only (仅工作环境) to exclude all personal devices.
+2. In Devices (设备), open Manage (管理) for each Mac. Check that Git access (查看 Git 仓库) is enabled on one and Office text extraction (提取 Office 文本) on the other.
+3. Ask the bot in chat to compare the last 20 commits on the first Mac with cells A1:H20 of the first worksheet in a spreadsheet on the second. Include each device’s name and the path relative to its shared folder.
+4. Review requests in the conversation or on the Devices page before approving. If a device goes offline, the bot can continue with steps that don’t need it.
 
 For a signed-in site, enable Browser Use on your Mac, specify its public HTTPS origin and sign in through the dedicated window. Only the owner can request static page text in a direct conversation. Inspect the excerpt on the Mac before sending it.
 
